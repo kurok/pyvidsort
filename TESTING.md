@@ -186,3 +186,55 @@ JSON pair for comparison of queue order, score components, regions and
 byte estimates. Check that protected files, stale sources and budget stops
 cannot create eligible quiet edits. Do not compare entire JSON files for
 equality because timing and cache counters vary.
+
+## Local browser review
+
+Run `python -m unittest -v test_web` with permission to listen on loopback.
+The tests create a disposable catalog and an isolated decision store. The
+FFmpeg test requires the `fd` input protocol, libx264 and AAC encoding.
+The optional browser check needs the audio extra and Playwright in a test
+environment. Neither Playwright nor Node is required to use the interface.
+
+```sh
+python -m pip install -e '.[audio]' playwright
+python -m playwright install chromium
+python -m tools.check_web
+```
+
+For an installed Chrome build with H.264/AAC support, set `CHROME_PATH`
+to its executable before running the last command. The check creates a
+temporary pair with a three-second offset and different tones, runs a light
+scan, opens the web queue and verifies the advancing playheads, audio
+selection, a 12-second chunk transition, marks, reload, Undo, export and
+unchanged source bytes. A machine with no browser can still run the HTTP
+and SQLite tests. Use `node --check pyvidsort/static/app.js` for a syntax
+check when Node is installed.
+
+For manual review, use a private disposable work directory and a scanned
+volume. Run `pyvidsort web --volume Trial`. Open the printed link on the
+same machine. Check wide and narrow layouts, search, speech and decision
+filters, playhead trim boundaries, cancel, keyboard navigation and an
+empty result. Rescan in a second terminal. Confirm the old session refuses
+new marks. Restart and verify unchanged targets retain their decisions.
+Compare source bytes or record file size, device, inode and modification
+and change times before and after. Report which check you performed.
+
+Measure startup separately from the first visible thumbnails. Use a fresh
+browser profile and record the codec, dimensions and presence of audio.
+Compare idle, a single LRF, two synchronized players and a compatibility
+conversion. The session's authenticated `/api/metrics` returns cumulative
+process CPU seconds including completed child jobs and the largest peak
+RSS among parent and workers. In the local page's developer console use
+the following expression at each boundary. Never share credentials.
+
+```js
+await fetch("/api/metrics", {
+  headers: { "X-Review-Token": sessionStorage.getItem("token") }
+}).then(response => response.json()).then(value => ({ wall: performance.now()/1000, ...value }))
+```
+
+Divide the change in CPU seconds by elapsed seconds and multiply by 100
+for percentage of one core. Finish pending conversions before sampling.
+Measure browser and helper processes separately. GPU load and hardware
+video decoding are outside these CPU counters. Keep screenshots, exports,
+catalogs and measurements outside the repository.

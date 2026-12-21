@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>pyvidsort · Review</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg width="33" height="32" viewBox="0 0 36 34" aria-hidden="true">
+          <path d="M2 6 19 17 2 28Z" fill="#398975" />
+          <path d="M10 4 30 17 10 30Z" fill="#5ad6ad" />
+          <path d="M18 9 31 17 18 25Z" fill="#c7ffe9" /></svg
+        >pyvidsort
+      </div>
+      <span class="divider"></span>
+      <span class="volume"><i data-icon="drive"></i><b id="volume">Local review</b></span>
+      <span class="spacer"></span>
+      <span class="local"><span class="dot"></span> Local session</span>
+      <button id="shortcuts" class="outline" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">
+        <i data-icon="keys"></i><span>Shortcuts</span>
+      </button>
+      <button id="export" class="outline" title="Download decisions as JSON" disabled>
+        <i data-icon="download"></i>Export<span>marks</span>
+      </button>
+    </header>
+    <div id="notice" role="alert" hidden></div>
+    <div class="workspace">
+      <aside>
+        <div class="queuehead">
+          <div class="line">
+            <h2>Review queue</h2>
+            <span id="count" class="count">0</span><span class="spacer"></span
+            ><span class="muted" id="progress"></span>
+          </div>
+          <progress id="completion" value="0" max="1" aria-label="Reviewed segments"></progress>
+          <label class="search"
+            ><i data-icon="search"></i
+            ><input type="search" id="search" aria-label="Find a segment" placeholder="Search recordings"
+          /></label>
+          <div class="filters">
+            <select id="kind" aria-label="Filter by evidence">
+              <option value="">All segments</option>
+              <option value="repeat">Matches</option>
+              <option value="hold">Low change</option>
+              <option value="quality">Quality issues</option>
+              <option value="speech">With speech</option>
+            </select>
+            <select id="state" aria-label="Filter by mark">
+              <option value="">All decisions</option>
+              <option value="none">Unmarked</option>
+              <option value="keep">Keep</option>
+              <option value="trim">Trim</option>
+              <option value="delete">Delete</option>
+            </select>
+          </div>
+        </div>
+        <div id="queue" aria-label="Ranked segments"></div>
+        <div class="queuefoot">
+          <i data-icon="layers"></i><span id="scope">Loading ranked segments…</span>
+        </div>
+      </aside>
+      <main>
+        <div id="empty">Loading local review…</div>
+        <section id="review" hidden>
+          <div class="titlebar">
+            <div class="title">
+              <div class="line"><span class="eyebrow" id="category"></span><span id="mark"></span></div>
+              <h1 id="name"></h1>
+            </div>
+            <div class="line navigation">
+              <button class="outline" id="prev" aria-label="Previous segment" title="Previous segment (↑)">
+                <i data-icon="left"></i>
+              </button>
+              <span class="mono" id="position"></span>
+              <button class="outline" id="next" aria-label="Next segment" title="Next segment (↓)">
+                <i data-icon="right"></i>
+              </button>
+            </div>
+          </div>
+          <div class="viewer">
+            <div class="line viewbar">
+              <button id="compare" title="Toggle side-by-side comparison (C)">
+                <i data-icon="compare"></i><span>Side by side</span>
+              </button>
+              <span id="match" class="muted"></span>
+              <span class="spacer"></span>
+              <select id="source" aria-label="Playback source" title="Choose playback source">
+                <option value="auto">Auto · prefer LRF</option>
+                <option value="original">Original files</option>
+                <option value="clip">Compatible preview</option>
+              </select>
+            </div>
+            <div id="players"></div>
+            <div id="problem" role="alert" hidden></div>
+            <div class="transport">
+              <div id="regions" aria-label="Sound evidence"></div>
+              <input
+                id="seek"
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+                value="0"
+                aria-label="Seek within segment"
+              />
+              <div class="line controls">
+                <button id="play" aria-label="Play" title="Play or pause (Space)">
+                  <i data-icon="play"></i>
+                </button>
+                <button id="back" title="Back five seconds (←)" aria-label="Back five seconds">
+                  <i data-icon="back"></i>
+                </button>
+                <button id="forward" title="Forward five seconds (→)" aria-label="Forward five seconds">
+                  <i data-icon="forward"></i>
+                </button>
+                <span class="mono time"><b id="time"></b><span id="end"></span></span>
+                <span class="spacer"></span>
+                <button id="mute" title="Mute or unmute (M)" aria-label="Mute or unmute">
+                  <i data-icon="speaker"></i>
+                </button>
+                <select id="audio" aria-label="Audio source"></select>
+                <button id="loop" title="Loop segment (L)" aria-pressed="false" aria-label="Loop segment">
+                  <i data-icon="loop"></i>
+                </button>
+                <select id="speed" title="Playback speed" aria-label="Playback speed">
+                  <option value=".5">0.5×</option>
+                  <option value="1" selected>1×</option>
+                  <option value="1.5">1.5×</option>
+                  <option value="2">2×</option>
+                </select>
+                <button id="expand" title="Full screen (F)" aria-label="Full screen">
+                  <i data-icon="expand"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+          <div class="evidence">
+            <div class="score">
+              <span class="muted">Review score</span>
+              <div><strong id="score"></strong><span class="muted"> / 100</span></div>
+            </div>
+            <div class="why">
+              <h3>Why it ranked here</h3>
+              <p id="reason"></p>
+              <div id="points"></div>
+            </div>
+            <div class="size">
+              <span class="muted" id="sizeLabel"></span><strong id="bytes"></strong
+              ><span class="muted" id="sizeNote"></span>
+            </div>
+          </div>
+          <div class="decisions">
+            <div class="line">
+              <h3>Segment decision</h3>
+              <span class="spacer"></span
+              ><button id="undo" title="Undo last decision (Ctrl / ⌘ Z)" disabled>
+                <i data-icon="undo"></i>Undo</button
+              ><button id="clear" disabled>Clear</button>
+            </div>
+            <div class="choices">
+              <button id="keep"><i data-icon="check"></i>Keep <kbd>K</kbd></button>
+              <button id="trim"><i data-icon="cut"></i>Trim <kbd>T</kbd></button>
+              <button id="delete"><i data-icon="bin"></i>Delete <kbd>D</kbd></button>
+            </div>
+            <div class="line hint">
+              <i data-icon="lock"></i>Marks only. Your recordings stay unchanged.<span
+                id="saved"
+                role="status"
+              ></span>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+    <dialog id="confirm">
+      <form id="confirmForm">
+        <h2 id="confirmTitle"></h2>
+        <p id="confirmText"></p>
+        <div id="trimTools">
+          <div class="line">
+            <label>From (seconds)<input id="from" type="number" step="any" required /></label
+            ><button type="button" data-current="from" class="outline">Use playhead</button>
+          </div>
+          <div class="line">
+            <label>To (seconds)<input id="to" type="number" step="any" required /></label
+            ><button type="button" data-current="to" class="outline">Use playhead</button>
+          </div>
+          <div class="muted" id="trimInfo"></div>
+        </div>
+        <p class="hint">This saves a review mark only. No media will be edited or deleted.</p>
+        <div class="line">
+          <span class="spacer"></span><button type="button" class="outline" id="cancel">Cancel</button
+          ><button id="saveMark" type="submit">Save mark</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="help">
+      <form method="dialog">
+        <h2>Keyboard shortcuts</h2>
+        <div id="keys"></div>
+        <button class="outline">Close</button>
+      </form>
+    </dialog>
+  </body>
+</html>

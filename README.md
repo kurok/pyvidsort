@@ -1,7 +1,9 @@
 # pyvidsort
 
 Inspect unedited videos on a local or removable drive and find byte-identical
-copies. Scanning and duplicate reports leave originals in place. They never
+copies. [Review ranked segments in your browser](#review-the-ranked-queue-in-a-browser),
+compare recordings and mark what to keep, trim or delete.
+Scanning, reports and review leave originals in place. They never
 move, rewrite or delete videos. Visual matching, redundancy detection and quality scoring are experimental.
 See the [roadmap](https://github.com/kurok/pyvidsort/issues/1).
 
@@ -338,6 +340,67 @@ repetition detectors. Existing compatible results are reused. `--force`
 refreshes both visual measurements and candidate audio. The command only
 reports evidence. It cannot edit, quarantine or delete media.
 
+### Review the ranked queue in a browser
+
+Use the same work directory and volume as your completed light scan.
+Install the audio extra and FFmpeg with the `fd` protocol. If you have
+already run `rank`, the browser command reuses the cached evidence.
+
+```sh
+python -m pip install -e '.[audio]'
+pyvidsort web --volume Trial
+# To focus on a pair, include both paths relative to the scanned root.
+pyvidsort web --volume Trial --clip 'camera/shot.MP4' --clip 'edit/grade.mp4'
+```
+
+Open the full private link printed in the terminal on the same computer.
+Keep that terminal open. Ctrl-C stops the server. Each session lasts up to
+eight hours. Rerun the command to reconnect after a rescan or expiry.
+The server listens only on `127.0.0.1` and chooses a free port unless you
+set `--port`. Keep the link and any exported decisions private. The link
+grants access to the recordings in the queue, including full source files.
+
+1. Search filenames or filter by matches, low change, quality issues,
+   likely speech or mark. Check the score, reasons and conditional estimate.
+   The queue contains the segment matches from `rank`. Use `duplicates`
+   separately for byte-identical files and whole-clip comparisons.
+2. Press **Space** to play. Seek five seconds with ← or → and move between
+   segments with ↑ or ↓. Click a colored sound region to seek there.
+   Amber indicates likely speech, purple other sound, blue-gray ambience
+   and green near-silence. Use **L** to loop and **?** for shortcuts.
+3. Matches open side by side. A is the reference. B is the review target.
+   Playback follows the detected offset. **C** toggles the reference.
+   Switch the audio selector to listen to each track separately if both
+   have sound. The visual match percentage says nothing about audio.
+4. **Auto** prefers the selected LRF preview. Its sound and picture can
+   differ from the original. Choose **Original files** to check the camera
+   tracks. **Compatible preview** uses FFmpeg to create short H.264/AAC
+   chunks with original audio when present. The picture can come from the
+   LRF. Use `--originals` at startup to bypass LRF throughout. Unsupported
+   native playback may fall back to this preview. Expect a pause during
+   conversion, especially without an LRF. Check the source label below
+   each player.
+5. Mark the **review** segment with **K** to keep, **T** to trim or **D**
+   to flag the full segment for deletion. Trim records the part to remove
+   in absolute seconds from the review file's start. Use the playhead or
+   type the boundaries. Confirm the range before saving. A mark never
+   changes the reference or any media file.
+
+**Marks are decisions only.** Nothing is cut, moved or deleted. The local
+`review.sqlite` file in the work directory keeps revisions separately from
+the analysis cache. **Clear** removes the current mark and **Undo** restores
+the previous mark from this tab's history. **Export marks** saves a private
+JSON file with the current marked ranges across the session, including rows
+hidden by filters. It contains relative filenames. Old marks stay in the
+database if the source identity, paired recording or detected interval
+changes. They do not silently transfer to the new target.
+
+The analysis budget options apply when building the queue. Watching a
+recording and generating thumbnails or compatibility chunks require
+additional reads. The browser may buffer beyond the visible interval.
+See [local review design](docs/decisions/0008-web-review.md) and the
+[synthetic browser check](TESTING.md#local-browser-review).
+
 ### Resource limits and recovery
 
 | Profile | Work per clip |
@@ -347,7 +410,7 @@ reports evidence. It cannot edit, quarantine or delete media.
 | `deep` | Explicitly request 8 MiB probe size, 5 s analysis window and 20 s timeout |
 
 Probe sizes and analysis windows guide ffprobe. They do not cap physical
-disk I/O. Inspection creates no image files or permanent proxies.
+disk I/O. Analysis creates no image files or permanent proxies. Browser review uses temporary previews.
 One sequential worker runs per catalog, with one requested decoder thread
 by default. `--threads` adjusts the request. Child tools may use helper threads.
 

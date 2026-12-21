@@ -105,7 +105,13 @@ def parser():
         default=10,
         help="terminal rows, 0 for all (JSON always includes the full queue)",
     )
-    for command in (quality, redundancy, rank):
+    web = commands.add_parser(
+        "web", parents=[controls], help="local browser review with saved segment marks"
+    )
+    web.add_argument(
+        "--port", type=number, default=0, help="loopback port, default selects a free port"
+    )
+    for command in (quality, redundancy, rank, web):
         command.add_argument("--volume", required=True)
         command.add_argument("--originals", action="store_true", help="bypass LRF previews")
         command.add_argument(
@@ -127,6 +133,8 @@ def parser():
 
 def run(args):
     home = args.work_dir.expanduser().resolve()
+    if args.command == "web" and (args.json or args.redact or args.port > 65535):
+        raise ValueError("Use web with a valid port and without report flags. Use rank for JSON.")
     if args.command == "duplicates":
         if args.similar and (args.prefer or args.backup):
             raise ValueError("--prefer and --backup apply only to exact copies")
@@ -174,13 +182,13 @@ def run(args):
                     details=args.details,
                     progress=progress,
                 )
-            elif args.command in ("quality", "redundancy", "rank"):
+            elif args.command in ("quality", "redundancy", "rank", "web"):
                 try:
                     if args.command == "quality":
                         from .quality import quality as analyze
 
                         options = {"samples": args.samples, "timeline": args.segments}
-                    elif args.command == "rank":
+                    elif args.command in ("rank", "web"):
                         from .ranking import analyze
 
                         options = {}
@@ -193,7 +201,7 @@ def run(args):
                 except ModuleNotFoundError as exc:
                     if exc.name == "silero_vad_lite" or (
                         exc.name == "numpy"
-                        and (args.command == "rank" or getattr(args, "audio", False))
+                        and (args.command in ("rank", "web") or getattr(args, "audio", False))
                     ):
                         raise ValueError(
                             "Install the audio extra with pip install -e '.[audio]'"
@@ -213,6 +221,10 @@ def run(args):
                     clips=args.clip,
                     progress=progress,
                 )
+                if args.command == "web":
+                    from .review import Session
+
+                    return Session(db, home, data)
                 if args.command == "redundancy" and args.audio:
                     review_audio(db, args.volume, data, budget, force=args.force)
             elif args.similar:
@@ -539,6 +551,10 @@ def main(argv=None, legacy=False):
             organize(args.source, args.destination, args.by, args.apply)
             return 0
         data = run(args)
+        if args.command == "web":
+            from .web import serve
+
+            return serve(data, args.port)
         partial = bool(data.get("errors") or data.get("warnings"))
         display(args, data, "partial" if partial else "ok")
         return 1 if partial else 0

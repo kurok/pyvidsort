@@ -1,8 +1,8 @@
 # How pyvidsort works
 
-The current delivery covers local inventory and parts of M2. It supports
-read-only analysis and a separate opt-in copy command. Browser review, AI
-tagging, project decisions and destructive cleanup remain on the
+The current delivery supports local inventory, read-only analysis, browser
+review of ranked segments and a separate opt-in copy command. AI tagging,
+broader project workflows and destructive cleanup remain on the
 [roadmap](https://github.com/kurok/pyvidsort/issues/1).
 
 ## Data flow
@@ -31,6 +31,12 @@ flowchart LR
   T --> P
   A --> P
   P --> R
+  P --> W[Local review session]
+  F --> W
+  W --> B[Browser queue and synchronized playback]
+  B --> M[Validated segment marks]
+  M --> J[(Separate review SQLite)]
+  J --> W
   V --> C
   Q --> C
   E --> R[Terminal or JSON]
@@ -51,6 +57,9 @@ flowchart LR
 | [redundancy.py](../pyvidsort/redundancy.py) | Reuse the segment decoder, align sparse visual fingerprints by time offset and report non-overlapping evidence and separate estimates for long holds. |
 | [audio.py](../pyvidsort/audio.py) | Decode bounded original audio spans, measure levels and spectral cues, run local voice detection and narrow the low-change estimate. |
 | [ranking.py](../pyvidsort/ranking.py) | Select disjoint review targets, combine quality, repetition, sound and size, explain the score and separate estimates by action. |
+| [review.py](../pyvidsort/review.py) | Freeze ranked targets, check volume and file identity, and store local mark revisions. |
+| [web.py](../pyvidsort/web.py) | Serve private loopback sessions, checked media ranges and temporary previews. |
+| [static/](../pyvidsort/static/) | Render the queue and evidence, align players, collect marks and export JSON in the browser. |
 | [organize.py](../pyvidsort/organize.py) | Preview or explicitly copy by date or format without overwriting. |
 
 ## State and failure boundaries
@@ -84,7 +93,17 @@ The [ranking pass](decisions/0007-ranking.md) asks for the existing
 selected stream once and feeds both measurements. Sound evidence reuses
 `audio:holds` for the same hold set. Additional intervals use `audio:rank`
 so they cannot displace that cache. The ranking and eligibility rules run
-on every request. No scores or user decisions are persisted.
+on every ranking run. Ranking itself persists neither scores nor decisions.
+
+The [review session](decisions/0008-web-review.md) snapshots the ranked
+queue under the catalog lock and releases it before serving the browser.
+It rechecks root identity, generation and file stamps on demand. Mark
+requests briefly acquire the lock again. Stale revisions and sessions
+are rejected. Revision history lives in a separate `review.sqlite` file.
+The server has no route to apply a mark to a recording. Only the selected
+players request media ranges. Visible queue rows request small posters.
+The browser uses the audio in the selected source for direct playback.
+Compatibility playback combines the selected picture with original audio.
 
 The media tools run locally and use the `fd` protocol. Analysis requires
 no network, external service or upload. A source changing during a read
