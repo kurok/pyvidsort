@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 from . import archive, catalog, exchange, inspection, library, references, suggestions
 from .library_cli import collection
-from .resources import Budget
+from .resources import Budget, media_job
 from .review import Stale
 
 
@@ -27,7 +27,16 @@ class Library:
     def request(self, body):
         if not isinstance(body, dict) or "action" not in body:
             raise ValueError("Expected an object")
-        with (self.home / "worker.lock").open("a") as lock:
+        analysis = body["action"] in (
+            "save-reference",
+            "evidence",
+            "verify",
+            "choice",
+            "undo-choice",
+            "archive",
+            "copy",
+        )
+        with media_job(enabled=analysis, wait=1), (self.home / "worker.lock").open("a") as lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as exc:

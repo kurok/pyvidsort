@@ -14,12 +14,13 @@ from pathlib import Path
 from . import media
 from . import quarantine as storage
 from .library import check_hold
+from .resources import media_job
 from .review import Stale
 
 
 @contextmanager
 def exclusive(session):
-    with (session.home / "worker.lock").open("a") as lock:
+    with media_job(wait=1), (session.home / "worker.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:

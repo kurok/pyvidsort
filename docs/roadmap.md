@@ -16,7 +16,7 @@ alone never permits a move or purge.
 | [#4](https://github.com/kurok/pyvidsort/issues/4) | [CLI installation and diagnostics](../README.md#quick-start), shared services and legacy copy preview | macOS and Linux tests. Native Windows unsupported. |
 | [#5](https://github.com/kurok/pyvidsort/issues/5) | [Named volumes](../README.md#scan-a-usb-drive), repeated paths, RAW, card, companion and LRF handling | Read-only images, interrupted traversal and changed roots tested. Physical removal open. |
 | [#6](https://github.com/kurok/pyvidsort/issues/6) | [Local catalog and refresh](decisions/0024-catalog-refresh.md), bounded preview cache | 1,708 bytes per basic entry in the [10k trial](../TESTING.md#inventory-and-comparison-at-scale). Detailed timelines cost more. |
-| [#7](https://github.com/kurok/pyvidsort/issues/7) | [Job limits](../README.md#resource-limits-and-recovery), pause and resume | [Cold and warm costs](walkthrough.md#sampled-working-space) include a 62,072-byte peak journal on warm scans. Physical USB throughput remains unknown. |
+| [#7](https://github.com/kurok/pyvidsort/issues/7) | [Shared worker](decisions/0026-shared-worker.md), pause, limits and resume | [Read-only rerun](walkthrough.md#shared-worker-recheck) and two-process contention passed. Physical USB throughput remains unknown. |
 | [#8](https://github.com/kurok/pyvidsort/issues/8) | [Full byte comparison](decisions/0002-comparison.md) with a preferred keeper and backup exclusions | Three sparse 2 GiB copies yielded 4 GiB logical potential. A fourth with a changed middle was excluded. |
 
 ## M2 · Similarity and quality
@@ -69,9 +69,9 @@ alone never permits a move or purge.
 
 ## Verification snapshot
 
-The 205-test suite passed 201 tests on macOS Python 3.14 and AMD64
-Docker with four optional skips in each. ARM64 Docker passed 190 with
-15 skips. System Python 3.9 on macOS passed 164 with 41 skips.
+The 210-test suite passed 206 tests on macOS Python 3.14 and AMD64
+Docker with four optional skips in each. ARM64 Docker passed 195 with
+15 skips. System Python 3.9 on macOS passed 169 with 41 skips.
 The separate Docker metadata suite passed six tests. Chrome on macOS
 and Chromium in Docker completed the review and recovery checks.
 Use [TESTING.md](../TESTING.md) to reproduce each environment.

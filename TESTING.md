@@ -617,6 +617,26 @@ RAM. Review database growth excludes model weights, reported separately.
 GPU readings are unavailable. Keep all input reports private. A simulated
 test of the arithmetic supplies no evidence of actual model accuracy.
 
+## Concurrent worker checks
+
+Run `python -m unittest -v test_workers test_batch test_inspection` on
+a machine with loopback sockets. These checks run real subprocesses
+and a private browser server over generated inputs. Run test suites
+sharing one user and temporary filesystem sequentially. Separate Docker
+containers have their own temporary filesystems and can run in parallel.
+The competing scan must fail before catalog creation. Recheck after
+Ctrl-C and termination of the test holder. A new browser decode must
+wait briefly or stop, while an already checked cached frame and a direct
+range remain readable. The session admits eight preview requests,
+including the active decode. See [ADR 0026](docs/decisions/0026-shared-worker.md).
+
+The follow-up ARM64 [Docker rehearsal](#measuring-recovery-and-purge)
+verified restored bytes and decoded final video and audio. Duplicate
+purge took 0.01111 CPU seconds and released 9,166,848 bytes. In the edit
+scenario the measured gain from before rendering to after purge was
+6,483,968 bytes against 5,727,528 projected. These figures describe
+the disposable Docker filesystem only.
+
 ## Private review measurements
 
 Install the audio extra for ranking and use FFmpeg with fd support.

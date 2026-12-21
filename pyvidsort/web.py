@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -22,7 +22,7 @@ from . import inspection
 from .cleanup import Cleanup
 from .library_web import Library
 from .purge import Purge
-from .resources import usage
+from .resources import MediaBusy, media_job, usage
 from .review import Stale
 from .web_plans import Basket
 
@@ -84,12 +84,37 @@ class Server(ThreadingHTTPServer):
         self.token = secrets.token_urlsafe(32)
         self.expires = time.monotonic() + 8 * 3600
         self.decoder = threading.Lock()
+        self.preview_slots = threading.BoundedSemaphore(8)
         self.peer = threading.local()
         self.poster = lru_cache(maxsize=64)(self._render)
         self.clip = lru_cache(maxsize=2)(self._render)
         super().__init__(("127.0.0.1", port), Handler)
         self.host = "127.0.0.1:" + str(self.server_port)
         self.origin = "http://" + self.host
+
+    @contextmanager
+    def preview_slot(self, connection):
+        if not self.preview_slots.acquire(blocking=False):
+            raise MediaBusy("Preview queue is full. Retry in a moment.")
+        try:
+            deadline = min(time.monotonic() + 12, self.expires)
+            while True:
+                if select.select([connection], [], [], 0)[0] and not connection.recv(
+                    1, socket.MSG_PEEK
+                ):
+                    raise BrokenPipeError
+                if time.monotonic() >= deadline:
+                    raise MediaBusy("Preview queue timed out. Retry the preview.")
+                if self.decoder.acquire(timeout=0.075):
+                    break
+            self.peer.socket = connection
+            try:
+                yield
+            finally:
+                del self.peer.socket
+                self.decoder.release()
+        finally:
+            self.preview_slots.release()
 
     def run_decoder(self, command, descriptors, timeout):
         with subprocess.Popen(
@@ -127,7 +152,11 @@ class Server(ThreadingHTTPServer):
         seek = (start + end) / 2 if poster else start + chunk * PREVIEW_SECONDS
         if seek >= end:
             raise KeyError(token)
-        with ExitStack() as stack, tempfile.TemporaryDirectory(dir=self.session.home) as temp:
+        with (
+            media_job(wait=1),
+            ExitStack() as stack,
+            tempfile.TemporaryDirectory(dir=self.session.home) as temp,
+        ):
             output = Path(temp) / ("frame.jpg" if poster else "clip.mp4")
             # Decode the validated low-resolution picture when possible, but
             # always take compatibility audio from the camera original.
@@ -277,20 +306,15 @@ class Handler(BaseHTTPRequestHandler):
             return
         # A cache hit still requires current, checked media.
         context = kind.startswith("context/")
-        with srv.session.opened(token, bool(source["lrf"]) and not context), srv.decoder:
-            if select.select([self.connection], [], [], 0)[0] and not self.connection.recv(
-                1, socket.MSG_PEEK
-            ):
-                return
-            srv.peer.socket = self.connection
-            try:
-                data = (
-                    srv.poster(token, None)
-                    if kind == "poster"
-                    else srv.clip(token, int(chunk), context)
-                )
-            finally:
-                del srv.peer.socket
+        with (
+            srv.preview_slot(self.connection),
+            srv.session.opened(token, bool(source["lrf"]) and not context),
+        ):
+            data = (
+                srv.poster(token, None)
+                if kind == "poster"
+                else srv.clip(token, int(chunk), context)
+            )
         if kind == "poster":
             self.respond(200, data, "image/jpeg")
         else:
@@ -412,6 +436,9 @@ class Handler(BaseHTTPRequestHandler):
         except KeyError:
             if not self.started:
                 self.respond(404, {"error": "Unknown resource"})
+        except MediaBusy as exc:
+            if not self.started:
+                self.respond(409, {"error": str(exc)})
         except sqlite3.Error:
             if not self.started:
                 self.respond(503, {"error": "Local catalog or decision store unavailable."})

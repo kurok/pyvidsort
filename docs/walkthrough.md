@@ -70,6 +70,27 @@ Both runs decoded zero new frames on repeat ranking. The first checked
 LRF JPEG took 42.7 and 43.8 ms. There were zero changed source stamps,
 errors, incomplete stages or exact groups. No cleanup was requested.
 
+## Shared worker recheck
+
+After [ADR 0026](decisions/0026-shared-worker.md), the same monitored
+16-clip sample used all 16 LRFs. Compare with the second instrumented
+run above. Inventory took 0.0205 wall and 0.0204 CPU seconds on the
+first pass, then 0.0143 seconds each on repeat. First light and deep
+scans used 0.4687 and 0.4613 CPU seconds. Inventory decoded no frames.
+
+| Ranking | Wall s | CPU s | Frames | Final catalog B |
+| --- | ---: | ---: | ---: | ---: |
+| First | 19.5503 | 20.8792 | 1,716 | 425,984 |
+| Repeat | 0.0695 | 0.0691 | 0 | 425,984 |
+
+The largest process peak was 152,666,112 bytes. Work files peaked at
+425,984 observed bytes, SQLite journals at 62,072 bytes and cached
+previews at zero. The first LRF JPEG took 43.4 ms. No source stamps
+changed and there were no errors. Command metrics begin after admission.
+The small differences in CPU between trials are within ordinary run
+variation. This trial measures an uncontended job. Separate
+[process tests](../test_workers.py) verify exclusion under load.
+
 ## Known answers on generated clips
 
 Run `python -m tools.benchmark_walkthrough` with the quality extra and

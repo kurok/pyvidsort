@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import archive, batch, catalog, exchange, library_cli, media, organize, plans, suggestions
 from .duplicates import duplicates
-from .resources import Budget, BudgetReached
+from .resources import Budget, BudgetReached, media_job
 from .scan import scan
 from .visual import similar
 
@@ -235,6 +235,35 @@ def parser():
     return cli
 
 
+def needs_media(args):
+    # Interactive sessions take the slot for each operation, never while idle.
+    if args.command == "web":
+        return not (args.library or args.restore_only or args.allow_purge)
+    if args.command == "review":
+        from .priority import requested
+
+        return requested(args)
+    if args.command == "tags":
+        return args.operation != "export" or args.portable
+    return args.command in (
+        "scan",
+        "duplicates",
+        "analyze",
+        "quality",
+        "compare",
+        "rank",
+        "redundancy",
+        "inspect",
+        "reference",
+        "suggest-tags",
+        "archive",
+        "plan",
+        "quarantine",
+        "restore",
+        "decide",
+    )
+
+
 def run(args):
     home = args.work_dir.expanduser().resolve()
     if args.command == "plan" and not (args.operation or args.volume):
@@ -263,7 +292,7 @@ def run(args):
     if args.command == "doctor":
         return media.doctor(home)
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with (home / "worker.lock").open("a") as lock:
+    with media_job(enabled=needs_media(args)), (home / "worker.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
@@ -848,7 +877,8 @@ def main(argv=None, legacy=False):
         if args.command == "review" and args.interactive:
             return library_cli.interactive(args, parser, run)
         if args.command == "organize":
-            organize(args.source, args.destination, args.by, args.apply)
+            with media_job():
+                organize(args.source, args.destination, args.by, args.apply)
             return 0
         data = run(args)
         if args.command == "batch":

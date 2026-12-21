@@ -1,11 +1,57 @@
 """Sequential workers and per-run budgets for media reads."""
 
+import fcntl
+import os
 import resource
 import shutil
+import stat
 import sys
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+
+# All catalogs in the same local OS account share this advisory lock. Never
+# unlink it on release. Replacing the inode would split the pool of contenders.
+WORKER = Path("/tmp") / f".pyvidsort-worker-{os.getuid()}"
+
+
+class MediaBusy(ValueError):
+    """A separate command or browser session already has the media slot."""
+
+
+@contextmanager
+def media_job(*, enabled=True, wait=0):
+    if not enabled:
+        yield
+        return
+    fd = os.open(WORKER, os.O_CREAT | os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        info = os.fstat(fd)
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.getuid()
+            or info.st_nlink != 1
+            or info.st_mode & 0o077
+            or info.st_size
+        ):
+            raise ValueError("Unsafe local media worker lock.")
+        deadline = time.monotonic() + wait
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError as exc:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise MediaBusy("Another media job is running. Wait and retry.") from exc
+                time.sleep(min(remaining, 0.05))
+        active = os.stat(WORKER, follow_symlinks=False)
+        if active.st_nlink != 1 or not os.path.samestat(info, active):
+            raise ValueError("Local media worker lock changed.")
+        yield
+    finally:
+        os.close(fd)
 
 
 class BudgetReached(Exception):

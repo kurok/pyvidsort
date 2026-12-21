@@ -697,8 +697,18 @@ and the [Docker measurements](TESTING.md#measuring-recovery-and-purge).
 
 Probe sizes and analysis windows guide ffprobe. They do not cap physical
 disk I/O. Analysis creates no image files or permanent proxies. Browser review uses temporary previews.
-One sequential worker runs per catalog, with one requested decoder thread
-by default. `--threads` adjusts the request. Child tools may use helper threads.
+[One media worker](docs/decisions/0026-shared-worker.md) runs across
+catalogs for the same OS user sharing `/tmp`. It requests one decoder
+thread by default. `--threads` adjusts that request. Child tools may use
+helper threads. Keep the empty worker file in place. Its lock releases
+automatically on exit.
+
+If another media job is running, wait for it to finish and retry.
+A competing terminal exits with code 2. For a partially completed
+batch, use `--resume`. A busy browser preview can be retried. Direct
+byte-range playback and cached frames remain available subject to
+source checks. Each browser session limits pending and active preview
+requests to eight and runs one decoder at a time.
 
 - `--max-bytes` charges the entire input length per probe, visual seek or
   audio chunk, plus each requested read for byte comparisons. File statistics

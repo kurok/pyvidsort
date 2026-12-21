@@ -27,6 +27,7 @@
 | [0023](0023-offline-reference.md) | Accepted | Opt-in offline JPEGs, spelling correction and verified metadata relinking |
 | [0024](0024-catalog-refresh.md) | Accepted | Forced rechecks, coarse clocks and invalidating batch reports |
 | [0025](0025-paired-recovery.md) | Accepted | Explicit paired LRF moves, separate purge approvals, remounted recovery and collisions |
+| [0026](0026-shared-worker.md) | Accepted | One media job across catalogs, bounded browser requests and process-exit recovery |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -134,3 +135,6 @@ that leave the design intact. Link superseded records in both directions.
   externally supplied labels. A reviewed byte count remains separate
   from authorization and physical free space. No media or catalog
   access is needed for scoring.
+- Worker coordination. Record 0026 extends the per-catalog lock in 0001
+  and limits outstanding decodes under 0008. Existing identity, journal
+  and approval checks in 0009–0011, 0016, 0021 and 0025 remain separate.
