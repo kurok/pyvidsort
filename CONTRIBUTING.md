@@ -20,8 +20,8 @@ source .venv/bin/activate
 python -m pip install -e '.[quality]' ruff
 pyvidsort doctor
 python -m unittest -v
-ruff check pyvidsort tools test_inventory.py test_quality.py test_segments.py
-ruff format --check pyvidsort tools test_inventory.py test_quality.py test_segments.py
+ruff check pyvidsort tools test_inventory.py test_quality.py test_segments.py test_redundancy.py
+ruff format --check pyvidsort tools test_inventory.py test_quality.py test_segments.py test_redundancy.py
 ```
 
 The core should import without NumPy. Run the suite in a clean, minimal

@@ -6,6 +6,7 @@
 | [0002](0002-comparison.md) | Accepted | Exact matches, preview selection and evidence |
 | [0003](0003-quality.md) | Accepted | Optional analysis dependencies and scoring |
 | [0004](0004-segments.md) | Accepted | Timeline boundaries and reviewed storage estimates |
+| [0005](0005-redundancy.md) | Accepted | Partial visual overlap, low-change holds and conservative review estimates |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -18,3 +19,7 @@ that leave the design intact. Link superseded records in both directions.
 - Initial segment release. The same source identity checks, preview validation,
   CPU accounting and optional dependency boundary apply to all segment runs.
   Segment results use their own cache entries. See `test_segments.py`.
+- Redundancy detection. Records 0001–0004 still apply to input identity,
+  preview validation, optional NumPy and bounded timeline decoding. Record
+  0005 adds separate fingerprints and prevents double counting within a run.
+  See `test_redundancy.py`.

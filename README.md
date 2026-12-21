@@ -2,7 +2,7 @@
 
 Inspect unedited videos on a local or removable drive and find byte-identical
 copies. Scanning and duplicate reports leave originals in place. They never
-move, rewrite or delete videos. Visual matching and quality scoring are experimental.
+move, rewrite or delete videos. Visual matching, redundancy detection and quality scoring are experimental.
 See the [roadmap](https://github.com/kurok/pyvidsort/issues/1).
 
 [Contribute](CONTRIBUTING.md) · [Architecture](docs/architecture.md) ·
@@ -21,7 +21,7 @@ python -m pip install -e .
 pyvidsort doctor
 ```
 
-Only the optional quality command needs NumPy. Inventory and exact matching work without
+The optional quality and redundancy commands need NumPy. Inventory and exact matching work without
 FFmpeg. Metadata profiles need an ffprobe build with the `fd` input protocol.
 The fixture generator also needs ffmpeg. On macOS these tools are available
 through `brew install ffmpeg`.
@@ -191,6 +191,54 @@ flags and worst sample time. The estimate uses the original file's average
 bitrate. Actual savings depend on the edit, codec and allocation. The
 tool leaves media untouched. Keeping both master and export requires more
 storage. See [ADR 0004](docs/decisions/0004-segments.md).
+
+### Find repeated footage and long holds
+
+Use `redundancy` after a light scan. This opt-in pass looks for repeated
+moving sequences within a recording or across recordings of different lengths.
+It can find a shorter edit inside its source. To check a specific pair, include
+both relative paths. A single `--clip` checks only that recording.
+
+```sh
+python -m pip install -e '.[quality]'
+pyvidsort redundancy --volume Trial
+pyvidsort redundancy --volume Trial --clip 'source.MP4' --clip 'edit.mp4' --originals --json
+pyvidsort redundancy --volume Trial --duty 50 --redact
+```
+
+One worker samples spaced keyframes from a validated LRF where available.
+The scanner falls back to the original when needed. A repeat run checks file
+identity and reuses compact visual fingerprints. Use `--force` to refresh
+them or `--originals` to check a finding against the camera files. Inspect
+the originals with sound before deciding what to keep.
+
+| Report | How to read it |
+| --- | --- |
+| `matches` | Two aligned intervals in seconds, each with its source, audio presence and protection. At least seven ordered observations must span six seconds. Agreement measures visual fingerprint similarity. |
+| `unmatched` | Heads, gaps and tails outside the reported matches on each matched timeline. These may contain unique footage or missed matches. |
+| `holds` | At least ten seconds with little visual change. An interview or a distant subject can still be important. |
+| `insufficient`, `skipped`, `fallbacks` | Fewer than seven textured samples, unavailable clips and explanations for using an original after a preview failed. |
+
+For example, if 2–29 s in a master aligns with 0–27 s in an export,
+the first two seconds of the master remain outside the match. The estimate
+covers only 0.5–26.5 s of the export if eligible. A protected file takes
+priority as the reference, followed by higher average bitrate and longer
+duration. The reference is a comparison aid. It cannot establish creative value.
+
+**Potential space** uses average bytes per second of the reviewed file.
+`matches_bytes` leaves half a second at each end. `holds_bytes` leaves
+three seconds at each end. Protected targets and matches with audio only
+on the review side contribute zero. Audio content is never compared.
+The report avoids overlapping intervals, including references. Keep the
+two estimates separate from each other and from quality and exact-copy
+reports. Actual savings require a successful replacement edit and depend
+on encoding, cut points and filesystem allocation. No source is edited.
+
+Shared intros and similar backgrounds can look alike. Fast edits, sparse
+keyframes, crops, speed changes, low texture and the bounded search can
+hide repeats. Recheck a pair on its own when the candidate cap is reached.
+For thresholds, cache costs and failure modes see
+[ADR 0005](docs/decisions/0005-redundancy.md).
 
 ### Resource limits and recovery
 

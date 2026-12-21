@@ -14,10 +14,14 @@ flowchart LR
   C --> E[Exact byte comparisons]
   C --> V[Visual matches]
   C --> Q[Quality windows or timeline]
+  C --> T[Repeated sequences and holds]
   D --> E
   D --> F[Checked original or LRF descriptor]
   F --> V
   F --> Q
+  F --> T
+  T --> C
+  T --> R
   V --> C
   Q --> C
   E --> R[Terminal or JSON]
@@ -32,9 +36,10 @@ flowchart LR
 | [media.py](../pyvidsort/media.py) | Check file identity and open regular files without following links. Probe selected metadata through inherited descriptors. |
 | [resources.py](../pyvidsort/resources.py) | Apply cooperative work limits and collect CPU and memory counters including children. |
 | [duplicates.py](../pyvidsort/duplicates.py) | Narrow equal-length files by fingerprints and verify whole-file equality. |
-| [visual.py](../pyvidsort/visual.py) | Select and validate previews, cache features and compare ordered visual fingerprints. |
+| [visual.py](../pyvidsort/visual.py) | Select and validate previews, collect cached observations for both matchers and compare whole clips. |
 | [quality.py](../pyvidsort/quality.py) | Measure luminance, edges and motion using optional NumPy. Score short windows and coordinate per-clip work. |
 | [segments.py](../pyvidsort/segments.py) | Read keyframes across the timeline, merge evidence and estimate bytes for review. |
+| [redundancy.py](../pyvidsort/redundancy.py) | Reuse the segment decoder, align sparse visual fingerprints by time offset and report non-overlapping evidence and separate estimates for long holds. |
 | [organize.py](../pyvidsort/organize.py) | Preview or explicitly copy by date or format without overwriting. |
 
 ## State and failure boundaries
@@ -49,6 +54,12 @@ schema 1 clears old metadata so attached pictures can be distinguished from
 playable tracks. Back up the local catalog with all jobs stopped before a
 schema upgrade. To roll back, use the previous version with its saved catalog
 or a fresh work directory. The scanner rejects unknown schema versions.
+
+The `redundancy` pass stores versioned signatures in schema 2 separately from
+quality and whole-clip comparisons. Its candidate buckets exist only during
+a run. Matching, uncovered intervals and estimated bytes are recomputed from
+the selected files. The [decision record](decisions/0005-redundancy.md)
+describes limits on memory, temporal accuracy and sound evidence.
 
 The media tools run locally and use the `fd` protocol. No service, upload,
 model or network connection is required. A source changing during a read

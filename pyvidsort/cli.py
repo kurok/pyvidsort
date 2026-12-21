@@ -77,7 +77,9 @@ def parser():
     quality = commands.add_parser(
         "quality", parents=[controls], help="score sampled technical quality for review"
     )
-    quality.add_argument("--volume", required=True)
+    redundancy = commands.add_parser(
+        "redundancy", parents=[controls], help="review repeated sequences and low-change shots"
+    )
     mode = quality.add_mutually_exclusive_group()
     mode.add_argument(
         "--segments",
@@ -87,11 +89,13 @@ def parser():
     mode.add_argument(
         "--samples", type=int, choices=range(1, 6), default=3, help="maximum short windows per clip"
     )
-    quality.add_argument("--originals", action="store_true", help="bypass LRF previews")
-    quality.add_argument(
-        "--clip", action="append", default=[], help="exact relative path, repeatable"
-    )
-    quality.add_argument("--force", action="store_true", help="replace saved measurements")
+    for command in (quality, redundancy):
+        command.add_argument("--volume", required=True)
+        command.add_argument("--originals", action="store_true", help="bypass LRF previews")
+        command.add_argument(
+            "--clip", action="append", default=[], help="exact relative path, repeatable"
+        )
+        command.add_argument("--force", action="store_true", help="replace saved measurements")
     stats = commands.add_parser("catalog", parents=[common], help="catalog size and drive status")
     stats.add_argument("operation", choices=["stats"])
     cache = commands.add_parser("cache", parents=[common], help="limit disposable previews")
@@ -154,21 +158,27 @@ def run(args):
                     details=args.details,
                     progress=progress,
                 )
-            elif args.command == "quality":
+            elif args.command in ("quality", "redundancy"):
                 try:
-                    from .quality import quality
+                    if args.command == "quality":
+                        from .quality import quality as analyze
+
+                        options = {"samples": args.samples, "timeline": args.segments}
+                    else:
+                        from .redundancy import analyze
+
+                        options = {}
                 except ModuleNotFoundError as exc:
                     if exc.name != "numpy":
                         raise
                     raise ValueError(
                         "Install the quality extra with pip install -e '.[quality]'"
                     ) from exc
-                data = quality(
+                data = analyze(
                     db,
                     args.volume,
                     budget,
-                    samples=args.samples,
-                    timeline=args.segments,
+                    **options,
                     originals=args.originals,
                     force=args.force,
                     clips=args.clip,
@@ -197,6 +207,56 @@ def run(args):
             return data
 
 
+def display_redundancy(data):
+    def describe(item):
+        a, b = item["interval"]
+        flags = [item["source"]]
+        if item["protected"]:
+            flags.append("protected")
+        if item["audio"]:
+            flags.append("audio")
+        return f"{item['path']} [{', '.join(flags)}] {a:.2f}–{b:.2f}s"
+
+    def estimate(item):
+        if "excluded_reason" in item:
+            print(f"    Excluded from savings · {item['excluded_reason']}")
+        if "trim_range" in item:
+            a, b = item["trim_range"]
+            print(f"    Review {a:.2f}–{b:.2f}s · {item['potential_bytes']:,} potential bytes")
+
+    metrics = data["metrics"]
+    print(
+        f"{data['analyzed']} analyzed, {data['reused']} cached, "
+        f"{len(data.get('insufficient', []))} with too few observations. Sources: {dict(data['sources'])}"
+    )
+    print(
+        f"{metrics['cpu_seconds']:.3f} CPU seconds in {metrics['elapsed_seconds']:.3f} s, "
+        f"{metrics['sampled_frames']} frames decoded."
+    )
+    print("Visual evidence only. Check the original action, edits and audio before trimming.")
+    for path, reason in data["skipped"].items():
+        print(f"Skipped: {path} — {reason}")
+    for path, reason in data["fallbacks"].items():
+        print(f"Using original: {path} — {reason}")
+    print(f"{len(data['matches'])} repeated sequences · {data['matches_bytes']:,} potential bytes")
+    for item in data["matches"]:
+        print(f"  {item['agreement']:.1%} fingerprint agreement across {item['hits']} samples")
+        print(f"    Reference {describe(item['reference'])}")
+        print(f"    Compare   {describe(item['review'])}")
+        estimate(item)
+    for path, gaps in data["unmatched"].items():
+        if gaps:
+            ranges = ", ".join(f"{a:.2f}–{b:.2f}s" for a, b in gaps)
+            print(f"  Outside reported matches · {path} {ranges}")
+    print(
+        f"{len(data['holds'])} low-change shots · {data['holds_bytes']:,} potential bytes "
+        "if shortened. These may contain unique events."
+    )
+    for item in data["holds"]:
+        print(f"  {describe(item)} · {item['adjacent_agreement']:.1%} adjacent agreement")
+        estimate(item)
+
+
 def display(args, data, status):
     if args.redact:
         # Allow-list only aggregate values. Never include arbitrary filenames or errors.
@@ -212,6 +272,13 @@ def display(args, data, status):
                 "metrics",
                 "sources",
                 "reused",
+                "analyzed",
+                "matches_bytes",
+                "matches_seconds",
+                "holds_bytes",
+                "holds_seconds",
+                "bucket_evictions",
+                "dropped_offsets",
                 "eligible",
                 "scored",
                 "potential_bytes",
@@ -233,6 +300,8 @@ def display(args, data, status):
             "excluded",
             "groups",
             "pairs",
+            "matches",
+            "holds",
             "insufficient",
             "recording_issues",
             "fallbacks",
@@ -265,6 +334,8 @@ def display(args, data, status):
             print(f"  Protected {path}: {', '.join(reasons)}")
         for clip in data.get("clips", []):
             print(json.dumps(clip, ensure_ascii=False))
+    elif args.command == "redundancy":
+        display_redundancy(data)
     elif args.command == "quality":
         print(f"{data['scored']} scored, {data['reused']} cached. Sources: {dict(data['sources'])}")
         print("Sampled technical quality only. Review original video and audio before decisions.")

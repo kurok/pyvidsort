@@ -209,12 +209,24 @@ def match_pairs(records, samples):
     return sorted(pairs, key=lambda p: -p["mean_similarity"]), tested, truncated
 
 
-def similar(
-    db, name, budget, *, samples=3, originals=False, force=False, progress=lambda message: None
+def collect_features(
+    db,
+    name,
+    budget,
+    *,
+    samples,
+    extractor,
+    namespace,
+    version_prefix,
+    originals=False,
+    force=False,
+    clips=(),
+    progress=lambda message: None,
 ):
+    """Collect checked visual observations without retaining decoded media."""
     root = db.execute("SELECT * FROM roots WHERE name=?", (name,)).fetchone()
     if not root or not root["complete"] or not catalog.online(root):
-        raise ValueError("Scan the connected folder with --profile light before visual comparison")
+        raise ValueError("Scan the connected folder with --profile light first")
     version = media.tool("ffmpeg", "-version").partition("\n")[0]
     if not version or "fd" not in media.tool("ffmpeg", "-hide_banner", "-protocols").split():
         raise ValueError("FFmpeg with fd support is required")
@@ -222,73 +234,116 @@ def similar(
     result = {
         "volume": name,
         "mode": mode,
-        "samples": samples,
         "sources": Counter(),
         "reused": 0,
-        "insufficient": [],
         "skipped": {},
-        "fallbacks": {},
         "errors": [],
         "warnings": [],
-        "preview_bytes_used": 0,
-        "preview_review_bytes": 0,
+        "fallbacks": {},
         "complete": False,
     }
     records = []
-    directory = Path(root["path"])
+    wanted = set(clips)
     try:
-        for index, row in enumerate(
-            db.execute(
-                "SELECT * FROM clips WHERE root=? AND generation=? ORDER BY path",
-                (name, root["generation"]),
-            ),
-            1,
+        for row in db.execute(
+            "SELECT * FROM clips WHERE root=? AND generation=? ORDER BY path",
+            (name, root["generation"]),
         ):
-            budget.check()
             path = row["path"]
+            if clips and path not in wanted:
+                continue
+            wanted.discard(path)
+            budget.check()
             meta = json.loads(row["metadata"] or "{}")
             duration = float(meta.get("duration") or 0)
+            reasons = json.loads(row["protections"])
             reason = row["failure"]
-            if "possible active recording" in json.loads(row["protections"]):
+            if "possible active recording" in reasons:
                 reason = "possible active recording"
             if reason or not math.isfinite(duration) or duration <= 0:
-                result["skipped"][path] = reason or "Missing duration. Scan with --profile light"
+                result["skipped"][path] = reason or "Missing duration. Run scan --profile light"
                 if not reason and not result["warnings"]:
                     result["warnings"].append("Missing metadata or duration for some files")
                 budget.skipped += 1
                 continue
             try:
                 data, reused = features(
-                    db, directory, row, duration, samples, budget, mode, "1:" + version, force
+                    db,
+                    Path(root["path"]),
+                    row,
+                    duration,
+                    samples,
+                    budget,
+                    mode,
+                    version_prefix + version,
+                    force,
+                    extractor=extractor,
+                    namespace=namespace,
                 )
             except (OSError, ValueError) as exc:
                 result["errors"].append({"path": path, "error": str(exc)})
                 continue
             result["sources"][data["source"]] += 1
             result["reused"] += reused
-            if data["source"] == "lrf":
-                lrf = json.loads(row["lrf"])
-                result["preview_bytes_used"] += lrf["size"]
-                # Logical upper bound only. Never count previews with another link.
-                if json.loads(lrf["stamp"])[-1] == 1:
-                    result["preview_review_bytes"] += lrf["size"]
             if data["fallback"]:
                 result["fallbacks"][path] = data["fallback"]
-            if len(data["frames"]) < max(3, math.ceil(samples * 0.8)):
-                result["insufficient"].append(path)
-            else:
-                audio = sum(s["codec_type"] == "audio" for s in meta["streams"])
-                records.append((duration, path, data["frames"], audio, data["source"]))
-            if index % 10 == 0:
+            records.append(
+                {
+                    "path": path,
+                    "source": data["source"],
+                    "duration": duration,
+                    "size": row["size"],
+                    "protected": bool(reasons),
+                    "audio": sum(s.get("codec_type") == "audio" for s in meta["streams"]),
+                    "frames": data["frames"],
+                    "lrf": json.loads(row["lrf"]) if data["source"] == "lrf" else None,
+                }
+            )
+            if len(records) % 10 == 0:
                 db.commit()
-                progress(f"Checked {index} clips")
-        result["complete"] = not result["errors"]
+                progress(f"Analyzed {len(records)} clips")
+        if wanted:
+            raise ValueError("Unknown catalog path. Use --clip with an exact relative path.")
+        result["complete"] = not (result["errors"] or result["warnings"])
     except BudgetReached as exc:
         result["errors"].append({"error": str(exc)})
     finally:
         db.commit()
     if not catalog.online(root):
-        raise ValueError("Drive disconnected during analysis. Reconnect and rescan.")
+        raise ValueError("Drive disconnected. Reconnect and rescan.")
+    return records, result
+
+
+def similar(
+    db, name, budget, *, samples=3, originals=False, force=False, progress=lambda message: None
+):
+    observations, result = collect_features(
+        db,
+        name,
+        budget,
+        samples=samples,
+        extractor=extract,
+        namespace="",
+        version_prefix="1:",
+        originals=originals,
+        force=force,
+        progress=progress,
+    )
+    result.update(samples=samples, insufficient=[], preview_bytes_used=0, preview_review_bytes=0)
+    records = []
+    for item in observations:
+        lrf = item["lrf"]
+        if lrf:
+            result["preview_bytes_used"] += lrf["size"]
+            # Logical upper bound only. Never count previews with another link.
+            if json.loads(lrf["stamp"])[-1] == 1:
+                result["preview_review_bytes"] += lrf["size"]
+        if len(item["frames"]) < max(3, math.ceil(samples * 0.8)):
+            result["insufficient"].append(item["path"])
+        else:
+            records.append(
+                (item["duration"], item["path"], item["frames"], item["audio"], item["source"])
+            )
     result["eligible"] = len(records)
     result["pairs"], result["comparisons"], result["truncated"] = match_pairs(records, samples)
     if result["truncated"]:

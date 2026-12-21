@@ -91,3 +91,34 @@ private. Check paired sources, gaps, repeated scores, missing timestamps,
 logical estimates and catalog size. Compare the original and LRF at the
 reported times. Record CPU and wall time separately. An interrupted run can
 reuse completed clips. Work on the interrupted clip starts over.
+
+## Redundancy detection
+
+Install the quality extra and run `python -m unittest test_redundancy -v`.
+The integration test encodes generated changing patterns at one keyframe per
+second. A ten-second, brighter re-encode starts three seconds into its
+sixteen-second source. Expect samples 3–12 s and 0–9 s, with each observed
+end one frame interval before the exclusive cut. The test also replaces a
+preview, then a master, and checks cache isolation, budgets and redaction.
+Unit tests cover a loop, an insertion, flat frames, static holds, protected
+targets, audio on one side, missing samples and overlapping candidates.
+
+For a local benchmark use a completed light scan and the same two paths
+with and without previews. Pick a master with an LRF and an edited excerpt.
+Keep private output in your work directory.
+
+```sh
+pyvidsort catalog stats --redact
+pyvidsort redundancy --volume Trial --clip 'source.MP4' --clip 'edit.mp4' --force --redact
+pyvidsort redundancy --volume Trial --clip 'source.MP4' --clip 'edit.mp4' --redact
+pyvidsort redundancy --volume Trial --clip 'source.MP4' --clip 'edit.mp4' --originals --force --redact
+pyvidsort catalog stats --redact
+```
+
+Compare CPU and elapsed seconds, peak RSS, frames, sources, candidate counts
+and database growth. The warm pass should decode zero frames when identities
+are unchanged and all observations were cached. Use private `--json` runs
+to compare offsets, uncovered intervals and agreement against known edits.
+Check the opening and closing moments and listen for differences. Count a
+static interview as a counterexample when assessing possible savings. Track
+bucket evictions and dropped offsets when testing long repetitive recordings.
