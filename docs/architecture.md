@@ -225,7 +225,10 @@ consequences and the tests that validate these boundaries.
 
 `tools/benchmark_readonly.py` restricts private input to the scan, exact
 comparison, visual analysis, ranking and in-memory frame readers. It checks
-source stamps between passes and emits aggregate counters. The separate
+source stamps between passes and emits aggregate counters. An opt-in worker
+samples only the current temporary profile. It reads directory entries and
+file sizes without following links. The main thread checks sampler errors
+before publishing the counters. The separate
 `tools/benchmark_walkthrough.py` creates its own fixtures before exercising
 decisions, offline lookup and checked playback. See [measurements](walkthrough.md).
 

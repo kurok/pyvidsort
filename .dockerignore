@@ -18,4 +18,5 @@ tools/**
 !tools/evaluate_tags.py
 !tools/check_web.py
 !tools/benchmark_purge.py
+!tools/benchmark_readonly.py
 !Dockerfile.test

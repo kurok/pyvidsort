@@ -5,18 +5,83 @@ import glob
 import io
 import json
 import os
+import stat
 import tempfile
+import threading
+import time
 from collections import Counter
-from contextlib import redirect_stderr
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, redirect_stderr
 from pathlib import Path
 
 from pyvidsort import catalog, media
 from pyvidsort.cli import parser, run
-from pyvidsort.resources import Budget
+from pyvidsort.resources import Budget, BudgetReached
+from pyvidsort.review import Stale
 from pyvidsort.suggestions import picture
 
 
-def execute(home, command, *params):
+def storage(home):
+    """Count regular files in just the current, disposable profile."""
+    sizes = {"database": 0, "journal": 0, "cache": 0, "other": 0}
+
+    def fail(error):
+        if not isinstance(error, FileNotFoundError):
+            raise error
+
+    for folder, _, files, fd in os.fwalk(home, onerror=fail):
+        for name in files:
+            try:
+                info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            except FileNotFoundError:
+                continue  # SQLite removed a transient file before stat.
+            if not stat.S_ISREG(info.st_mode):
+                continue
+            category = "other"
+            if Path(folder) == home / "previews" and name.endswith(".preview"):
+                category = "cache"
+            elif Path(folder) == home:
+                if name.endswith(".sqlite"):
+                    category = "database"
+                elif ".sqlite-" in name:
+                    category = "journal"
+            sizes[category] += info.st_size
+    sizes["temporary"] = sizes["journal"] + sizes["other"]
+    sizes["total"] = sizes["database"] + sizes["cache"] + sizes["temporary"]
+    return sizes
+
+
+@contextmanager
+def observe_storage(home):
+    """Sample logical file lengths. Short-lived files may fall between observations."""
+    home.mkdir(mode=0o700, exist_ok=True)
+    stop = threading.Event()
+    peaks = {}
+    result = {"interval_ms": 10, "samples": 0, "peak_bytes": peaks}
+
+    def sample():
+        for category, size in storage(home).items():
+            peaks[category] = max(peaks.get(category, 0), size)
+        result["samples"] += 1
+
+    def monitor():
+        start = time.thread_time()
+        while not stop.wait(result["interval_ms"] / 1000):
+            sample()
+        result["monitor_cpu_seconds"] = round(time.thread_time() - start, 6)
+
+    sample()
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        future = worker.submit(monitor)
+        try:
+            yield result
+        finally:
+            stop.set()
+            future.result()  # Never report a partial result after a sampling error.
+            sample()
+
+
+def execute(home, command, *params, sample_storage=False):
     # No arbitrary CLI flags or media operations can enter from a manifest.
     if command not in {"scan", "duplicates", "analyze", "rank"}:
         raise ValueError("Read-only checks only.")
@@ -24,12 +89,17 @@ def execute(home, command, *params):
         [command, *params, "--work-dir", str(home), "--volume", "Trial", "--max-seconds", "90"]
     )
     with redirect_stderr(io.StringIO()):
-        result = run(args)
+        if not sample_storage:
+            return run(args)
+        with observe_storage(home) as observation:
+            result = run(args)
+    result["storage"] = observation
     return result
 
 
 def totals(home, data):
     return {
+        **({"storage": data["storage"]} if "storage" in data else {}),
         "metrics": data["metrics"],
         "errors": len(data.get("errors", [])),
         "warnings": len(data.get("warnings", [])),
@@ -62,7 +132,31 @@ def roster(root):
     return result
 
 
-def measure(root, folder, count, rank=False):
+def first_preview(home, root, clips, initial, fallbacks):
+    b = Budget(home, seconds=10)
+    candidates = [c for c in clips if c.get("metadata")]
+    # Try a validated companion first. The master is also available on proxy-free cards.
+    for proxy in (True, False):
+        for clip in candidates:
+            if proxy and (not clip.get("lrf") or clip["path"] in fallbacks):
+                continue
+            name = clip["lrf"] if proxy else clip["path"]
+            try:
+                with media.open_checked(root, name, initial[name]) as f:
+                    _at, image = picture(f, 0, b)
+            except Stale:
+                continue
+            except BudgetReached:
+                return None
+            return {
+                **b.metrics(),
+                "source": "lrf" if proxy else "master",
+                "encoded_bytes": len(image),
+            }
+    return None
+
+
+def measure(root, folder, count, rank=False, sample_storage=False):
     if root.is_symlink() or folder.is_symlink() or not 1 <= count <= 20:
         raise ValueError("Use dedicated directories and a bounded sample.")
     root = root.resolve(strict=True)
@@ -80,6 +174,9 @@ def measure(root, folder, count, rank=False):
         if roster(root) != initial:
             raise ValueError("Source entries changed.")
 
+    def stage(home, *args):
+        return execute(home, *args, sample_storage=sample_storage)
+
     scout = execute(folder / "scout", "scan", str(root), "-r", "--details")
     if not scout["complete"] or scout["errors"]:
         raise ValueError("Inventory incomplete.")
@@ -95,9 +192,7 @@ def measure(root, folder, count, rank=False):
     for profile in ("inventory", "light", "deep"):
         home = folder / profile
         for attempt in ("cold", "warm"):
-            data = execute(
-                home, "scan", str(root), "-r", "--details", "--profile", profile, *exclude
-            )
+            data = stage(home, "scan", str(root), "-r", "--details", "--profile", profile, *exclude)
             if not data["complete"] or {c["path"] for c in data["clips"]} != selected:
                 raise ValueError("Incomplete or inconsistent roster.")
             report["scans"][profile + "_" + attempt] = totals(home, data)
@@ -115,7 +210,7 @@ def measure(root, folder, count, rank=False):
                 )
             )
     home = folder / "light"
-    copies = execute(home, "duplicates", "--exact", "--max-bytes", str(1 << 30))
+    copies = stage(home, "duplicates", "--exact", "--max-bytes", str(1 << 30))
     report["exact"] = {
         **totals(home, copies),
         "groups": len(copies["groups"]),
@@ -123,7 +218,7 @@ def measure(root, folder, count, rank=False):
     }
     for command in ["analyze", "rank"] if rank else ["analyze"]:
         for attempt in ("cold", "warm"):
-            data = execute(home, command, "--max-bytes", str(128 << 30))
+            data = stage(home, command, "--max-bytes", str(128 << 30))
             stats = totals(home, data)
             stats["sources"] = dict(data["sources"])
             if command == "analyze":
@@ -132,20 +227,7 @@ def measure(root, folder, count, rank=False):
                 stats["ranked"] = data["ranked"]
             report[command + "_" + attempt] = stats
             check()
-    for clip in clips:
-        if (
-            clip.get("lrf")
-            and clip.get("metadata")
-            and clip["path"] not in data.get("fallbacks", {})
-        ):
-            proxy = clip["lrf"]
-            filename = proxy["path"] if isinstance(proxy, dict) else proxy
-            b = Budget(home, seconds=10)
-            with media.open_checked(root, filename, initial[filename]) as f:
-                _at, image = picture(f, 0, b)
-                report["first_jpeg"] = {**b.metrics(), "encoded_bytes": len(image)}
-                del image
-            break
+    report["first_jpeg"] = first_preview(home, root, clips, initial, data.get("fallbacks", {}))
     check()
     report["source_stat_changes"] = 0
     return report
@@ -156,6 +238,9 @@ def main():
     p.add_argument("input", type=Path)
     p.add_argument("--limit", type=int, choices=range(1, 21), metavar="1-20", default=16)
     p.add_argument("--rank", action="store_true")
+    p.add_argument(
+        "--sample-storage", action="store_true", help="sample private work files every 10 ms"
+    )
     args = p.parse_args()
     try:
         source = args.input.expanduser()
@@ -167,7 +252,7 @@ def main():
         ):
             raise ValueError("Use a dedicated input directory.")
         with tempfile.TemporaryDirectory() as temp:
-            report = measure(root, Path(temp).resolve(), args.limit, args.rank)
+            report = measure(root, Path(temp).resolve(), args.limit, args.rank, args.sample_storage)
         print(json.dumps(report, indent=2))
     except Exception as exc:  # noqa: BLE001 - suppress private media paths in diagnostics
         raise SystemExit(

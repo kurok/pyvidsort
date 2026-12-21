@@ -595,7 +595,7 @@ catalog when it exits normally.
 
 ```sh
 python -m tools.benchmark_walkthrough
-python -m tools.benchmark_readonly "$HOME/Movies/pyvidsort-test/input" --limit 16 --rank
+python -m tools.benchmark_readonly "$HOME/Movies/pyvidsort-test/input" --limit 16 --rank --sample-storage
 ```
 
 Select 1–20 evenly spaced nonempty clips. The 90 second limit applies to
@@ -604,6 +604,24 @@ reuse counters before comparing results. Omit `--rank` for a lighter run.
 The source snapshot covers entries in visible directories on the same
 device and checks catalog stamps, without hashing the media. Inspect any
 report for privacy before sharing. See the [measured walkthrough](docs/walkthrough.md).
+
+Use `--sample-storage` to observe the active profile at entry, exit and
+roughly every 10 ms. Each stage reports samples, worker thread CPU time
+and the highest logical byte count observed for each category. Temporary
+bytes combine SQLite journals and other work files. The total is the
+largest sum observed in a single pass. Avoid adding individual peaks,
+which can occur at different times. The sampler contributes to CPU
+figures. Omit the option for timing without this overhead. Short-lived
+files can escape observation. The initial selection catalog, other
+profiles, memory, filesystem overhead and files outside the current
+profile are excluded.
+
+`first_jpeg` records time to one in-memory JPEG from a checked LRF or
+master, including any earlier failed attempts within a shared ten-second
+budget. A missing image gives `null`. No frame is saved. Run
+`python -m unittest -v test_benchmark_readonly` to check a master without
+a proxy, transient journal and cache sizes, symlink exclusion and error
+propagation using only generated fixtures.
 
 ## Ordered pair review
 

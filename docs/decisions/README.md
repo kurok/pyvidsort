@@ -119,3 +119,8 @@ that leave the design intact. Link superseded records in both directions.
   [browser rehearsal](../../TESTING.md#browser-batch-rehearsal) now reloads
   during a live move and verifies a stopped purge after the approved
   keeper disappears. No additional permissions or state changes are needed.
+- Read-only measurements. Records 0001, 0017 and 0024 still apply. The
+  [storage sampler](../../TESTING.md#private-review-measurements) is
+  confined to the temporary work profile. It observes SQLite journals
+  without changing commit policy or keeping frames. No catalog fields,
+  cleanup rights or runtime workers are added to the application.

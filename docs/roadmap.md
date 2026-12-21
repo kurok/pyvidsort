@@ -16,7 +16,7 @@ alone never permits a move or purge.
 | [#4](https://github.com/kurok/pyvidsort/issues/4) | [CLI installation and diagnostics](../README.md#quick-start), shared services and legacy copy preview | macOS and Linux tests. Native Windows unsupported. |
 | [#5](https://github.com/kurok/pyvidsort/issues/5) | [Named volumes](../README.md#scan-a-usb-drive), repeated paths, RAW, card, companion and LRF handling | Read-only images, interrupted traversal and changed roots tested. Physical removal open. |
 | [#6](https://github.com/kurok/pyvidsort/issues/6) | [Local catalog and refresh](decisions/0024-catalog-refresh.md), bounded preview cache | 1,708 bytes per basic entry in the [10k trial](../TESTING.md#inventory-and-comparison-at-scale). Detailed timelines cost more. |
-| [#7](https://github.com/kurok/pyvidsort/issues/7) | [Job limits](../README.md#resource-limits-and-recovery), pause and resume | [Cold and warm costs](walkthrough.md) measured locally. Physical USB throughput remains unknown. |
+| [#7](https://github.com/kurok/pyvidsort/issues/7) | [Job limits](../README.md#resource-limits-and-recovery), pause and resume | [Cold and warm costs](walkthrough.md#sampled-working-space) include a 62,072-byte peak journal on warm scans. Physical USB throughput remains unknown. |
 | [#8](https://github.com/kurok/pyvidsort/issues/8) | [Full byte comparison](decisions/0002-comparison.md) with a preferred keeper and backup exclusions | Three sparse 2 GiB copies yielded 4 GiB logical potential. A fourth with a changed middle was excluded. |
 
 ## M2 · Similarity and quality
@@ -65,13 +65,13 @@ alone never permits a move or purge.
 | --- | --- | --- |
 | [#29](https://github.com/kurok/pyvidsort/issues/29) | [Local-only suggestions](local-tags.md), opt-in model checks and budgets | Simulated service and generated frames tested. No installed Ollama runtime or Gemma weights in this trial. |
 | [#30](https://github.com/kurok/pyvidsort/issues/30) | [Proposal review](local-tags.md#review-before-adding-keywords), edits, dismissals, undo and private evaluation | Live model accuracy, manual comparison and low-power recommendation remain unverified. |
-| [#31](https://github.com/kurok/pyvidsort/issues/31) | [Private footage measurements and reproducible generated walkthrough](walkthrough.md) | 16 private clips analyzed read-only. Human review time, real USB traffic and independent accuracy remain open. |
+| [#31](https://github.com/kurok/pyvidsort/issues/31) | [Private footage measurements and reproducible generated walkthrough](walkthrough.md) | 16 private clips analyzed read-only. Peak observed work files totaled 442,936 bytes. Human review time, real USB traffic and independent accuracy remain open. |
 
 ## Verification snapshot
 
-The 198-test suite passed 194 tests on macOS Python 3.14 and AMD64
-Docker with four optional skips in each. ARM64 Docker passed 183 with
-15 skips. System Python 3.9 on macOS passed 157 with 41 skips.
+The 201-test suite passed 197 tests on macOS Python 3.14 and AMD64
+Docker with four optional skips in each. ARM64 Docker passed 186 with
+15 skips. System Python 3.9 on macOS passed 160 with 41 skips.
 The separate Docker metadata suite passed six tests. Chrome on macOS
 and Chromium in Docker completed the review and recovery checks.
 Use [TESTING.md](../TESTING.md) to reproduce each environment.
