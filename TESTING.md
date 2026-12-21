@@ -614,9 +614,14 @@ from the seven examples used to develop the changing-edge rule. See the
 
 ## Optional local vision model
 
-Twelve tests in `test_suggestions.py` passed on macOS with Python 3.9
-and 3.14. They use fake runtime responses and generated video. Chrome
-checked timestamp seeks, cancellation, acceptance, dismissal and Undo.
+Run `python -m unittest -v test_model_runtime test_suggestions` on
+macOS or Linux. These tests use generated video and simulated model
+responses. The shutdown checks start a Python server stand-in with
+a child that ignores SIGTERM and holds a temporary file lock. Both
+Ctrl-C and an early server exit must release the lock and remove the
+temporary home. No Ollama installation or weights are needed.
+
+Chrome checked timestamp seeks, cancellation, acceptance, dismissal and Undo.
 The actual runtime preflight on this Mac reported no Ollama executable
 or installed store and decoded zero samples. **No live model inference
 or human timing trial was performed.** Keep manual tagging as the

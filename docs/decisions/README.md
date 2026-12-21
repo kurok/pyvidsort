@@ -164,3 +164,7 @@ that leave the design intact. Link superseded records in both directions.
 - Generated edits. Record 0032 connects inventory under 0001 to a
   read-only view of the 0009 journal. Records 0010 and 0025 continue
   to require independent recovery and survivor checks.
+- Local model shutdown. Record 0018 already requires process group
+  cleanup. The [regression tests](../../test_model_runtime.py) check
+  cancellation and early server exit with a real worker that ignores
+  SIGTERM. The proposal and review rules in 0018 and 0030 still apply.

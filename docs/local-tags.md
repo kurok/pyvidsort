@@ -50,8 +50,11 @@ model store. This process guard is not an OS network sandbox.
   physical RAM or no reading. This is not a hard process memory limit.
 - `--max-seconds` defaults to 120 seconds. `--max-bytes` charges the
   input file size for each attempted seek. Ctrl-C cancels the current
-  job. The helper stops its own server and runner. Previously committed
-  suggestions remain available. Model weights stay installed.
+  job. The helper stops the job’s process group, including runners
+  that remain after the server exits. It allows the server up to three
+  seconds within the remaining budget to shut down, then forcibly stops
+  any remaining group members. Previously committed suggestions remain
+  available. Model weights stay installed.
 - Prefer validated LRF pictures and reuse checked sample timestamps
   where available. Each supporting frame is decoded on demand. No
   prompt images are written by pyvidsort. Unchanged completed clips

@@ -42,6 +42,14 @@ before recommending this feature on constrained machines.
 [Test cases](../../test_suggestions.py) cover protocol restrictions, RAM,
 timeouts, cancellation, unchanged work, real generated LRF decoding,
 corrections, dismissals, undo, stale revisions and aggregate evaluation.
+[Shutdown tests](../../test_model_runtime.py) reproduce a runner
+surviving the server. Waiting for the server alone left the runner's
+lock held after cancellation. Both the deadline and final cleanup
+therefore target the private process group. The log reader can stop
+without waiting for inherited pipe handles to close. This covers
+members of the job's group. A process that independently starts a
+new session is outside that boundary.
+
 [Browser checks](../../tools/check_web.py) use a seeded proposal.
 The current environment lacked Ollama and local weights. No model
 quality, GPU or operator productivity claim follows from these checks.

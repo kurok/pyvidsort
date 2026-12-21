@@ -288,9 +288,20 @@ def wait_ready(proc, port, deadline):
     raise Unavailable("Local-only startup could not be verified. No image sent.")
 
 
-def discard(pipe):
-    # The server logs to a pipe. Drain it without retaining logs or prompts.
-    while pipe.read(8192):
+def discard(pipe, stop):
+    # A descendant can inherit stdout. Don't block closing the pipe on its exit.
+    with selectors.DefaultSelector() as streams:
+        streams.register(pipe, selectors.EVENT_READ)
+        while not stop.is_set():
+            if streams.select(0.2) and not os.read(pipe.fileno(), 8192):
+                break
+
+
+def signal_group(proc, sig):
+    # start_new_session gives this job its own group. Its leader can die first.
+    try:
+        os.killpg(proc.pid, sig)
+    except ProcessLookupError:
         pass
 
 
@@ -332,30 +343,27 @@ def local(home, deadline):
             runtime = Runtime(proc, port, deadline)
             reader = None
 
-            def terminate():
-                if proc.poll() is None:
-                    try:
-                        os.killpg(proc.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-
-            deadline_timer = threading.Timer(max(0.001, deadline - time.monotonic()), terminate)
+            stop = threading.Event()
+            deadline_timer = threading.Timer(
+                max(0.001, deadline - time.monotonic()), signal_group, (proc, signal.SIGKILL)
+            )
             deadline_timer.start()
             try:
                 wait_ready(proc, port, deadline)
-                reader = threading.Thread(target=discard, args=(proc.stdout,), daemon=True)
+                reader = threading.Thread(target=discard, args=(proc.stdout, stop), daemon=True)
                 reader.start()
                 yield runtime
             finally:
                 deadline_timer.cancel()
-                # End the dedicated server and runner even on cancellation or a hung request.
-                if proc.poll() is None:
-                    try:
-                        os.killpg(proc.pid, signal.SIGTERM)
-                        proc.wait(timeout=3)
-                    except subprocess.TimeoutExpired:
-                        os.killpg(proc.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                if reader:
-                    reader.join(timeout=2)
+                deadline_timer.join()
+                try:
+                    signal_group(proc, signal.SIGTERM)
+                    proc.wait(timeout=max(0, min(3, deadline - time.monotonic())))
+                except subprocess.TimeoutExpired:
+                    pass
+                finally:
+                    # Waiting for just the server doesn't account for its runners.
+                    signal_group(proc, signal.SIGKILL)
+                    stop.set()
+                    if reader and reader.is_alive():
+                        reader.join()

@@ -212,7 +212,9 @@ the requested gap. No score or suggestion can create an approval.
 
 [Local model suggestions](decisions/0018-local-proposals.md) are optional.
 Only an explicit CLI job can send pictures to its dedicated loopback
-process. Browser review reads proposals from `review.sqlite`. Only approved
+process. The job owns a dedicated process group. Its deadline and
+shutdown logic cover runners even if the server exits first.
+Browser review reads proposals from `review.sqlite`. Only approved
 labels enter the keyword index or exports. Cleanup scoring never consumes
 machine or manual tags. For a private trial, the CLI reports completed
 clip IDs and new proposal IDs after each transaction. The

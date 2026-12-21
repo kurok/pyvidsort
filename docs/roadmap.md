@@ -2,14 +2,14 @@
 
 [Roadmap](https://github.com/kurok/pyvidsort/issues/1) · [Milestones](https://github.com/kurok/pyvidsort/milestones) · [PR #32](https://github.com/kurok/pyvidsort/pull/32) · [Decisions](decisions/README.md)
 
-This index covers the review branch. Each issue retains its acceptance
+This index tracks implementation and testing. Each issue retains its acceptance
 criteria. Keep cleanup experimental until the hardware checks in #19 pass.
 Use generated copies for write tests. An estimate, tag, score or rejection
 alone never permits a move or purge.
 
 ## M1 · Inventory and exact duplicates
 
-| Issue | Available in the branch | Evidence or remaining check |
+| Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
 | [#2](https://github.com/kurok/pyvidsort/issues/2) | Creator research and [walkthrough](walkthrough.md) | The [private scoring tool](creator-trial.md) checks matched exports. Observations from real creators remain open. |
 | [#3](https://github.com/kurok/pyvidsort/issues/3) | [18 generated examples](../TESTING.md#labeled-review-examples), private labels and redaction | Exact group, ranges and unchanged bytes checked. |
@@ -21,7 +21,7 @@ alone never permits a move or purge.
 
 ## M2 · Similarity and quality
 
-| Issue | Available in the branch | Evidence or remaining check |
+| Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
 | [#9](https://github.com/kurok/pyvidsort/issues/9) | [Sample coverage](decisions/0017-storage-review.md), timestamped features, checked LRF fallback | Tests include variable rate, orientation, HDR markers, missing samples and reuse. |
 | [#10](https://github.com/kurok/pyvidsort/issues/10) | [Likely versions](../TESTING.md#labeled-visual-and-storage-review), sound differences and weak matches | [Separate generated trial](walkthrough.md#generated-signal-trial) found five true visual pairs and one same-background false positive. |
@@ -31,7 +31,7 @@ alone never permits a move or purge.
 
 ## M3 · Terminal review and recovery
 
-| Issue | Available in the branch | Evidence or remaining check |
+| Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
 | [#14](https://github.com/kurok/pyvidsort/issues/14) | [Interactive review](library.md#terminal-review), project holds, history and undo | Decisions are separate from cleanup authorization. |
 | [#15](https://github.com/kurok/pyvidsort/issues/15) | [Resumable jobs](batch-and-exchange.md) and decision exchange | Tests cover invalid jobs, stale reports, interruption and offline volumes. |
@@ -42,7 +42,7 @@ alone never permits a move or purge.
 
 ## M4 · Local browser
 
-| Issue | Available in the branch | Evidence or remaining check |
+| Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
 | [#20](https://github.com/kurok/pyvidsort/issues/20) | [Loopback playback](decisions/0008-web-review.md), checked media ranges and short fallback chunks | Large seeks, HEVC fallback, cancellation, cross-origin refusal and cached playback after disconnect tested. |
 | [#21](https://github.com/kurok/pyvidsort/issues/21) | [Keyboard review](../README.md#review-the-ranked-queue-in-a-browser), filtering, reasons, range marks and clip choices | [Playback checks](../TESTING.md#soundtrack-and-three-take-checks) cover generated speech, a damaged recording, protection, reload and immediate CLI decision export. |
@@ -51,7 +51,7 @@ alone never permits a move or purge.
 
 ## M5 · Search and export
 
-| Issue | Available in the branch | Evidence or remaining check |
+| Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
 | [#24](https://github.com/kurok/pyvidsort/issues/24) | [Labels, ratings and reusable selects](library.md#metadata-and-selects), bulk edits and undo | Overlapping ranges stay protected. Keyword merges have a preview. |
 | [#25](https://github.com/kurok/pyvidsort/issues/25) | [Offline search](library.md#offline-and-browser-search), collections, optional frames and verified relinking | [10k search trial](../TESTING.md#offline-references-and-relinking), protected cache eviction and seeking to a later matching note on reconnect. |
@@ -61,17 +61,17 @@ alone never permits a move or purge.
 
 ## M6 · Optional model and field trials
 
-| Issue | Available in the branch | Evidence or remaining check |
+| Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
-| [#29](https://github.com/kurok/pyvidsort/issues/29) | [Local-only suggestions](local-tags.md), opt-in model checks and budgets | Simulated service and generated frames tested. No installed Ollama runtime or Gemma weights in this trial. |
+| [#29](https://github.com/kurok/pyvidsort/issues/29) | [Local-only suggestions](local-tags.md), opt-in model checks and budgets | Generated frames and [worker shutdown](../TESTING.md#optional-local-vision-model) tested with a simulated service. No installed Ollama runtime or Gemma weights in this trial. |
 | [#30](https://github.com/kurok/pyvidsort/issues/30) | [Proposal review](local-tags.md#review-before-adding-keywords), edits, dismissals, undo and private evaluation | [Trial checks](decisions/0030-tag-trials.md) reject missing and mixed reports. Use manual tagging until live model and creator comparisons are available. |
 | [#31](https://github.com/kurok/pyvidsort/issues/31) | [Private footage measurements and reproducible generated walkthrough](walkthrough.md) | 16 private clips analyzed read-only. Peak observed work files totaled 442,936 bytes. Real USB traffic, creator review time and accuracy on independently labeled camera footage remain open. |
 
 ## Verification snapshot
 
-The 220-test suite passed 216 tests on macOS Python 3.14 and AMD64
-Docker with four optional skips in each. ARM64 Docker passed 205 with
-15 skips. System Python 3.9 on macOS passed 179 with 41 skips.
+The 222-test suite passed 218 tests on macOS Python 3.14 and AMD64
+Docker with four optional skips in each. ARM64 Docker passed 207 with
+15 skips. System Python 3.9 on macOS passed 181 with 41 skips.
 The separate Docker metadata suite passed six tests. Chrome on macOS
 and Chromium in Docker completed the review and recovery checks.
 Use [TESTING.md](../TESTING.md) to reproduce each environment.
