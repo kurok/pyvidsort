@@ -765,8 +765,10 @@ requests to eight and runs one decoder at a time.
 - SQLite lives in `~/.pyvidsort` unless overridden by `PYVIDSORT_HOME` or
   `--work-dir`. Keep this private directory outside the media tree.
   `catalog stats` reports database and cache sizes. `cache prune --max-mib 0`
-  removes only disposable `previews/*.preview` entries. The default preview
-  budget is 128 MiB, configurable with `--cache-mib`. M1 produces none.
+  clears [managed offline frames](docs/library.md#save-a-private-reference-frame)
+  and their interrupted staging files. The default preview budget is
+  128 MiB, configurable with `--cache-mib`. The least recently accessed
+  frames go first. Inventory creates none.
 - JSON schema 1 includes `command` and `status`. Progress goes to stderr.
   Exit codes are 0 for success, 1 for partial results (including an unsupported
   clip), 2 for configuration or runtime failure, and 130 for cancellation.

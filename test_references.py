@@ -74,13 +74,64 @@ class ReferenceTests(unittest.TestCase):
         moved.rename(self.root / "a")
         self.assertEqual((self.root / "a/001.mp4").read_bytes(), self.before)
 
+    def test_find_matching_later_select_after_eviction_and_reconnect(self):
+        self.cli("reference", self.uid, "--cache-mib", 1)
+        self.cli(
+            "tag",
+            "add",
+            self.uid,
+            "--tag",
+            "café",
+            "--tag",
+            "interview",
+            "--in",
+            1.25,
+            "--out",
+            1.75,
+            "--name",
+            "Final act",
+            "--notes",
+            "入場",
+        )
+        self.cli("cache", "prune", "--max-mib", 0)
+        moved = (self.root / "a").rename(self.base / "disconnected")
+        with patch("pyvidsort.media.open_checked", side_effect=AssertionError):
+            found = self.cli("find", "--include-offline", "--search", "入場", "--save-as", "Doors")
+            self.assertEqual(found["items"][0]["seek"], 1.25)
+            self.assertFalse(found["items"][0]["online"])
+            self.assertEqual(
+                self.cli("find", "--include-offline", "--tag", "café", "--tag", "interview")[
+                    "items"
+                ][0]["seek"],
+                1.25,
+            )
+            self.assertEqual(
+                self.cli(
+                    "find", "--include-offline", "--tag", "café", "--tag", "interview", "--any-tag"
+                )["items"][0]["seek"],
+                0.5,
+            )
+        moved.rename(self.root / "a")
+        reopened = self.browser.request({"action": "find", "collection": "Doors"})
+        self.assertTrue(reopened["items"][0]["editable"])
+        self.assertEqual(reopened["items"][0]["seek"], 1.25)
+        self.assertEqual(
+            self.browser.request({"action": "find", "search": "FINAL ACT", "tags": ["CAFÉ"]})[
+                "items"
+            ][0]["seek"],
+            1.25,
+        )
+        self.assertIsNone(self.browser.request({"action": "reference", "id": self.uid})["image"])
+        self.assertEqual((self.root / "a/001.mp4").read_bytes(), self.before)
+
     def test_shared_cap_changed_source_and_link(self):
         previews = self.home / "previews"
         previews.mkdir()
-        (previews / "old.preview").write_bytes(bytes(1 << 20))
+        old = previews / references.filename("a" * 32)
+        old.write_bytes(bytes(1 << 20))
         result = self.cli("reference", self.uid, "--cache-mib", 1)
         self.assertLess(result["cache_bytes"], 1 << 20)
-        self.assertFalse((previews / "old.preview").exists())
+        self.assertFalse(old.exists())
         frame = Path(result["reference"])
         frame.unlink()
         frame.symlink_to(self.root / "a/001.mp4")

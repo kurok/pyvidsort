@@ -11,7 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from pyvidsort import catalog, duplicates, media
+from pyvidsort import catalog, duplicates, media, references
 from pyvidsort.cli import main
 from pyvidsort.duplicates import Clip, report_group
 from tools.fixtures import generate, labeled
@@ -397,17 +397,78 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(checked["protected"], {})
             self.assertEqual(len(self.duplicates()["groups"]), 1)
 
+    def test_cache_recent_read_and_directory_link(self):
+        folder = self.work / "previews"
+        folder.mkdir(parents=True)
+        uid = "a" * 32
+        first = folder / references.filename(uid)
+        second = folder / references.filename("b" * 32)
+        for index, path in enumerate((first, second)):
+            path.write_bytes(b"\xff\xd8\xff\xd9")
+            os.utime(path, (1000 + index, 500))
+        with patch("os.utime", wraps=os.utime) as record:
+            self.assertIsNotNone(references.read(self.work, uid))
+            record.assert_called_once()
+        self.assertEqual(first.stat().st_mtime, 500)
+        self.assertGreater(first.stat().st_atime, second.stat().st_atime)
+        self.assertEqual(catalog.cache(self.work, 4), {"cache_bytes": 4, "pruned_bytes": 4})
+        self.assertTrue(first.exists())
+        self.assertFalse(second.exists())
+        with patch("os.utime", side_effect=PermissionError):
+            self.assertIsNotNone(references.read(self.work, uid))
+        outside = folder.rename(self.home / "elsewhere")
+        folder.symlink_to(outside, target_is_directory=True)
+        self.assertIsNone(references.read(self.work, uid))
+        self.assertEqual(catalog.cache(self.work, 0)["pruned_bytes"], 0)
+        self.assertTrue(first.exists())
+
+    def test_cache_entry_replaced_before_prune(self):
+        folder = self.work / "previews"
+        folder.mkdir(parents=True)
+        cached = folder / references.filename("a" * 32)
+        cached.write_bytes(b"frame")
+        replacement = folder / "incoming"
+        replacement.write_bytes(b"other")
+        original = os.stat
+
+        def swap(name, *args, **kwargs):
+            info = original(name, *args, **kwargs)
+            if name == cached.name and replacement.exists():
+                replacement.replace(cached)
+            return info
+
+        with patch("os.stat", swap), self.assertRaisesRegex(OSError, "changed during pruning"):
+            catalog.cache(self.work, 0)
+        self.assertEqual(cached.read_bytes(), b"other")
+
     def test_prune_and_catalog_version(self):
         self.video("clip.mp4")
         self.scan()
         folder = self.work / "previews"
         folder.mkdir()
-        (folder / "x.preview").write_bytes(b"xx")
+        saved = folder / references.filename("a" * 32)
+        staged = folder / ("b" * 32 + ".partial.preview")
+        saved.write_bytes(b"xx")
+        staged.write_bytes(b"xxx")
         (folder / "keep.txt").touch()
-        (folder / "sym.preview").symlink_to(self.root / "clip.mp4")
-        self.assertEqual(self.invoke("cache", "prune", "--max-mib", "0")["pruned_bytes"], 2)
+        (folder / "personal.preview").write_bytes(b"private")
+        target = self.root / "clip.mp4"
+        linked = folder / references.filename("c" * 32)
+        linked.symlink_to(target)
+        hard = folder / references.filename("d" * 32)
+        os.link(target, hard)
+        before = snapshot(self.root)
+        self.assertEqual(self.invoke("catalog", "stats")["cache_bytes"], 5)
+        report = self.invoke("cache", "prune", "--max-mib", "0")
+        self.assertEqual(report["pruned_bytes"], 5)
+        self.assertEqual(report["cache_bytes"], 0)
+        self.assertFalse(saved.exists())
+        self.assertFalse(staged.exists())
         self.assertTrue((folder / "keep.txt").exists())
-        self.assertTrue((folder / "sym.preview").exists())
+        self.assertEqual((folder / "personal.preview").read_bytes(), b"private")
+        self.assertTrue(linked.is_symlink())
+        self.assertTrue(hard.samefile(target))
+        self.assertEqual(snapshot(self.root), before)
         self.assertEqual(self.invoke("catalog", "stats")["roots"][0]["catalog_entries"], 1)
         db = sqlite3.connect(self.work / "catalog.sqlite")
         db.execute("PRAGMA user_version=999")

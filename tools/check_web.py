@@ -678,6 +678,8 @@ def check_takes(browser, original):
         assert scan["complete"] and set(scan["recording_issues"]) == {"damaged.mp4"}
         ids = {item["path"]: item["id"] for item in invoke("find")["items"]}
         invoke("decide", ids["left.mp4"], "--protect")
+        invoke("tag", "add", ids["dark.mp4"], "--in", "0", "--out", "1", "--name", "Opening")
+        invoke("tag", "add", ids["dark.mp4"], "--in", "2", "--out", "4", "--notes", "Final line")
         with Server(invoke("web", "--library", "--volume", "Takes"), library_only=True) as server:
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -729,6 +731,11 @@ def check_takes(browser, original):
                 expect(page.locator(".clip button").filter(has_text="crop.mp4")).to_contain_text(
                     "keep"
                 )
+                page.fill("#search", "final line")
+                page.locator("#searchForm .primary").click()
+                expect(page.locator(".clip")).to_have_count(1)
+                expect(page.locator("#title")).to_have_text("dark.mp4")
+                expect(page.locator("video")).to_have_js_property("currentTime", 2)
                 assert not errors, errors
                 page.close()
             finally:

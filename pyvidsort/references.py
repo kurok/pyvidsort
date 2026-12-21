@@ -6,6 +6,8 @@ import os
 import re
 import secrets
 import stat
+import time
+from contextlib import suppress
 from pathlib import Path
 
 from . import catalog, library, media
@@ -37,6 +39,10 @@ def read(home, uid):
                     and data.startswith(b"\xff\xd8")
                     and data.endswith(b"\xff\xd9")
                 ):
+                    # Some mounts defer access timestamps. Refresh this checked cache
+                    # descriptor only. A read-only cache can still supply the image.
+                    with suppress(OSError, NotImplementedError):
+                        os.utime(f.fileno(), ns=(time.time_ns(), info.st_mtime_ns))
                     return base64.b64encode(data).decode("ascii")
         finally:
             os.close(directory)

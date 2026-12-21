@@ -805,7 +805,7 @@ synthetic patterns, without measuring independent creator preferences.
 
 ## Offline references and relinking
 
-Run `python -m unittest test_references test_library test_exchange`,
+Run `python -m unittest test_inventory test_references test_library test_exchange test_benchmark_readonly`,
 `python -m tools.benchmark_library` and the browser rehearsal. Cache
 tests generate a private frame, disconnect the fixture, forbid media
 reads during lookup and evict all disposable images. The 0.5 s select
@@ -813,8 +813,25 @@ remains searchable. Moving the directory and introducing two identical
 targets blocks implicit matching. Selecting one verified destination
 restores the protected range without transferring a decision.
 
+The two-entry cache test views the older JPEG, lowers the cap to one
+entry and checks that the viewed JPEG survives with its original
+modification time. A refused timestamp update still allows reading.
+The zero-cap test removes one managed frame and an interrupted staging
+file, totaling five bytes. It preserves a personal `.preview` file, a
+hard link, a symlink, the source fingerprint and the catalog. Other
+tests replace an entry between enumeration and deletion, or link the
+whole cache directory elsewhere. Neither case removes the replacement
+or a file outside the cache.
+
+A two-select check searches for a Japanese note on the second select.
+After cache eviction and disconnect the saved query still returns 1.25 s
+instead of the first select at 0.50 s. Reconnecting and opening that
+collection in the library returns the same position. The browser test
+looks for “final line” in a separate generated recording and verifies
+the video player reaches 2 s, with an earlier select at zero.
+
 The repeat 10,000-entry local catalog trial returned two matching text
-rows in 54.717 ms, and 100 tagged entries in 1.370 ms and 1.291 ms.
+rows in 59.241 ms, and 100 tagged entries in 1.572 ms and 1.360 ms.
 The catalog used 1,724,416 bytes and the review database 110,592 bytes.
 No video files or preview images were read in this query benchmark.
 The separate browser rehearsal saves a frame, previews a spelling merge

@@ -1,7 +1,10 @@
 """Local catalog. A scan generation is usable only after successful traversal."""
 
 import json
+import os
+import re
 import sqlite3
+import stat
 from pathlib import Path
 
 SCHEMA = """
@@ -111,25 +114,42 @@ def online(root):
         return False
 
 
+# Match only the two names produced by references.save, including interrupted writes.
+PREVIEW = re.compile(r"(?:reference-[0-9a-f]{32}|[0-9a-f]{32}\.partial)\.preview")
+
+
+def managed_preview(name, info):
+    return bool(PREVIEW.fullmatch(name) and stat.S_ISREG(info.st_mode) and info.st_nlink == 1)
+
+
 def cache(home, max_bytes=None):
-    # Only this dedicated namespace is disposable. Never follow links or prune the DB.
     folder = home / "previews"
-    entries = []
-    if folder.is_dir() and not folder.is_symlink():
-        for path in folder.glob("*.preview"):
-            if not path.is_symlink() and path.is_file():
-                info = path.stat()
-                entries.append((info.st_atime_ns, path, info.st_size))
-    total = sum(e[2] for e in entries)
-    removed = 0
-    if max_bytes is not None:
-        for _, path, size in sorted(entries):
-            if total <= max_bytes:
-                break
-            path.unlink()
-            total -= size
-            removed += size
-    return {"cache_bytes": total, "pruned_bytes": removed}
+    if not folder.is_dir() or folder.is_symlink():
+        return {"cache_bytes": 0, "pruned_bytes": 0}
+    directory = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        entries = []
+        for name in os.listdir(directory):
+            if not name.endswith(".preview"):
+                continue
+            info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+            if managed_preview(name, info):
+                entries.append((info.st_atime_ns, name, info))
+        total = sum(info.st_size for _, _, info in entries)
+        removed = 0
+        if max_bytes is not None:
+            for accessed, name, info in sorted(entries):
+                if total <= max_bytes:
+                    break
+                current = os.stat(name, dir_fd=directory, follow_symlinks=False)
+                if stamp(current) != stamp(info) or current.st_atime_ns != accessed:
+                    raise OSError("Preview changed during pruning. Retry the operation.")
+                os.unlink(name, dir_fd=directory)
+                total -= info.st_size
+                removed += info.st_size
+        return {"cache_bytes": total, "pruned_bytes": removed}
+    finally:
+        os.close(directory)
 
 
 def stats(db, home):

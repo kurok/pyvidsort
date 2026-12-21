@@ -72,7 +72,17 @@ Search, filter by rating and keywords, and save dynamic collections.
 Choose **All drives** to include other cataloged volumes. Playback and
 edits require a complete scan and the named online drive. Reconnect it at
 the original path and start a fresh session. Stale media fail identity
-checks. Select a matching recording to seek to its first matching range.
+checks. Select a matching recording to jump to the relevant range.
+
+A match in a range name, note or keyword takes priority over a match
+only on the recording. Among the matching ranges, the one with the most
+requested tags wins. With `--any-tag`, one match is enough. Ties go to
+the earliest start. For example, if two ranges have the same tag but only
+the second contains “final line” in its notes, searching for that phrase
+starts playback at the second range. Without a matching range tag or
+text hit, a tag-only result opens at zero. Unfiltered recordings open at
+the first select or zero when there are no selects.
+
 The main library player opens the original. For other codecs, open
 **Inspect recording** and use **Compatible**. When several tracks exist,
 select a numbered soundtrack to hear it in a short preview. The chooser
@@ -197,6 +207,20 @@ shared disposable cache at the time of the write. Its default is 128 MiB.
 Set `--cache-mib 0` to disable saving frames in a library session. Use
 `pyvidsort cache prune --max-mib 0` to clear all disposable previews.
 Searchable text, selects and their timestamps remain in the database.
+
+The cap and prune command cover only regular, single-link files in the
+private `previews` directory with names reserved by pyvidsort. Saved
+frames use `reference-<clip-id>.preview`. Interrupted writes use
+`<token>.partial.preview`. IDs and tokens contain 32 lowercase hex digits.
+Keep personal files outside this directory. Other names and links are
+ignored, even when they end in `.preview`.
+
+Views and `find --references` refresh the access time of the local image
+without opening the source video. The least recently accessed entries
+are evicted first. Ties use filename order. If the filesystem refuses
+timestamp updates, the image is still readable and ordering relies on the
+filesystem's recorded times. If a preview changes during a prune check,
+the command stops. Inspect the work directory before retrying.
 
 Choose **More filters** to combine keyword exclusions, camera, project,
 dates, dimensions, duration, offline status and decisions. Save the

@@ -277,6 +277,10 @@ from the storage queue. See [ADR 0022](decisions/0022-technical-flags.md).
 `references.py` saves an explicitly requested JPEG in the capped
 `previews` directory. `library_web.py` serves it from the cache by
 versioned clip ID. The CLI can include its private path in Find results.
+The catalog and storage monitor share the [managed preview rules](decisions/0029-preview-eviction.md).
+Viewing an image refreshes the access time on the open local descriptor.
+The shared library query sets a playback offset from matching range
+text, matched tags and start time. It reads no media for this step.
 A spelling merge uses the existing revision store. Ambiguous reconnects
 use the content-verified tag importer. See
 [ADR 0023](decisions/0023-offline-reference.md).

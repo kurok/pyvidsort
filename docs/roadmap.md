@@ -15,7 +15,7 @@ alone never permits a move or purge.
 | [#3](https://github.com/kurok/pyvidsort/issues/3) | [18 generated examples](../TESTING.md#labeled-review-examples), private labels and redaction | Exact group, ranges and unchanged bytes checked. |
 | [#4](https://github.com/kurok/pyvidsort/issues/4) | [CLI installation and diagnostics](../README.md#quick-start), shared services and legacy copy preview | macOS and Linux tests. Native Windows unsupported. |
 | [#5](https://github.com/kurok/pyvidsort/issues/5) | [Named volumes](../README.md#scan-a-usb-drive), repeated paths, RAW, card, companion and LRF handling | Read-only images, interrupted traversal and changed roots tested. Physical removal open. |
-| [#6](https://github.com/kurok/pyvidsort/issues/6) | [Local catalog and refresh](decisions/0024-catalog-refresh.md), bounded preview cache | 1,708 bytes per basic entry in the [10k trial](../TESTING.md#inventory-and-comparison-at-scale). Detailed timelines cost more. |
+| [#6](https://github.com/kurok/pyvidsort/issues/6) | [Local catalog and refresh](decisions/0024-catalog-refresh.md), [bounded preview cache](decisions/0029-preview-eviction.md) | 1,708 bytes per basic entry in the [10k trial](../TESTING.md#inventory-and-comparison-at-scale). Detailed timelines cost more. |
 | [#7](https://github.com/kurok/pyvidsort/issues/7) | [Shared worker](decisions/0026-shared-worker.md), pause, limits and resume | [Read-only rerun](walkthrough.md#shared-worker-recheck) and two-process contention passed. Physical USB throughput remains unknown. |
 | [#8](https://github.com/kurok/pyvidsort/issues/8) | [Full byte comparison](decisions/0002-comparison.md), [named keeper roots](../README.md#prefer-a-keeper-on-another-volume) and backup exclusions | Three 2 GiB copies yielded 4 GiB logical potential together or 2 GiB for one target. [Unmounting the keeper](macos-validation.md#read-only-keeper-images) invalidated the report. |
 
@@ -54,7 +54,7 @@ alone never permits a move or purge.
 | Issue | Available in the branch | Evidence or remaining check |
 | --- | --- | --- |
 | [#24](https://github.com/kurok/pyvidsort/issues/24) | [Labels, ratings and reusable selects](library.md#metadata-and-selects), bulk edits and undo | Overlapping ranges stay protected. Keyword merges have a preview. |
-| [#25](https://github.com/kurok/pyvidsort/issues/25) | [Offline search](library.md#offline-and-browser-search), collections, optional frames and verified relinking | [10k search trial](../TESTING.md#offline-references-and-relinking) and eviction checks. |
+| [#25](https://github.com/kurok/pyvidsort/issues/25) | [Offline search](library.md#offline-and-browser-search), collections, optional frames and verified relinking | [10k search trial](../TESTING.md#offline-references-and-relinking), protected cache eviction and seeking to a later matching note on reconnect. |
 | [#26](https://github.com/kurok/pyvidsort/issues/26) | [Portable JSON, CSV and XMP](batch-and-exchange.md#tags-sidecars-and-editor-ranges) | Preview conflicts and preserve manual labels. Some formats lose range data. |
 | [#27](https://github.com/kurok/pyvidsort/issues/27) | [Embedded keyword matrix](embedded-keywords.md) for new MP4, MOV and MKV copies | Two independent readers tested on selected SDR derivatives. Use sidecars for camera masters. |
 | [#28](https://github.com/kurok/pyvidsort/issues/28) | [Select lists and verified archives](batch-and-exchange.md#verified-keeper-archives) | Interrupted copies can resume. Unsupported card layouts are blocked. |

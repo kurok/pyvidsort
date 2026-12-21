@@ -38,7 +38,7 @@ def storage(home):
             if not stat.S_ISREG(info.st_mode):
                 continue
             category = "other"
-            if Path(folder) == home / "previews" and name.endswith(".preview"):
+            if Path(folder) == home / "previews" and catalog.managed_preview(name, info):
                 category = "cache"
             elif Path(folder) == home:
                 if name.endswith(".sqlite"):

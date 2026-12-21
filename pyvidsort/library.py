@@ -183,6 +183,25 @@ def selection_query(item, query):
     return True
 
 
+def matching_start(ranges, query):
+    """Choose a playback offset without changing which recordings match."""
+    if not ranges:
+        return 0
+    tags = {key(tag) for tag in query.get("tag", [])}
+    search = key(query.get("search") or "")
+    candidates = []
+    for saved in ranges:
+        words = [saved["name"], saved["notes"], *saved["keywords"]]
+        text_match = bool(search and search in key(" ".join(words)))
+        hits = len(tags.intersection(map(key, saved["keywords"])))
+        if tags and not (hits or text_match):
+            continue
+        if query.get("any_tag"):
+            hits = min(1, hits)
+        candidates.append((not text_match, -hits, saved["start"]))
+    return min(candidates)[2] if candidates else 0
+
+
 def records(catalog_db, db, filters=None, ids=None):
     """Check each root once. Text queries never open a recording."""
     q = filters or {}
@@ -234,13 +253,7 @@ def records(catalog_db, db, filters=None, ids=None):
                 item["revision"] = state[uid]["revision"]
                 item["data"] = json.loads(state[uid]["data"])
             if selection_query(item, q):
-                tags = {key(t) for t in q.get("tag", [])}
-                times = [
-                    s["start"]
-                    for s in item["data"]["ranges"]
-                    if not tags or tags.intersection(map(key, s["keywords"]))
-                ]
-                item["seek"] = min(times, default=0)
+                item["seek"] = matching_start(item["data"]["ranges"], q)
                 result.append(item)
     return result
 

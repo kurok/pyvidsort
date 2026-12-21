@@ -30,6 +30,7 @@
 | [0026](0026-shared-worker.md) | Accepted | One media job across catalogs, bounded browser requests and process-exit recovery |
 | [0027](0027-original-soundtracks.md) | Accepted | Audition a checked original track with the selected picture in a bounded preview |
 | [0028](0028-named-keepers.md) | Accepted | Named keeper preference, target-only estimates and invalidation on disconnect |
+| [0029](0029-preview-eviction.md) | Accepted | Managed preview names, explicit access times and checked eviction |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -146,3 +147,8 @@ that leave the design intact. Link superseded records in both directions.
 - Named keeper reports. Record 0028 extends 0002 for read-only exact
   comparisons and reuses the checked scan generations from 0024.
   Records 0010, 0016 and 0025 retain local survivor and recovery rules.
+- Preview eviction. Record 0029 narrows pruning under 0001 and 0023
+  without changing the catalog schema, the 128 MiB default or the
+  original-media checks used for saving a frame. Under 0012 and 0023,
+  playback offsets use matching select text and keywords. The search
+  result survives eviction without any extra index or decision changes.

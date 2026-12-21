@@ -46,7 +46,7 @@ class MeasurementTests(unittest.TestCase):
             self.assertTrue(seen.wait(5))
             journal.unlink()
             transient.unlink()
-            (previews / "saved.preview").write_bytes(b"c" * 50)
+            (previews / ("reference-" + "a" * 32 + ".preview")).write_bytes(b"c" * 50)
             ready.set()
 
         self.assertEqual(
