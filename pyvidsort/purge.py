@@ -66,6 +66,7 @@ def check_holds(session, record, prior, db):
         if session.store.read(marks) != marks or any(d["choice"] == "keep" for d in marks.values()):
             raise Stale("A Keep mark or changed decision protects the original.")
     with storage.directory(session, record["archive"]) as vault:
+        storage.require_moves(vault)
         if any(
             name.casefold().endswith((".keep", ".protect", ".lock")) for name in os.listdir(vault)
         ):
@@ -137,6 +138,7 @@ def recover_pending(session, record, journal):
         found = locate(vault, record, name)
         storage.verify(vault, found, expected)
         if found != name:
+            storage.require_moves(vault)
             storage.move(vault, found, vault, name)
     record.pop("purge")
     journal.save(record, prior)

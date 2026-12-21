@@ -267,6 +267,14 @@ Compare the input file roster, size, inode, modification and change times
 before and after. Separate process startup and ranking from in-session
 preview time. Do not include playback CPU in planning measurements.
 
+## Native macOS disk images
+
+Run `python -m tools.benchmark_macos` from the repository root on macOS.
+Read the [test protocol, measurements and recovery runbook](docs/macos-validation.md)
+first. This check creates, mounts, unmounts and discards its own 256 MiB
+images. The tested exFAT image allows review only. The local folder and
+APFS image exercised real purge. Never supply a disk or a folder argument.
+
 ## Docker Desktop
 
 Build from the repository root. The image build needs network access.
@@ -293,12 +301,12 @@ root in the core test still permits disposable writes beneath `/tmp`.
 
 | Test environment | Observed coverage |
 | --- | --- |
-| Docker Desktop Linux ARM64, Python 3.13 | 77 passed and 11 audio-dependent cases skipped |
-| Docker Desktop Linux AMD64, Python 3.13 | 88 passed and Chromium workflow passed |
+| Docker Desktop Linux ARM64, Python 3.13 | 81 passed and 11 audio-dependent cases skipped |
+| Docker Desktop Linux AMD64, Python 3.13 | 92 passed and Chromium workflow passed |
 
-These runs include the purge tests. The prior reversible cleanup checks
-on macOS ARM64 and minimal Python 3.9 predate purge. Native macOS purge
-has yet to be validated.
+The native macOS ARM64 suite also passed all 92 tests.
+These Docker runs include the purge tests. See the native macOS section
+for separate filesystem checks.
 
 A separate 32 MiB temporary filesystem check rejected the cut before creating
 quarantine. To repeat it, use the same core image with no host mounts.
@@ -322,8 +330,8 @@ finally:
 PY
 ```
 
-Physical USB removal, power loss, exFAT and non-Chromium playback remain
-untested. Simulated interruption and mount replacement cover software
+Physical USB removal, power loss and non-Chromium playback remain
+untested. The exFAT results above apply only to the tested macOS driver. Simulated interruption and mount replacement cover software
 recovery paths. Keep [the USB release gate](https://github.com/kurok/pyvidsort/issues/19)
 open until validation on disposable hardware is complete.
 

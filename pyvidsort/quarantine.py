@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 import stat
+import struct
 import subprocess
 import sys
 from contextlib import closing, contextmanager
@@ -59,6 +60,29 @@ def info_at(folder, name):
         return os.stat(component(name), dir_fd=folder, follow_symlinks=False)
     except FileNotFoundError:
         return None
+
+
+def require_moves(folder):
+    """Check without writing a probe file. The actual move must still be exclusive."""
+    if os.fstatvfs(folder).f_flag & os.ST_RDONLY:
+        raise Stale("The volume is read-only.")
+    if sys.platform != "darwin":
+        return
+    # Darwin sys/attr.h: attrlist with ATTR_VOL_INFO | ATTR_VOL_CAPABILITIES.
+    # The result is a byte length, four capability words and four validity words.
+    attrs = struct.pack("=HH5I", 5, 0, 0, 0x80000000 | 0x00020000, 0, 0, 0)
+    result = (ctypes.c_uint32 * 9)()
+    query = getattr(ctypes.CDLL(None, use_errno=True), "fgetattrlist", None)
+    if (
+        query is None
+        or query(folder, attrs, result, ctypes.sizeof(result), 0)
+        or result[0] != ctypes.sizeof(result)
+    ):
+        raise Stale("Cannot verify exclusive rename support on this Mac. No move allowed.")
+    # VOL_CAPABILITIES_INTERFACES is word 1 of each array. Require a known positive.
+    rename_excl = 0x00080000
+    if not (result[2] & result[6] & rename_excl):
+        raise Stale("This volume lacks verified exclusive rename support. Review only.")
 
 
 def move(src, name, dst, target):
@@ -322,6 +346,8 @@ def restore(session, record, journal, progress):
             else:
                 verify(vault, "edit.mp4", record["edited"])
         session.check_volume()
+        if original or published:
+            require_moves(parent)
         journal.save(record, "restoring")
         progress("Restoring the original without overwriting")
         if original:

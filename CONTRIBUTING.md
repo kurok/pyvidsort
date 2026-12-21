@@ -64,6 +64,10 @@ decoder test gives no evidence about media behavior.
   missing or changed survivors, protection changes, cancellation, replay,
   interrupted staging and untouched neighbors. Report logical bytes, actual
   free space and CPU separately. Include the edit cost in net savings.
+- When changing move semantics or volume checks, run the [macOS image
+  checks](docs/macos-validation.md) on a Mac. Preserve review on unsupported
+  filesystems. Check that a block occurs before encoding or writing a
+  journal intent. Record image and physical device coverage separately.
 - For performance changes compare the same inputs, flags and hardware. Report
   elapsed and CPU seconds, peak RSS, catalog growth and both fresh and cached
   runs. Separate user-generated reports from catalog size.

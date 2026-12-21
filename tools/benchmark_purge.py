@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from contextlib import closing
 from pathlib import Path
@@ -18,15 +19,31 @@ from pyvidsort.resources import usage
 from pyvidsort.review import Session
 
 
-def measure(root, name, action):
+def measure(root, name, action, *, sample=False):
     def available():
         v = os.statvfs(root)
         return v.f_bavail * v.f_frsize
 
     before = available()
+    low = before
+    stop = threading.Event()
+
+    def monitor():
+        nonlocal low
+        while not stop.wait(0.01):
+            low = min(low, available())
+
+    if sample:
+        worker = threading.Thread(target=monitor)
+        worker.start()
     cpu = usage()[0]
     t = time.monotonic()
-    result = action()
+    try:
+        result = action()
+    finally:
+        if sample:
+            stop.set()
+            worker.join()
     elapsed = time.monotonic() - t
     spent = usage()[0] - cpu
     after = available()
@@ -40,6 +57,7 @@ def measure(root, name, action):
                 "before": before,
                 "after": after,
                 "change": after - before,
+                **({"peak_used_bytes": before - min(low, after)} if sample else {}),
             }
         ),
         flush=True,
@@ -78,7 +96,7 @@ def generate(path):
     )
 
 
-def marked(file, home, trim=False):
+def reviewed(file, home, trim=False):
     """Stand in for a reviewer on the disposable recording only."""
     args = parser().parse_args(
         [
@@ -122,12 +140,16 @@ def marked(file, home, trim=False):
     session.mark(
         {
             "key": next(iter(session.items)),
-            "revision": 0,
+            "revision": session.snapshot()["items"][0]["decision"]["revision"],
             "choice": "trim" if trim else "delete",
             "trim": [2, 12] if trim else None,
         }
     )
-    cleanup = Cleanup(session, True)
+    return session, Cleanup(session, True)
+
+
+def marked(file, home, trim=False):
+    session, cleanup = reviewed(file, home, trim)
     plan = cleanup.preview()["files"][0]
     return session, cleanup, plan
 
@@ -194,8 +216,9 @@ def benchmark(root, home):
     measure(root, "quarantine duplicate", lambda: apply(cleanup, plan))
     approve_synthetic(root, session, plan, "duplicate")
     session, cleanup, plan = marked(keeper, home, True)
+    print(json.dumps({"predicted_trim_bytes": plan["potential_bytes"]}))
     start = shutil.disk_usage(root).free
-    measure(root, "render and quarantine", lambda: apply(cleanup, plan))
+    measure(root, "render and quarantine", lambda: apply(cleanup, plan), sample=True)
     approve_synthetic(root, session, plan, "edit")
     final = shutil.disk_usage(root).free
     print(

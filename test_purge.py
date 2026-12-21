@@ -192,6 +192,17 @@ class PurgeTests(ReviewFixture):
         self.purge.journal.save(record, "applied")
         self.assertTrue(self.preview()["blocked"])
 
+    def test_unavailable_moves_leave_purge_and_restore_recoverable(self):
+        body = confirmation(self.preview())
+        with patch.object(quarantine, "require_moves", side_effect=Stale("Review only")):
+            self.assertTrue(self.purge.commit(body)["errors"])
+            self.assertTrue(self.preview()["blocked"])
+            ticket = self.cleanup.preview()["history"][0]["ticket"]
+            with self.assertRaises(Stale):
+                self.cleanup.commit({"ticket": ticket, "confirm": "RESTORE"})
+        self.assertEqual(self.purge.listing()["entries"][0]["state"], "applied")
+        self.assertEqual(self.stored.read_bytes(), self.original)
+
     def test_changed_drive_identity(self):
         body = confirmation(self.preview())
         offline = self.home.parent / "offline"

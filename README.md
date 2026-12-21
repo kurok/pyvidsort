@@ -11,6 +11,13 @@ a separate review of the files that will survive. Visual matching,
 redundancy detection and quality scoring are experimental.
 See the [roadmap](https://github.com/kurok/pyvidsort/issues/1).
 
+**macOS drive compatibility.** The tested exFAT image supports scan,
+comparison and review. It rejected the exclusive moves needed for
+quarantine, restore moves and purge. The app checks this before staging.
+APFS passed the disposable image checks. See the
+[macOS measurements and recovery runbook](docs/macos-validation.md).
+Physical USB disconnect and power-loss tests remain open.
+
 [Contribute](CONTRIBUTING.md) · [Architecture](docs/architecture.md) ·
 [Decision records](docs/decisions/README.md) · [Testing](TESTING.md)
 
@@ -469,6 +476,10 @@ pyvidsort web --volume Trial --allow-cleanup
 5. Rescan the same source with the original scan settings after applying
    or restoring, then restart review. File timestamps and identities can
    change during a move. Old marks can therefore become inactive.
+
+If the plan says **Review only**, leave the original and quarantine in
+place. Do not substitute an ordinary rename or reformat the drive.
+See [filesystem troubleshooting](docs/macos-validation.md#recovery-runbook).
 
 **Recovery after interruption.** Reconnect the same volume in the same
 location. Use the same work directory and volume name. This command opens

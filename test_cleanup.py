@@ -16,6 +16,47 @@ from test_web import ReviewFixture
 
 
 class CleanupTests(ReviewFixture):
+    def test_mac_rename_capability_needs_valid_positive_flag(self):
+        def query(folder, attrs, result, size, flags):
+            result[0], result[2], result[6] = size, supported, valid
+            return 0
+
+        with (
+            patch("pyvidsort.quarantine.sys.platform", "darwin"),
+            patch("pyvidsort.quarantine.ctypes.CDLL") as libc,
+            self.target.open("rb") as src,
+        ):
+            libc.return_value.fgetattrlist.side_effect = query
+            supported = valid = 0x00080000
+            quarantine.require_moves(src.fileno())
+            for supported, valid in [(0, 0x00080000), (0x00080000, 0), (0, 0)]:
+                with self.assertRaisesRegex(Stale, "exclusive rename"):
+                    quarantine.require_moves(src.fileno())
+            libc.return_value.fgetattrlist.side_effect = None
+            libc.return_value.fgetattrlist.return_value = -1
+            with self.assertRaisesRegex(Stale, "Cannot verify"):
+                quarantine.require_moves(src.fileno())
+
+    def test_lost_move_support_blocks_before_creating_any_staging_files(self):
+        self.approve(False)
+        with patch.object(quarantine, "require_moves", side_effect=Stale("Review only")):
+            self.assertTrue(self.service.preview()["blocked"])
+            with self.assertRaises(Stale):
+                self.service.commit(self.apply)
+        self.assertFalse((self.root / quarantine.VAULT).exists())
+        self.assertFalse(self.service.journal.records())
+
+    def test_offline_attempt_consumes_approval(self):
+        self.approve()
+        with (
+            patch.object(self.session, "check_volume", side_effect=Stale("offline")),
+            self.assertRaisesRegex(Stale, "offline"),
+        ):
+            self.service.commit(self.apply)
+        with self.assertRaisesRegex(Stale, "Confirmation invalid"):
+            self.service.commit(self.apply)
+        self.assertTrue(self.target.exists())
+
     def approve(self, whole=True):
         if whole:
             self.row["interval"] = [0, 7]

@@ -12,6 +12,7 @@
 | [0008](0008-web-review.md) | Accepted | Private browser review, synchronized playback and reversible segment marks |
 | [0009](0009-reversible-cleanup.md) | Accepted | Shared dry runs, per-recording confirmation, quarantined originals and crash recovery |
 | [0010](0010-permanent-purge.md) | Accepted | Separate purge approval, survivor verification, interruption handling and measured space |
+| [0011](0011-volume-capabilities.md) | Accepted | Verify macOS rename capability before preparing writes and preserve safe recovery |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -46,3 +47,7 @@ that leave the design intact. Link superseded records in both directions.
   review. Record 0010 extends the journal in 0009 with decision snapshots
   and explicit purge states. Apply and Restore keep their existing scope.
   See `test_purge.py`, `tools/check_web.py` and `tools/benchmark_purge.py`.
+- Native macOS validation. Record 0011 extends 0009 and 0010 with
+  a preflight check and consumption of approvals on offline attempts.
+  Read-only evidence under 0001–0008 is unchanged. See `test_cleanup.py`,
+  `test_purge.py` and `tools/benchmark_macos.py`.

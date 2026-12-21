@@ -85,6 +85,9 @@ cannot form one atomic transaction. Another writer could race a final
 check. Use separate backups. Purge ends application recovery and provides
 no secure erasure guarantee.
 
+[ADR 0011](0011-volume-capabilities.md) also requires a verified macOS
+exclusive rename capability before issuing or acting on purge approval.
+
 ## Verification
 
 [Unit and service tests](../../test_purge.py) cover changed and missing

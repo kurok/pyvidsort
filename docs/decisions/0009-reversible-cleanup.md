@@ -70,7 +70,9 @@ metadata and timing. The original remains available. This assumes a trusted
 local computer and exclusive access to the recordings during changes.
 Concurrent external writers, failing storage and abrupt physical removal
 can still require manual recovery. Journaled moves are no substitute for
-a separate backup. Physical USB and exFAT recovery remain release gates.
+a separate backup. [ADR 0011](0011-volume-capabilities.md) adds macOS volume checks.
+Physical USB recovery remains a release gate. The tested macOS exFAT
+driver does not support the required move.
 
 ## Verification
 

@@ -1,0 +1,166 @@
+# macOS drive validation and recovery
+
+**Release status for [#19](https://github.com/kurok/pyvidsort/issues/19)**
+remains open. The tested macOS exFAT driver rejected exclusive rename.
+Use exFAT for inventory, comparison and review. The APFS results below
+cover disposable copies only. Keep a separate backup.
+
+## Repeat the native checks
+
+Follow the [installation guide](../README.md#quick-start). Use a Mac with
+Python 3.9+, FFmpeg and ffprobe with the fd protocol, H.264 and AAC, the
+standard disk utilities and at least 1 GiB of temporary space. Run from the
+checkout with the virtual environment active.
+
+```sh
+pyvidsort doctor
+python -m unittest -q
+python -m tools.benchmark_macos
+```
+
+The [driver](../tools/benchmark_macos.py) accepts no paths. It generates
+media in a private temporary directory, checks a local folder and creates
+two 256 MiB disk images. It verifies image identity, filesystem, size and
+mount location before low-space tests or unmount. It uses normal unmounts
+and attaches both images read-only for a second check. Keep images and
+logs private. On failure inspect the uniquely named temporary directory
+and check mount status before removing any test data.
+
+Two completed runs used macOS 27.2.1 on ARM64 with Python 3.14.10. The
+tables report the second run. Generated clips were 16 seconds of 720p
+H.264/AAC. Only the test driver creates synthetic review decisions.
+Scanning, comparison, validation, moves, confirmation checks and purge
+use the application services. The browser workflow is tested separately.
+
+## Compatibility and safety checks
+
+| Environment or format | Observed behavior |
+| --- | --- |
+| Local APFS folder | Exact verification, recovery, trim, purge and final video/audio decode passed |
+| APFS disk image | Same workflow passed, including re-opening recovery after unmount and remount |
+| exFAT disk image | Exact verification and read-only review passed. Exclusive renames unsupported. Cleanup and purge blocked |
+| Read-only APFS and exFAT images | No cleanup approval issued. Original, protected clip and verified keeper remained byte-identical |
+| MP4 with H.264/AAC | Source, retained derivative and restored bytes tested |
+| Other recognized containers, camera structures, LRF and proprietary RAW | Inventory support varies. Camera structures and RAW are protected. LRFs can supply previews only. No other format is certified for writes by this run |
+| Physical USB, forced removal, power failure, other drivers | Untested. A real disposable drive is still required |
+
+Before [ADR 0011](decisions/0011-volume-capabilities.md), exFAT returned
+error 45 on exclusive rename. A trial trim consumed 2,699,264 bytes and
+1.36786 CPU seconds before it stopped. The master never moved. Undo
+verified the files and reconciled the journal in 0.00529 CPU seconds.
+An attempt to purge the archived edit stopped before unlink, used 0.00506
+CPU seconds and freed **0 bytes**. Both files were verified present. With
+the new guard, preflight took 0.00088 seconds elapsed and 0.00058 CPU
+seconds. It created no quarantine or operation entry. A fresh purge preview
+also rejected the earlier interrupted entry.
+
+The test filled each image with bounded temporary data. At 12,226,560 bytes
+free on exFAT the capability check still blocked cleanup. At 12,079,104 bytes
+free on APFS the 64 MiB reserve blocked both planning and an earlier
+approved trim. A separate simulated ENOSPC during rendering removed the
+partial output, preserved the original and created no journal entry.
+
+The offline simulation unmounted only the generated filesystem. A missing
+volume and a different directory at the old path were refused. On APFS,
+we injected an interruption immediately after each tested exclusive move,
+closed the descriptors, unmounted, checked the offline state, remounted
+and started a fresh recovery session. Original bytes matched after recovery
+from both the source move and purge staging. Reusing an offline approval
+failed. This tests restart logic, with no claim of crash-consistent hardware
+writes during a cable pull.
+
+## Scan and storage results
+
+| Location | Cold wall / CPU s | Warm wall / CPU s | Exact wall / CPU s |
+| --- | ---: | ---: | ---: |
+| Local folder | 0.10876 / 0.10531 | 0.03991 / 0.03841 | 0.00392 / 0.00392 |
+| exFAT image | 0.11028 / 0.10656 | 0.04038 / 0.03893 | 0.00395 / 0.00364 |
+| APFS image | 0.10751 / 0.10545 | 0.03842 / 0.03725 | 0.00356 / 0.00356 |
+
+Each set contained an original, an identical copy, a same-size file with
+one changed middle byte and a locked copy. Each run found exactly the
+expected pair and zero wrong matches. The lock excluded one file.
+Inspection left input names, modification times and bytes unchanged.
+Three cold probes charged 27,492,087 bytes. All three were reused on the
+warm run. The exact comparison read 39,496,186 bytes through the application.
+Physical USB reads were unavailable. Each catalog grew from absent to
+24,576 bytes and stayed there on repeat. The preview cache used zero
+bytes under its default 128 MiB cap.
+
+| APFS image operation | Wall s | CPU s | % of one core | Free bytes gained |
+| --- | ---: | ---: | ---: | ---: |
+| Recover interrupted Apply after remount | 0.00852 | 0.00501 | 58.75 | −8,192 |
+| Recover interrupted purge after remount | 0.01321 | 0.00940 | 71.19 | −12,288 |
+| Quarantine duplicate | 0.00500 | 0.00490 | 97.92 | −4,096 |
+| Verify duplicate | 0.00667 | 0.00667 | 100.04 | 0 |
+| Purge duplicate | 0.01102 | 0.01089 | 98.81 | +9,183,232 |
+| Render and quarantine | 1.04864 | 1.37959 | 131.56 | −2,686,976 |
+| Verify edit | 0.00452 | 0.00452 | 100.03 | 0 |
+| Purge original | 0.00894 | 0.00883 | 98.79 | +9,191,424 |
+
+The duplicate contained 9,164,029 logical bytes. From before quarantine
+to after purge the APFS image gained **9,179,136 bytes**. Removing seconds
+2–12 predicted 5,727,518 bytes of savings. The retained six-second MP4 used
+2,670,022 logical bytes and decoded with audio. Available space went from
+220,987,392 to 227,491,840 bytes across the trim, a **6,504,448-byte net
+gain**. The first run gained 5,627,904 bytes. The ordinary folder gained
+9,166,848 bytes during duplicate purge and 6,696,960 net across the second
+trim. Its restore and duplicate purge used 0.00394 and 0.01111 CPU seconds.
+
+Available space includes filesystem metadata and delayed allocation.
+The largest sampled free-space drop during rendering was 2,686,976 bytes
+on the APFS image and 2,744,320 bytes locally. Sampling every 10 ms can
+miss short peaks. CPU includes completed children and can exceed one core.
+Fixture creation, drive mounting and final decode are outside these stages.
+Image free space does not predict changes to host storage or USB throughput.
+
+## Walkthrough with disposable copies
+
+Set `trial` to a disposable recording folder. Keep the private work
+directory outside it. Use the same volume name, folder and work directory
+throughout. Install the [optional analysis dependencies](../README.md#quick-start)
+for ranking. Inspect the exact report and play each proposed range and
+its reference. Save Keep, Trim or Delete only after reviewing the sound.
+Stop each web session before starting the next one.
+
+```sh
+pyvidsort scan "$trial" -r --volume Trial --profile light
+pyvidsort duplicates --volume Trial --exact
+pyvidsort web --volume Trial
+pyvidsort plan --volume Trial
+pyvidsort web --volume Trial --allow-cleanup
+pyvidsort web --volume Trial --restore-only
+```
+
+Confirm one supported recording, inspect the output and Undo. Compare
+the restored bytes to the backup. Rescan and repeat the review and plan
+before applying again. Exact reports alone create no destructive decisions.
+List the journal and replace the example IDs with distinct reviewed entries.
+The batch preview is harmless. The final command asks for new approval
+and permanently ends recovery for successfully removed files.
+
+```sh
+pyvidsort purge --volume Trial
+pyvidsort purge RUN_ID_ONE RUN_ID_TWO --volume Trial --preview
+pyvidsort purge RUN_ID_ONE RUN_ID_TWO --volume Trial --apply
+```
+
+## Recovery runbook
+
+1. Stop all writers. Reconnect the same volume at its original location.
+   Preserve the catalog, review and cleanup databases and quarantine tree.
+   Never use `--confirm-root` to bypass a recovery identity mismatch.
+2. Open `pyvidsort web --volume Trial --restore-only`. Review the history
+   and type `RESTORE` for one recoverable operation. A prepared entry whose
+   original never moved can be reconciled after verification.
+3. For an interrupted purge, restore the verified staged original if still
+   present, or re-verify from a new purge session. Missing or conflicting
+   names require manual inspection. A completed purge has no Undo.
+4. If the volume lacks exclusive rename, keep all copies. Back up the
+   complete tree separately and use the recovery manifest and SHA-256 to
+   check any manual recovery into an empty destination. Never overwrite a
+   collision. If the journal is lost the manifest is a manual reference only.
+5. For low space, free room independently, reconnect and preview again.
+   Rescan after verified restoration. Stop testing if a protected file
+   changes, a keeper disappears or restored bytes differ. Record the
+   failure against [#19](https://github.com/kurok/pyvidsort/issues/19).

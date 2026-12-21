@@ -150,6 +150,13 @@ an interrupted unlink requires inspection. Only a completed operation
 contributes to the logical total. Free-space deltas are independent
 measurements on the volume.
 
+[macOS volume checks](decisions/0011-volume-capabilities.md) query the
+kernel through an open directory descriptor. A valid exclusive rename
+capability is required for cleanup plans, purge and recovery moves.
+The check is repeated during confirmation. A recovery entry already
+in its final location can be reconciled without moving a file. Offline
+approval attempts consume the ticket even if volume validation fails.
+
 ## Change history
 
 Read the [architecture decision records](decisions/README.md) for alternatives,

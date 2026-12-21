@@ -54,11 +54,8 @@ def intervals(cuts, duration, keep):
 
 def check_path(session, path, output, lrf):
     with storage.directory(session, path.parent) as parent:
-        if (
-            os.fstatvfs(parent).f_flag & os.ST_RDONLY
-            or not os.access(".", os.W_OK, dir_fd=parent)
-            or not os.access(session.directory, os.W_OK)
-        ):
+        storage.require_moves(parent)
+        if not os.access(".", os.W_OK, dir_fd=parent) or not os.access(session.directory, os.W_OK):
             raise Stale("The recording folder or volume is read-only.")
         info = storage.info_at(parent, path.name)
         if not info or info.st_nlink != 1 or info.st_dev != session.root["device"]:
@@ -256,8 +253,8 @@ class Cleanup:
         if not self.lock.acquire(blocking=False):
             raise Stale("Another operation is running.")
         try:
+            ticket = self.tickets.pop(body["ticket"], None)
             with exclusive(self.session):
-                ticket = self.tickets.pop(body["ticket"], None)
                 if not ticket or ticket[0] <= time.monotonic() or body["confirm"] != ticket[1]:
                     raise Stale("Confirmation invalid, used or expired. Refresh the preview.")
                 _, action, plan, revisions = ticket
