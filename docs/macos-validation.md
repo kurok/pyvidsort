@@ -26,8 +26,9 @@ and attaches both images read-only for a second check. Keep images and
 logs private. On failure inspect the uniquely named temporary directory
 and check mount status before removing any test data.
 
-Two completed runs used macOS 27.2.1 on ARM64 with Python 3.14.10. The
-tables report the second run. Generated clips were 16 seconds of 720p
+The initial runs used macOS 27.2.1 on ARM64 with Python 3.14.10.
+The first tables report the second run. The [latest trial](#catalog-upgrade-and-recovery)
+uses catalog version 3 and revised timestamp checks. Generated clips were 16 seconds of 720p
 H.264/AAC. Only the test driver creates synthetic review decisions.
 Scanning, comparison, validation, moves, confirmation checks and purge
 use the application services. The browser workflow is tested separately.
@@ -82,7 +83,7 @@ one changed middle byte and a locked copy. Each run found exactly the
 expected pair and zero wrong matches. The lock excluded one file.
 Inspection left input names, modification times and bytes unchanged.
 Three cold probes charged 27,492,087 bytes. All three were reused on the
-warm run. The exact comparison read 39,496,186 bytes through the application.
+warm run in this earlier build. See the final section for the new exFAT behavior. The exact comparison read 39,496,186 bytes through the application.
 Physical USB reads were unavailable. Each catalog grew from absent to
 24,576 bytes and stayed there on repeat. The preview cache used zero
 bytes under its default 128 MiB cap.
@@ -235,3 +236,43 @@ The observed peak staging cost was 2,686,976 bytes. At 12,079,104 bytes
 free the APFS reserve still blocked cleanup. exFAT refused before staging
 even with normal free space. The compatibility and recovery guidance
 above remains in force.
+
+## Catalog upgrade and recovery
+
+The fourth CLI rehearsal used new disposable images, the same generated
+source and [schema 3](decisions/0024-catalog-refresh.md). In a local APFS
+folder and on the APFS image, the harness recreated the previous root
+table in the private test catalog after quarantining a copy. Upgrading
+from schema 2 preserved every clip row. Restore returned the exact source
+bytes, including after an unmount and remount on the image. A new plan
+and separate purge confirmation were required for the second pass.
+
+| Latest image check | Wall s | CPU s | Change in free bytes |
+| --- | ---: | ---: | ---: |
+| exFAT exclusive rename check | 0.00097 | 0.00069 | 0 |
+| exFAT CLI scan through plan refusal | 0.10984 | 0.10553 | 0 |
+| APFS recovery after source move | 0.00924 | 0.00795 | −8,192 |
+| APFS recovery after purge staging | 0.01505 | 0.01156 | −12,288 |
+| APFS CLI restore after upgrade and remount | 0.01597 | 0.01487 | −16,384 |
+| APFS CLI second quarantine | 0.03230 | 0.03192 | −4,096 |
+| APFS CLI duplicate purge | 0.01962 | 0.01956 | +9,183,232 |
+| APFS render and quarantine, removing 2–12 s | 1.13717 | 1.44970 | −3,452,928 |
+| APFS purge of trimmed master | 0.00935 | 0.00928 | +9,191,424 |
+
+Net available space increased by **9,179,136 bytes** for the duplicate
+against 9,164,029 projected. Purge averaged 99.69% of one core. The
+separate trim gained **5,738,496 bytes** against 5,727,518 projected.
+The render averaged 127.48% of one core including children. Peak observed
+extra usage was 3,452,928 bytes. Free space includes filesystem overhead
+and varies between runs. The ordinary folder's duplicate purge alone
+added 9,166,848 bytes and cost 0.01941 CPU seconds.
+
+The new clock check repeated all three probes on exFAT. The cold and
+warm scans took 0.11535 and 0.11292 CPU seconds. APFS took 0.11610 and
+0.04265 CPU seconds and reused all three. Both catalogs stayed at 24,576
+bytes with zero cached preview bytes. Each exact check read 39,496,186
+application bytes and found only the expected pair. Physical I/O was
+unmeasured. Both read-only checks, the low-space cases and the changed
+mount path refused writes. The protected clip and survivor were intact.
+Both images were detached and removed. A cable pull and power loss on
+physical hardware remain untested.

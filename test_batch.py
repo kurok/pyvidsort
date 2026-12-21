@@ -52,6 +52,28 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(after["attempts"], 1)
         self.assertFalse(after["report"]["groups"])
 
+    def test_explicit_rescan_and_coarse_preview_disable_resume(self):
+        (self.root / "a.LRF").write_bytes(b"proxy")
+        self.invoke()
+        with redirect_stdout(io.StringIO()):
+            result = cli.main(
+                [
+                    "scan",
+                    str(self.root),
+                    "--volume",
+                    "Trip",
+                    "--force",
+                    "--work-dir",
+                    str(self.work),
+                ]
+            )
+        self.assertEqual(result, 0)
+        self.assertEqual(self.invoke("--resume")["stages"][1]["attempts"], 1)
+        with patch(
+            "pyvidsort.catalog.coarse_stamp", side_effect=lambda stamp: json.loads(stamp)[2] == 5
+        ):
+            self.assertEqual(self.invoke("--resume")["stages"][1]["attempts"], 1)
+
     def test_offline_root_other_work_and_redacted_output(self):
         self.spec["roots"].insert(0, {"name": "private", "path": "not-mounted"})
         self.spec["retries"] = 1

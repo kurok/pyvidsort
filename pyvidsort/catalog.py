@@ -42,7 +42,15 @@ def connect(home):
         PRAGMA user_version=2;
         COMMIT;
         """)
-    elif version != 2:
+        version = 2
+    if version == 2:
+        db.executescript("""
+        BEGIN;
+        ALTER TABLE roots ADD COLUMN refresh INTEGER NOT NULL DEFAULT 0;
+        PRAGMA user_version=3;
+        COMMIT;
+        """)
+    elif version != 3:
         db.close()
         raise ValueError(f"Unsupported catalog version {version}. Use a newer pyvidsort.")
     return db
@@ -62,7 +70,13 @@ def stamp(info):
     )
 
 
-def begin(db, name, path, confirm):
+def coarse_stamp(stamp):
+    # Whole seconds and clocks rounded to 10 ms can hide same-size replacements.
+    mtime, ctime = json.loads(stamp)[3:5]
+    return mtime % 10_000_000 == ctime % 10_000_000 == 0
+
+
+def begin(db, name, path, confirm, *, force=False):
     device, inode = identity(path)
     old = db.execute("SELECT * FROM roots WHERE name=?", (name,)).fetchone()
     same = old and (old["path"], old["device"], int(old["inode"])) == (str(path), device, inode)
@@ -72,12 +86,16 @@ def begin(db, name, path, confirm):
             "then use --confirm-root or choose a new --volume name."
         )
     generation = old["generation"] + 1 if old else 1
+    refresh = old["refresh"] if old else 0
     with db:
-        if old and not same:
-            db.execute("UPDATE clips SET probe_key=NULL WHERE root=?", (name,))
+        if force or (old and not same):
+            refresh += 1
+            # Invalidate the entire volume before traversal, even if the scan is interrupted.
+            db.execute("UPDATE clips SET probe_key=NULL, metadata=NULL WHERE root=?", (name,))
+            db.execute("DELETE FROM signatures WHERE root=?", (name,))
         db.execute(
-            "INSERT OR REPLACE INTO roots VALUES (?,?,?,?,?,0)",
-            (name, str(path), device, str(inode), generation),
+            "INSERT OR REPLACE INTO roots VALUES (?,?,?,?,?,0,?)",
+            (name, str(path), device, str(inode), generation, refresh),
         )
     return generation, device, inode
 

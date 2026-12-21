@@ -4,8 +4,25 @@
     "v01": {"path": "a/001.mp4", "protected": true, "good_seconds": [[0.3, 1.8]], "tags": ["test"]},
     "v02": {"path": "b/001.mp4", "protected": false},
     "v03": {"path": "-renamed copy.MP4", "protected": false},
-    "v04": {"path": "different.mp4", "bad_seconds": [[0.9, 1.2]]}
+    "v04": {"path": "different.mp4", "tags": ["altered payload"]},
+    "v05": {"path": "broken.mov", "protected": true, "tags": ["truncated"]},
+    "v06": {"path": "empty.mp4", "protected": true, "tags": ["empty"]},
+    "v07": {"path": "scene/main.mp4", "protected": true, "tags": ["master"]},
+    "v08": {"path": "scene/small.mp4", "tags": ["re-encode"]},
+    "v09": {"path": "scene/alternate.mp4", "protected": true, "tags": ["changed audio"]},
+    "v10": {"path": "scene/take0.mp4", "tags": ["upper subject"]},
+    "v11": {"path": "scene/take1.mp4", "tags": ["lower subject"]},
+    "v12": {"path": "scene/unrelated.mp4", "tags": ["unrelated"]},
+    "v13": {"path": "scene/dark.mp4", "protected": true, "tags": ["static", "useful audio"]},
+    "v14": {"path": "scene/excerpt.mp4", "tags": ["excerpt"]},
+    "v15": {"path": "scene/portrait.mp4", "tags": ["portrait", "long GOP"]},
+    "v16": {"path": "scene/shake.mp4", "tags": ["shake"]},
+    "v17": {"path": "scene/night.mp4", "protected": true, "tags": ["dark", "silent B-roll"]},
+    "v18": {"path": "scene/moment.mp4", "protected": true, "good_seconds": [[2, 4]], "bad_seconds": [[0, 2], [4, 6]], "tags": ["select"]}
   },
   "expected_exact": [{"members": ["v01", "v02", "v03"], "preferred": "v01"}],
-  "expected_distinct": [["v01", "v04"]]
+  "expected_distinct": [["v01", "v04"], ["v10", "v11"], ["v07", "v09"]],
+  "same_picture": [["v07", "v08", "v09"]],
+  "different_audio": [["v07", "v09"]],
+  "excerpts": [{"source": "v07", "source_seconds": [1, 4], "clip": "v14"}]
 }

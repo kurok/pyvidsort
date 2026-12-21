@@ -61,7 +61,7 @@ flowchart LR
 | Component | Responsibility |
 | --- | --- |
 | [cli.py](../pyvidsort/cli.py) | Parse commands, isolate the work directory, lock writers, format reports and exit status. |
-| [scan.py](../pyvidsort/scan.py) and [catalog.py](../pyvidsort/catalog.py) | Walk external volumes, recognize companions, persist scan generations and maintain a versioned SQLite database. |
+| [scan.py](../pyvidsort/scan.py) and [catalog.py](../pyvidsort/catalog.py) | Walk external volumes, recognize companions, persist scan generations and invalidate measurements and batch reuse on forced refresh. |
 | [media.py](../pyvidsort/media.py) | Check file identity and open regular files without following links. Probe selected metadata through inherited descriptors. |
 | [resources.py](../pyvidsort/resources.py) | Apply cooperative work limits and collect CPU and memory counters including children. |
 | [duplicates.py](../pyvidsort/duplicates.py) | Narrow equal-length files by fingerprints and verify whole-file equality. |
@@ -96,13 +96,17 @@ the root incomplete. A completed traversal can contain individual protected
 probe failures. An interrupted traversal prevents comparisons until a rescan.
 The CLI serializes work in each catalog with a nonblocking file lock.
 
-Schema 2 stores roots, clips and per-mode signatures. The migration from
+Schema 3 adds a per-root refresh counter to the roots, clips and per-mode
+signatures of schema 2. [ADR 0024](decisions/0024-catalog-refresh.md)
+defines migration, checkpoint reuse and coarse master and preview clock
+handling. An explicit refresh invalidates probes and signatures before
+traversal, including when a scan stops early. The migration from
 schema 1 clears old metadata so attached pictures can be distinguished from
 playable tracks. Back up the local catalog with all jobs stopped before a
-schema upgrade. To roll back, use the previous version with its saved catalog
-or a fresh work directory. The scanner rejects unknown schema versions.
+schema upgrade. Preserve matching media and journals when rolling back.
+The scanner rejects unknown schema versions.
 
-The `redundancy` pass stores versioned signatures in schema 2 separately from
+The `redundancy` pass stores versioned signatures separately from
 quality and whole-clip comparisons. Its candidate buckets exist only during
 a run. Matching, uncovered intervals and estimated bytes are recomputed from
 the selected files. The [decision record](decisions/0005-redundancy.md)

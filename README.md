@@ -23,7 +23,8 @@ write-enabled session and confirmation for one recording or a
 [Permanent purge](#permanently-remove-selected-quarantine-files) requires
 a separate review of the files that will survive. Visual matching,
 redundancy detection and quality scoring are experimental.
-See the [roadmap](https://github.com/kurok/pyvidsort/issues/1).
+See the [roadmap](https://github.com/kurok/pyvidsort/issues/1) and
+[implementation and test coverage by issue](docs/roadmap.md).
 
 **macOS drive compatibility.** The tested exFAT image supports scan,
 comparison and review. It rejected the exclusive moves needed for
@@ -35,6 +36,12 @@ See [scan, ranking and offline search results](docs/walkthrough.md).
 
 [Contribute](CONTRIBUTING.md) · [Architecture](docs/architecture.md) ·
 [Decision records](docs/decisions/README.md) · [Testing](TESTING.md)
+
+**Upgrading an existing catalog.** Stop jobs and back up the private work
+directory first. Opening the catalog upgrades it to schema 3. Keep any
+quarantine and its recovery journal together. See
+[upgrade and recovery checks](docs/macos-validation.md#catalog-upgrade-and-recovery)
+and [rollback precautions](docs/decisions/0024-catalog-refresh.md).
 
 ## Quick start
 
@@ -694,8 +701,12 @@ by default. `--threads` adjusts the request. Child tools may use helper threads.
 - Press Ctrl-C or create a file named `pause` in the work directory. Remove the
   pause marker and rerun the same command. Scans enumerate again and reuse
   saved results when file identity, timestamps, profile and tool match.
-  Coarse timestamps trigger rechecks. Use `--force` for suspected changes or a
-  failed probe. Full duplicate verification always restarts from source.
+  Coarse timestamps can trigger new probes and sampling on every rescan.
+  Use `scan ROOT --volume NAME --profile light --force` for suspected
+  changes. This clears that volume's saved probes and measurements before
+  traversal and prevents reuse of old batch reports. An inventory-only scan
+  cannot clear a known failed probe's protection. A direct exact comparison
+  always reads the candidates again.
 - SQLite lives in `~/.pyvidsort` unless overridden by `PYVIDSORT_HOME` or
   `--work-dir`. Keep this private directory outside the media tree.
   `catalog stats` reports database and cache sizes. `cache prune --max-mib 0`

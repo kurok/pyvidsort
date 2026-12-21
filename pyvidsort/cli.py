@@ -57,7 +57,11 @@ def parser():
     inv.add_argument("--profile", choices=["inventory", "light", "deep"], default="inventory")
     inv.add_argument("--threads", type=int, choices=range(1, 9), default=1)
     inv.add_argument("--jobs", type=int, choices=[1], default=1, help="one sequential worker")
-    inv.add_argument("--force", action="store_true", help="ignore cached metadata")
+    inv.add_argument(
+        "--force",
+        action="store_true",
+        help="invalidate saved probes, measurements and batch reuse for this volume",
+    )
     inv.add_argument("--details", action="store_true", help="include per-file records")
     sample = commands.add_parser(
         "analyze",

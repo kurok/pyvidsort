@@ -1,88 +1,12 @@
 """Labeled visual pair and storage review trial using generated data only."""
 
 import hashlib
-import itertools
 import json
-import subprocess
 import tempfile
 from pathlib import Path
 
 from pyvidsort.cli import parser, run
-
-
-def generate(root):
-    root.mkdir()
-
-    def encode(name, inputs, output):
-        subprocess.run(
-            [
-                "ffmpeg",
-                "-nostdin",
-                "-v",
-                "error",
-                "-n",
-                *inputs,
-                *output,
-                "-threads",
-                "1",
-                str(root / name),
-            ],
-            check=True,
-        )
-
-    def pattern(name, video, hz, language="eng", *options):
-        encode(
-            name,
-            ["-f", "lavfi", "-i", video, "-f", "lavfi", "-i", f"sine=frequency={hz}:duration=6"],
-            [
-                "-c:v",
-                "libx264",
-                "-g",
-                "5",
-                "-pix_fmt",
-                "yuv420p",
-                "-c:a",
-                "aac",
-                "-metadata:s:a:0",
-                f"language={language}",
-                *options,
-            ],
-        )
-
-    pattern("main.mp4", "testsrc2=s=320x180:r=10:d=6", 440)
-    encode(
-        "small.mp4",
-        ["-i", str(root / "main.mp4")],
-        ["-vf", "scale=160:90", "-g", "5", "-c:v", "mpeg4", "-c:a", "copy"],
-    )
-    encode(
-        "alternate.mp4",
-        ["-i", str(root / "main.mp4"), "-f", "lavfi", "-i", "sine=frequency=880:duration=6"],
-        [
-            "-map",
-            "0:v",
-            "-map",
-            "1:a",
-            "-c:v",
-            "copy",
-            "-c:a",
-            "aac",
-            "-ac",
-            "2",
-            "-metadata:s:a:0",
-            "language=fra",
-        ],
-    )
-    # Keep the setting fixed and move a different foreground subject through it.
-    for i, y in enumerate((35, 110)):
-        graph = f"smptebars=s=320x180:r=10:d=6[bg];color=white:s=40x32:r=10:d=6[fg];[bg][fg]overlay=x=42*t:y={y}"
-        pattern(f"take{i}.mp4", graph, 500 + i)
-    pattern("unrelated.mp4", "testsrc=s=320x180:r=10:d=6", 660)
-    pattern("dark.mp4", "color=black:s=320x180:r=10:d=6", 880)
-    return {
-        tuple(sorted(pair))
-        for pair in itertools.combinations(["main.mp4", "small.mp4", "alternate.mp4"], 2)
-    }
+from tools.fixtures import generate_pairs as generate
 
 
 def state(root):

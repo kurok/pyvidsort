@@ -158,7 +158,7 @@ def scan(
     details=False,
     progress=lambda message: None,
 ):
-    generation, device, inode = catalog.begin(db, name, root, confirm)
+    generation, device, inode = catalog.begin(db, name, root, confirm, force=force)
     folders = Counter()
     errors, warnings, traversal_errors = [], [], []
     protected = {}
@@ -200,8 +200,11 @@ def scan(
             ).fetchone()
             failure = "Empty" if not info.st_size else None
             key = metadata = None
-            coarse = info.st_mtime_ns % 1_000_000_000 == info.st_ctime_ns % 1_000_000_000 == 0
-            if prev and prev["stamp"] == stamp and not (force or coarse):
+            coarse = catalog.coarse_stamp(stamp)
+            unchanged = prev and prev["stamp"] == stamp
+            if prev and (not unchanged or coarse or (lrf and catalog.coarse_stamp(lrf["stamp"]))):
+                db.execute("DELETE FROM signatures WHERE root=? AND path=?", (name, path))
+            if unchanged and not (force or coarse):
                 key, metadata = prev["probe_key"], prev["metadata"]
                 if not probe_key or key == probe_key:
                     failure = prev["failure"] or failure
@@ -214,8 +217,13 @@ def scan(
                             "cached": True,
                         }
                     )
-                elif not probe_key and "probe failed or changed" in json.loads(prev["protections"]):
-                    reasons.append("probe failed or changed")
+            if (
+                unchanged
+                and (not probe_key or key != probe_key)
+                and "probe failed or changed" in json.loads(prev["protections"])
+            ):
+                failure = prev["failure"] or failure
+                reasons.append("probe failed or changed")
             if failure:
                 result["recording_issues"][path] = failure
             if reasons:
@@ -260,12 +268,18 @@ def scan(
                 with media.open_checked(root, path, stamp) as f:
                     metadata = json.dumps(media.probe(f, profile, threads, budget))
                 key = probe_key
+                if "probe failed or changed" in reasons:
+                    reasons.remove("probe failed or changed")
+                    result["recording_issues"].pop(path, None)
+                    if not reasons:
+                        protected.pop(path, None)
             except (OSError, ValueError) as exc:
                 if isinstance(exc, media.UnsupportedMedia):
                     key = probe_key
                 failure = str(exc)
                 result["recording_issues"][path] = failure
-                reasons.append("probe failed or changed")
+                if "probe failed or changed" not in reasons:
+                    reasons.append("probe failed or changed")
                 protected[path] = reasons
                 errors.append({"path": path, "error": str(exc)})
                 metadata = None

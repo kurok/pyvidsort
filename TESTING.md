@@ -45,6 +45,62 @@ For a private report use `--json`. For sharing use `--redact` instead and
 share only stdout. This allow-lists numeric totals and resource counters,
 omitting filenames, drive labels, dates, tags, frames and individual errors.
 
+### Labeled review examples
+
+Run `python3 tools/fixtures.py "$base/scratch/labeled" --labeled` with
+FFmpeg, libx264 and AAC. Use a new destination. The 18 generated files
+correspond to [the example manifest](tools/manifest.example.json).
+The original six are joined by an alternate soundtrack, a smaller
+re-encode, two independent takes on the same background, a 1–4 s
+excerpt, portrait long-GOP video, simulated shake, a dark silent shot
+and a 2–4 s useful moment between black sections. The static black
+example has sound. All patterns are synthetic. The labels describe
+expected judgments for this exercise and never authorize operations.
+
+`python3 -m unittest test_inventory test_batch` checks the roster against
+the manifest, exact membership, valid select bounds and unchanged source
+bytes. It also covers schema upgrades, interrupted forced scans, a coarse
+LRF clock, failed probe protection and invalidation of prior batch reports.
+
+## Inventory and comparison at scale
+
+Run `python3 -m tools.benchmark_inventory` from the checkout with FFmpeg
+and ffprobe supporting the fd protocol. It accepts no source paths. Use
+a temporary filesystem with sparse files and at least 8.5 GiB free in case
+holes allocate real blocks. It compares four independent 2 GiB files
+before building a separate 10,000-file catalog. Only the generated
+directory is removed at exit.
+
+On the M5 Max with APFS, macOS 27.2.1 and Python 3.14, the result was
+one group of three, a preferred keeper and **4 GiB logical potential**.
+The fourth file had the same edges and a different middle byte. The
+comparison took 0.4674 s elapsed and 0.4669 CPU seconds. Its 10,739,777,536
+application bytes included sparse zeros. All four files together occupied
+196,608 allocated bytes. No space was reclaimed. Removing the test root
+from view blocked comparison. Hiding only the keeper folder produced a
+partial report for the remaining pair, 2 GiB logical. All file stamps
+matched after the harness put both directories back.
+
+| Stage | Result |
+| --- | ---: |
+| Initial inventory, wall / CPU s | 0.1551 / 0.1521 |
+| Repeat inventory, wall / CPU s | 0.1721 / 0.1687 |
+| Inventory database | 1,601,536 bytes |
+| With probe and basic visual evidence | 17,080,320 bytes |
+| Mean per clip, target ≤5 KiB | 1,708.03 bytes |
+| Warm signatures reused | 10,000 |
+| Warm frames decoded and preview bytes | 0 |
+
+Inventory uses real one-byte placeholders without opening their contents.
+To isolate storage costs the test reuses one generated two-stream probe
+and three real visual samples across the entries. Separate paths, stamps,
+SQLite inserts and cache checks use the normal scanner. This measures
+catalog size. It excludes segment analysis, journals, notes, previews
+and the cost of decoding 10,000 distinct videos. See the
+[private walkthrough](docs/walkthrough.md) for full analysis costs and
+[native recovery trial](docs/macos-validation.md#catalog-upgrade-and-recovery)
+for measured free-space changes.
+
 ## Local baseline
 
 On an Apple M5 Max Mac with internal storage, Python 3.14 and ffprobe 9.0.2,

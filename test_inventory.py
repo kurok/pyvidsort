@@ -14,7 +14,7 @@ from unittest.mock import patch
 from pyvidsort import catalog, media
 from pyvidsort.cli import main
 from pyvidsort.duplicates import Clip, report_group
-from tools.fixtures import generate
+from tools.fixtures import generate, labeled
 
 
 def snapshot(folder):
@@ -199,6 +199,86 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(self.scan("--profile", "deep")["metrics"]["probes"], 2)
             self.assertEqual(self.scan("--profile", "deep", "--force")["metrics"]["probes"], 2)
 
+    def test_catalog_migration_preserves_inventory(self):
+        self.work.mkdir()
+        with sqlite3.connect(self.work / "catalog.sqlite") as old:
+            old.executescript(catalog.SCHEMA)
+            old.execute("INSERT INTO roots VALUES('A','/missing',1,'2',7,1)")
+            old.execute("INSERT INTO clips VALUES('A','a.mov',7,2,'[]','[]','[]',NULL,NULL)")
+        old.close()
+        for _ in range(2):
+            db = catalog.connect(self.work)
+            try:
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 3)
+                self.assertEqual(db.execute("SELECT refresh FROM roots").fetchone()[0], 0)
+                self.assertEqual(db.execute("SELECT path FROM clips").fetchone()[0], "a.mov")
+            finally:
+                db.close()
+
+    def test_refresh_before_interruption_and_coarse_sources(self):
+        self.video("one.mp4")
+        self.video("one.lrf")
+        self.video("two.mp4")
+        self.scan()
+        self.assertTrue(catalog.coarse_stamp("[1,2,3,1010000000,2110000000,1]"))
+        self.assertFalse(catalog.coarse_stamp("[1,2,3,1010000001,2110000000,1]"))
+        db = catalog.connect(self.work)
+        self.addCleanup(db.close)
+
+        def seed():
+            with db:
+                db.execute("UPDATE clips SET metadata='{}', probe_key='test'")
+                for mode in ("auto", "audio"):
+                    db.execute(
+                        "INSERT OR REPLACE INTO signatures SELECT root,path,?,'k','{}' FROM clips",
+                        (mode,),
+                    )
+
+        def cached():
+            return [r[0] for r in db.execute("SELECT path FROM signatures ORDER BY path")]
+
+        seed()
+        # Only the first clip's companion clock is coarse. Its master probe remains valid.
+        with patch.object(catalog, "coarse_stamp", side_effect=[False, True, False]):
+            self.scan()
+        self.assertEqual(cached(), ["two.mp4"] * 2)
+        self.assertEqual(db.execute("SELECT count(metadata) FROM clips").fetchone()[0], 2)
+        seed()
+        with patch.object(catalog, "coarse_stamp", return_value=True):
+            self.scan()
+        self.assertEqual(cached(), [])
+        self.assertEqual(db.execute("SELECT count(metadata) FROM clips").fetchone()[0], 0)
+        seed()
+        self.scan("--force", "--max-seconds", "0", code=1)
+        self.assertEqual(cached(), [])
+        self.assertEqual(db.execute("SELECT count(metadata) FROM clips").fetchone()[0], 0)
+        self.assertEqual(db.execute("SELECT refresh FROM roots").fetchone()[0], 1)
+        seed()
+        self.root = self.root.rename(self.home / "relocated")
+        self.scan("--confirm-root")
+        self.assertEqual(cached(), [])
+
+    def test_stat_only_recheck_preserves_broken_protection(self):
+        self.video("bad.mp4")
+        self.video("same.mov")
+        with (
+            patch.object(media, "tool", return_value="version fd"),
+            patch.object(media, "probe", side_effect=media.UnsupportedMedia("broken")),
+        ):
+            self.scan("--profile", "light", code=1)
+        data = self.scan("--force")
+        self.assertEqual(data["recording_issues"]["bad.mp4"], "broken")
+        self.assertEqual(self.duplicates()["groups"], [])
+        with patch.object(media, "tool", return_value="version fd"):
+            stopped = self.scan("--profile", "light", "--force", "--max-bytes", "0", code=1)
+            self.assertIn("bad.mp4", stopped["protected"])
+            self.duplicates(code=2)
+            with patch.object(media, "probe", return_value={"duration": "5", "streams": []}):
+                checked = self.scan("--profile", "light")
+            self.assertEqual(checked["recording_issues"], {})
+            self.assertEqual(checked["protected"], {})
+            self.assertEqual(len(self.duplicates()["groups"]), 1)
+
     def test_prune_and_catalog_version(self):
         self.video("clip.mp4")
         self.scan()
@@ -234,6 +314,37 @@ class InventoryTests(unittest.TestCase):
         matches = self.duplicates("--prefer", "a/*")
         self.assertEqual(matches["groups"][0]["copies"], ["-renamed copy.MP4", "b/001.mp4"])
         self.assertEqual(snapshot(self.root), before)
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg unavailable")
+    def test_labeled_fixture_manifest(self):
+        if "libx264" not in media.tool("ffmpeg", "-hide_banner", "-encoders"):
+            self.skipTest("libx264 unavailable")
+        self.root = self.root / "labeled"
+        labeled(self.root)
+        with self.assertRaises(FileExistsError):
+            labeled(self.root)
+        truth = json.loads(Path("tools/manifest.example.json").read_text())
+        paths = {uid: item["path"] for uid, item in truth["clips"].items()}
+        before = snapshot(self.root)
+        self.assertEqual(set(map(str, before)), set(paths.values()))
+        data = self.scan("--profile", "light", "--details", code=1)
+        self.assertEqual(data["files"], 18)
+        self.assertIn(paths["v05"], data["protected"])
+        details = {r["path"]: r["metadata"] for r in data["clips"]}
+        for uid, clip in truth["clips"].items():
+            for start, end in clip.get("good_seconds", []) + clip.get("bad_seconds", []):
+                self.assertTrue(0 <= start < end <= float(details[paths[uid]]["duration"]))
+        self.assertEqual(len(details[paths["v17"]]["streams"]), 1)
+        portrait = details[paths["v15"]]["streams"][0]
+        self.assertGreater(portrait["height"], portrait["width"])
+        groups = self.duplicates("--prefer", "a/*")["groups"]
+        self.assertEqual(len(groups), len(truth["expected_exact"]))
+        for group, expected in zip(groups, truth["expected_exact"]):
+            self.assertEqual(group["keeper"], paths[expected["preferred"]])
+            self.assertEqual(
+                {group["keeper"], *group["copies"]}, {paths[k] for k in expected["members"]}
+            )
+        self.assertEqual(before, snapshot(self.root))
 
     def visual(self, *args, code=0):
         return self.invoke("duplicates", "--volume", "USB", "--similar", *args, code=code)

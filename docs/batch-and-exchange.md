@@ -49,7 +49,10 @@ configurations return 2. A complete job returns 0.
 
 Status shows the last checkpoint of each stage. Resume rescans the roots
 and reads current tags. Successful analysis can reuse a previous report
-if the job, roster, identity, metadata, protections and holds still match.
+if the job, roster, identity, metadata, protections, holds and catalog refresh
+counter still match. A forced rescan, a confirmed change of root or coarse
+timestamps on a master or paired LRF prevent reuse of an old report.
+See [ADR 0024](decisions/0024-catalog-refresh.md).
 Coarse time stamps force fresh checks. A resumed report is historical
 evidence only. Run without resume to refresh results. Private checkpoints
 and per-item errors stay in `batches.sqlite` in the work directory.

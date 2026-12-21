@@ -9,7 +9,7 @@ RUN python -m pip install --no-cache-dir 'numpy>=1.24'
 FROM base AS core
 COPY pyvidsort ./pyvidsort
 COPY pyvidsort.py test_*.py ./
-COPY tools/fixtures.py tools/evaluate_tags.py tools/benchmark_purge.py ./tools/
+COPY tools/fixtures.py tools/evaluate_tags.py tools/benchmark_purge.py tools/manifest.example.json ./tools/
 USER reviewer
 CMD ["python", "-m", "unittest", "-q"]
 
@@ -30,6 +30,6 @@ COPY pyproject.toml README.md ./
 COPY pyvidsort ./pyvidsort
 RUN python -m pip install --no-cache-dir '.[audio]'
 COPY pyvidsort.py test_*.py ./
-COPY tools/check_web.py tools/fixtures.py tools/evaluate_tags.py tools/benchmark_purge.py ./tools/
+COPY tools/check_web.py tools/fixtures.py tools/evaluate_tags.py tools/benchmark_purge.py tools/manifest.example.json ./tools/
 USER reviewer
 CMD ["sh", "-ec", "python -m unittest -q && python -m tools.check_web"]

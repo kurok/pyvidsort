@@ -1,0 +1,77 @@
+# Implementation and release checks
+
+[Roadmap](https://github.com/kurok/pyvidsort/issues/1) · [Milestones](https://github.com/kurok/pyvidsort/milestones) · [PR #32](https://github.com/kurok/pyvidsort/pull/32) · [Decisions](decisions/README.md)
+
+This index covers the review branch. Each issue retains its acceptance
+criteria. Keep cleanup experimental until the hardware checks in #19 pass.
+Use generated copies for write tests. An estimate, tag, score or rejection
+alone never permits a move or purge.
+
+## M1 · Inventory and exact duplicates
+
+| Issue | Available in the branch | Evidence or remaining check |
+| --- | --- | --- |
+| [#2](https://github.com/kurok/pyvidsort/issues/2) | Creator research and [walkthrough](walkthrough.md) | A creator still needs to compare manual and assisted review on labeled footage. |
+| [#3](https://github.com/kurok/pyvidsort/issues/3) | [18 generated examples](../TESTING.md#labeled-review-examples), private labels and redaction | Exact group, ranges and unchanged bytes checked. |
+| [#4](https://github.com/kurok/pyvidsort/issues/4) | [CLI installation and diagnostics](../README.md#quick-start), shared services and legacy copy preview | macOS and Linux tests. Native Windows unsupported. |
+| [#5](https://github.com/kurok/pyvidsort/issues/5) | [Named volumes](../README.md#scan-a-usb-drive), repeated paths, RAW, card, companion and LRF handling | Read-only images, interrupted traversal and changed roots tested. Physical removal open. |
+| [#6](https://github.com/kurok/pyvidsort/issues/6) | [Local catalog and refresh](decisions/0024-catalog-refresh.md), bounded preview cache | 1,708 bytes per basic entry in the [10k trial](../TESTING.md#inventory-and-comparison-at-scale). Detailed timelines cost more. |
+| [#7](https://github.com/kurok/pyvidsort/issues/7) | [Job limits](../README.md#resource-limits-and-recovery), pause and resume | [Cold and warm costs](walkthrough.md) measured locally. Physical USB throughput remains unknown. |
+| [#8](https://github.com/kurok/pyvidsort/issues/8) | [Full byte comparison](decisions/0002-comparison.md) with a preferred keeper and backup exclusions | Three sparse 2 GiB copies yielded 4 GiB logical potential. A fourth with a changed middle was excluded. |
+
+## M2 · Similarity and quality
+
+| Issue | Available in the branch | Evidence or remaining check |
+| --- | --- | --- |
+| [#9](https://github.com/kurok/pyvidsort/issues/9) | [Sample coverage](decisions/0017-storage-review.md), timestamped features, checked LRF fallback | Tests include variable rate, orientation, HDR markers, missing samples and reuse. |
+| [#10](https://github.com/kurok/pyvidsort/issues/10) | [Likely versions](../TESTING.md#labeled-visual-and-storage-review), sound differences and weak matches | Development set includes a same-background false positive. Independent labels still needed. |
+| [#11](https://github.com/kurok/pyvidsort/issues/11) | [Ordered overlap](../TESTING.md#ordered-pair-review), unchecked ranges and audio audition | Tested offsets and conflicting audio. Short or ambiguous matches remain inconclusive. |
+| [#12](https://github.com/kurok/pyvidsort/issues/12) | [Quality evidence](../README.md#inspect-and-dismiss-a-technical-flag), timestamped reasons and dismissals | A dark clip with useful sound illustrates why technical flags need review. |
+| [#13](https://github.com/kurok/pyvidsort/issues/13) | [Storage queue](library.md#rank-a-storage-review) with exact and speculative totals, preferences and CSV or JSON | Conflicting holds, differing audio, ranking and shortfalls tested. |
+
+## M3 · Terminal review and recovery
+
+| Issue | Available in the branch | Evidence or remaining check |
+| --- | --- | --- |
+| [#14](https://github.com/kurok/pyvidsort/issues/14) | [Interactive review](library.md#terminal-review), project holds, history and undo | Decisions are separate from cleanup authorization. |
+| [#15](https://github.com/kurok/pyvidsort/issues/15) | [Resumable jobs](batch-and-exchange.md) and decision exchange | Tests cover invalid jobs, stale reports, interruption and offline volumes. |
+| [#16](https://github.com/kurok/pyvidsort/issues/16) | [Frozen plans](cleanup-cli.md), target gaps and separate last-copy warnings | Tampering and changes invalidate approval. A unique reject can only be isolated. |
+| [#17](https://github.com/kurok/pyvidsort/issues/17) | [Quarantine and restore](cleanup-cli.md#quarantine-and-restore) with a durable journal | Collisions stop recovery. LRFs stay in place and unsafe companion groups are blocked. |
+| [#18](https://github.com/kurok/pyvidsort/issues/18) | [Separate purge approval](../README.md#permanently-remove-selected-quarantine-files) and survivor verification | Tests cover changed and missing survivors, interrupted staging and measured free bytes. |
+| [#19](https://github.com/kurok/pyvidsort/issues/19) | [macOS validation and recovery](macos-validation.md#catalog-upgrade-and-recovery) and [Docker trials](../TESTING.md#measuring-recovery-and-purge) | APFS recovery passed. Tested exFAT driver supports review only. Physical low-space USB, cable pull and power loss remain open. |
+
+## M4 · Local browser
+
+| Issue | Available in the branch | Evidence or remaining check |
+| --- | --- | --- |
+| [#20](https://github.com/kurok/pyvidsort/issues/20) | [Loopback playback](decisions/0008-web-review.md), checked media ranges and short fallback chunks | Large seeks, HEVC fallback, cancellation and cross-origin refusal tested. |
+| [#21](https://github.com/kurok/pyvidsort/issues/21) | [Keyboard review](../README.md#review-the-ranked-queue-in-a-browser), filtering, reasons, range marks and clip choices | Chrome and Chromium tests include decisions and reload. |
+| [#22](https://github.com/kurok/pyvidsort/issues/22) | [Pair inspection](library.md#inspect-two-recordings), independent and linked playback, step and offset controls | Compare original audio and unchecked intervals before deciding. |
+| [#23](https://github.com/kurok/pyvidsort/issues/23) | [Browser batch review](cleanup-cli.md#review-a-batch-in-the-browser), pause, recovery and separate purge | Generated batches cover cancellation, stale requests, refresh and changed keepers. |
+
+## M5 · Search and export
+
+| Issue | Available in the branch | Evidence or remaining check |
+| --- | --- | --- |
+| [#24](https://github.com/kurok/pyvidsort/issues/24) | [Labels, ratings and reusable selects](library.md#metadata-and-selects), bulk edits and undo | Overlapping ranges stay protected. Keyword merges have a preview. |
+| [#25](https://github.com/kurok/pyvidsort/issues/25) | [Offline search](library.md#offline-and-browser-search), collections, optional frames and verified relinking | [10k search trial](../TESTING.md#offline-references-and-relinking) and eviction checks. |
+| [#26](https://github.com/kurok/pyvidsort/issues/26) | [Portable JSON, CSV and XMP](batch-and-exchange.md#tags-sidecars-and-editor-ranges) | Preview conflicts and preserve manual labels. Some formats lose range data. |
+| [#27](https://github.com/kurok/pyvidsort/issues/27) | [Embedded keyword matrix](embedded-keywords.md) for new MP4, MOV and MKV copies | Two independent readers tested on selected SDR derivatives. Use sidecars for camera masters. |
+| [#28](https://github.com/kurok/pyvidsort/issues/28) | [Select lists and verified archives](batch-and-exchange.md#verified-keeper-archives) | Interrupted copies can resume. Unsupported card layouts are blocked. |
+
+## M6 · Optional model and field trials
+
+| Issue | Available in the branch | Evidence or remaining check |
+| --- | --- | --- |
+| [#29](https://github.com/kurok/pyvidsort/issues/29) | [Local-only suggestions](local-tags.md), opt-in model checks and budgets | Simulated service and generated frames tested. No installed Ollama runtime or Gemma weights in this trial. |
+| [#30](https://github.com/kurok/pyvidsort/issues/30) | [Proposal review](local-tags.md#review-before-adding-keywords), edits, dismissals, undo and private evaluation | Live model accuracy, manual comparison and low-power recommendation remain unverified. |
+| [#31](https://github.com/kurok/pyvidsort/issues/31) | [Private footage measurements and reproducible generated walkthrough](walkthrough.md) | 16 private clips analyzed read-only. Human review time, real USB traffic and independent accuracy remain open. |
+
+## Verification snapshot
+
+The 188-test suite passed 184 tests on macOS Python 3.14 and AMD64
+Docker with four optional skips in each. ARM64 Docker passed 173 with
+15 skips. System Python 3.9 on macOS passed 147 with 41 skips.
+The separate Docker metadata suite passed six tests. Chrome on macOS
+and Chromium in Docker completed the review and recovery checks.
+Use [TESTING.md](../TESTING.md) to reproduce each environment.

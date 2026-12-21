@@ -118,14 +118,15 @@ def stamp(home, volume):
         root = db.execute("SELECT * FROM roots WHERE name=?", (volume,)).fetchone()
         if not root or not root["complete"] or not catalog.online(root):
             raise ValueError("Volume offline or scan incomplete.")
-        h.update(json.dumps([root[k] for k in ("device", "path", "inode")]).encode())
+        h.update(json.dumps([root[k] for k in ("device", "path", "inode", "refresh")]).encode())
         for row in db.execute(
             "SELECT path,stamp,lrf,protections,companions,metadata,probe_key,failure FROM clips WHERE root=? ORDER BY path",
             (volume,),
         ):
             h.update(json.dumps(list(row)).encode())
-            fields = json.loads(row[1])
-            if fields[3] % 1000000000 == fields[4] % 1000000000 == 0:
+            if catalog.coarse_stamp(row["stamp"]) or (
+                row["lrf"] and catalog.coarse_stamp(json.loads(row["lrf"])["stamp"])
+            ):
                 return None
     h.update(json.dumps(sorted(held_paths(home, volume))).encode())
     return h.hexdigest()

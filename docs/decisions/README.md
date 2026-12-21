@@ -25,6 +25,7 @@
 | [0021](0021-browser-batches.md) | Accepted | Browser quarantine approvals and pauses between journaled moves |
 | [0022](0022-technical-flags.md) | Accepted | Per-signal evidence, brief audio levels and reversible dismissals |
 | [0023](0023-offline-reference.md) | Accepted | Opt-in offline JPEGs, spelling correction and verified metadata relinking |
+| [0024](0024-catalog-refresh.md) | Accepted | Forced rechecks, coarse clocks and invalidating batch reports |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -103,3 +104,8 @@ that leave the design intact. Link superseded records in both directions.
 - Offline recall. Record 0023 reuses the identity model from 0012 and
   portable transfers from 0013. A saved frame is disposable. Eviction
   cannot remove a label or hold. See `test_references.py`.
+- Catalog refresh. Record 0024 extends 0001, 0002 and 0013. Version 3
+  keeps existing identities and measurements during migration. The
+  [scale checks](../../TESTING.md#inventory-and-comparison-at-scale)
+  distinguish logical duplicate bytes from physical release under 0010.
+  The macOS trial also checks migration with a recoverable operation.

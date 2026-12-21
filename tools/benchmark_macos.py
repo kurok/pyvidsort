@@ -7,14 +7,15 @@ import os
 import plistlib
 import secrets
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
-from contextlib import contextmanager, redirect_stdout
+from contextlib import closing, contextmanager, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from pyvidsort import quarantine
+from pyvidsort import catalog, quarantine
 from pyvidsort.cleanup import Cleanup
 from pyvidsort.cli import parser, run
 from pyvidsort.purge import Purge, terminal
@@ -295,6 +296,30 @@ def interruptions(image, file, home, original):
         assert file.read_bytes() == original
 
 
+def rehearse_upgrade(home):
+    """Reproduce a version 2 catalog while the generated original is in quarantine."""
+    with closing(sqlite3.connect(home / "catalog.sqlite")) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 3
+        roster = db.execute("SELECT * FROM clips ORDER BY path").fetchall()
+        assert roster and db.execute("SELECT refresh FROM roots").fetchall() == [(0,)]
+        db.executescript("""
+            BEGIN;
+            CREATE TABLE previous_roots (
+                name TEXT PRIMARY KEY, path TEXT NOT NULL, device INTEGER NOT NULL,
+                inode TEXT NOT NULL, generation INTEGER NOT NULL, complete INTEGER NOT NULL
+            );
+            INSERT INTO previous_roots SELECT name,path,device,inode,generation,complete FROM roots;
+            DROP TABLE roots;
+            ALTER TABLE previous_roots RENAME TO roots;
+            PRAGMA user_version=2;
+            COMMIT;
+        """)
+    with closing(catalog.connect(home)) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert [tuple(r) for r in db.execute("SELECT * FROM clips ORDER BY path")] == roster
+    show(catalog_upgrade="2 to 3", roster="preserved")
+
+
 def cli_rehearsal(base, source, image=None):
     """Use the CLI services with simulated terminal answers on this generated pair only."""
     if image:
@@ -357,6 +382,7 @@ def cli_rehearsal(base, source, image=None):
         result = measure(root, f"cli quarantine {n}", quarantine_copy)
         assert result["immediate_bytes"] == 0 and not result["errors"] and not file.exists()
         if n == 1:
+            rehearse_upgrade(home)
             if image:
                 with image.offline():
                     must_block(lambda run_id=run_id: call(home, "restore", run_id))
