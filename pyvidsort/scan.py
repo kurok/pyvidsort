@@ -183,7 +183,7 @@ def scan(
     if profile != "inventory":
         version = media.tool("ffprobe", "-version").partition("\n")[0]
         if version and "fd" in media.tool("ffprobe", "-hide_banner", "-protocols").split():
-            probe_key = f"2:{profile}:{threads}:{version}"
+            probe_key = f"3:{profile}:{threads}:{version}"
         else:
             warnings.append(
                 "ffprobe with fd protocol unavailable. Only file statistics were collected."

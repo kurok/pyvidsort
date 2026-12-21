@@ -333,11 +333,11 @@ root in the core test still permits disposable writes beneath `/tmp`.
 
 | Test environment | Observed coverage |
 | --- | --- |
-| Docker Desktop Linux ARM64, Python 3.13 | 123 passed and 15 optional audio or metadata cases skipped |
-| Docker Desktop Linux AMD64, Python 3.13 | 134 passed, four optional metadata cases skipped and Chromium workflow passed |
+| Docker Desktop Linux ARM64, Python 3.13 | 131 passed and 15 optional audio or metadata cases skipped |
+| Docker Desktop Linux AMD64, Python 3.13 | 142 passed, four optional metadata cases skipped and Chromium workflow passed |
 
-The native macOS ARM64 suite passed 134 of 138 tests with four optional
-metadata skips after frozen CLI plans. The Chrome check passed after
+The native macOS ARM64 suite passed 142 of 146 tests with four optional
+metadata skips after storage-goal review. The Chrome check passed after
 verified archives. The dedicated metadata image covers the four skips.
 These Docker runs include the purge tests. See the native macOS section
 for separate filesystem checks.
@@ -461,3 +461,35 @@ last-copy isolation, selection, approvals, plan modification, deadlines,
 no-space preflight, companion or keeper changes, interrupted moves,
 conflicts and partial batch restore. No test accepts a personal media path.
 See the [interactive and unattended workflows](docs/cleanup-cli.md).
+
+## Labeled visual and storage review
+
+Run `python -m tools.benchmark_similarity` on a machine with FFmpeg,
+ffprobe and the quality extra. Seven six-second generated clips include
+three versions of one picture sequence (a scaled re-encode and a second
+soundtrack), two different subjects crossing the same backdrop, one
+unrelated pattern and a black clip. Three positive pairs were labeled
+before comparison. The black clip provided insufficient evidence.
+
+The initial macOS ARM64 run found the three true pairs and incorrectly
+flagged the two takes with one backdrop. Precision was 75% and recall
+100% in 15 comparisons. The changing edge positions never coincided in
+that false positive. The subsequent rule in [ADR 0017](docs/decisions/0017-storage-review.md)
+moved that pair to `weak_pairs`. On the **same development set** the
+repeat run had three true pairs, no false positives among the primary
+candidates and no missed labeled pair. This is a regression result.
+Independent footage is needed for an accuracy estimate.
+
+| Operation | Elapsed s | CPU s including children | Decoded samples |
+| --- | ---: | ---: | ---: |
+| Cold visual matching | 0.4800 | 0.4708 | 21 |
+| Warm coverage report | 0.0384 | 0.0373 | 0 |
+| Storage review with optional technical checks | 0.3676 | 0.3691 | 80 |
+
+The catalog occupied 40,960 bytes after all passes. Preview cache and
+changed sources were both zero. The alternate soundtrack stayed
+unverified. A 20 GiB goal retained its full gap because there were no
+exact copies. The review pass reused the visual samples and ran separate
+quality windows. `test_priority.py` covers sparse keyframes, slow seek
+failure, VFR, rotation, HDR markers, a short dark leader, audio conflicts,
+held paths, distinct totals, report order and CSV or JSON export.

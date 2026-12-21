@@ -94,8 +94,8 @@ def probe(file, profile, threads, budget):
         "-show_entries",
         (
             "format=duration,format_name:format_tags=creation_time:"
-            "stream=codec_type,codec_name,width,height,avg_frame_rate,channels,sample_rate:"
-            "stream_disposition=attached_pic:stream_tags=creation_time,rotate:stream_side_data=rotation"
+            "stream=codec_type,codec_name,width,height,avg_frame_rate,channels,sample_rate,color_transfer,color_primaries:"
+            "stream_disposition=attached_pic:stream_tags=creation_time,rotate,language:stream_side_data=rotation"
         ),
         "-of",
         "json",

@@ -86,3 +86,50 @@ Results have a volume and relative path. Search uses the saved catalog
 and checks drive availability without opening videos. The library creates
 no reference thumbnails. Keep JSON reports private. Use `--redact` for
 aggregate counts.
+
+## Rank a storage review
+
+```sh
+pyvidsort review --volume Trial --goal 20GiB --list
+pyvidsort review --volume Trial --goal 20GiB --interactive --resume
+pyvidsort review --volume Trial --goal 20GiB --evidence all \
+  --camera-original 'Camera/*' --prefer 'Master/*' --valuable-audio 'Sound/*' \
+  --backup 'Safety/*' --output queue.csv
+```
+
+`--goal` is the additional space you want to reclaim. Use a byte count
+or an integer with KiB, MiB, GiB or TiB. The report also shows current
+free space. Only fully compared duplicate bytes reduce the gap. The
+review column is the size of uncertain footage to examine. It cannot
+predict actual savings. A shortfall is normal if a drive contains mostly
+unique media. Compression, shared storage and quarantine can also reduce
+immediate gains.
+
+1. Inspect byte-identical groups first. Exclude locks, retained backups,
+   failures and existing creator holds. Keep a reference in each group.
+2. Compare probable versions using the aligned timestamps. Conflicting
+   resolution, duration, frame rate, language, channels or soundtracks
+   require listening and viewing. A selected reference may be lower
+   resolution. Its sound may matter more to the project.
+3. Review other large recordings with sampled technical concerns at the
+   indicated time. A dark or soft sample can be intentional.
+
+The queue reserves both sides of a comparison. A recording can appear
+as the common keeper of several identical copies. Each candidate counts
+once. A whole-file rejection cannot become a keeper. Preference order
+then favors marked audio, camera originals you identify with globs,
+preferred paths, ratings and finally path order. Size orders candidates
+within a category and never establishes provenance. Patterns are repeatable,
+case-sensitive and relative to the selected root. `--valuable-audio`
+excludes a path as a target of this report. Use a saved Keep or Protect
+decision for a lasting hold.
+
+The default stops after exact checks if those bytes meet a positive goal.
+`--evidence exact` always stops there. `visual` adds version comparisons
+and `all` also samples technical quality on the remaining candidates.
+These use the light scan and optional quality dependency. Set
+`--max-bytes`, `--max-seconds` or `--duty` to bound media work.
+`--limit` caps displayed rows and their totals. Use `--output` with a new
+CSV or JSON path outside all scanned folders. CSV columns for both sides,
+reasons and evidence contain JSON. These private reports grant no cleanup
+permission. Use [a separate plan](cleanup-cli.md) after review.

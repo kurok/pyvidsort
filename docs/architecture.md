@@ -80,6 +80,7 @@ flowchart LR
 | [library_cli.py](../pyvidsort/library_cli.py) and [library_web.py](../pyvidsort/library_web.py) | Handle terminal decisions, metadata previews, dynamic collections and offline queries. |
 | [web.py](../pyvidsort/web.py) | Serve private loopback sessions, checked media ranges and temporary previews. |
 | [static/](../pyvidsort/static/) | Render the queue and evidence, align players, collect marks and export JSON in the browser. |
+| [priority.py](../pyvidsort/priority.py) | Build a storage review with separate exact, visual and technical evidence and consistent JSON and CSV ordering. |
 | [plans.py](../pyvidsort/plans.py) | Rebuild frozen selections, verify exact keeper identity and digest, bind a single approval and restore selected journal entries. |
 | [cleanup.py](../pyvidsort/cleanup.py) | Read the latest marks, merge cuts, protect retained ranges, compute estimates and bind confirmations to a snapshot. |
 | [quarantine.py](../pyvidsort/quarantine.py) | Encode from checked originals, journal transitions, move exclusively and reconcile interrupted restores. |
@@ -189,6 +190,11 @@ approves a source operation.
 [Keyword embedding](decisions/0015-copy-only-keywords.md) reads approved
 labels and a pinned recording. Independent readers inspect the temporary
 copy before publication. It enters the catalog only after a separate scan.
+
+[Storage review](decisions/0017-storage-review.md) shares a read budget
+across exact, visual and technical jobs. A checked sample cache serves
+both coverage reports and pair matching. Only the exact column reduces
+the requested gap. No score or suggestion can create an approval.
 
 ## Change history
 

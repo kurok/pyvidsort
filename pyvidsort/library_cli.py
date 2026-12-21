@@ -73,6 +73,9 @@ def add_commands(commands, common):
         p.add_argument("--collection", metavar="NAME")
         p.add_argument("--limit", type=int, default=0, help="maximum results, 0 for all")
         if name == "review":
+            from .priority import arguments
+
+            arguments(p)
             p.add_argument("--interactive", action="store_true")
             p.add_argument("--resume", action="store_true", help="show undecided clips only")
     p = sub("history", "list revisions of one clip")
@@ -163,6 +166,11 @@ def execute(catalog, home, args):
     with lib.connect(home) as db:
         if args.command in ("find", "review"):
             filters = query(args, db)
+            if args.command == "review":
+                from . import priority
+
+                if priority.requested(args):
+                    return priority.run(catalog, db, home, args, filters)
             result = lib.records(catalog, db, filters)
             if args.save_as is not None:
                 name = lib.key(lib.text(args.save_as))
@@ -290,7 +298,12 @@ def interactive(args, parser, run):
     for i in result["items"]:
         if not i["online"] or not i["complete"]:
             continue
-        display({"files": 1, "items": [i]})
+        if "priority" in i:
+            from .priority import display_row
+
+            display_row(i["priority"])
+        else:
+            display({"files": 1, "items": [i]})
         while True:
             try:
                 cmd = (

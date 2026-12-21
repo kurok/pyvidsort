@@ -94,6 +94,14 @@ pyvidsort duplicates --volume Travel --prefer 'Originals/*' --backup 'Backup/*'
   Logical potential excludes the keeper. Clones and compression may yield
   less physical space. No space is freed by running these commands.
 
+### Review against a storage goal
+
+Use `pyvidsort review --volume Trial --goal 20GiB --list` to see
+verified duplicates first, then possible versions and technical concerns.
+Only verified logical copy bytes reduce the requested gap. Use
+`--evidence exact` to avoid visual sampling. See the
+[storage queue and export guide](docs/library.md#rank-a-storage-review).
+
 ### DJI previews and visual comparison
 
 Run a metadata scan, then request a separate visual report. Both tools need
@@ -101,6 +109,7 @@ the FFmpeg `fd` protocol. The commands below use the same private catalog.
 
 ```sh
 pyvidsort scan /Volumes/Travel -r --volume Travel --profile light
+pyvidsort analyze --volume Travel --profile light --samples 3
 pyvidsort duplicates --volume Travel --similar
 pyvidsort duplicates --volume Travel --similar --originals --json
 ```
@@ -121,11 +130,20 @@ pyvidsort duplicates --volume Travel --similar --originals --json
   (`--samples 3`, `4` or `5`). Actual timestamps and 256-bit difference hashes
   go into SQLite. Raw frames remain in memory. Repeat runs reuse matching
   signatures. `--force` rebuilds them. Rescan after changing source files.
+  The optional `analyze` command reports actual timestamps and coverage
+  using the same signatures. For a repeated seek or flat frame the sampler
+  may retry up to twice per recording, within four seconds of a keyframe.
+  JSON distinguishes repeated timestamps, repeated fingerprints, low
+  detail and decoder errors. No persistent frames are generated.
 * The matcher compares up to 64 preceding neighbors in duration order within
   3% or 0.35 seconds, whichever is larger. Flat and repeated samples are
   discarded. A candidate needs at least three distinct ordered matches and
   at least 80% of requested samples, each within 40 differing bits out of 256.
   The JSON evidence is a list of [first seconds, second seconds, bit agreement].
+  Check `media` and `differences` for codec, timing, rotation, color and
+  audio layout or language changes. `weak_pairs` records a matching
+  background with disjoint changes in the pictures. Those pairs are
+  excluded from version recommendations.
   Agreement measures sampled frames only. Sound is unverified. Similarity
   cannot establish byte equality, project usage or safe deletion.
 * Short clips, sparse keyframes, static scenes and low-contrast shots can yield

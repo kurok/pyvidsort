@@ -59,6 +59,18 @@ def parser():
     inv.add_argument("--jobs", type=int, choices=[1], default=1, help="one sequential worker")
     inv.add_argument("--force", action="store_true", help="ignore cached metadata")
     inv.add_argument("--details", action="store_true", help="include per-file records")
+    sample = commands.add_parser(
+        "analyze",
+        parents=[controls],
+        allow_abbrev=False,
+        help="sample checked timestamps for visual comparison and review",
+    )
+    sample.add_argument("--volume", required=True)
+    sample.add_argument("--profile", choices=["light"], default="light")
+    sample.add_argument("--samples", type=int, choices=[3, 4, 5], default=3)
+    sample.add_argument("--clip", action="append", default=[])
+    sample.add_argument("--originals", action="store_true")
+    sample.add_argument("--force", action="store_true")
     dup = commands.add_parser(
         "duplicates", parents=[controls], help="verify exact copies or flag visually similar clips"
     )
@@ -337,12 +349,14 @@ def run(args):
                     return preview
                 if args.command == "redundancy" and args.audio:
                     review_audio(db, args.volume, data, budget, force=args.force)
-            elif args.similar:
+            elif args.command == "analyze" or args.similar:
                 data = similar(
                     db,
                     args.volume,
                     budget,
                     samples=args.samples or 3,
+                    compare=args.command == "duplicates",
+                    clips=getattr(args, "clip", ()),
                     originals=args.originals,
                     force=args.force,
                     progress=progress,
@@ -546,6 +560,7 @@ def display(args, data, status):
             "matches",
             "holds",
             "insufficient",
+            "weak_pairs",
             "recording_issues",
             "fallbacks",
             "skipped",
@@ -581,6 +596,10 @@ def display(args, data, status):
         print(data["files"], "rows saved to", repr(data["output"]))
         if data["limitations"]:
             print(data["limitations"])
+    elif args.command == "review" and "queue" in data:
+        from .priority import display as display_priority
+
+        display_priority(data)
     elif args.command in (*library_cli.COMMANDS, *exchange.COMMANDS):
         library_cli.display(data)
     elif args.command == "plan":
@@ -672,6 +691,27 @@ def display(args, data, status):
                 if window["shake"] is None:
                     flags += ", motion unknown"
                 print(f"  {window['start']:.2f}–{window['end']:.2f}s  {flags}")
+    elif args.command == "analyze":
+        for path, info in data["coverage"].items():
+            print(
+                repr(path),
+                info["source"],
+                info["usable"],
+                "distinct samples",
+                "rotation",
+                info["rotation"],
+            )
+            for sample in info["samples"]:
+                print(
+                    " ",
+                    sample["target"],
+                    "requested",
+                    sample["time"],
+                    "decoded",
+                    sample["state"],
+                    sample.get("retry_error", ""),
+                )
+        print(data["reused"], "cached clips")
     elif args.command == "duplicates" and args.similar:
         print(
             f"{data['eligible']} comparable clips, {len(data['insufficient'])} with insufficient frames, "
@@ -685,9 +725,14 @@ def display(args, data, status):
             )
         for path, why in data["fallbacks"].items():
             print(f"  Used original for {path}: {why}")
+        for pair in data["weak_pairs"]:
+            print("Weak resemblance", pair["paths"], pair["uncertainty"])
         for pair in data["pairs"]:
             print(f"{pair['mean_similarity']:.1%} fingerprint agreement: {pair['paths']}")
             print(f"  Matched timestamps (seconds) and agreement: {pair['evidence']}")
+            for side in pair["media"]:
+                print("  ", side["duration"], "s", side["video"], "audio", side["audio"])
+            print("  Differing fields", pair["differences"], pair["uncertainty"])
         print(f"{len(data['pairs'])} candidate pairs. No storage savings inferred.")
     elif args.command == "duplicates":
         for group in data["groups"]:
