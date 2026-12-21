@@ -133,3 +133,35 @@ These use the light scan and optional quality dependency. Set
 CSV or JSON path outside all scanned folders. CSV columns for both sides,
 reasons and evidence contain JSON. These private reports grant no cleanup
 permission. Use [a separate plan](cleanup-cli.md) after review.
+
+## Inspect two recordings
+
+Check two online clips from the session drive and choose **Compare two**.
+For a ranked match press **I** or select **Inspect pair**. The ranked
+view starts linked at the detected visual offset. The library starts
+independent because the two clips may be unrelated.
+
+- Select **Independent** and seek on each timeline. **Align here** sets
+  the difference in seconds between B and A. Edit the offset directly
+  or reset it. A seek outside the common timeline releases the link.
+- Select an unchecked head or tail to see what lies outside this match.
+  Inspect the other version before deciding. Other parts of a long
+  recording may match at different offsets. Use
+  [the terminal comparison](../README.md#check-which-passages-two-recordings-share)
+  to find multiple passages.
+- Select **Play A · hold B** or the reverse for a single active player.
+  Switch the sound selector to audition one recording. The frame buttons
+  seek by the average frame interval. Variable rates and player rounding
+  make this approximate. **Compatible** decodes the requested section
+  of the original in chunks of up to 12 seconds at 24 fps and uses its
+  first audio track. The format line shows what is actually playing.
+- Compare the relative paths, project, tags, size, dimensions, codec,
+  frame rate, duration and audio tracks. **Verify bytes** requests a full
+  comparison for equal lengths, capped at 16 GiB total and 60 seconds.
+  A timeout leaves equality unresolved. Verification grants no authority
+  for deletion. The separate purge checks its survivor afresh.
+- **Keep A** and **Keep B** are individual whole-clip holds. Either or
+  both can be kept. Keeping one never rejects the other. Close the dialog
+  to refresh the queue. Rejecting a clip still requires explicit review.
+
+See [ADR 0020](decisions/0020-browser-inspection.md).

@@ -1,0 +1,157 @@
+dialog.pairReview {
+  width: min(1140px, 96vw);
+  max-width: 96vw;
+  max-height: 94dvh;
+  overflow: auto;
+  padding: clamp(12px, 2vw, 25px);
+  color: #f1f3f6;
+  background: #171b21;
+  font-size: 14px;
+  border-radius: 15px;
+}
+.pairReview h2 {
+  margin: 0 auto 0 0;
+  font-size: 20px;
+}
+.pairReview h3 {
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  margin-bottom: 8px;
+}
+.pairReview p {
+  color: #b6beca;
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+.pairBar,
+.pairGaps {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.pairReview button,
+.pairReview select,
+.pairReview input[type="number"] {
+  background: #252c35;
+  border: 1px solid #414b57;
+  color: #e5eef8;
+  font: inherit;
+  font-size: 13px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  margin: 0;
+  height: auto;
+  white-space: normal;
+}
+.pairReview button:hover:not(:disabled) {
+  background: #33434a;
+  color: #fff;
+}
+.pairReview input[type="number"] {
+  width: 100px;
+  flex: none;
+}
+.pairPanes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 16px;
+}
+.pairPane {
+  background: #101419;
+  min-width: 0;
+  border-radius: 10px;
+  padding: 14px;
+}
+.pairPane video {
+  width: 100%;
+  display: block;
+  height: clamp(120px, 31vh, 410px);
+  object-fit: contain;
+  background: #060809;
+  cursor: pointer;
+  margin: 0 0 8px;
+}
+.pairPane output {
+  display: block;
+  color: #e9f3fa;
+  font-variant-numeric: tabular-nums;
+}
+.pairPane span,
+.pairPane small {
+  font-size: 13px;
+  color: #aab7c7;
+  margin-right: 8px;
+}
+.pairPane input[type="range"] {
+  width: 100%;
+  accent-color: #76e5bb;
+  margin: 5px 0 10px;
+  display: block;
+}
+.pairGaps {
+  margin-top: 12px;
+}
+.pairReview button.observed,
+.pairReview .pairFeedback {
+  color: #7fe5c1;
+}
+.pairReview button.unchecked {
+  color: #f5c77d;
+}
+#driveSpace {
+  margin: 0 0 8px;
+  color: #b3bdc9;
+  font-size: 12px;
+  display: block;
+}
+#moreFilters {
+  font-size: 13px;
+  color: #bbc7d6;
+  margin-top: 10px;
+}
+#moreFilters summary {
+  cursor: pointer;
+}
+#moreFilters input,
+#moreFilters select {
+  min-width: 0;
+  width: 100%;
+  margin-top: 6px;
+  font: inherit;
+  padding: 6px;
+  color: #e6eef6;
+  background: #181b20;
+  border: 1px solid #404753;
+  border-radius: 6px;
+}
+#moreFilters[open] {
+  max-height: 23dvh;
+  overflow: auto;
+}
+.wholeChoice {
+  margin: 12px 0 0;
+  font-size: 13px;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.wholeChoice button {
+  padding: 6px 10px;
+  font-size: 13px;
+}
+#wholeState {
+  margin-right: auto;
+  color: #aab9c9;
+}
+#clipPrompt {
+  white-space: pre-wrap;
+}
+@media (max-width: 700px) {
+  .pairPanes {
+    grid-template-columns: 1fr;
+  }
+  .pairReview .pairPane video {
+    height: 25vh;
+  }
+}

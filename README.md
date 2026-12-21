@@ -427,8 +427,10 @@ grants access to the recordings in the queue, including full source files.
 
 1. Search filenames or filter by matches, low change, quality issues,
    likely speech or mark. Check the score, reasons and conditional estimate.
-   The queue contains the segment matches from `rank`. Use `duplicates`
-   separately for byte-identical files and whole-clip comparisons.
+   Expand **Project, evidence and size** for a project, tag, minimum size,
+   reason, visual agreement or whole-clip status. The queue covers the
+   named drive. Its free space is a snapshot. Use the library to search
+   across drives.
 2. Press **Space** to play. Seek five seconds with ← or → and move between
    segments with ↑ or ↓. Click a colored sound region to seek there.
    Amber indicates likely speech, purple other sound, blue-gray ambience
@@ -450,6 +452,15 @@ grants access to the recordings in the queue, including full source files.
    in absolute seconds from the review file's start. Use the playhead or
    type the boundaries. Confirm the range before saving. A mark never
    changes the reference or any media file.
+
+Press **I** on a match to [inspect the full pair](docs/library.md#inspect-two-recordings).
+**P** protects the entire review clip, **H** sets Later, and **R** opens a
+separate whole-clip rejection warning. Confirm each whole-clip choice or
+cancel it. Whole-clip Keep, Protect and Later hold the recording against
+cleanup. Reject only makes it eligible for planning. Use **Undo clip choice**
+before leaving the page to revert the last whole-clip choice. The CLI
+and library read these same revisions. Whole-clip choices are separate
+from the exported segment marks.
 
 **Saving a mark leaves your footage untouched.** The local
 `review.sqlite` file in the work directory keeps revisions separately from

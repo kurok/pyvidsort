@@ -7,6 +7,8 @@
     <link rel="stylesheet" href="/style.css" />
     <script defer src="/purge.js"></script>
     <script defer src="/app.js"></script>
+    <link rel="stylesheet" href="/inspect.css" />
+    <script defer src="/inspect.js"></script>
   </head>
   <body>
     <header>
@@ -21,7 +23,12 @@
       <span class="volume"><i data-icon="drive"></i><b id="volume">Local review</b></span>
       <span class="spacer"></span>
       <span class="local"><span class="dot"></span> Local session</span>
-      <button id="shortcuts" class="outline" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">
+      <button
+        id="shortcuts"
+        class="outline"
+        title="Keyboard shortcuts (?)"
+        aria-label="Keyboard shortcuts"
+      >
         <i data-icon="keys"></i><span>Shortcuts</span>
       </button>
       <button id="export" class="outline" title="Download decisions as JSON" disabled>
@@ -39,9 +46,14 @@
             ><span class="muted" id="progress"></span>
           </div>
           <progress id="completion" value="0" max="1" aria-label="Reviewed segments"></progress>
+          <span id="driveSpace"></span>
           <label class="search"
             ><i data-icon="search"></i
-            ><input type="search" id="search" aria-label="Find a segment" placeholder="Search recordings"
+            ><input
+              type="search"
+              id="search"
+              aria-label="Find a segment"
+              placeholder="Search recordings"
           /></label>
           <div class="filters">
             <select id="kind" aria-label="Filter by evidence">
@@ -59,6 +71,42 @@
               <option value="delete">Delete</option>
             </select>
           </div>
+          <details id="moreFilters">
+            <summary>Project, evidence and size</summary>
+            <input
+              type="search"
+              placeholder="Project or tag"
+              id="projectFilter"
+              aria-label="Project or tag"
+            />
+            <input
+              type="search"
+              placeholder="Reason or warning"
+              id="reasonFilter"
+              aria-label="Reason or warning"
+            />
+            <input
+              type="number"
+              min="0"
+              id="minimum"
+              placeholder="Minimum file size in MiB"
+              aria-label="Minimum file size in MiB"
+            />
+            <select id="agreement" aria-label="Visual agreement">
+              <option value="">Any visual evidence</option>
+              <option value="0.95">At least 95% agreement</option>
+              <option value="0.9">At least 90% agreement</option>
+              <option value="none">No paired evidence</option>
+            </select>
+            <select id="wholeFilter" aria-label="Whole clip status">
+              <option value="">Any whole clip status</option>
+              <option value="undecided">Undecided</option>
+              <option value="keep">Keep</option>
+              <option value="protected">Protected</option>
+              <option value="later">Later</option>
+              <option value="reject">Rejected</option>
+            </select>
+          </details>
         </div>
         <div id="queue" aria-label="Ranked segments"></div>
         <div class="queuefoot">
@@ -74,7 +122,12 @@
               <h1 id="name"></h1>
             </div>
             <div class="line navigation">
-              <button class="outline" id="prev" aria-label="Previous segment" title="Previous segment (↑)">
+              <button
+                class="outline"
+                id="prev"
+                aria-label="Previous segment"
+                title="Previous segment (↑)"
+              >
                 <i data-icon="left"></i>
               </button>
               <span class="mono" id="position"></span>
@@ -88,6 +141,7 @@
               <button id="compare" title="Toggle side-by-side comparison (C)">
                 <i data-icon="compare"></i><span>Side by side</span>
               </button>
+              <button id="inspect" title="Compare full recordings (I)">Inspect pair</button>
               <span id="match" class="muted"></span>
               <span class="spacer"></span>
               <select id="source" aria-label="Playback source" title="Choose playback source">
@@ -125,7 +179,12 @@
                   <i data-icon="speaker"></i>
                 </button>
                 <select id="audio" aria-label="Audio source"></select>
-                <button id="loop" title="Loop segment (L)" aria-pressed="false" aria-label="Loop segment">
+                <button
+                  id="loop"
+                  title="Loop segment (L)"
+                  aria-pressed="false"
+                  aria-label="Loop segment"
+                >
                   <i data-icon="loop"></i>
                 </button>
                 <select id="speed" title="Playback speed" aria-label="Playback speed">
@@ -168,6 +227,14 @@
               <button id="trim"><i data-icon="cut"></i>Trim <kbd>T</kbd></button>
               <button id="delete"><i data-icon="bin"></i>Delete <kbd>D</kbd></button>
             </div>
+            <div class="line wholeChoice">
+              <span id="wholeState"></span>
+              <button id="protectClip">Protect</button>
+              <button id="keepClip">Keep clip</button>
+              <button id="laterClip">Later</button>
+              <button id="rejectClip">Reject clip</button>
+              <button id="undoClip" disabled>Undo clip choice</button>
+            </div>
             <div class="line hint">
               <i data-icon="lock"></i>Marks only. Your recordings stay unchanged.<span
                 id="saved"
@@ -178,6 +245,13 @@
         </section>
       </main>
     </div>
+    <dialog id="clipChoice" aria-labelledby="clipHeading">
+      <h2 id="clipHeading">Whole recording</h2>
+      <p id="clipPrompt"></p>
+      <div class="line">
+        <button id="clipCancel">Cancel</button><button id="clipConfirm">Save clip choice</button>
+      </div>
+    </dialog>
     <dialog id="basket" aria-labelledby="basketTitle">
       <div class="line basketHead">
         <div>

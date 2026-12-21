@@ -62,7 +62,8 @@ function time(t, fraction = false) {
     (fraction ? "." + String(ms % 1000).padStart(3, "0") : "")
   );
 }
-const bytes = (n) => (n >= 1e9 ? (n / 1e9).toFixed(2) + " GB" : n ? (n / 1e6).toFixed(1) + " MB" : "0 B");
+const bytes = (n) =>
+  n >= 1e9 ? (n / 1e9).toFixed(2) + " GB" : n ? (n / 1e6).toFixed(1) + " MB" : "0 B";
 const filename = (c) => c.path.split("/").pop();
 const shortname = (c) => filename(c).replace(/^DJI_\d{14}_/, "");
 const labels = {
@@ -119,12 +120,30 @@ const thumbs = new IntersectionObserver(
   },
   { root: $("queue"), rootMargin: "80px" },
 );
+function includeRow(x) {
+  const c = x.cards[0],
+    match = $("agreement").value,
+    whole = $("wholeFilter").value;
+  const includes = (text, id) => text.toLowerCase().includes($(id).value.trim().toLowerCase());
+  return (
+    (!match || (match === "none" ? x.agreement == null : x.agreement >= Number(match))) &&
+    (!whole || c.choice === whole) &&
+    c.size >= Number($("minimum").value) * 1048576 &&
+    includes(x.reasons.join(" "), "reasonFilter") &&
+    includes([c.project, ...c.tags].join(" "), "projectFilter")
+  );
+}
+for (const k of ["agreement", "wholeFilter", "minimum", "projectFilter", "reasonFilter"])
+  $(k).oninput = () => {
+    if (data) filter();
+  };
 function list() {
   const q = $("search").value.trim().toLowerCase(),
     kind = $("kind").value,
     state = $("state").value;
   visible = data.items.filter(
     (x) =>
+      includeRow(x) &&
       (!q || x.cards.some((c) => c.path.toLowerCase().includes(q))) &&
       (!kind || x.kind === kind || (kind === "speech" && x.audio_seconds.speech)) &&
       (!state || (x.decision.choice || "none") === state),
@@ -279,7 +298,7 @@ function mount(initial = 0) {
   limit = Math.min(...cards.map((c) => c.interval[1] - c.interval[0]));
   $("seek").max = limit;
   $("players").classList.toggle("dual", dual);
-  $("compare").hidden = cards.length === 1;
+  $("inspect").hidden = $("compare").hidden = cards.length === 1;
   $("compare").setAttribute("aria-pressed", String(dual));
   $("compare").querySelector("span").textContent = dual ? "Side by side" : "Show comparison";
   $("match").textContent =
@@ -352,7 +371,8 @@ function tick(now = performance.now()) {
     }
     for (const other of players.slice(1)) {
       const target = syncTarget(other);
-      if (!other.v.seeking && Math.abs(other.v.currentTime - target) > 0.15) other.v.currentTime = target;
+      if (!other.v.seeking && Math.abs(other.v.currentTime - target) > 0.15)
+        other.v.currentTime = target;
     }
     if (now - lastPaint > 65) {
       for (const p of players) {
@@ -410,7 +430,9 @@ function evidence() {
   $("points").replaceChildren();
   for (const [k, v] of Object.entries(x.components))
     if (v)
-      $("points").append(el("span", "chip" + (v < 0 ? " negative" : ""), k + " " + (v > 0 ? "+" : "") + v));
+      $("points").append(
+        el("span", "chip" + (v < 0 ? " negative" : ""), k + " " + (v > 0 ? "+" : "") + v),
+      );
   $("sizeLabel").textContent = x.kind === "repeat" ? "Version estimate" : "Quiet edit estimate";
   $("bytes").textContent = bytes(x.version_bytes || x.potential_bytes);
   $("sizeNote").textContent = x.version_bytes
@@ -425,7 +447,86 @@ function evidence() {
     $("regions").append(marker);
   }
 }
+let lastClip,
+  recordingBusy = false;
+const inspectRequest = (action, fields) => api("inspect", { ...fields, action });
+async function refreshClip() {
+  const current = active?.key;
+  data = await api("queue");
+  const rows = new Map(data.items.map((x) => [x.key, x]));
+  undo = undo.filter((entry) => rows.has(entry.item.key));
+  for (const entry of undo) entry.item = rows.get(entry.item.key);
+  list();
+  choose(visible.find((i) => i.key === current) || visible[0]);
+}
+$("inspect").onclick = () => {
+  if (!active || active.cards.length !== 2) return;
+  stop();
+  window.inspectPair(
+    [...active.cards].reverse(),
+    inspectRequest,
+    () => refreshClip().catch((e) => message("notice", e.message)),
+    data.volume,
+    data.chunk,
+  );
+};
+async function whole(choice, clip) {
+  if (pending || recordingBusy) return;
+  recordingBusy = true;
+  $("clipConfirm").disabled = true;
+  stop();
+  try {
+    const result =
+      choice === "undo"
+        ? await inspectRequest("undo-choice", { batch: lastClip })
+        : await inspectRequest("choice", {
+            tokens: [clip.id],
+            revision: clip.revision,
+            choice,
+            unique: choice === "reject",
+          });
+    lastClip = choice === "undo" ? null : result.batch;
+    $("undoClip").disabled = !lastClip;
+    await refreshClip();
+    message("notice", "");
+  } catch (e) {
+    message("notice", e.message);
+  } finally {
+    recordingBusy = false;
+    $("clipConfirm").disabled = false;
+    $("clipChoice").close();
+  }
+}
+$("clipCancel").onclick = () => $("clipChoice").close();
+$("undoClip").onclick = () => whole("undo");
+for (const [key, choice] of [
+  ["protect", "protected"],
+  ["keep", "keep"],
+  ["later", "later"],
+  ["reject", "reject"],
+]) {
+  $(key + "Clip").onclick = () => {
+    if (!active || pending || recordingBusy) return;
+    stop();
+    const c = active.cards[0];
+    $("clipHeading").textContent = $(key + "Clip").textContent + " · whole recording";
+    $("clipPrompt").textContent =
+      c.path +
+      "\n\n" +
+      (choice === "reject"
+        ? "This may be the only copy. Reject flags this entire recording for planning. No media will be removed. A separate review is required before cleanup."
+        : "This choice holds the entire recording against cleanup. Existing segment marks remain saved.");
+    $("clipConfirm").textContent = choice === "reject" ? "Reject even if unique" : "Save clip choice";
+    $("clipConfirm").onclick = () => whole(choice, c);
+    $("clipChoice").showModal();
+    $("clipCancel").focus();
+  };
+}
 function decision() {
+  const card = active.cards[0];
+  $("wholeState").textContent = "Whole clip · " + card.choice + (card.held ? " · held" : "");
+  $("rejectClip").disabled = card.held;
+  $("laterClip").disabled = $("keepClip").disabled = card.choice === "protected";
   const d = active.decision;
   $("mark").textContent = d.choice
     ? labels[d.choice] + (d.trim ? " " + d.trim.map((t) => time(t, true)).join("–") : "")
@@ -458,7 +559,8 @@ function choose(item, scroll = false) {
   decision();
   mount();
   if (scroll && matchMedia("(max-width:860px)").matches) $("review").scrollIntoView();
-  if (matchMedia("(min-width:861px)").matches) $("row-" + item.rank)?.scrollIntoView({ block: "nearest" });
+  if (matchMedia("(min-width:861px)").matches)
+    $("row-" + item.rank)?.scrollIntoView({ block: "nearest" });
 }
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && running) stop();
@@ -631,7 +733,9 @@ $("export").onclick = async () => {
         ...x.decision,
       }));
     const url = URL.createObjectURL(
-      new Blob([JSON.stringify({ volume: latest.volume, marks }, null, 2)], { type: "application/json" }),
+      new Blob([JSON.stringify({ volume: latest.volume, marks }, null, 2)], {
+        type: "application/json",
+      }),
     );
     const a = el("a");
     a.href = url;
@@ -647,6 +751,8 @@ const shortcuts = {
   "← / →": "Seek five seconds",
   "↑ / ↓": "Previous or next segment",
   C: "Toggle comparison",
+  I: "Inspect full recordings",
+  "P / H / R": "Protect, hold for later or reject whole clip",
   M: "Mute or unmute",
   L: "Loop",
   F: "Full screen",
@@ -691,6 +797,10 @@ document.addEventListener("keydown", (e) => {
     f: "expand",
     "?": "shortcuts",
     c: "compare",
+    i: "inspect",
+    p: "protectClip",
+    h: "laterClip",
+    r: "rejectClip",
   }[key];
   if (id && !$(id).hidden) {
     e.preventDefault();
@@ -700,6 +810,7 @@ document.addEventListener("keydown", (e) => {
 async function init() {
   data = await api("queue");
   $("volume").textContent = data.volume;
+  $("driveSpace").textContent = bytes(data.free) + " free of " + bytes(data.total);
   document.title = data.volume + " · pyvidsort";
   if (data.purge_only) return initPurge();
   $("scope").textContent =
@@ -799,7 +910,9 @@ function planButton(label, row, action) {
     endAudition();
     const applyingEdit = action === "APPLY";
     proposed = { ticket: row.ticket, confirm: action };
-    $("authorizeTitle").textContent = applyingEdit ? "Apply to this recording?" : "Restore this recording?";
+    $("authorizeTitle").textContent = applyingEdit
+      ? "Apply to this recording?"
+      : "Restore this recording?";
     $("authorizePath").textContent = row.path;
     $("authorizeInfo").textContent = applyingEdit
       ? (row.output
@@ -871,7 +984,9 @@ function filePanel(row) {
   const detail = el("details");
   detail.append(el("summary", null, "Paths and review evidence"));
   if (row.output)
-    detail.append(el("p", null, "Edited copy · " + row.output + " (about " + bytes(row.extra_bytes) + ")"));
+    detail.append(
+      el("p", null, "Edited copy · " + row.output + " (about " + bytes(row.extra_bytes) + ")"),
+    );
   detail.append(el("p", null, "Quarantine · " + row.archive));
   for (const mark of row.marks) detail.append(el("p", null, "#" + mark.rank + " · " + mark.reason));
   card.append(detail);
@@ -880,14 +995,17 @@ function filePanel(row) {
     play.onclick = () => previewEdit(row, play);
     card.append(play);
   }
-  if (row.ticket) card.append(planButton(row.output ? "Apply cuts" : "Quarantine recording", row, "APPLY"));
+  if (row.ticket)
+    card.append(planButton(row.output ? "Apply cuts" : "Quarantine recording", row, "APPLY"));
   return card;
 }
 function displayPlan(plan) {
   const area = $("basketBody");
   area.replaceChildren();
   $("access").textContent =
-    plan.volume + " / " + (plan.restore_only ? "Restore only" : plan.enabled ? "Writes enabled" : "Dry run");
+    plan.volume +
+    " / " +
+    (plan.restore_only ? "Restore only" : plan.enabled ? "Writes enabled" : "Dry run");
   if (!plan.restore_only) {
     const totals = el("div", "planMetrics");
     for (const [label, value] of [
@@ -909,7 +1027,11 @@ function displayPlan(plan) {
     );
     if (!plan.enabled)
       area.append(
-        el("p", "modeNote", "Preview only. Start web with --allow-cleanup to apply one recording at a time."),
+        el(
+          "p",
+          "modeNote",
+          "Preview only. Start web with --allow-cleanup to apply one recording at a time.",
+        ),
       );
     const overview = el("div", "line overview");
     overview.append(

@@ -7,7 +7,7 @@ import time
 from contextlib import closing
 from types import SimpleNamespace
 
-from . import archive, catalog, exchange, library, suggestions
+from . import archive, catalog, exchange, inspection, library, suggestions
 from .library_cli import collection
 from .review import Stale
 
@@ -21,6 +21,7 @@ class Library:
         self.dismissed = False
         self.dest = getattr(session, "archive_dest", None)
         self.copy_ticket = None
+        self.last_choice = None
 
     def request(self, body):
         if not isinstance(body, dict) or "action" not in body:
@@ -35,6 +36,37 @@ class Library:
                 if action == "find":
                     return self.find(index, db, body)
                 self.session.check_volume()
+                if action == "verify":
+                    return inspection.verify(self.session, index, db, body.get("tokens"))
+                if action == "choice":
+                    result = inspection.decide(self.session, index, db, body)
+                    self.last_choice = result["batch"]
+                    return result
+                if action == "undo-choice":
+                    if not self.last_choice or self.last_choice != body.get("batch"):
+                        raise Stale("No current clip decision to undo.")
+                    result = library.undo(index, self.home, db, self.last_choice, True)
+                    self.last_choice = None
+                    return result
+                if action == "pair":
+                    ids = body.get("ids")
+                    if (
+                        not isinstance(ids, list)
+                        or len(ids) != 2
+                        or not all(isinstance(i, str) for i in ids)
+                        or len(set(ids)) != 2
+                    ):
+                        raise ValueError("Select two different clips.")
+                    items = self.selection(index, db, ids)
+                    if any(not item["duration"] for item in items):
+                        raise Stale("A recording has no duration. Check the source and light scan.")
+                    items.sort(key=lambda item: ids.index(item["id"]))
+                    return {
+                        "cards": [
+                            inspection.card(index, item, self.open(index, db, item["id"])["media"])
+                            for item in items
+                        ]
+                    }
                 if action in ("archive", "copy", "selects"):
                     return self.handoff(index, db, body)
                 if action == "open":

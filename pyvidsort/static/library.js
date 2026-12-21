@@ -54,7 +54,18 @@ const words = (id) =>
     .value.split(",")
     .map((x) => x.trim())
     .filter(Boolean);
+$("pair").onclick = async () => {
+  if (selected.size !== 2) return;
+  video.pause();
+  try {
+    const { cards } = await request("pair", { ids: [...selected] });
+    window.inspectPair(cards, request, () => search(), $("volume").textContent);
+  } catch (e) {
+    notice(e.message);
+  }
+};
 function updateSelection() {
+  $("pair").disabled = selected.size !== 2;
   $("editHeading").textContent = selected.size
     ? "Edit " + selected.size + " checked clips"
     : "Edit this clip";
@@ -117,7 +128,7 @@ document.addEventListener("keydown", (e) => {
     e.altKey ||
     e.metaKey ||
     e.target.matches("input,select,textarea") ||
-    $("confirm").open
+    document.querySelector("dialog[open]")
   )
     return;
   if (["i", "o"].includes(e.key.toLowerCase())) mark(e.key.toLowerCase() === "i" ? "start" : "end");

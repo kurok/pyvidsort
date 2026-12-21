@@ -82,6 +82,48 @@ def check(page, server):
     page.select_option("#audio", index=1)
     assert videos.evaluate_all("vs => vs.map(v => v.muted)") == [False, True]
     page.click("#play")
+    page.click("#inspect")
+    expect(page.locator(".pairPane video")).to_have_count(2)
+    page.wait_for_function(
+        "() => [...document.querySelectorAll('.pairPane video')].every(v=>v.readyState>=2)"
+    )
+    page.locator(".pairPane").first.get_by_text("Unchecked head", exact=False).first.click()
+    expect(page.get_by_label("Playback link")).to_have_value("separate")
+    page.locator(".pairPane").first.get_by_text("Next frame").click()
+    page.wait_for_function(
+        "() => Math.abs(document.querySelector('.pairPane video').currentTime - 1/12) < 0.002"
+    )
+    page.get_by_role("button", name="Align here").click()
+    expect(page.get_by_label("Playback link")).to_have_value("linked")
+    page.get_by_label("Playback link").select_option("A")
+    page.locator(".pairReview").get_by_role("button", name="Play", exact=True).click()
+    page.wait_for_function(
+        "() => [...document.querySelectorAll('.pairPane video')].map(v=>v.paused).join() === 'false,true'"
+    )
+    page.locator(".pairReview").get_by_role("button", name="Pause", exact=True).click()
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.locator(".pairReview").get_by_text("Verify bytes").click()
+    expect(page.locator(".pairFeedback")).to_contain_text("differ")
+    page.locator(".pairPane").first.get_by_text("Compatible", exact=True).click()
+    page.wait_for_function(
+        "() => document.querySelector('.pairPane video').src.includes('/context/') && document.querySelector('.pairPane video').readyState>=2"
+    )
+    page.keyboard.press("Escape")
+    expect(page.locator(".pairReview")).to_have_count(0)
+    page.click("#laterClip")
+    page.click("#clipConfirm")
+    expect(page.locator("#wholeState")).to_contain_text("later")
+    expect(page.locator("#rejectClip")).to_be_disabled()
+    page.click("#moreFilters summary")
+    page.fill("#minimum", "100")
+    expect(page.locator(".entry")).to_have_count(0)
+    page.fill("#minimum", "0")
+    page.select_option("#wholeFilter", "later")
+    expect(page.locator(".entry")).to_have_count(1)
+    page.select_option("#wholeFilter", "")
+    page.click("#undoClip")
+    expect(page.locator("#wholeState")).to_contain_text("undecided")
+    page.click("#moreFilters summary")
     page.select_option("#source", "clip")
     page.wait_for_function("""() => [...document.querySelectorAll('video')]
         .every(v => v.readyState >= 3 && v.src.endsWith('clip/0'))""")
@@ -201,6 +243,11 @@ def check_library(browser, args):
             page.locator("#status:not([hidden]), .clip").first.wait_for(timeout=5000)
             assert page.locator("#status").is_hidden(), page.locator("#status").inner_text()
             expect(page.locator(".clip")).to_have_count(2)
+            page.check("#checkPage")
+            page.click("#pair")
+            expect(page.get_by_label("Playback link")).to_have_value("separate")
+            page.keyboard.press("Escape")
+            page.uncheck("#checkPage")
             page.wait_for_function("() => document.querySelector('video').readyState >= 1")
             expect(page.locator("#proposals")).to_contain_text("boat")
             page.locator("#proposals button").first.click()

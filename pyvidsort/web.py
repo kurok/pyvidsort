@@ -18,6 +18,7 @@ from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from . import inspection
 from .cleanup import Cleanup
 from .library_web import Library
 from .purge import Purge
@@ -28,6 +29,8 @@ STATIC = Path(__file__).with_name("static")
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/library.js": ("library.js", "text/javascript"),
+    "/inspect.js": ("inspect.js", "text/javascript"),
+    "/inspect.css": ("inspect.css", "text/css"),
     "/library.css": ("library.css", "text/css"),
     "/purge.js": ("purge.js", "text/javascript"),
     "/app.js": ("app.js", "text/javascript"),
@@ -72,20 +75,51 @@ class Server(ThreadingHTTPServer):
         if library_only and (allow_cleanup or restore_only or allow_purge):
             raise ValueError("Library requires its own session.")
         self.library = Library(session) if library_only else None
+        self.inspector = None if library_only or allow_purge or restore_only else Library(session)
         self.purge = Purge(session) if allow_purge else None
         self.cleanup = Cleanup(session, allow_cleanup, restore_only)
         self.token = secrets.token_urlsafe(32)
         self.expires = time.monotonic() + 8 * 3600
         self.decoder = threading.Lock()
+        self.peer = threading.local()
         self.poster = lru_cache(maxsize=64)(self._render)
         self.clip = lru_cache(maxsize=2)(self._render)
         super().__init__(("127.0.0.1", port), Handler)
         self.host = "127.0.0.1:" + str(self.server_port)
         self.origin = "http://" + self.host
 
-    def _render(self, token, chunk):
+    def run_decoder(self, command, descriptors, timeout):
+        with subprocess.Popen(
+            command, pass_fds=descriptors, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        ) as child:
+            try:
+                limit = time.monotonic() + timeout
+                while child.poll() is None:
+                    connection = getattr(self.peer, "socket", None)
+                    if (
+                        connection
+                        and select.select([connection], [], [], 0)[0]
+                        and not connection.recv(1, socket.MSG_PEEK)
+                    ):
+                        raise BrokenPipeError
+                    if time.monotonic() >= min(limit, self.expires):
+                        raise subprocess.TimeoutExpired(command, timeout)
+                    try:
+                        child.wait(timeout=0.075)
+                    except subprocess.TimeoutExpired:
+                        continue
+                if child.returncode:
+                    raise subprocess.CalledProcessError(child.returncode, command)
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait()
+
+    def _render(self, token, chunk, context=False):
         source = self.session.sources[token]
         start, end = source["interval"]
+        if context:
+            start, end = 0, source.get("duration", end)
         poster = chunk is None
         seek = (start + end) / 2 if poster else start + chunk * PREVIEW_SECONDS
         if seek >= end:
@@ -94,7 +128,7 @@ class Server(ThreadingHTTPServer):
             output = Path(temp) / ("frame.jpg" if poster else "clip.mp4")
             # Decode the validated low-resolution picture when possible, but
             # always take compatibility audio from the camera original.
-            preview = bool(source["lrf"])
+            preview = bool(source["lrf"]) and not context
             inputs = [stack.enter_context(self.session.opened(token, preview))]
             if preview and not poster:
                 inputs.append(stack.enter_context(self.session.opened(token)))
@@ -161,13 +195,8 @@ class Server(ThreadingHTTPServer):
                     "-movflags",
                     "+faststart",
                 ]
-            subprocess.run(
-                [*args, output],
-                pass_fds=tuple(stream.fileno() for stream in inputs),
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=True,
-                timeout=12 if poster else 45,
+            self.run_decoder(
+                [*args, output], tuple(s.fileno() for s in inputs), 12 if poster else 45
             )
             if not output.exists() or not 0 < output.stat().st_size <= 8 * 1024 * 1024:
                 raise ValueError("No playable preview")
@@ -244,12 +273,21 @@ class Handler(BaseHTTPRequestHandler):
                 self.stream(f, os.fstat(f.fileno()).st_size, mime)
             return
         # A cache hit still requires current, checked media.
-        with srv.session.opened(token, bool(source["lrf"])), srv.decoder:
+        context = kind.startswith("context/")
+        with srv.session.opened(token, bool(source["lrf"]) and not context), srv.decoder:
             if select.select([self.connection], [], [], 0)[0] and not self.connection.recv(
                 1, socket.MSG_PEEK
             ):
                 return
-            data = srv.poster(token, None) if kind == "poster" else srv.clip(token, int(chunk))
+            srv.peer.socket = self.connection
+            try:
+                data = (
+                    srv.poster(token, None)
+                    if kind == "poster"
+                    else srv.clip(token, int(chunk), context)
+                )
+            finally:
+                del srv.peer.socket
         if kind == "poster":
             self.respond(200, data, "image/jpeg")
         else:
@@ -272,7 +310,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
             return self.respond(403, {"error": "Cross-origin request refused"})
         route = re.fullmatch(
-            r"/media/([A-Za-z0-9_-]{32})/(original|lrf|poster|clip/(\d{1,6}))", self.path
+            r"/media/([A-Za-z0-9_-]{32})/(original|lrf|poster|(?:clip|context)/(\d{1,6}))",
+            self.path,
         )
         if route and self.command != "POST":
             return self.serve_media(*route.groups())
@@ -296,7 +335,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(
                 200,
                 {
-                    **srv.session.snapshot(),
+                    **inspection.queue(srv.session, srv.session.snapshot()),
                     "chunk": PREVIEW_SECONDS,
                     "restore_only": srv.cleanup.restore_only,
                     "purge_only": bool(srv.purge),
@@ -309,7 +348,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "GET" and self.path == "/api/progress":
             return self.respond(200, {"busy": srv.cleanup.progress})
         purge_paths = ("/api/purge/preview", "/api/purge/confirm", "/api/purge/cancel")
-        if self.command == "POST" and self.path in ("/api/mark", "/api/cleanup", *purge_paths):
+        if self.command == "POST" and self.path in (
+            "/api/mark",
+            "/api/cleanup",
+            "/api/inspect",
+            *purge_paths,
+        ):
             if (self.path in purge_paths) != bool(srv.purge):
                 return self.respond(403, {"error": "This action requires a separate session."})
             if self.path == "/api/cleanup" and not (
@@ -327,6 +371,14 @@ class Handler(BaseHTTPRequestHandler):
                     zip(purge_paths, (srv.purge.preview, srv.purge.commit, srv.purge.cancel))
                 )
                 return self.respond(200, handle[self.path](body))
+            if self.path == "/api/inspect":
+                if (
+                    not srv.inspector
+                    or not isinstance(body, dict)
+                    or body.get("action") not in ("choice", "undo-choice", "verify")
+                ):
+                    return self.respond(403, {"error": "Unavailable in this session."})
+                return self.respond(200, srv.inspector.request(body))
             if self.path == "/api/cleanup":
                 return self.respond(200, srv.cleanup.commit(body))
             return self.respond(200, srv.session.mark(body))

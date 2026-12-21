@@ -563,3 +563,22 @@ a moving repeated slate, a static shot, a shared intro and a ten-second
 excerpt in a 120 s timeline. Tests also verify redaction, changed sources,
 exhausted budgets and reference ordering. These cases do not establish
 accuracy for arbitrary codecs or variable frame rates.
+
+## Whole-clip browser checks
+
+Run `python -m unittest test_inspection test_web test_library` and
+`python -m tools.check_web` in the browser test environment above.
+The latter runs only against generated recordings. Inspect the two
+timelines at both desktop and phone widths. Chrome on macOS displayed
+the pair at 1360 × 850 and 390 × 840 with no horizontal overflow.
+
+The tests seek past 6 GiB in a sparse file and cancel a running child
+after the peer socket closes. When libx265 is available a cropped
+14-second HEVC source with an unusable LRF produces 12 s and 2 s
+H.264/AAC context chunks. Changing the source invalidates cached
+playback. Browser checks cover a different soundtrack, unchecked head,
+a 1/12 s seek step, manual alignment, one moving side, byte comparison,
+clip holds, filtering, undo, ordinary marks, recovery and separate purge.
+The HEVC case exercises the server fallback explicitly. Browser codec
+autodetection varies by device. A real three-take creator trial and
+physical drive removal during playback remain open.

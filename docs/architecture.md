@@ -223,3 +223,12 @@ decisions, offline lookup and checked playback. See [measurements](walkthrough.m
 `redundancy.py`. It uses original recordings for bounded edge refinement
 and optional two-second sound checks. It returns evidence and gaps
 directly to the caller. See [ADR 0019](decisions/0019-pair-overlap.md).
+
+## Whole-clip browser review
+
+`inspection.py` joins the ranked queue to current clip revisions and
+serves checked byte comparisons. `library_web.py` runs decisions under
+the shared worker lock. `static/inspect.js` handles full timelines for
+the library and ranked queue. `web.py` cancels preview work on disconnect.
+The cleanup, recovery and purge controllers remain independent.
+See [ADR 0020](decisions/0020-browser-inspection.md).

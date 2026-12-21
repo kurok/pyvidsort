@@ -110,6 +110,7 @@ class Session:
                     "lrf": proxy,
                     "companion": json.loads(clip["lrf"]) if clip["lrf"] else None,
                     "interval": item["interval"],
+                    "duration": float(meta["duration"]),
                 }
                 cards.append(
                     {
@@ -123,6 +124,7 @@ class Session:
                         "height": video.get("height"),
                         "codec": video.get("codec_name"),
                         "fps": video.get("avg_frame_rate"),
+                        "tracks": [s for s in meta["streams"] if s["codec_type"] == "audio"],
                         "audio": any(s["codec_type"] == "audio" for s in meta["streams"]),
                         "protected": item.get("protected", False),
                     }

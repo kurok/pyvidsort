@@ -21,6 +21,7 @@
 | [0017](0017-storage-review.md) | Accepted | Sample coverage, weak visual matches and a storage-goal queue |
 | [0018](0018-local-proposals.md) | Accepted | Opt-in local vision proposals and explicit human review |
 | [0019](0019-pair-overlap.md) | Accepted | Ordered overlaps, boundary samples and brief soundtrack comparisons |
+| [0020](0020-browser-inspection.md) | Accepted | Full recordings, independent playheads, byte checks and clip holds |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -87,3 +88,6 @@ that leave the design intact. Link superseded records in both directions.
 - Pair inspection. Record 0019 revises only the reference ordering in
   0005 and uses the checked sample readers from 0003 and 0006. Pair
   observations cannot approve a plan or verify a survivor. See `test_overlap.py`.
+- Browser inspection. Record 0020 extends 0008 and 0012 with shared
+  playback and decisions. Records 0009–0011 and 0016 still require their
+  own approval, identity and survivor checks. See `test_inspection.py`.
