@@ -50,5 +50,6 @@ unreadable counters, membership changes and interruption during a blocked
 request. [CLI checks](../../test_shared_samples.py) verify a refusal before
 the first image. [Transaction tests](../../test_suggestions.py) check rollback,
 retry and malformed trial reports. The [generated benchmark](../../TESTING.md#model-memory-guard)
-uses two disposable Python processes. A real model and human trial remain
-necessary to evaluate usefulness and cost.
+uses two disposable Python processes. The [roadmap](../roadmap.md#verification-snapshot)
+tracks trial reporting separately from model evaluation. A real model
+and human trial remain necessary to evaluate usefulness and cost.
