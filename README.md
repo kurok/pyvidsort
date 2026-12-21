@@ -6,7 +6,9 @@ compare recordings and mark what to keep, trim or delete.
 [Tag clips and save reusable ranges](docs/library.md) with `pyvidsort web
 --volume Trial --library`. Use `pyvidsort review --interactive --resume`
 to record whole-clip decisions or `pyvidsort find --include-offline` to
-search disconnected drives.
+search disconnected drives. [Save an optional offline frame](docs/library.md#save-a-private-reference-frame)
+with `pyvidsort reference CLIP --at 12 --cache-mib 32`. The frame stays
+in the private work cache and can be evicted.
 [Optional local Gemma suggestions](docs/local-tags.md) require an existing
 model and human review. Manual tagging works independently.
 [Run resumable jobs or exchange decisions, tags and editor ranges](docs/batch-and-exchange.md).

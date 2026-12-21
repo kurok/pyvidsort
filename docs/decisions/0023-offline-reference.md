@@ -1,0 +1,40 @@
+# 0023 · Keep opt-in offline frames separate from searchable metadata
+
+Status — Accepted
+
+## Context
+
+Issues #24 and #25 request offline visual recall, bulk label corrections
+and dependable reconnect behavior while limiting local storage. Two
+camera cards may have identical filenames.
+
+## Decision
+
+Keep [0012](0012-creator-library.md) as the source of searchable labels,
+ratings and range times. Require an explicit save on a checked, online
+original to create one JPEG per clip identity. Reuse the descriptor-based
+frame decoder. Limit the image to 320 pixels on the longest edge and
+512 KiB. Stage it with private permissions in the shared disposable cache.
+Prune under the worker lock to make space before staging. Ignore linked
+or malformed cache entries. Look up saved images by a current catalog ID
+without opening media. The cache is independent of decisions.
+
+A spelling merge previews only matching versions and uses the existing
+review transaction and undo. For changed mount points reuse portable
+metadata from [0013](0013-batches-and-exchange.md). Require one
+content-verified target and human selection for ambiguous matches.
+No stale-path remapping or transfer of destructive authority is allowed.
+
+## Alternatives and consequences
+
+Automatic thumbnails add decoder work, retain private pictures and grow
+the catalog. The explicit cache leaves some entries text-only. Versions
+can lose their preview on eviction. A portable hash requires a prior
+full recording read and cannot be recovered from an offline JPEG.
+
+## Verification
+
+See [reference tests](../../test_references.py) and
+[the library protocol](../library.md#save-a-private-reference-frame).
+Tests cover no-read offline retrieval, stale IDs, linked entries, cache
+pressure, identical destinations and protected range recovery.

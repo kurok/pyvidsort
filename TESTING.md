@@ -607,3 +607,20 @@ A separate silent fixture checks dismissal, restoration and unchanged
 technical scores. Damaged input should receive no score. Chrome checks
 on-demand evidence from the library. The original media checks cover
 synthetic patterns, without measuring independent creator preferences.
+
+## Offline references and relinking
+
+Run `python -m unittest test_references test_library test_exchange`,
+`python -m tools.benchmark_library` and the browser rehearsal. Cache
+tests generate a private frame, disconnect the fixture, forbid media
+reads during lookup and evict all disposable images. The 0.5 s select
+remains searchable. Moving the directory and introducing two identical
+targets blocks implicit matching. Selecting one verified destination
+restores the protected range without transferring a decision.
+
+The repeat 10,000-entry local catalog trial returned two matching text
+rows in 54.717 ms, and 100 tagged entries in 1.370 ms and 1.291 ms.
+The catalog used 1,724,416 bytes and the review database 110,592 bytes.
+No video files or preview images were read in this query benchmark.
+The separate browser rehearsal saves a frame, previews a spelling merge
+and reverses it.

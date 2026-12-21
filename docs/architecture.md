@@ -247,3 +247,12 @@ See [ADR 0021](decisions/0021-browser-batches.md).
 for `inspect` and the library. Optional short audio checks use original
 samples in memory. `priority.py` filters dismissed technical concerns
 from the storage queue. See [ADR 0022](decisions/0022-technical-flags.md).
+
+## Offline visual recall
+
+`references.py` saves an explicitly requested JPEG in the capped
+`previews` directory. `library_web.py` serves it from the cache by
+versioned clip ID. The CLI can include its private path in Find results.
+A spelling merge uses the existing revision store. Ambiguous reconnects
+use the content-verified tag importer. See
+[ADR 0023](decisions/0023-offline-reference.md).

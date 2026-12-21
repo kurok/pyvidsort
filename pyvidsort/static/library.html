@@ -63,6 +63,67 @@
               <option value="">All collections</option></select
             ><button type="button" id="save">Save search</button><button class="primary">Find</button>
           </div>
+          <details id="options">
+            <summary>More filters</summary>
+            <input
+              id="omitTags"
+              aria-label="Exclude keywords"
+              placeholder="Exclude keywords, comma separated"
+            />
+            <div class="line">
+              <input id="searchProject" aria-label="Filter project" placeholder="Project" />
+              <input id="searchCamera" aria-label="Filter camera" placeholder="Camera" />
+            </div>
+            <div class="line">
+              <label>From<input id="since" type="date" /></label>
+              <label>Through<input id="until" type="date" /></label>
+            </div>
+            <div class="line">
+              <input
+                type="number"
+                min="0"
+                step="any"
+                id="fromSeconds"
+                placeholder="Min seconds"
+                aria-label="Minimum duration in seconds"
+              />
+              <input
+                type="number"
+                min="0"
+                step="any"
+                id="toSeconds"
+                placeholder="Max seconds"
+                aria-label="Maximum duration in seconds"
+              />
+            </div>
+            <div class="line">
+              <input
+                type="number"
+                min="0"
+                id="minWidth"
+                placeholder="Min width"
+                aria-label="Minimum width"
+              />
+              <input
+                type="number"
+                min="0"
+                id="minHeight"
+                placeholder="Min height"
+                aria-label="Minimum height"
+              />
+            </div>
+            <div class="line">
+              <select id="decisionFilter" aria-label="Filter whole clip decision">
+                <option value="">Any decision</option>
+                <option value="undecided">Undecided</option>
+                <option value="keep">Keep</option>
+                <option value="protected">Protected</option>
+                <option value="later">Later</option>
+                <option value="reject">Rejected</option>
+              </select>
+              <label><input type="checkbox" id="offlineOnly" /> Offline only</label>
+            </div>
+          </details>
         </form>
         <div id="clips"></div>
         <footer class="line">
@@ -79,6 +140,12 @@
           <video controls preload="metadata" playsinline></video>
           <div id="offline" hidden></div>
         </div>
+        <div class="line" id="referenceControls">
+          <button id="storeStill" hidden>Save offline frame</button>
+          <button id="readStill" hidden>View saved frame</button>
+          <span id="referenceState" role="status"></span>
+        </div>
+        <canvas id="still" aria-label="Private reference frame" hidden></canvas>
         <div class="line" id="facts"></div>
         <div id="tags" class="line"></div>
         <div id="selects"></div>
@@ -119,6 +186,14 @@
             <label><input type="checkbox" id="favorite" /> Add to favorites</label>
             <label><input type="checkbox" id="project_hold" /> Protect for project</label>
           </div>
+          <details id="mergePanel">
+            <summary>Merge keyword spellings</summary>
+            <div class="line">
+              <input id="oldKeyword" placeholder="Old spelling" aria-label="Old spelling" />
+              <input id="newKeyword" placeholder="New spelling" aria-label="New spelling" />
+              <button type="button" id="merge">Preview merge</button>
+            </div>
+          </details>
           <details id="range">
             <summary>Mark a select <kbd>I</kbd> <kbd>O</kbd></summary>
             <div class="line">

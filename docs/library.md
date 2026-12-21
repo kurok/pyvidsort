@@ -84,7 +84,7 @@ project, client, subject, shot type, camera, location, text and offline
 status. Dates use recorded creation metadata, with provenance in JSON.
 Results have a volume and relative path. Search uses the saved catalog
 and checks drive availability without opening videos. The library creates
-no reference thumbnails. Keep JSON reports private. Use `--redact` for
+no reference thumbnails during a search. Keep JSON reports private. Use `--redact` for
 aggregate counts.
 
 ## Rank a storage review
@@ -165,3 +165,58 @@ independent because the two clips may be unrelated.
   to refresh the queue. Rejecting a clip still requires explicit review.
 
 See [ADR 0020](decisions/0020-browser-inspection.md).
+
+## Save a private reference frame
+
+```sh
+pyvidsort find --volume Trial --tag sunset
+pyvidsort reference "$clip" --at 12.5 --cache-mib 32
+pyvidsort find --include-offline --tag sunset --references
+pyvidsort web --volume Trial --library --cache-mib 32
+```
+
+Use an online clip ID from Find. Omit `--at` to use the first saved range
+or zero. A checked original supplies one small JPEG per clip version.
+In the library, pause and choose **Save offline frame**. **View saved
+frame** works with the drive unplugged. Cached frames are sensitive.
+They stay in the local work directory until evicted, replaced or pruned.
+They cannot verify a source or authorize an edit.
+
+`--references` includes available private JPEG paths in a local Find
+report. The files have a `.preview` extension. The cap applies to the
+shared disposable cache at the time of the write. Its default is 128 MiB.
+Set `--cache-mib 0` to disable saving frames in a library session. Use
+`pyvidsort cache prune --max-mib 0` to clear all disposable previews.
+Searchable text, selects and their timestamps remain in the database.
+
+Choose **More filters** to combine keyword exclusions, camera, project,
+dates, dimensions, duration, offline status and decisions. Save the
+result as a collection. Use **Merge keyword spellings** on a checked
+selection or the current clip. Review the affected paths and save or
+cancel. A merge updates matching clip and range keywords. **Undo last
+edit** restores the previous revision if no later changes intervene.
+
+## Reconnect at a changed mount point
+
+If the volume returns at the original path with the same identity, repeat
+the search and open the match. For a move, prepare a portable metadata
+file **before disconnecting**. Full-content verification reads the whole
+recording. Keep this file private. Use `--private` on export and import
+if client, location and notes are required.
+
+```sh
+pyvidsort tags export --clip "$old" --portable --output labels.json
+pyvidsort scan "$new_mount" --volume Remounted -r --profile light
+pyvidsort find --volume Remounted
+pyvidsort tags import labels.json --volume Remounted --clip "$new" --match-by-content --preview
+pyvidsort tags import labels.json --volume Remounted --clip "$new" --match-by-content --apply
+```
+
+Use a new volume name and choose the actual destination ID. Check the
+paths and select boundaries before applying. An unrestricted import
+with two exact candidates fails. Narrow the selection to one checked ID.
+Matching names and cached frames do not establish identity. A portable
+import copies metadata only. It does not transfer rejections, approvals,
+quarantine history or pending actions. Keep the old catalog available.
+If there is an outstanding recovery operation, follow the
+[recovery runbook](macos-validation.md#recovery-runbook) first.

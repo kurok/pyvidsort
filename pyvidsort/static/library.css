@@ -413,3 +413,35 @@ dialog::backdrop {
   border-left: 2px solid #edbb76;
   background: #15181c;
 }
+
+#options {
+  max-height: 24vh;
+  overflow: auto;
+}
+#options label {
+  min-width: 0;
+}
+#options summary,
+#mergePanel summary {
+  cursor: pointer;
+  margin: 6px 0;
+}
+#referenceControls {
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 10px 0;
+  font-size: 13px;
+}
+#referenceState {
+  color: var(--hint);
+}
+#still {
+  max-width: 100%;
+  border-radius: 8px;
+}
+#mergePanel .line {
+  flex-wrap: wrap;
+}
+#mergePanel input {
+  min-width: 85px;
+}

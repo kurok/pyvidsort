@@ -7,7 +7,7 @@ import time
 from contextlib import closing
 from types import SimpleNamespace
 
-from . import archive, catalog, exchange, inspection, library, suggestions
+from . import archive, catalog, exchange, inspection, library, references, suggestions
 from .library_cli import collection
 from .resources import Budget
 from .review import Stale
@@ -34,9 +34,23 @@ class Library:
                 raise Stale("Catalog busy. Try again.") from exc
             with closing(catalog.connect(self.home)) as index, library.connect(self.home) as db:
                 action = body.get("action")
+                if action == "reference":
+                    uid = library.text(body["id"], 32)
+                    # Look up an already cached image even if the drive is offline.
+                    items = library.records(index, db, {"include_offline": True}, [uid])
+                    if len(items) != 1:
+                        raise Stale("Unknown clip.")
+                    return {"image": references.read(self.home, uid)}
                 if action == "find":
                     return self.find(index, db, body)
                 self.session.check_volume()
+                if action == "save-reference":
+                    item = self.selection(index, db, [library.text(body["id"], 32)])[0]
+                    limit = getattr(self.session, "reference_cap", 128 << 20)
+                    result = references.save(
+                        index, item, self.home, body.get("at"), Budget(self.home, seconds=10), limit
+                    )
+                    return {"at": result["at"], "cache_bytes": result["cache_bytes"]}
                 if action == "evidence":
                     from . import evidence
 
@@ -160,6 +174,23 @@ class Library:
         if body.get("tags"):
             q["tag"] = library.keywords(body["tags"])
             q["any_tag"] = body.get("any") is True
+        if body.get("exclude"):
+            q["exclude_tag"] = library.keywords(body["exclude"])
+        if body.get("choice"):
+            if body["choice"] not in library.CHOICES:
+                raise ValueError("Unknown choice.")
+            q["choice"] = body["choice"]
+        for key in ("min_width", "min_height", "min_duration", "max_duration"):
+            value = body.get(key)
+            if value is not None:
+                if type(value) not in (float, int) or not 0 <= value <= 1_000_000_000:
+                    raise Stale("Invalid dimension or duration.")
+                q[key] = value
+        for key in ("camera", "project", "since", "until"):
+            if body.get(key):
+                q[key] = library.text(body[key])
+        if body.get("offline") is True:
+            q["offline_only"] = True
         if body.get("favorite"):
             q["favorite"] = True
         if body.get("rating"):
@@ -303,7 +334,21 @@ class Library:
             fields = {**fields, "choice": "keep"}
         tags = library.keywords(body.get("tags", []))
         start, end = body.get("start"), body.get("end")
-        if not tags and not fields and start is None:
+        rename = body.get("rename")
+        if rename is not None:
+            if (
+                not isinstance(rename, list)
+                or len(rename) != 2
+                or tags
+                or fields
+                or start is not None
+                or end is not None
+            ):
+                raise Stale("Preview a keyword merge separately from other edits.")
+            rename = [library.text(word, 100) for word in rename]
+            if not all(rename):
+                raise Stale("Use two nonempty keyword spellings.")
+        if not tags and not fields and start is None and not rename:
             raise ValueError("Add a tag, rating, note or range")
         if len(ids) != 1 and (start is not None or end is not None):
             raise ValueError("Mark one source range at a time")
@@ -313,9 +358,18 @@ class Library:
                 raise Stale("Metadata changed. Refresh the library.")
             if "choice" in fields and item["data"]["choice"] == "protected":
                 raise Stale("A protected decision cannot be replaced here.")
+            if rename and library.key(rename[0]) not in library.tagset(item["data"]):
+                continue
             changes.append(
-                (item, library.edit(item, fields, tags, start, end, body.get("name", "")))
+                (
+                    item,
+                    library.edit(
+                        item, fields, tags, start, end, body.get("name", ""), rename=rename
+                    ),
+                )
             )
+        if not changes:
+            raise Stale("No matching spelling on the selected clips or ranges.")
         result = library.save(index, self.home, db, changes, "browser", apply=False)
         ticket = secrets.token_urlsafe(24)
         self.pending = (time.monotonic() + 300, ticket, changes)

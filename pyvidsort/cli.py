@@ -105,6 +105,16 @@ def parser():
     )
     pair.add_argument("--originals", action="store_true")
     pair.add_argument("--force", action="store_true")
+    reference = commands.add_parser(
+        "reference",
+        parents=[controls],
+        allow_abbrev=False,
+        help="save a private offline reference JPEG under the shared cache cap",
+    )
+    reference.add_argument("id", metavar="CLIP")
+    reference.add_argument(
+        "--at", type=float, help="seconds from start, default first saved range or zero"
+    )
     detail = commands.add_parser(
         "inspect",
         parents=[controls],
@@ -277,6 +287,8 @@ def run(args):
                 from .review import Session
 
                 session = Session.recovery(db, home, args.volume)
+                if args.command == "web" and args.library:
+                    session.reference_cap = args.cache_mib << 20
                 if args.command == "web" and args.archive_dest:
                     session.archive_dest = archive.destination(db, home, args.archive_dest)
                 return session
@@ -293,6 +305,12 @@ def run(args):
             def progress(message):
                 print(message, file=sys.stderr)
 
+            if args.command == "reference":
+                from . import references
+
+                result = references.command(db, home, args, budget)
+                result["metrics"] = budget.metrics()
+                return result
             cache = catalog.cache(home, args.cache_mib << 20)
             if args.command == "inspect":
                 from . import evidence, library
@@ -697,6 +715,9 @@ def display(args, data, status):
             print(json.dumps(clip, ensure_ascii=False))
     elif args.command == "rank":
         display_rank(data, args.limit)
+    elif args.command == "reference":
+        print("Saved local JPEG at", data["at"], "s", repr(data["reference"]))
+        print(data["cache_bytes"], "bytes in preview cache")
     elif args.command == "inspect":
         from .evidence import display as explain
 

@@ -72,6 +72,10 @@ def add_commands(commands, common):
         p.add_argument("--save-as", metavar="NAME")
         p.add_argument("--collection", metavar="NAME")
         p.add_argument("--limit", type=int, default=0, help="maximum results, 0 for all")
+        if name == "find":
+            p.add_argument(
+                "--references", action="store_true", help="include paths to available cached JPEGs"
+            )
         if name == "review":
             from .priority import arguments
 
@@ -178,9 +182,15 @@ def execute(catalog, home, args):
                     raise ValueError("Collection needs a name.")
                 with db:
                     db.execute("INSERT INTO collections VALUES(?,?)", (name, json.dumps(filters)))
-            for item in result:
+            page = result[: args.limit or None]
+            for item in page:
                 item.pop("stamp")
-            return {"files": len(result), "items": result[: args.limit or None]}
+                if getattr(args, "references", False):
+                    from .references import filename, read
+
+                    if read(home, item["id"]):
+                        item["reference"] = str(home / "previews" / filename(item["id"]))
+            return {"files": len(result), "items": page}
         if args.command == "history":
             rows = [
                 dict(r)
@@ -279,6 +289,8 @@ def display(data):
             repr(d["keywords"]),
             repr(d["reason"]),
         )
+        if i.get("reference"):
+            print("  Cached JPEG", repr(i["reference"]))
         for r in d["ranges"]:
             print(" ", r["start"], "–", r["end"], repr(r["name"]), repr(r["keywords"]))
     for row in data.get("history", []):

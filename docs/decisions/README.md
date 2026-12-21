@@ -24,6 +24,7 @@
 | [0020](0020-browser-inspection.md) | Accepted | Full recordings, independent playheads, byte checks and clip holds |
 | [0021](0021-browser-batches.md) | Accepted | Browser quarantine approvals and pauses between journaled moves |
 | [0022](0022-technical-flags.md) | Accepted | Per-signal evidence, brief audio levels and reversible dismissals |
+| [0023](0023-offline-reference.md) | Accepted | Opt-in offline JPEGs, spelling correction and verified metadata relinking |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -99,3 +100,6 @@ that leave the design intact. Link superseded records in both directions.
 - Technical flags. Record 0022 extends the interpretation of 0003 and
   0017. Dismissals leave raw measurements, clip metadata and authorization
   boundaries intact. See `test_evidence.py`.
+- Offline recall. Record 0023 reuses the identity model from 0012 and
+  portable transfers from 0013. A saved frame is disposable. Eviction
+  cannot remove a label or hold. See `test_references.py`.

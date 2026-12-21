@@ -191,6 +191,51 @@ function showProposals(item, proposals) {
 function promptLabel(word) {
   return window.prompt("Keyword to add instead", word)?.trim();
 }
+async function showReference(save = false) {
+  const item = active,
+    version = opening;
+  if (!item) return;
+  const label = $("referenceState");
+  label.textContent = save ? "Decoding one original frame…" : "Checking local cache…";
+  try {
+    let message = "Cached frame · may differ from current footage";
+    if (save) {
+      const at = video.currentTime;
+      const result = await request("save-reference", { id: item.id, at });
+      if (version !== opening) return;
+      message =
+        "Saved at " +
+        result.at.toFixed(3) +
+        " s · " +
+        (result.cache_bytes / 1024).toFixed(1) +
+        " KiB cached";
+    }
+    const r = await request("reference", { id: item.id });
+    if (version !== opening) return;
+    const canvas = $("still");
+    canvas.hidden = true;
+    if (!r.image) {
+      label.textContent = "No cached frame for this clip version.";
+      return;
+    }
+    const raw = Uint8Array.from(atob(r.image), (c) => c.charCodeAt(0));
+    const image = await createImageBitmap(new Blob([raw], { type: "image/jpeg" }));
+    try {
+      if (version !== opening) return;
+      canvas.width = image.width;
+      canvas.height = image.height;
+      canvas.getContext("2d").drawImage(image, 0, 0);
+      canvas.hidden = false;
+      label.textContent = message;
+    } finally {
+      image.close();
+    }
+  } catch (e) {
+    if (version === opening) label.textContent = e.message;
+  }
+}
+$("storeStill").onclick = () => showReference(true);
+$("readStill").onclick = () => showReference(false);
 let evidenceRequest = 0;
 async function inspectClip(options) {
   if (!active?.editable) return;
@@ -270,6 +315,12 @@ async function choose(item) {
   $("findings").replaceChildren();
   $("technical").hidden = !item?.editable;
   $("technical").open = false;
+  $("storeStill").hidden = !item?.editable;
+  $("storeStill").disabled = true;
+  $("readStill").hidden = !item;
+  $("referenceState").textContent = "";
+  $("still").hidden = true;
+  $("still").width = 0;
   const id = ++opening;
   active = item;
   video.pause();
@@ -294,6 +345,7 @@ async function choose(item) {
   const d = item.data;
   $("facts").textContent = [
     item.duration ? item.duration.toFixed(2) + " s" : "",
+    item.created ? item.created + " · " + (item.creation_source || "recorded date") : "",
     item.width ? item.width + " × " + item.height : "",
     (item.bytes / 1e6).toFixed(2) + " MB",
     d.favorite ? "Favorite" : "",
@@ -323,7 +375,10 @@ async function choose(item) {
     const r = await request("open", { id: item.id });
     if (id !== opening) return;
     video.onloadedmetadata = () => {
-      if (id === opening) video.currentTime = item.seek;
+      if (id === opening) {
+        video.currentTime = item.seek;
+        $("storeStill").disabled = false;
+      }
     };
     video.onerror = () =>
       notice("Direct playback unavailable. Open this source in a compatible player.");
@@ -340,6 +395,17 @@ async function search(save) {
     const r = await request("find", {
       search: $("search").value,
       tags: words("filterTags"),
+      exclude: words("omitTags"),
+      min_width: $("minWidth").valueAsNumber,
+      min_height: $("minHeight").valueAsNumber,
+      min_duration: $("fromSeconds").valueAsNumber,
+      max_duration: $("toSeconds").valueAsNumber,
+      camera: $("searchCamera").value.trim(),
+      project: $("searchProject").value.trim(),
+      since: $("since").value,
+      until: $("until").value,
+      offline: $("offlineOnly").checked,
+      choice: $("decisionFilter").value,
       any: $("match").value === "Any",
       favorite: $("fav").checked,
       rating: Number($("stars").value),
@@ -389,6 +455,28 @@ $("prev").onclick = () => {
 $("next").onclick = () => {
   offset += 100;
   search();
+};
+$("merge").onclick = async () => {
+  const choices = selected.size ? items.filter((i) => selected.has(i.id)) : [active];
+  const rename = [$("oldKeyword").value.trim(), $("newKeyword").value.trim()];
+  if (!rename.every(Boolean)) return notice("Enter the old and new spellings.");
+  try {
+    const result = await request("preview", {
+      ids: Object.fromEntries(choices.map((i) => [i.id, i.revision])),
+      rename,
+    });
+    ticket = result.ticket;
+    $("summary").replaceChildren(
+      node(
+        "p",
+        "Merge " + rename.join(" → ") + " on clips and ranges. Other unsaved edits are excluded.",
+      ),
+    );
+    for (const item of result.items) $("summary").append(node("div", item.path));
+    $("confirm").showModal();
+  } catch (e) {
+    notice(e.message);
+  }
 };
 $("editor").onsubmit = async (e) => {
   e.preventDefault();
