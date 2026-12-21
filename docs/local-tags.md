@@ -91,5 +91,20 @@ the selected current clips. Existing approved tags and human history stay.
 
 Use [the evaluation protocol](../TESTING.md#optional-local-vision-model)
 before adopting this workflow. Missing inference, a test double and
-an unlabeled collection cannot establish real performance. See
-[ADR 0018](decisions/0018-local-proposals.md).
+an unlabeled collection cannot establish real performance.
+
+The private JSON run report includes `analyzed_clips`. Each entry lists
+a completed clip ID and its newly inserted proposal IDs. An empty list
+means that the completed pass added no new terms for that clip. This
+differs from a skipped, failed or reused clip. The report contains no
+frame data. Keep the original reports private and share only the checked
+aggregate output.
+
+For a comparison, use the same volume name and unchanged footage for
+both work directories. Export only the labeled set from each. Review
+every proposal, keep the complete review list and avoid combining
+different runs. The evaluator rejects older reports that lack the clip
+list. These checks detect inconsistent inputs. They cannot establish
+that a real person performed a trial. See
+[ADR 0018](decisions/0018-local-proposals.md) and
+[ADR 0030](decisions/0030-tag-trials.md).

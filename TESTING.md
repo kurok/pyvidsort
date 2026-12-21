@@ -599,7 +599,7 @@ from the seven examples used to develop the changing-edge rule. See the
 
 ## Optional local vision model
 
-Eleven tests in `test_suggestions.py` passed on macOS with Python 3.9
+Twelve tests in `test_suggestions.py` passed on macOS with Python 3.9
 and 3.14. They use fake runtime responses and generated video. Chrome
 checked timestamp seeks, cancellation, acceptance, dismissal and Undo.
 The actual runtime preflight on this Mac reported no Ollama executable
@@ -617,7 +617,20 @@ Time each from first inspection to the last confirmed label, including
 inference and corrections in the assisted pass. Export whole-clip tags
 as JSON from both catalogs. Record the assisted `suggest-tags --apply
 --json` result and `suggestions list --state all --json` after review.
-Use a fresh catalog and one model digest per trial.
+Use a fresh catalog for each pass, with the same root name, unchanged
+files and exactly the same 1–100 labeled clips. Use `--clip ID` repeatedly
+to limit the reports when the catalog includes other footage. Set
+`--limit` to cover the full set in one assisted run. Each input must
+use the same relative paths. Keep clip IDs and proposal IDs private.
+
+The scorer checks volume, path, size and clip version in both exports.
+It checks all completed clip IDs against the assisted pass, including
+clips with no proposed terms. It requires one resolved review per new
+proposal with matching clip, model, digest and prompt, plus valid sample
+sources and timestamps.
+Skipped, reused, missing, duplicate and pending rows cannot produce an
+accuracy result. Earlier reports without `analyzed_clips` cannot establish
+coverage. Use a fresh trial for a new measurement.
 
 ```sh
 python -m tools.evaluate_tags truth.json manual.json assisted.json review.json run.json \
@@ -632,6 +645,9 @@ Peak RSS is the larger process high-water mark, not simultaneous total
 RAM. Review database growth excludes model weights, reported separately.
 GPU readings are unavailable. Keep all input reports private. A simulated
 test of the arithmetic supplies no evidence of actual model accuracy.
+The test also checks redaction on malformed input, invalid metrics,
+a missed keyword when no proposals were made, and mismatched proposal
+IDs under the same model digest.
 
 ## Concurrent worker checks
 

@@ -274,6 +274,85 @@ class SuggestionTests(ReviewFixture):
         with self.assertRaises(ValueError):
             score(*inputs, {"skipped": "no model"}, 30, 40)
 
+        proposals = report["proposals"]
+        first = proposals[0]
+        for change in (
+            {"clip": "f" * 32},
+            {"path": "other.mov"},
+            {"state": "pending"},
+            {"state": "unknown"},
+            {"id": "1" * 24},
+            *(
+                {"evidence": {**first["evidence"], **edit}}
+                for edit in (
+                    {"model": "other"},
+                    {"digest": "b" * 64},
+                    {"prompt": "other"},
+                    {"moments": []},
+                )
+            ),
+        ):
+            bad = {**report, "proposals": [{**first, **change}, *proposals[1:]]}
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                score(*inputs[:3], bad, run, 30, 40)
+
+        for rows in (proposals[:-1], [first, *proposals[:-1]]):
+            with self.assertRaises(ValueError):
+                score(*inputs[:3], {**report, "proposals": rows}, run, 30, 40)
+
+        for change in (
+            {"metrics": {**run["metrics"], "cpu_seconds": float("nan")}},
+            {"gpu_usage": "private"},
+            {"analyzed_clips": []},
+            {"reused": 1},
+            {"analyzed": 2},
+            {"applied": False},
+            {"status": "partial"},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                score(*inputs, {**run, **change}, 30, 40)
+
+        manual, assisted = inputs[1:3]
+        clip = assisted["rows"][0]
+        for rows in ([clip, clip], [{**clip, "volume": "other"}], [{**clip, "id": "b" * 32}]):
+            with self.assertRaises(ValueError):
+                score(truth, manual, {**assisted, "rows": rows}, report, run, 30, 40)
+
+    def test_empty_proposals_require_a_completed_clip_and_private_inputs(self):
+        from tools.evaluate_tags import main as evaluate
+        from tools.evaluate_tags import score
+
+        runtime = self.fake()
+        runtime.predict.return_value = {}
+        output = self.home / "baseline.json"
+        self.invoke("tags", "export", "--clip", self.uid, "--output", output)
+        baseline = json.loads(output.read_text())
+        run = self.invoke(*self.args, "--apply")
+        review = self.invoke("suggestions", "list", "--state", "all")
+        truth = {"clips": {"x": {"path": self.target.name, "tags": ["manual", "boat"]}}}
+        trial = score(truth, baseline, baseline, review, run, 20, 21)
+        self.assertEqual(trial["assisted"]["missed"], 1)
+        self.assertEqual(trial["accepted"], 0)
+        self.assertNotIn(self.uid, json.dumps(trial))
+        rejected = self.home / "private-input.json"
+        rejected.write_text('{"secret":')
+        with (
+            patch(
+                "sys.argv",
+                [
+                    "evaluate",
+                    *([str(rejected)] * 5),
+                    "--manual-seconds",
+                    "1",
+                    "--assisted-seconds",
+                    "2",
+                ],
+            ),
+            self.assertRaises(SystemExit) as err,
+        ):
+            evaluate()
+        self.assertNotIn("private-input", str(err.exception))
+
     def test_browser_ticket_stale_after_manual_change(self):
         from pyvidsort.library_web import Library
 

@@ -197,6 +197,7 @@ def infer(index, db, home, args, review_before):
     report = {
         "selected": 0,
         "analyzed": 0,
+        "analyzed_clips": [],
         "reused": 0,
         "proposed": 0,
         "prompt_version": model.PROMPT_VERSION,
@@ -257,6 +258,7 @@ def infer(index, db, home, args, review_before):
                     except (ValueError, OSError) as exc:
                         report["errors"].append({"clip": uid, "error": str(exc)})
                         continue
+                    created = []
                     with db:
                         for (label, category), moments in found.items():
                             if library.key(label) in {
@@ -269,12 +271,19 @@ def infer(index, db, home, args, review_before):
                                 "prompt": model.PROMPT_VERSION,
                                 "moments": moments,
                             }
-                            report["proposed"] += db.execute(
-                                """INSERT OR IGNORE INTO suggestions
-                                (id,clip,label,category,evidence) VALUES(?,?,?,?,?)""",
-                                (secrets.token_hex(12), uid, label, category, json.dumps(evidence)),
-                            ).rowcount
+                            proposal_id = secrets.token_hex(12)
+                            inserted = db.execute(
+                                """INSERT INTO suggestions
+                                (id,clip,label,category,evidence) VALUES(?,?,?,?,?)
+                                ON CONFLICT(clip,label) DO NOTHING""",
+                                (proposal_id, uid, label, category, json.dumps(evidence)),
+                            )
+                            if inserted.rowcount:
+                                created.append(proposal_id)
                         db.execute("INSERT INTO model_runs VALUES(?,?)", (uid, key))
+                    # Record completed clips even when the model contributed no labels.
+                    report["analyzed_clips"].append({"id": uid, "proposal_ids": created})
+                    report["proposed"] += len(created)
                     report["analyzed"] += 1
     except (model.Unavailable, OSError) as exc:
         report["skipped"] = str(exc)

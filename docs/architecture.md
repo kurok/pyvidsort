@@ -214,7 +214,10 @@ the requested gap. No score or suggestion can create an approval.
 Only an explicit CLI job can send pictures to its dedicated loopback
 process. Browser review reads proposals from `review.sqlite`. Only approved
 labels enter the keyword index or exports. Cleanup scoring never consumes
-machine or manual tags.
+machine or manual tags. For a private trial, the CLI reports completed
+clip IDs and new proposal IDs after each transaction. The
+[trial scorer](decisions/0030-tag-trials.md) checks those IDs against
+the two keyword exports and review evidence without opening footage.
 
 ## Change history
 

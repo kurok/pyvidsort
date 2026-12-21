@@ -31,6 +31,7 @@
 | [0027](0027-original-soundtracks.md) | Accepted | Audition a checked original track with the selected picture in a bounded preview |
 | [0028](0028-named-keepers.md) | Accepted | Named keeper preference, target-only estimates and invalidation on disconnect |
 | [0029](0029-preview-eviction.md) | Accepted | Managed preview names, explicit access times and checked eviction |
+| [0030](0030-tag-trials.md) | Accepted | Match completed clips and proposal IDs before scoring local tag trials |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -152,3 +153,6 @@ that leave the design intact. Link superseded records in both directions.
   original-media checks used for saving a frame. Under 0012 and 0023,
   playback offsets use matching select text and keywords. The search
   result survives eviction without any extra index or decision changes.
+- Tag trials. Record 0030 extends the report in 0018 using the same
+  clip identities and keyword exports as 0012 and 0013. It changes
+  neither approval rules nor storage of frames.
