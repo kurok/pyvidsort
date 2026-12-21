@@ -228,7 +228,7 @@ duration. The reference is a comparison aid. It cannot establish creative value.
 **Potential space** uses average bytes per second of the reviewed file.
 `matches_bytes` leaves half a second at each end. `holds_bytes` leaves
 three seconds at each end. Protected targets and matches with audio only
-on the review side contribute zero. Audio content is never compared.
+on the review side contribute zero. The visual matcher does not compare soundtracks.
 The report avoids overlapping intervals, including references. Keep the
 two estimates separate from each other and from quality and exact-copy
 reports. Actual savings require a successful replacement edit and depend
@@ -239,6 +239,57 @@ keyframes, crops, speed changes, low texture and the bounded search can
 hide repeats. Recheck a pair on its own when the candidate cap is reached.
 For thresholds, cache costs and failure modes see
 [ADR 0005](docs/decisions/0005-redundancy.md).
+
+### Listen for speech and sounds in low-change shots
+
+Use `redundancy --audio` to check a visually quiet shot before estimating
+how much of it you could shorten. For example, a stationary camera can
+record a conversation, a distant bird or a warning tone. Install the
+optional audio extra on supported CPython 3.10–3.14 systems. It includes
+NumPy and [Silero VAD Lite](https://pypi.org/project/silero-vad-lite/).
+The detector works locally after installation. It produces no transcript.
+
+```sh
+python -m pip install -e '.[audio]'
+pyvidsort redundancy --volume Trial --audio
+pyvidsort redundancy --volume Trial --audio --clip 'day1/shot.MP4' --json
+pyvidsort redundancy --volume Trial --audio --redact
+```
+
+Start with a completed light scan. Visual selection still prefers a
+validated LRF. The audio pass decodes **only the original soundtrack**
+at the selected holds, even when the LRF contains sound. `--originals`
+changes visual selection. The optional pass leaves repeated-sequence
+estimates unchanged and does not establish that two soundtracks match.
+
+| Audio region | What to check |
+| --- | --- |
+| `speech` | Likely voice activity. Listen for dialogue or narration. |
+| `sound` | A tone, short transient, prominent level or possible voice. Listen to decide whether it matters. |
+| `ambience` | Background sound. A quiet scene can still contain important detail. |
+| `silence` | Near-silence by level and detector thresholds. Very faint sounds may remain. |
+
+Times in `audio_regions` are seconds from the start of the original.
+`voice_score` is the highest detector output in the region. `peak_dbfs`
+and `max_rms_dbfs` report the peak sample and loudest block level in
+decibels relative to full scale. A higher value is louder. A missing track
+is `no_track`. Multiple tracks, unsupported channels, incomplete coverage
+and interruptions leave affected holds `unknown` and return partial results.
+
+**Estimated space with audio enabled.** Compare the earlier
+`visual_holds_bytes` with the revised `holds_bytes`. Only sustained
+near-silence in unprotected holds counts. Keep three seconds at each end
+of the visual hold and half a second at each end of the quiet region.
+At least two seconds must remain. The resulting `quiet_ranges` replace
+the visual trim proposal. A five-second quiet interval well inside the
+hold would contribute four seconds at the original average byte rate.
+Missing or unchecked sound contributes zero. The two estimates overlap.
+Never add them or assume a flagged sound has no value.
+
+`audio_summary` includes timings, reuse, durations by class and counts.
+Repeat runs reuse local summaries. `--force` refreshes both visual and
+audio features. For cache keys, thresholds and trade-offs see
+[ADR 0006](docs/decisions/0006-audio.md).
 
 ### Resource limits and recovery
 
@@ -253,9 +304,9 @@ disk I/O. Inspection creates no image files or permanent proxies.
 One sequential worker runs per catalog, with one requested decoder thread
 by default. `--threads` adjusts the request. Child tools may use helper threads.
 
-- `--max-bytes` charges the entire input length per probe or visual seek
-  and each requested read for byte comparisons. File statistics are free. Measured read
-  bytes include direct comparison reads only. `--max-seconds` and
+- `--max-bytes` charges the entire input length per probe, visual seek or
+  audio chunk, plus each requested read for byte comparisons. File statistics
+  are free. Measured read bytes include direct comparison reads only. `--max-seconds` and
   `--min-free-mib` check elapsed time and work disk space at checkpoints.
   `--duty 50` adds rest time between probes or reads. These are best-effort
   controls on work, not OS-level quotas.

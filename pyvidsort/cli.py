@@ -80,6 +80,11 @@ def parser():
     redundancy = commands.add_parser(
         "redundancy", parents=[controls], help="review repeated sequences and low-change shots"
     )
+    redundancy.add_argument(
+        "--audio",
+        action="store_true",
+        help="check original sound in low-change intervals and estimate only sustained near-silence",
+    )
     mode = quality.add_mutually_exclusive_group()
     mode.add_argument(
         "--segments",
@@ -168,7 +173,15 @@ def run(args):
                         from .redundancy import analyze
 
                         options = {}
+                        if args.audio:
+                            from .audio import review as review_audio
                 except ModuleNotFoundError as exc:
+                    if exc.name == "silero_vad_lite" or (
+                        exc.name == "numpy" and getattr(args, "audio", False)
+                    ):
+                        raise ValueError(
+                            "Install the audio extra with pip install -e '.[audio]'"
+                        ) from exc
                     if exc.name != "numpy":
                         raise
                     raise ValueError(
@@ -184,6 +197,8 @@ def run(args):
                     clips=args.clip,
                     progress=progress,
                 )
+                if args.command == "redundancy" and args.audio:
+                    review_audio(db, args.volume, data, budget, force=args.force)
             elif args.similar:
                 data = similar(
                     db,
@@ -233,7 +248,12 @@ def display_redundancy(data):
         f"{metrics['cpu_seconds']:.3f} CPU seconds in {metrics['elapsed_seconds']:.3f} s, "
         f"{metrics['sampled_frames']} frames decoded."
     )
-    print("Visual evidence only. Check the original action, edits and audio before trimming.")
+    if "audio_summary" in data:
+        print(
+            "Original audio checked for low-change shots only. Repeated sequences are visual matches."
+        )
+    else:
+        print("Visual evidence only. Check the original action, edits and audio before trimming.")
     for path, reason in data["skipped"].items():
         print(f"Skipped: {path} — {reason}")
     for path, reason in data["fallbacks"].items():
@@ -248,13 +268,37 @@ def display_redundancy(data):
         if gaps:
             ranges = ", ".join(f"{a:.2f}–{b:.2f}s" for a, b in gaps)
             print(f"  Outside reported matches · {path} {ranges}")
-    print(
-        f"{len(data['holds'])} low-change shots · {data['holds_bytes']:,} potential bytes "
-        "if shortened. These may contain unique events."
-    )
+    if "audio_summary" in data:
+        details = data["audio_summary"]
+        print(
+            f"{len(data['holds'])} low-change shots · {data['visual_holds_bytes']:,} visual-only bytes · "
+            f"{data['holds_bytes']:,} potential bytes in sustained near-silence."
+        )
+        print(
+            f"Audio states {details['states']} · {details['reused']} cached · {details['cpu_seconds']:.3f} CPU seconds"
+        )
+        print("Speech and sound labels are estimates. Check the original recording with audio.")
+    else:
+        print(
+            f"{len(data['holds'])} low-change shots · {data['holds_bytes']:,} potential bytes "
+            "if shortened. These may contain unique events."
+        )
     for item in data["holds"]:
         print(f"  {describe(item)} · {item['adjacent_agreement']:.1%} adjacent agreement")
         estimate(item)
+        if "audio_state" in item:
+            print(f"    Original audio · {item['audio_state']}")
+            for segment in item.get("audio_regions", []):
+                label = segment.get("cue", segment["kind"])
+                if label == "silence":
+                    label = "near-silence"
+                print(
+                    f"    {segment['start']:.3f}–{segment['end']:.3f}s {label} · peak {segment['peak_dbfs']:.1f} dBFS · voice {segment['voice_score']:.2f}"
+                )
+            for a, b in item.get("quiet_ranges", []):
+                print(f"    Quiet review {a:.3f}–{b:.3f}s")
+            if item.get("quiet_ranges"):
+                print(f"    {item['potential_bytes']:,} potential bytes")
 
 
 def display(args, data, status):
@@ -275,6 +319,9 @@ def display(args, data, status):
                 "analyzed",
                 "matches_bytes",
                 "matches_seconds",
+                "audio_summary",
+                "visual_holds_bytes",
+                "visual_holds_seconds",
                 "holds_bytes",
                 "holds_seconds",
                 "bucket_evictions",

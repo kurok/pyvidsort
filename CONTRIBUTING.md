@@ -7,7 +7,9 @@ Use a short-lived branch and open a pull request against `main`.
 
 ## Set up a checkout
 
-Use Python 3.9 or newer on macOS or Linux. Install FFmpeg and ffprobe with
+The core uses Python 3.9 or newer on macOS or Linux. For the full test suite
+use standard CPython 3.10–3.14 with a supported Silero VAD Lite wheel.
+For a visual-only setup substitute `.[quality]` for `.[audio]` below. Install FFmpeg and ffprobe with
 the `fd` protocol for media integration tests. Check local support with
 `ffmpeg -protocols` and `ffprobe -protocols`.
 
@@ -17,11 +19,11 @@ cd pyvidsort
 git switch -c feature/short-description
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e '.[quality]' ruff
+python -m pip install -e '.[audio]' ruff
 pyvidsort doctor
 python -m unittest -v
-ruff check pyvidsort tools test_inventory.py test_quality.py test_segments.py test_redundancy.py
-ruff format --check pyvidsort tools test_inventory.py test_quality.py test_segments.py test_redundancy.py
+ruff check pyvidsort tools test_inventory.py test_quality.py test_segments.py test_redundancy.py test_audio.py
+ruff format --check pyvidsort tools test_inventory.py test_quality.py test_segments.py test_redundancy.py test_audio.py
 ```
 
 The core should import without NumPy. Run the suite in a clean, minimal
@@ -40,6 +42,8 @@ decoder test gives no evidence about media behavior.
 - Prefer a failing test before a fix. Cover CLI and JSON behavior, cache
   invalidation, budgets and failure modes when relevant. For scoring changes,
   include an intentional counterexample such as a static shot or bright surf.
+  For audio changes cover low-level sounds, stereo cancellation and unknown
+  tracks. Keep recorded voices and private listening examples off GitHub.
 - For performance changes compare the same inputs, flags and hardware. Report
   elapsed and CPU seconds, peak RSS, catalog growth and both fresh and cached
   runs. Separate user-generated reports from catalog size.

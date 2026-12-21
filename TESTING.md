@@ -122,3 +122,39 @@ to compare offsets, uncovered intervals and agreement against known edits.
 Check the opening and closing moments and listen for differences. Count a
 static interview as a counterexample when assessing possible savings. Track
 bucket evictions and dropped offsets when testing long repetitive recordings.
+
+## Audio regression and performance checks
+
+On standard CPython 3.10–3.14 with a supported wheel, install
+`python -m pip install -e '.[audio]'` and run `python -m unittest test_audio -v`.
+The FFmpeg integration test generates a 27-second static recording with a
+tone at 5–9 seconds. The paired LRF has silence instead. Verify that the
+tone is preserved and audio time continues correctly past the 24-second
+decoder boundary. A changed master should fail identity checks until a
+rescan, after which the old audio result must be ignored.
+
+Other cases exercise a faint tone on opposite stereo phases, a short click,
+steady background, a partial final block, uncertain detector output, missing
+tracks, timestamp discontinuities and protected intervals. Deterministic
+voice scores test classification. The media fixture runs the actual detector.
+Use local, consented speech to assess real detection quality.
+
+For an incremental benchmark use the same completed light scan for each run.
+Start with a fresh catalog if you want to measure the initial audio cost.
+Warm the visual fingerprints first.
+
+```sh
+pyvidsort redundancy --volume Trial --redact
+pyvidsort catalog stats --redact
+pyvidsort redundancy --volume Trial --audio --redact
+pyvidsort redundancy --volume Trial --audio --max-bytes 0 --redact
+pyvidsort catalog stats --redact
+```
+
+Confirm that the last analysis reuses all complete audio holds and returns
+the same category durations and estimates. Compare `audio_summary` timings
+with total command CPU, wall time, peak RSS and database growth. Avoid
+`--force` in this comparison because it also rebuilds visual fingerprints.
+Review the original around quiet boundaries and listen for soft speech,
+distant wildlife, alerts and changes in background sound. Never publish
+private recordings, extracted sound, local reports or identifying paths.

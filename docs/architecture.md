@@ -22,6 +22,11 @@ flowchart LR
   F --> T
   T --> C
   T --> R
+  T --> A[Optional audio review of holds]
+  D --> O[Checked original soundtrack]
+  O --> A
+  A --> C
+  A --> R
   V --> C
   Q --> C
   E --> R[Terminal or JSON]
@@ -40,6 +45,7 @@ flowchart LR
 | [quality.py](../pyvidsort/quality.py) | Measure luminance, edges and motion using optional NumPy. Score short windows and coordinate per-clip work. |
 | [segments.py](../pyvidsort/segments.py) | Read keyframes across the timeline, merge evidence and estimate bytes for review. |
 | [redundancy.py](../pyvidsort/redundancy.py) | Reuse the segment decoder, align sparse visual fingerprints by time offset and report non-overlapping evidence and separate estimates for long holds. |
+| [audio.py](../pyvidsort/audio.py) | Decode bounded original audio spans, measure levels and spectral cues, run local voice detection and narrow the low-change estimate. |
 | [organize.py](../pyvidsort/organize.py) | Preview or explicitly copy by date or format without overwriting. |
 
 ## State and failure boundaries
@@ -61,8 +67,15 @@ a run. Matching, uncovered intervals and estimated bytes are recomputed from
 the selected files. The [decision record](decisions/0005-redundancy.md)
 describes limits on memory, temporal accuracy and sound evidence.
 
-The media tools run locally and use the `fd` protocol. No service, upload,
-model or network connection is required. A source changing during a read
+The optional [audio pass](decisions/0006-audio.md) receives the selected
+holds and opens the corresponding originals again. It uses an installed
+voice detector and saves per-region evidence in `audio:holds`. Raw audio,
+spectra and transcripts stay out of SQLite. Protected, missing and unknown
+evidence never increases the estimate. Other analyses can run without the
+audio package.
+
+The media tools run locally and use the `fd` protocol. Analysis requires
+no network, external service or upload. A source changing during a read
 invalidates that operation. Input identity is an optimization for analysis.
 Future write operations would require fresh checks and explicit authorization.
 
