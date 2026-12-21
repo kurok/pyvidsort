@@ -14,6 +14,7 @@
 | [0010](0010-permanent-purge.md) | Accepted | Separate purge approval, survivor verification, interruption handling and measured space |
 | [0011](0011-volume-capabilities.md) | Accepted | Verify macOS rename capability before preparing writes and preserve safe recovery |
 | [0012](0012-creator-library.md) | Accepted | Whole-clip review, versioned selects, cleanup holds and offline search |
+| [0013](0013-batches-and-exchange.md) | Accepted | Resumable analysis, decision exchange and portable metadata |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -55,3 +56,6 @@ that leave the design intact. Link superseded records in both directions.
 - Creator library. Record 0012 extends 0008 with searchable metadata and
   adds holds to 0009–0011. The media inspection boundary remains intact.
   See `test_library.py` and `tools/check_web.py`.
+- Batch and exchange. Record 0013 reuses the catalog and review boundaries
+  of 0001 and 0012. Reports and metadata cannot grant permissions under
+  0009–0011. See `test_batch.py` and `test_exchange.py`.

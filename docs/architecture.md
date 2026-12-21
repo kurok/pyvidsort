@@ -72,6 +72,8 @@ flowchart LR
 | [audio.py](../pyvidsort/audio.py) | Decode bounded original audio spans, measure levels and spectral cues, run local voice detection and narrow the low-change estimate. |
 | [ranking.py](../pyvidsort/ranking.py) | Select disjoint review targets, combine quality, repetition, sound and size, explain the score and separate estimates by action. |
 | [review.py](../pyvidsort/review.py) | Freeze ranked targets, check volume and file identity, and store local mark revisions. |
+| [batch.py](../pyvidsort/batch.py) | Validate read-only jobs and checkpoint per-stage reports and input signatures privately. |
+| [exchange.py](../pyvidsort/exchange.py) | Validate metadata interchange, merge attributed labels and export selects without transferring cleanup permissions. |
 | [library.py](../pyvidsort/library.py) | Store creator metadata, normalized keywords and bulk revisions. Enforce whole-clip holds and verify exact survivors before rejection. |
 | [library_cli.py](../pyvidsort/library_cli.py) and [library_web.py](../pyvidsort/library_web.py) | Handle terminal decisions, metadata previews, dynamic collections and offline queries. |
 | [web.py](../pyvidsort/web.py) | Serve private loopback sessions, checked media ranges and temporary previews. |
@@ -164,6 +166,11 @@ approval attempts consume the ticket even if volume validation fails.
 The library can search recorded metadata across disconnected volumes.
 Only the selected drive can supply checked media to its browser session.
 Whole-clip holds take precedence over pending cleanup and purge.
+
+[Batch jobs and metadata exchange](decisions/0013-batches-and-exchange.md)
+share the scanner, resource controls and library services. Job checkpoints
+live in `batches.sqlite` beside the other private databases. A job can
+read catalog labels. Only a separate explicit import can apply metadata.
 
 ## Change history
 

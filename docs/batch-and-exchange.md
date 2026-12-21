@@ -1,0 +1,122 @@
+# Analysis jobs and portable metadata
+
+## Resumable analysis
+
+Save this UTF-8 job outside the footage as `trip.toml`. The root is
+relative to the job file. TOML needs Python 3.11+. Python 3.9 and later
+also accept JSON with the same field names and value types.
+
+```toml
+schema = 1
+stages = ["scan", "exact", "tags"]
+retries = 1
+
+[budget]
+max_bytes = 2147483648
+max_seconds = 900
+min_free_mib = 512
+cache_mib = 128
+duty = 50
+
+[[roots]]
+name = "Trip"
+path = "footage"
+recursive = true
+profile = "light"
+exclude = ["scratch/*"]
+```
+
+```sh
+pyvidsort batch run trip.toml --report trip.json
+pyvidsort batch status trip.toml --json
+pyvidsort batch run trip.toml --resume --redact
+```
+
+Provide 1–100 distinct real roots. Use inventory, light or deep as the
+profile. Defaults are recursive inventory and the scan and exact stages.
+Choose each stage once. Start with scan. Additional choices are exact,
+similar, quality, segments, redundancy, audio, rank and tags. The tags
+stage reads current local labels. It never applies new labels. Optional
+analysis requires the same extras as its individual command. Jobs cannot
+contain arbitrary commands, approvals, imports or destructive actions.
+
+The job shares byte and elapsed budgets across stages. Limits are
+best-effort checkpoints. Use 0–3 retries for transient I/O exceptions.
+An unavailable drive produces a partial job while independent drives
+continue. A pause file in the work directory stops new work. Remove it
+and resume. Interrupted jobs exit 130. Partial jobs return 1 and invalid
+configurations return 2. A complete job returns 0.
+
+Status shows the last checkpoint of each stage. Resume rescans the roots
+and reads current tags. Successful analysis can reuse a previous report
+if the job, roster, identity, metadata, protections and holds still match.
+Coarse time stamps force fresh checks. A resumed report is historical
+evidence only. Run without resume to refresh results. Private checkpoints
+and per-item errors stay in `batches.sqlite` in the work directory.
+`catalog stats` reports storage separately. The optional report must be a
+new file outside the media roots. Use `--redact` or top-level
+`redact = true` to omit names and details from both outputs.
+
+## Review decisions
+
+```sh
+pyvidsort decisions export --format csv --volume Trip --output choices.csv
+pyvidsort decisions import reviewed.csv --preview
+pyvidsort decisions import reviewed.csv --apply
+```
+
+Use a UTF-8 CSV editor that preserves text identifiers. Decision exports
+include private notes and reasons. Retain the version, type, opaque clip
+ID, volume, relative path, revision and evidence ranges. Change only
+choice, reason, notes and reminder date. Use direct review for new rejects
+or changing a Keep, Protected or Later decision. Imports cannot approve
+file operations. One stale row, changed range, unknown ID, duplicate or
+unsafe spreadsheet cell invalidates the whole import. Undo a saved batch
+with `pyvidsort tag undo BATCH --apply`.
+
+## Tags, sidecars and editor ranges
+
+```sh
+pyvidsort tags export --clip CLIP --portable --output labels.json
+pyvidsort tags import labels.json --preview
+pyvidsort tags import labels.json --merge keep-local --apply
+pyvidsort tags inspect CLIP
+pyvidsort tags inspect CLIP --xmp existing.xmp
+pyvidsort tags export --clip CLIP --format xmp --output share.xmp
+pyvidsort export selects --volume Trip --handles 1.5 --output ranges.csv
+```
+
+Replace CLIP with an ID from `find`. Export to a separate new file.
+Adjacent tag export requires both `--adjacent` and one `--clip`. The
+output must use the original filename plus `.pyvidsort.json`, `.pyvidsort.csv`
+or `.pyvidsort.xmp`. Existing files are never replaced. Sharing presets
+omit location, client, notes, technical metadata and review authority.
+Labels and relative paths can still contain private details. Pass
+`--private` explicitly for private fields on both export and import.
+Redacted output is an aggregate JSON summary unsuitable for import.
+
+Tag JSON uses schema 1, kind `tags` and a rows array. Each row contains
+the ID, volume, path, revision, byte length, optional SHA-256, keywords,
+rating, project, camera, subject, shot type and ranges. Each range carries
+start and end in seconds, name, keywords, notes and origin. CSV mirrors
+these fields and stores lists as JSON. Exported text that could be
+interpreted as a formula has an apostrophe prefix. Import accepts regular
+UTF-8 JSON and CSV files up to 16 MiB with at most 10,000 rows.
+
+To transfer labels between catalogs, scan the destination first. Use
+`--portable` on export and `--match-by-content` on import for moved or
+renamed recordings. These options read complete media files and require
+a single byte-identical destination. Narrow ambiguous results with
+`--volume` or `--clip`. Use `--merge keep-local` to retain existing
+scalar values or `--merge prefer-incoming` to accept nonempty incoming
+values. Both preserve existing keywords and ranges. Imported selects
+activate a protection hold. The revision history records the origin.
+
+Inspection reads container or stream keywords with ffprobe, or a supplied
+XMP file. Preview suggestions before adding `--apply`. XMP handles only
+a Dublin Core subject bag of keywords and the XMP rating from 0–5.
+Export omits range labels and all other fields. No editor sidecar is
+modified. Selects export uses source-relative seconds with exclusive end
+times, optional handles clamped to duration, frame rate, rating and keywords.
+This interchange list requires mapping in the receiving editor. It does
+not provide frame-accurate EDL or timecode conversion.

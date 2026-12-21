@@ -9,7 +9,7 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
-from . import catalog, library_cli, media, organize
+from . import batch, catalog, exchange, library_cli, media, organize
 from .duplicates import duplicates
 from .resources import Budget, BudgetReached
 from .scan import scan
@@ -36,6 +36,8 @@ def parser():
         "--redact", action="store_true", help="aggregate JSON only, no paths or metadata"
     )
     library_cli.add_commands(commands, common)
+    exchange.add_commands(commands, common)
+    batch.add_command(commands, common)
     controls = argparse.ArgumentParser(add_help=False, parents=[common])
     controls.add_argument("--max-bytes", type=number, help="input byte budget for media reads")
     controls.add_argument("--max-seconds", type=number)
@@ -173,6 +175,8 @@ def parser():
 
 def run(args):
     home = args.work_dir.expanduser().resolve()
+    if args.command == "batch":
+        return batch.execute(args, home, parser, run)
     if args.command == "web" and (args.json or args.redact or args.port > 65535):
         raise ValueError("Use web with a valid port and without report flags. Use rank for JSON.")
     if args.command == "web" and args.library and args.clip:
@@ -201,6 +205,8 @@ def run(args):
         if args.command == "cache":
             return catalog.cache(home, args.max_mib << 20)
         with closing(catalog.connect(home)) as db:
+            if args.command in exchange.COMMANDS:
+                return exchange.execute(db, home, args)
             if args.command in library_cli.COMMANDS:
                 return library_cli.execute(db, home, args)
             if args.command == "purge" or (
@@ -464,6 +470,11 @@ def display(args, data, status):
                 "logical_bytes",
                 "logical_potential_bytes",
                 "database_bytes",
+                "review_bytes",
+                "cleanup_bytes",
+                "batch_bytes",
+                "journal_bytes",
+                "temp_bytes",
                 "cache_bytes",
                 "pruned_bytes",
                 "metrics",
@@ -523,7 +534,11 @@ def display(args, data, status):
     if args.json or args.redact:
         print(json.dumps(dict(schema=1, command=args.command, status=status, **data)))
         return
-    if args.command in library_cli.COMMANDS:
+    if args.command in exchange.COMMANDS and "output" in data:
+        print(data["files"], "rows saved to", repr(data["output"]))
+        if data["limitations"]:
+            print(data["limitations"])
+    elif args.command in (*library_cli.COMMANDS, *exchange.COMMANDS):
         library_cli.display(data)
     elif args.command == "plan":
         print(
@@ -660,6 +675,20 @@ def main(argv=None, legacy=False):
             organize(args.source, args.destination, args.by, args.apply)
             return 0
         data = run(args)
+        if args.command == "batch":
+            if args.json or args.redact:
+                print(json.dumps(data))
+            else:
+                for step in data["stages"]:
+                    print(
+                        repr(step.get("volume", "")),
+                        step["stage"],
+                        step["state"],
+                        "resumed" if step.get("resumed") else "",
+                        repr(step.get("error", "")),
+                    )
+                print(data["cpu_seconds"], "CPU seconds")
+            return int(bool(data["errors"]))
         if args.command == "purge":
             from .purge import terminal
 
@@ -682,6 +711,10 @@ def main(argv=None, legacy=False):
         print(
             "Interrupted. Check quarantine history before retrying."
             if args.command == "purge"
+            else "Interrupted. Check batch status before resuming."
+            if args.command == "batch"
+            else "Interrupted. Check metadata history before retrying."
+            if args.command in (*exchange.COMMANDS, *library_cli.COMMANDS)
             else "Canceled. Rerun to resume from saved probe results.",
             file=sys.stderr,
         )

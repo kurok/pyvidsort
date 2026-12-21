@@ -137,7 +137,10 @@ def stats(db, home):
     return dict(
         roots=roots,
         database_bytes=size_of("catalog.sqlite"),
-        journal_bytes=size_of("catalog.sqlite-*"),
+        review_bytes=size_of("review.sqlite"),
+        cleanup_bytes=size_of("cleanup.sqlite"),
+        batch_bytes=size_of("batches.sqlite"),
+        journal_bytes=size_of("*.sqlite-*"),
         temp_bytes=size_of("*.tmp"),
         **cache(home),
     )

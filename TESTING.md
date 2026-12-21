@@ -267,6 +267,15 @@ Compare the input file roster, size, inode, modification and change times
 before and after. Separate process startup and ranking from in-session
 preview time. Do not include playback CPU in planning measurements.
 
+## Batch and metadata exchange
+
+Run `python -m unittest -v test_batch test_exchange` with FFmpeg and
+ffprobe available. JSON jobs support Python 3.9+. TOML tests need 3.11+.
+Check that an interrupted import leaves the entire batch unchanged, a
+replayed revision is refused, a renamed duplicate remains ambiguous and
+XMP never replaces an existing file. See the
+[example job](docs/batch-and-exchange.md).
+
 ## Creator library
 
 Run `python -m unittest -v test_library` and `python -m tools.benchmark_library`.
@@ -318,7 +327,7 @@ root in the core test still permits disposable writes beneath `/tmp`.
 | Docker Desktop Linux ARM64, Python 3.13 | 89 passed and 11 audio-dependent cases skipped |
 | Docker Desktop Linux AMD64, Python 3.13 | 100 passed and Chromium workflow passed |
 
-The native macOS ARM64 suite passed all 100 tests and the Chrome check.
+The native macOS ARM64 suite passed 113 tests after batch and metadata exchange. The library increment also passed the Chrome check.
 These Docker runs include the purge tests. See the native macOS section
 for separate filesystem checks.
 
