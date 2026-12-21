@@ -53,4 +53,5 @@ The shared [saved protections check](../../test_saved_holds.py)
 also applies to the frozen selection. Check registered roots that
 cover each actual target and resolve saved intervals before accepting
 a new plan. A late Keep or ambiguous root invalidates the operation.
+A sibling folder outside the target path does not block cleanup.
 Restore uses the recorded identity independently of the active queue.
