@@ -43,12 +43,16 @@ class Library:
                 raise Stale("Catalog busy. Try again.") from exc
             with closing(catalog.connect(self.home)) as index, library.connect(self.home) as db:
                 action = body.get("action")
-                if action == "reference":
+                if action in ("reference", "origins"):
                     uid = library.text(body["id"], 32)
-                    # Look up an already cached image even if the drive is offline.
+                    # Both lookups use local data even if the drive is offline.
                     items = library.records(index, db, {"include_offline": True}, [uid])
                     if len(items) != 1:
                         raise Stale("Unknown clip.")
+                    if action == "origins":
+                        if body.get("revision") != items[0]["revision"]:
+                            raise Stale("Keywords changed. Refresh the library.")
+                        return {"keyword_origins": library.keyword_origins(db, items[0])}
                     return {"image": references.read(self.home, uid)}
                 if action == "find":
                     return self.find(index, db, body)

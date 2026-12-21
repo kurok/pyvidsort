@@ -66,7 +66,10 @@ class ExchangeTests(ReviewFixture):
             shutil.copyfile(self.home / "catalog.sqlite", fresh / "catalog.sqlite")
             self.assertFalse(self.invoke("tags", "import", dst, "--preview", work=fresh)["applied"])
             self.invoke("tags", "import", dst, "--apply", work=fresh)
-            item = self.invoke("find", "--tag", "夕日", work=fresh)["items"][0]
+            item = self.invoke("find", "--tag", "夕日", "--origins", work=fresh)["items"][0]
+            self.assertEqual(
+                [x["origin"] for x in item["keyword_origins"]], ["imported", "imported"]
+            )
             self.assertEqual(item["data"]["keywords"], ["夕日", "café"])
             self.assertEqual(len(item["data"]["ranges"]), 2)
             self.assertEqual(item["data"]["ranges"][0]["origin"], "imported")
@@ -95,11 +98,22 @@ class ExchangeTests(ReviewFixture):
         self.assertEqual(target.read_bytes(), saved)
         self.assertEqual(exchange.read_xmp(target), (["夕日", "café"], 5))
         uid = self.invoke("find")["items"][1]["id"]
+        self.invoke("tag", "add", uid, "--tag", "CAFÉ")
         preview = self.invoke("tags", "inspect", uid, "--xmp", target)
         self.assertEqual(preview["origin"], "xmp")
         self.assertFalse(preview["applied"])
         self.invoke("tags", "inspect", uid, "--xmp", target, "--apply")
-        self.assertEqual(self.invoke("find", "--tag", "café")["files"], 2)
+        found = self.invoke("find", "--tag", "café", "--origins")
+        self.assertEqual(found["files"], 2)
+        second = next(i for i in found["items"] if i["id"] == uid)
+        self.assertEqual(
+            second["keyword_origins"],
+            [
+                {"keyword": "CAFÉ", "origin": "manual", "revision": 1},
+                {"keyword": "夕日", "origin": "xmp", "revision": 2},
+            ],
+        )
+        self.assertEqual(target.read_bytes(), saved)
         bad = self.home / "bad.xmp"
         bad.write_text("<!DOCTYPE document><bad/>")
         self.invoke("tags", "inspect", uid, "--xmp", bad, code=2)
@@ -203,3 +217,8 @@ class ExchangeTests(ReviewFixture):
         preview = self.invoke("tags", "inspect", uid)
         self.assertEqual(preview["items"][0]["data"]["keywords"], ["船", "water"])
         self.assertFalse(self.invoke("find", "--tag", "water")["files"])
+        before = self.target.read_bytes()
+        self.invoke("tags", "inspect", uid, "--apply")
+        item = self.invoke("find", "--tag", "water", "--origins")["items"][0]
+        self.assertEqual([e["origin"] for e in item["keyword_origins"]], ["embedded"] * 2)
+        self.assertEqual(self.target.read_bytes(), before)

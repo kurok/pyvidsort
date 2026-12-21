@@ -311,6 +311,31 @@ async function inspectClip(options) {
 }
 $("checkPicture").onclick = () => inspectClip({});
 $("checkSound").onclick = () => inspectClip({ audio: true });
+$("keywordSources").ontoggle = async () => {
+  if (!$("keywordSources").open || !active) return;
+  const id = opening;
+  const target = $("origins");
+  const names = {
+    manual: "Manual",
+    xmp: "XMP sidecar",
+    embedded: "Embedded metadata",
+    imported: "Imported tags",
+    "confirmed suggestion": "Approved model suggestion",
+    unknown: "Unknown source",
+  };
+  target.replaceChildren(node("li", "Reading keyword history…"));
+  try {
+    const result = await request("origins", { id: active.id, revision: active.revision });
+    if (id !== opening) return;
+    target.replaceChildren();
+    for (const entry of result.keyword_origins) {
+      const revision = entry.revision == null ? "" : " · revision " + entry.revision;
+      target.append(node("li", entry.keyword + " · " + names[entry.origin] + revision));
+    }
+  } catch (error) {
+    if (id === opening) target.replaceChildren(node("li", error.message));
+  }
+};
 async function choose(item) {
   ++evidenceRequest;
   $("findings").replaceChildren();
@@ -333,6 +358,9 @@ async function choose(item) {
   $("range").open = false;
   list();
   $("tags").replaceChildren();
+  $("keywordSources").open = false;
+  $("keywordSources").hidden = !item?.data.keywords.length;
+  $("origins").replaceChildren();
   $("selects").replaceChildren();
   $("suggestions").hidden = true;
   $("proposals").replaceChildren();

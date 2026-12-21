@@ -219,6 +219,10 @@ clip IDs and new proposal IDs after each transaction. The
 [trial scorer](decisions/0030-tag-trials.md) checks those IDs against
 the two keyword exports and review evidence without opening footage.
 
+[Keyword attribution](decisions/0031-keyword-sources.md) replays a
+selected clip's local revisions for `find --origins` and the browser
+library. Ordinary search and tag exports do not replay history.
+
 ## Change history
 
 Read the [architecture decision records](decisions/README.md) for alternatives,

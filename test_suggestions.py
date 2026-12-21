@@ -195,6 +195,37 @@ class SuggestionTests(ReviewFixture):
         self.assertEqual(self.labels(), ["manual", "sailboat"])
         self.assertEqual(self.target.read_bytes(), b"0123456789")
 
+    def test_keyword_origins_after_merge_undo_clear_and_disconnect(self):
+        from pyvidsort.library_web import Library
+        from pyvidsort.review import Stale
+
+        self.fake()
+        self.invoke(*self.args, "--apply")
+        rows = self.invoke("suggestions", "list")["proposals"]
+        uid = next(row["id"] for row in rows if row["label"] == "boat")
+        self.invoke("suggestions", "rename", uid, "--as", "sailboat", "--apply")
+        self.invoke("suggestions", "clear", "--clip", self.uid, "--apply")
+        merge = self.invoke("tag", "merge", self.uid, "--rename", "sailboat", "manual", "--apply")
+        current = self.invoke("find", "--tag", "manual", "--origins")["items"][0]
+        self.assertEqual([r["origin"] for r in current["keyword_origins"]], ["manual"])
+        self.invoke("tag", "undo", merge["batch"], "--apply")
+        self.assertNotIn("keyword_origins", self.invoke("find")["items"][0])
+        self.root.rename(self.home.parent / "disconnected")
+        with patch("pyvidsort.media.open_checked", side_effect=AssertionError):
+            record = self.invoke("find", "--offline-only", "--origins", "--tag", "manual")["items"][
+                0
+            ]
+            expected = [
+                {"keyword": "manual", "origin": "manual", "revision": 2},
+                {"keyword": "sailboat", "origin": "confirmed suggestion", "revision": 3},
+            ]
+            self.assertEqual(record["keyword_origins"], expected)
+            library = Library(self.session)
+            request = {"action": "origins", "id": self.uid, "revision": record["revision"]}
+            self.assertEqual(library.request(request), {"keyword_origins": expected})
+            with self.assertRaises(Stale):
+                library.request({**request, "revision": 3})
+
     def test_superseded_acceptance_preserves_manual(self):
         self.fake()
         self.invoke(*self.args, "--apply")

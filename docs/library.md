@@ -62,6 +62,41 @@ independent. A rescan after replacement creates a new identity. Old tags
 stay in history. A hold at that path still blocks cleanup. Inspect the
 earlier version separately before considering further operations.
 
+## Keyword sources
+
+In the browser library, choose **Keyword sources** below a recording's
+whole-clip labels. In a terminal, add `--origins` to Find.
+
+```sh
+pyvidsort find --volume Trial --tag boat --include-offline --origins
+pyvidsort find --tag café --include-offline --origins --json
+```
+
+Each entry in `keyword_origins` shows the keyword, its source and the
+local revision that introduced it. Use `pyvidsort history CLIP` to
+inspect the corresponding edit. The lookup works with the drive offline.
+
+| JSON source | How the keyword entered this catalog |
+| --- | --- |
+| `manual` | Typed in the terminal or browser |
+| `embedded` | Accepted from container or stream metadata |
+| `xmp` | Accepted from a supplied XMP sidecar |
+| `imported` | Imported from a JSON or CSV tag file |
+| `confirmed suggestion` | A person accepted or edited a model suggestion |
+| `unknown` | The local history cannot establish the source |
+
+The lookup follows each normalized keyword through later edits. If you
+type “CAFÉ” and later import “café”, the first spelling and its manual
+credit remain. A rename to a new term is a manual edit. Merging into an
+existing term keeps that term's source. Undo restores the earlier
+attribution. Clearing pending and resolved proposals leaves approved
+keywords and their local edit history intact.
+
+This view tracks whole-clip keywords. Each saved range has its own
+`origin` in the range data. Portable tags imported into a new catalog
+start there as imported, regardless of how they were originally created.
+The lookup reads local revision history only when requested.
+
 ## Offline and browser search
 
 ```sh

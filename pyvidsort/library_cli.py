@@ -76,6 +76,11 @@ def add_commands(commands, common):
             p.add_argument(
                 "--references", action="store_true", help="include paths to available cached JPEGs"
             )
+            p.add_argument(
+                "--origins",
+                action="store_true",
+                help="show the first source of each current clip keyword",
+            )
         if name == "review":
             from .priority import arguments
 
@@ -185,6 +190,8 @@ def execute(catalog, home, args):
             page = result[: args.limit or None]
             for item in page:
                 item.pop("stamp")
+                if getattr(args, "origins", False):
+                    item["keyword_origins"] = lib.keyword_origins(db, item)
                 if getattr(args, "references", False):
                     from .references import filename, read
 
@@ -289,6 +296,10 @@ def display(data):
             repr(d["keywords"]),
             repr(d["reason"]),
         )
+        for entry in i.get("keyword_origins", []):
+            revision = entry["revision"]
+            suffix = f" · revision {revision}" if revision is not None else ""
+            print(f"  {entry['keyword']!r} · {entry['origin']}{suffix}")
         if i.get("reference"):
             print("  Cached JPEG", repr(i["reference"]))
         for r in d["ranges"]:

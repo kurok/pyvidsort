@@ -114,6 +114,10 @@ a single byte-identical destination. Narrow ambiguous results with
 scalar values or `--merge prefer-incoming` to accept nonempty incoming
 values. Both preserve existing keywords and ranges. Imported selects
 activate a protection hold. The revision history records the origin.
+Use [Keyword sources](library.md#keyword-sources) or `find --origins`
+to distinguish an existing manual term from an approved embedded,
+XMP, model or imported label. These local attributions stay in the
+receiving catalog. The exchange schema is unchanged.
 
 Inspection reads container or stream keywords with ffprobe, or a supplied
 XMP file. Preview suggestions before adding `--apply`. XMP handles only

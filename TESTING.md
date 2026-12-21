@@ -501,6 +501,21 @@ staging, ticket replay, missing decision history and unrelated neighbors.
 See [ADR 0010](docs/decisions/0010-permanent-purge.md) for the recovery
 boundary.
 
+## Keyword attribution
+
+Run `python -m unittest test_exchange test_suggestions` and the browser
+check. The generated embedded and XMP examples verify source bytes and
+origin separately. A preexisting “CAFÉ” remains manual after importing
+“café”. A newly imported “夕日” receives XMP credit. JSON and CSV
+imports into new review stores both record imported sources.
+
+A second test accepts a corrected model suggestion, clears the proposal
+list, merges terms and undoes the merge. With media reads forbidden,
+the terminal and library must agree on both labels and revisions while
+the drive is disconnected. A stale request fails. The browser test
+expands **Keyword sources** after accepting a suggestion and after a
+manual bulk edit. Undo hides the panel when no clip labels remain.
+
 ## Embedded keyword compatibility
 
 The optional metadata target includes ExifTool, MKVToolNix and MediaInfo.

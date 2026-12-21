@@ -32,6 +32,7 @@
 | [0028](0028-named-keepers.md) | Accepted | Named keeper preference, target-only estimates and invalidation on disconnect |
 | [0029](0029-preview-eviction.md) | Accepted | Managed preview names, explicit access times and checked eviction |
 | [0030](0030-tag-trials.md) | Accepted | Match completed clips and proposal IDs before scoring local tag trials |
+| [0031](0031-keyword-sources.md) | Accepted | Resolve each whole-clip keyword to its local source and revision on demand |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -156,3 +157,6 @@ that leave the design intact. Link superseded records in both directions.
 - Tag trials. Record 0030 extends the report in 0018 using the same
   clip identities and keyword exports as 0012 and 0013. It changes
   neither approval rules nor storage of frames.
+- Keyword sources. Record 0031 reads local history from 0012 and the
+  existing import and confirmation origins from 0013 and 0018. No
+  additional persistent state, source reads or approval paths are needed.

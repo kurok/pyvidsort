@@ -78,6 +78,48 @@ def keywords(values):
     return list(unique.values())
 
 
+def keyword_origins(db, item):
+    """Recover whole-clip keyword sources on demand, including across undo."""
+    words = item["data"]["keywords"]
+    if not words:
+        return []
+    sources = {
+        "manual": "manual",
+        "browser": "manual",
+        "xmp": "xmp",
+        "embedded": "embedded",
+        "tags import": "imported",
+        "confirmed suggestion": "confirmed suggestion",
+    }
+    unknown = ("unknown", None)
+    current, previous = {}, {}
+    last = 0
+    for change in db.execute(
+        "SELECT revision,origin,data FROM changes WHERE id=? AND revision<=? ORDER BY revision",
+        (item["id"], item["revision"]),
+    ):
+        number = change["revision"]
+        if number != last + 1:
+            # Missing edits could have introduced or restored any existing label.
+            current, previous = {}, {}
+            added = unknown
+        else:
+            source = sources.get(change["origin"])
+            added = (source, number) if source else unknown
+        # Undo is valid only against the immediately preceding revision.
+        base = previous if change["origin"] == "undo" else current
+        keys = map(key, json.loads(change["data"])["keywords"])
+        previous, current = current, {k: base.get(k, added) for k in keys}
+        last = number
+    if last != item["revision"]:
+        current = {}
+    result = []
+    for word in words:
+        origin, revision = current.get(key(word), unknown)
+        result.append({"keyword": word, "origin": origin, "revision": revision})
+    return result
+
+
 def held(data):
     return bool(
         data["choice"] in ("keep", "protected", "later")
