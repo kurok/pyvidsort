@@ -1,0 +1,429 @@
+"""Independent, short-lived approvals for permanent removal from quarantine."""
+
+import copy
+import json
+import os
+import re
+import secrets
+import sqlite3
+import threading
+import time
+from contextlib import closing
+from pathlib import Path
+
+from . import catalog, media
+from . import quarantine as storage
+from .cleanup import exclusive
+from .review import Stale
+from .scan import COMPANIONS, IGNORE
+
+TTL = 300
+MAX_BATCH = 32
+
+
+def live_path(value):
+    path = Path(value)
+    if (
+        not path.name
+        or path.is_absolute()
+        or ".." in path.parts
+        or any(p.casefold() in IGNORE for p in path.parts)
+    ):
+        raise Stale("Invalid live path in recovery journal.")
+    return path
+
+
+def describe(record):
+    """Only two journaled objects can ever be targets. Derive their names locally."""
+    run = record["id"]
+    path = live_path(record["path"])
+    if (
+        not re.fullmatch("[0-9a-f]{32}", run)
+        or record["archive"] != f"{storage.VAULT}/{run}"
+        or record["stored"] != "original" + path.suffix
+        or record["output"]
+        and record["output"] != str(path.with_name(f"{path.stem}.review-{run[:8]}.mp4"))
+    ):
+        raise Stale("Unexpected recovery layout.")
+    state = record["state"]
+    if state == "purging":
+        state = record["purge"]["prior"]
+    if state == "applied":
+        return state, record["stored"], record["original"]
+    if state == "restored" and record["output"]:
+        return state, "edit.mp4", record["edited"]
+    raise Stale("Only completed quarantines or superseded edits can be purged.")
+
+
+def check_holds(session, record, prior, db):
+    session.check_volume()
+    if not session.root["complete"]:
+        raise Stale("Complete the scan before purging.")
+    if prior == "applied":
+        marks = record.get("decisions")
+        if not marks or not any(d["choice"] in ("trim", "delete") for d in marks.values()):
+            raise Stale("Missing decision history. Restore and review this original first.")
+        if session.store.read(marks) != marks or any(d["choice"] == "keep" for d in marks.values()):
+            raise Stale("A Keep mark or changed decision protects the original.")
+    with storage.directory(session, record["archive"]) as vault:
+        if any(
+            name.casefold().endswith((".keep", ".protect", ".lock")) for name in os.listdir(vault)
+        ):
+            raise Stale("Hold present in the quarantine folder.")
+    path = live_path(record["path"] if prior == "applied" else record["output"])
+    row = db.execute(
+        "SELECT protections, companions, failure FROM clips WHERE root=? AND path=?",
+        (session.root["name"], str(path)),
+    ).fetchone()
+    if row and (json.loads(row[0]) or json.loads(row[1]) or row[2]):
+        raise Stale("Catalog protection or companion blocks purge.")
+    with storage.directory(session, path.parent) as folder:
+        if storage.info_at(folder, path.name):
+            raise Stale("The former live path has been reused.")
+        for name in os.listdir(folder):
+            side = Path(name)
+            if side.stem.casefold() in {
+                path.name.casefold(),
+                path.stem.casefold(),
+            } and side.suffix.casefold() in COMPANIONS | {".keep", ".protect"}:
+                raise Stale("Companion or hold present at the former path.")
+
+
+def exact_survivor(session, record, db):
+    """Require a distinct catalogued live file with a fresh full-content match."""
+    original = record["original"]
+    rows = db.execute(
+        """SELECT path,stamp FROM clips WHERE root=? AND generation=? AND size=?
+         AND path<>? AND failure IS NULL ORDER BY path""",
+        (session.root["name"], session.root["generation"], original[2], record["path"]),
+    )
+    for path, stamp in rows:
+        try:
+            live_path(path)
+            with media.open_checked(session.directory, path, stamp) as f:
+                candidate = storage.fingerprint(f)
+            if (
+                candidate[0] == session.root["device"]
+                and candidate[:2] != original[:2]
+                and candidate[2] == original[2]
+                and candidate[-1] == original[-1]
+            ):
+                return path, candidate, stamp
+        except (OSError, ValueError):
+            continue
+    raise Stale("No independent byte-identical survivor was verified. Restore or rescan.")
+
+
+def locate(folder, record, name):
+    if record["state"] != "purging":
+        return name
+    staged = record["purge"]["staged"]
+    if not re.fullmatch(r"\.purge-[0-9a-f]{32}", staged):
+        raise Stale("Invalid interrupted operation.")
+    a, b = storage.info_at(folder, name), storage.info_at(folder, staged)
+    if bool(a) == bool(b):
+        raise Stale(
+            "Interrupted purge has missing or conflicting media. Inspect the journal manually."
+        )
+    return name if a else staged
+
+
+def recover_pending(session, record, journal):
+    """Cancel an interrupted purge before Undo. Only the verified original may move."""
+    prior, name, expected = describe(record)
+    if prior != "applied":
+        raise Stale("A restored edit has no original to recover.")
+    with storage.directory(session, record["archive"]) as vault:
+        found = locate(vault, record, name)
+        storage.verify(vault, found, expected)
+        if found != name:
+            storage.move(vault, found, vault, name)
+    record.pop("purge")
+    journal.save(record, prior)
+
+
+def inspect(session, record):
+    prior, name, target = describe(record)
+    risk = prior == "applied" and bool(record["output"])
+    with closing(
+        sqlite3.connect((session.home / "catalog.sqlite").as_uri() + "?mode=ro", uri=True)
+    ) as db:
+        check_holds(session, record, prior, db)
+        if risk:
+            kind = "retained edit"
+            survivor, expected = record["output"], record["edited"]
+        elif prior == "restored":
+            kind = "restored original"
+            survivor, expected = record["path"], record["original"]
+        else:
+            kind = "exact copy"
+            survivor, expected, keeper_stamp = exact_survivor(session, record, db)
+    if (
+        target[0] != session.root["device"]
+        or expected[0] != target[0]
+        or target[:2] == expected[:2]
+    ):
+        raise Stale("The survivor must be a distinct file on this volume.")
+    live = live_path(survivor)
+    if kind != "exact copy":
+        with storage.directory(session, live.parent) as folder:
+            keeper_stamp = storage.verify(folder, live.name, expected)
+    with storage.directory(session, record["archive"]) as vault:
+        located = locate(vault, record, name)
+        stamp = storage.verify(vault, located, target)
+        info = storage.info_at(vault, located)
+        if not info or catalog.stamp(info) != stamp:
+            raise Stale("Quarantined file changed.")
+        allocated = info.st_blocks * 512
+    return {
+        "id": record["id"],
+        "path": record["path"],
+        "target": record["archive"] + "/" + located,
+        "name": located,
+        "stamp": stamp,
+        "keeper_stamp": keeper_stamp,
+        "survivor": survivor,
+        "kind": kind,
+        "survivor_bytes": expected[2],
+        "logical_bytes": target[2],
+        "allocated_bytes": allocated,
+        "cuts": record["cuts"] if risk else [],
+        "ack": ("LOSE " + record["id"][:8]) if risk else None,
+    }
+
+
+def public(item):
+    return {k: v for k, v in item.items() if k not in ("stamp", "keeper_stamp", "name")}
+
+
+def check_stamp(folder, name, stamp):
+    info = storage.info_at(folder, name)
+    if not info or catalog.stamp(info) != stamp:
+        raise Stale("A checked file changed. Purge stopped.")
+
+
+def remove(session, journal, record, item):
+    """Record intent, isolate the checked name, then revalidate before unlink."""
+    prior, name, target = describe(record)
+    with storage.directory(session, record["archive"]) as vault:
+        before = storage.available(vault)
+        staged = (
+            record["purge"]["staged"]
+            if record["state"] == "purging"
+            else ".purge-" + secrets.token_hex(16)
+        )
+        record["purge"] = {
+            "prior": prior,
+            "staged": staged,
+            "survivor": item["survivor"],
+            "kind": item["kind"],
+            "before_bytes": before,
+            "logical_bytes": target[2],
+        }
+        journal.save(record, "purging")
+        check_stamp(vault, item["name"], item["stamp"])
+        if item["name"] != staged:
+            storage.move(vault, name, vault, staged)
+        # A crash here leaves a journaled name, never an untracked deletion.
+        stamp = storage.verify(vault, staged, target)
+        live = live_path(item["survivor"])
+        with (
+            storage.directory(session, live.parent) as parent,
+            storage.directory(session, record["archive"]) as current,
+            closing(
+                sqlite3.connect((session.home / "catalog.sqlite").as_uri() + "?mode=ro", uri=True)
+            ) as db,
+        ):
+            if not os.path.samestat(os.fstat(vault), os.fstat(current)):
+                raise Stale("Quarantine directory changed.")
+            check_holds(session, record, prior, db)
+            check_stamp(parent, live.name, item["keeper_stamp"])
+            check_stamp(current, staged, stamp)
+            os.unlink(staged, dir_fd=current)
+            os.fsync(current)
+        after = storage.available(vault)
+        record["purge"].update(after_bytes=after, delta_bytes=after - before)
+        journal.save(record, "purged")
+        return record["purge"]
+
+
+def reason(exc):
+    return (
+        str(exc)
+        if isinstance(exc, Stale)
+        else "Media, drive or journal unavailable. Inspect before retrying."
+    )
+
+
+class Purge:
+    """One session, one exact batch, no path arguments or automatic approval."""
+
+    def __init__(self, session):
+        self.session = session
+        self.journal = storage.Journal(session)
+        self.lock = threading.Lock()
+        self.pending = None
+
+    def listing(self):
+        with exclusive(self.session):
+            entries = []
+            for r in self.journal.records():
+                eligible = r["state"] in ("applied", "purging") or (
+                    r["state"] == "restored" and bool(r["output"])
+                )
+                entries.append(
+                    {
+                        "id": r["id"],
+                        "path": r["path"],
+                        "state": r["state"],
+                        "output": r["output"],
+                        "eligible": eligible,
+                        "purge": r.get("purge"),
+                    }
+                )
+            return {"volume": self.session.root["name"], "entries": entries}
+
+    def preview(self, body):
+        with self.lock, exclusive(self.session):
+            self.pending = None
+            if not isinstance(body, dict) or set(body) != {"ids", "goal_bytes"}:
+                raise Stale("Select explicit operation IDs and a space goal.")
+            ids, goal = body["ids"], body["goal_bytes"]
+            if (
+                not isinstance(ids, list)
+                or not 1 <= len(ids) <= MAX_BATCH
+                or not all(isinstance(i, str) and re.fullmatch("[a-f0-9]{32}", i) for i in ids)
+                or len(set(ids)) != len(ids)
+                or type(goal) is not int
+                or not 0 <= goal < 2**63
+            ):
+                raise Stale("Choose 1–32 distinct operations and a nonnegative byte goal.")
+            records = {r["id"]: r for r in self.journal.records()}
+            if any(i not in records for i in ids):
+                raise Stale("Unknown operation for this volume.")
+            verified, blocked = [], []
+            for run in ids:
+                try:
+                    verified.append((records[run], inspect(self.session, records[run])))
+                except (OSError, ValueError, sqlite3.Error) as exc:
+                    blocked.append({"id": run, "path": records[run]["path"], "error": reason(exc)})
+            result = {
+                "volume": self.session.root["name"],
+                "items": [public(item) for _, item in verified],
+                "goal_bytes": goal,
+                "blocked": blocked,
+                "logical_bytes": sum(item["logical_bytes"] for _, item in verified),
+                "allocated_bytes": sum(item["allocated_bytes"] for _, item in verified),
+            }
+            if not blocked:
+                ticket = secrets.token_urlsafe(24)
+                phrase = "PURGE " + secrets.token_hex(4).upper()
+                approval = {
+                    "ticket": ticket,
+                    "confirm": phrase,
+                    "acknowledgments": [item["ack"] for _, item in verified if item["ack"]],
+                }
+                self.pending = (time.monotonic() + TTL, approval, verified, goal)
+                result.update(ticket=ticket, phrase=phrase)
+            return result
+
+    def cancel(self, body):
+        with self.lock:
+            if self.pending and body == {"ticket": self.pending[1]["ticket"]}:
+                self.pending = None
+            return {"cancelled": True}
+
+    def commit(self, body):
+        with self.lock:
+            pending, self.pending = self.pending, None
+            if not pending or pending[0] <= time.monotonic() or body != pending[1]:
+                raise Stale("Purge approval missing, expired or already consumed. Preview again.")
+            with exclusive(self.session), storage.directory(self.session) as root:
+                return self._commit(pending[2], pending[3], root)
+
+    def _commit(self, verified, goal, root):
+        before = storage.available(root)
+        done, errors = [], []
+        for record, item in verified:
+            try:
+                if record not in self.journal.records() or inspect(self.session, record) != item:
+                    raise Stale("The approved entry or survivor changed. Preview again.")
+                change = remove(self.session, self.journal, copy.deepcopy(record), item)
+                done.append({"id": record["id"], **change})
+            except (OSError, ValueError, sqlite3.Error) as exc:
+                errors.append({"id": record["id"], "error": reason(exc)})
+                self.journal.failure(record["id"], reason(exc))
+                break
+        after = storage.available(root)
+        return {
+            "removed": done,
+            "errors": errors,
+            "not_attempted": len(verified) - len(done) - len(errors),
+            "logical_bytes": sum(e["logical_bytes"] for e in done),
+            "before_bytes": before,
+            "after_bytes": after,
+            "delta_bytes": after - before,
+            "remaining_bytes": max(0, goal - max(0, after - before)),
+        }
+
+
+def terminal(session, args):
+    """The CLI never accepts confirmation via flags, a pipe or a saved report."""
+    import sys
+
+    service = Purge(session)
+    if args.redact:
+        raise ValueError("Purge needs itemized local review. Use --json for a private preview.")
+    if args.apply and (
+        args.json or not args.ids or not sys.stdin.isatty() or not sys.stdout.isatty()
+    ):
+        raise ValueError("Use explicit operation IDs and an interactive terminal for purge.")
+    if not args.ids:
+        data = service.listing()
+        if args.json:
+            print(json.dumps(data))
+        else:
+            print("Quarantine history ·", repr(data["volume"]))
+            for item in data["entries"]:
+                print(item["id"], item["state"], repr(item["path"]))
+        return 0
+    preview = service.preview({"ids": args.ids, "goal_bytes": args.goal_bytes})
+    if args.json:
+        print(json.dumps({k: v for k, v in preview.items() if k not in ("ticket", "phrase")}))
+        return int(bool(preview["blocked"]))
+    print(
+        f"Volume {preview['volume']!r} · permanent purge preview · {preview['logical_bytes']:,} logical bytes"
+    )
+    for item in preview["items"]:
+        print(item["id"], repr(item["path"]))
+        print(f"  Remove {item['target']!r} · {item['logical_bytes']:,} bytes")
+        print(
+            f"  Verified {item['kind']} · {item['survivor']!r} · {item['survivor_bytes']:,} bytes"
+        )
+        if item["ack"]:
+            print("  Original quality, metadata and these cuts may be lost forever", item["cuts"])
+    for item in preview["blocked"]:
+        print("Blocked", repr(item["path"]), item["error"])
+    if preview["blocked"] or not args.apply:
+        return int(bool(preview["blocked"]))
+    print("Permanent removal cannot be undone. Press Enter to cancel.")
+    answers = []
+    try:
+        for item in preview["items"]:
+            if item["ack"]:
+                answers.append(input(f"Loss of {item['path']!r} · type {item['ack']} > "))
+                if answers[-1] != item["ack"]:
+                    print("Cancelled.")
+                    return 1
+        phrase = input(f"Confirm this batch · type {preview['phrase']} > ")
+        if not phrase:
+            print("Cancelled.")
+            return 1
+    except (EOFError, KeyboardInterrupt):
+        print("Cancelled.")
+        return 1
+    result = service.commit(
+        {"ticket": preview["ticket"], "confirm": phrase, "acknowledgments": answers}
+    )
+    print(json.dumps(result, indent=2))
+    return int(bool(result["errors"]))

@@ -29,7 +29,9 @@ recording and snapshot of decisions, expires after ten minutes and is
 consumed on submission. Require same-origin authenticated JSON plus a
 separate typed confirmation. The request contains no user-selected path.
 Refresh after every action. Recovery-only sessions can issue restore
-tickets independently of analysis. No request can purge quarantine.
+tickets independently of analysis. Neither session accepts purge requests.
+[ADR 0010](0010-permanent-purge.md) adds a separate capability that
+explicitly ends recovery for selected entries.
 
 Use the existing catalog worker lock to serialize writes and scans.
 Recheck volume, generation, marks, protection, companions, referenced

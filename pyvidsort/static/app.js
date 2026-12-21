@@ -701,6 +701,7 @@ async function init() {
   data = await api("queue");
   $("volume").textContent = data.volume;
   document.title = data.volume + " · pyvidsort";
+  if (data.purge_only) return initPurge();
   $("scope").textContent =
     data.analyzed + " videos · " + data.excluded + " excluded ranges · " + data.skipped + " skipped";
   if (!data.complete)
@@ -944,7 +945,13 @@ function displayPlan(plan) {
     area.append(el("h3", null, "Recovery history"));
     if (!plan.history.length) area.append(el("p", "muted", "No cleanup operations on this volume."));
     if (!plan.enabled && !plan.restore_only)
-      area.append(el("p", "modeNote", "Start web with --restore-only to undo a cleanup."));
+      area.append(
+        el(
+          "p",
+          "modeNote",
+          "Start web with --restore-only for Undo or --allow-purge to verify permanent removal separately.",
+        ),
+      );
     for (const entry of plan.history) {
       const card = el("article", "planCard");
       card.append(
@@ -952,7 +959,17 @@ function displayPlan(plan) {
         el("h3", null, entry.path),
         el("div", "muted", entry.archive),
       );
-      if (entry.output)
+      if (entry.purge) {
+        card.append(
+          el(
+            "p",
+            "muted",
+            entry.state === "purged"
+              ? "Permanently removed. Survivor · " + entry.purge.survivor
+              : "Interrupted purge. Inspect in a new purge session.",
+          ),
+        );
+      } else if (entry.output)
         card.append(
           el(
             "div",

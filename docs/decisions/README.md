@@ -11,6 +11,7 @@
 | [0007](0007-ranking.md) | Accepted | Combined review priority, overlap handling and separate space estimates |
 | [0008](0008-web-review.md) | Accepted | Private browser review, synchronized playback and reversible segment marks |
 | [0009](0009-reversible-cleanup.md) | Accepted | Shared dry runs, per-recording confirmation, quarantined originals and crash recovery |
+| [0010](0010-permanent-purge.md) | Accepted | Separate purge approval, survivor verification, interruption handling and measured space |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -41,3 +42,7 @@ that leave the design intact. Link superseded records in both directions.
   selection. Record 0009 extends the default review mode in 0008 with an
   explicit write capability and an independent recovery journal. See
   `test_cleanup.py`, `test_ranking.py` and the Docker Desktop checks.
+- Permanent purge. Records 0001–0008 still govern read-only analysis and
+  review. Record 0010 extends the journal in 0009 with decision snapshots
+  and explicit purge states. Apply and Restore keep their existing scope.
+  See `test_purge.py`, `tools/check_web.py` and `tools/benchmark_purge.py`.

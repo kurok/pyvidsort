@@ -188,6 +188,14 @@ class Cleanup:
         for record in self.journal.records():
             entry = {k: record[k] for k in ("id", "path", "output", "state", "archive")}
             entry["edited_bytes"] = record.get("edited", [0, 0, 0])[2]
+            if record["state"] in ("purged", "purging"):
+                entry["purge"] = record["purge"]
+                if record["state"] == "purging" and record["purge"]["prior"] == "applied":
+                    active.update((record["path"], record["output"]))
+                    if self.restore_only or self.enabled:
+                        entry["ticket"] = self.issue("RESTORE", record)
+                history.append(entry)
+                continue
             if record["state"] != "restored":
                 active.add(record["path"])
                 if record["output"]:
@@ -257,6 +265,10 @@ class Cleanup:
                 if action == "RESTORE":
                     if plan not in self.journal.records():
                         raise Stale("Recovery state changed. Refresh the preview.")
+                    if plan["state"] == "purging":
+                        from .purge import recover_pending
+
+                        recover_pending(self.session, plan, self.journal)
                     record = storage.restore(self.session, plan, self.journal, self._progress)
                 else:
                     if self.restore_only or not self.enabled:

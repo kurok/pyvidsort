@@ -15,4 +15,5 @@ pyvidsort/static/**
 tools/**
 !tools/fixtures.py
 !tools/check_web.py
+!tools/benchmark_purge.py
 !Dockerfile.test

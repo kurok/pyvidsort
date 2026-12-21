@@ -105,11 +105,28 @@ def parser():
         default=10,
         help="terminal rows, 0 for all (JSON always includes the full queue)",
     )
+    purge = commands.add_parser(
+        "purge",
+        parents=[common],
+        help="verify quarantined entries and separately confirm permanent removal",
+        allow_abbrev=False,
+    )
+    purge.add_argument("--volume", required=True)
+    purge.add_argument("ids", metavar="RUN_ID", nargs="*")
+    purge.add_argument("--goal-bytes", type=number, default=0)
+    mode = purge.add_mutually_exclusive_group()
+    mode.add_argument("--preview", action="store_true", help="verify survivors only (default)")
+    mode.add_argument(
+        "--apply", action="store_true", help="prompt for fresh interactive confirmation"
+    )
     plan = commands.add_parser(
         "plan", parents=[controls], help="preview saved cleanup marks without applying them"
     )
     web = commands.add_parser(
-        "web", parents=[controls], help="local browser review with saved segment marks"
+        "web",
+        parents=[controls],
+        allow_abbrev=False,
+        help="local browser review with saved segment marks",
     )
     web.add_argument(
         "--port", type=number, default=0, help="loopback port, default selects a free port"
@@ -122,6 +139,11 @@ def parser():
         "--restore-only",
         action="store_true",
         help="recover quarantined originals without ranking or applying edits",
+    )
+    access.add_argument(
+        "--allow-purge",
+        action="store_true",
+        help="separate session to verify and permanently purge quarantine entries",
     )
     for command in (quality, redundancy, rank, web, plan):
         command.add_argument("--volume", required=True)
@@ -171,7 +193,9 @@ def run(args):
         if args.command == "cache":
             return catalog.cache(home, args.max_mib << 20)
         with closing(catalog.connect(home)) as db:
-            if args.command == "web" and args.restore_only:
+            if args.command == "purge" or (
+                args.command == "web" and (args.restore_only or args.allow_purge)
+            ):
                 from .review import Session
 
                 return Session.recovery(db, home, args.volume)
@@ -622,15 +646,24 @@ def main(argv=None, legacy=False):
             organize(args.source, args.destination, args.by, args.apply)
             return 0
         data = run(args)
+        if args.command == "purge":
+            from .purge import terminal
+
+            return terminal(data, args)
         if args.command == "web":
             from .web import serve
 
-            return serve(data, args.port, args.allow_cleanup, args.restore_only)
+            return serve(data, args.port, args.allow_cleanup, args.restore_only, args.allow_purge)
         partial = bool(data.get("errors") or data.get("warnings"))
         display(args, data, "partial" if partial else "ok")
         return 1 if partial else 0
     except KeyboardInterrupt:
-        print("Canceled. Rerun to resume from saved probe results.", file=sys.stderr)
+        print(
+            "Interrupted. Check quarantine history before retrying."
+            if args.command == "purge"
+            else "Canceled. Rerun to resume from saved probe results.",
+            file=sys.stderr,
+        )
         return 130
     except (OSError, ValueError, sqlite3.Error, BudgetReached) as exc:
         if getattr(args, "json", False) or getattr(args, "redact", False):

@@ -251,9 +251,11 @@ to exercise `plan --json`, a cached run, CLI output and redaction.
 
 The browser test now opens a write-enabled server **only on its generated
 temporary folder**. It checks playback of the retained portion, cancellation,
-keyboard-only typed approval, a page reload and Undo. Expect the original
-media files back byte for byte, with a separate excluded quarantine folder.
-A retained edit in that folder still consumes space.
+keyboard-only typed approval, a page reload and Undo. Verify the original
+bytes after Undo. In separate purge sessions, cancel a preview, remove
+the archived edit, rescan, apply a new trim and verify that the final
+confirmation requires a separate loss acknowledgment. Check the space
+goal report and compare retained edit and reference bytes after purge.
 
 For private measurements, make a consistent SQLite backup of the work
 databases into a disposable work directory. Keep the same scanned root.
@@ -291,10 +293,12 @@ root in the core test still permits disposable writes beneath `/tmp`.
 
 | Test environment | Observed coverage |
 | --- | --- |
-| macOS ARM64, Python 3.14 | 70 tests passed and Chrome workflow passed |
-| macOS minimal Python 3.9 | 43 passed and 27 optional cases skipped |
-| Docker Desktop Linux ARM64, Python 3.13 | 59 passed and 11 audio-dependent cases skipped |
-| Docker Desktop Linux AMD64, Python 3.13 | 70 passed and Chromium workflow passed |
+| Docker Desktop Linux ARM64, Python 3.13 | 77 passed and 11 audio-dependent cases skipped |
+| Docker Desktop Linux AMD64, Python 3.13 | 88 passed and Chromium workflow passed |
+
+These runs include the purge tests. The prior reversible cleanup checks
+on macOS ARM64 and minimal Python 3.9 predate purge. Native macOS purge
+has yet to be validated.
 
 A separate 32 MiB temporary filesystem check rejected the cut before creating
 quarantine. To repeat it, use the same core image with no host mounts.
@@ -322,3 +326,63 @@ Physical USB removal, power loss, exFAT and non-Chromium playback remain
 untested. Simulated interruption and mount replacement cover software
 recovery paths. Keep [the USB release gate](https://github.com/kurok/pyvidsort/issues/19)
 open until validation on disposable hardware is complete.
+
+### Measuring recovery and purge
+
+Use an anonymous Docker volume for the generated recordings and a separate
+temporary filesystem for the work databases. Do not bind mount a host
+folder. The container exits after checking the resulting media, and
+`--rm` discards its anonymous volume.
+
+```sh
+docker build --platform linux/arm64 --target core -f Dockerfile.test -t pyvidsort:purge-core .
+docker run --rm --platform linux/arm64 --network none --cpus=2 --memory=2g \
+  --read-only --tmpfs /tmp:rw,nosuid,size=512m \
+  --mount type=volume,destination=/home/reviewer \
+  pyvidsort:purge-core python -m tools.benchmark_purge
+```
+
+The [benchmark](tools/benchmark_purge.py) generates a 16-second 720p
+H.264/AAC recording and a byte-identical copy with a different inode.
+It interrupts the operation just after moving the original, opens a new
+recovery session and verifies every restored byte. It then quarantines
+and purges the duplicate. Finally it cuts 2–12 seconds from the remaining
+recording, acknowledges the loss of the master, purges it and decodes
+the resulting video and audio with FFmpeg. The synthetic driver can
+approve only the files it generates in its temporary directory.
+
+| Stage | Wall seconds | CPU seconds | % of one core | Available space change in bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Interrupt after rename | 0.00973 | 0.00538 | 55.27 | −12,288 |
+| Restore original | 0.00413 | 0.00375 | 90.76 | 0 |
+| Quarantine duplicate | 0.00831 | 0.00454 | 54.58 | −8,192 |
+| Verify duplicate and survivor | 0.00643 | 0.00643 | 100.04 | 0 |
+| Recheck and purge duplicate | 0.01101 | 0.01015 | 92.21 | +9,166,848 |
+| Render edit and quarantine original | 1.24608 | 1.64756 | 132.22 | −2,789,376 |
+| Verify master and edit | 0.00461 | 0.00461 | 100.07 | 0 |
+| Recheck and purge master | 0.00912 | 0.00843 | 92.44 | +9,166,848 |
+
+In this Docker Desktop ARM64 run each original contained 9,164,045 logical
+bytes and occupied 9,166,848 allocated bytes. The duplicate purge moved
+available space from 443,880,595,456 to 443,889,762,304 bytes. Including
+the earlier quarantine overhead, the duplicate workflow gained
+**9,158,656 bytes**. The 2,671,230-byte retained edit and supporting files
+reduced the full trim gain to **6,377,472 bytes**, measured from
+443,889,762,304 before rendering to 443,896,139,776 after purge. A second
+run produced the same purge deltas and net trim gain.
+
+CPU seconds include the process and completed child processes, including
+the encoder. Divide by elapsed seconds and multiply by 100 for percent of
+one core. Parallel work can exceed 100%. Generation, scanning and final
+decode are outside the reported stages. Millisecond timings on warm files
+vary. Available bytes come from the volume's filesystem in the shared
+Docker VM. Background writes, block allocation and snapshots can change
+the results. These measurements cannot predict host disk image shrinkage
+or performance on a physical USB drive.
+
+Run `python -m unittest -v test_purge` in the core image to check the
+failure paths separately. The tests simulate a lost drive identity,
+an interrupted purge before and after unlink, a changed survivor during
+staging, ticket replay, missing decision history and unrelated neighbors.
+See [ADR 0010](docs/decisions/0010-permanent-purge.md) for the recovery
+boundary.

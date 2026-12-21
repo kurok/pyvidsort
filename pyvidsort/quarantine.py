@@ -97,7 +97,7 @@ def verify(folder, name, expected):
     fd = os.open(component(name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
     with os.fdopen(fd, "rb") as stream:
         if fingerprint(stream) != expected:
-            raise Stale("File identity or contents changed. Restore stopped.")
+            raise Stale("File identity or contents changed. Operation stopped.")
         stamp = catalog.stamp(os.fstat(fd))
         current = info_at(folder, name)
         if not current or catalog.stamp(current) != stamp:
@@ -211,6 +211,12 @@ class Journal:
                 )
             ]
 
+    def failure(self, run, reason):
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute(
+                "INSERT INTO events(id,state) VALUES(?,?)", (run, "purge failed · " + reason)
+            )
+
     def save(self, record, state):
         record["state"] = state
         with closing(sqlite3.connect(self.path)) as db, db:
@@ -239,6 +245,9 @@ def execute(session, plan, journal, recheck, progress):
         "archive": archive,
         "cuts": plan["cuts"],
         "stored": "original" + path.suffix,
+        "decisions": session.store.read(
+            key for key, row in session.items.items() if row["cards"][0]["path"] == str(path)
+        ),
     }
     with directory(session, path.parent) as parent, directory(session, archive, True) as vault:
         with session.opened(plan["source"]) as src:

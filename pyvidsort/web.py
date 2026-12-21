@@ -19,12 +19,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .cleanup import Cleanup
+from .purge import Purge
 from .resources import usage
 from .review import Stale
 
 STATIC = Path(__file__).with_name("static")
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
+    "/purge.js": ("purge.js", "text/javascript"),
     "/app.js": ("app.js", "text/javascript"),
     "/style.css": ("style.css", "text/css"),
 }
@@ -50,10 +52,13 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 32
 
-    def __init__(self, session, port=0, allow_cleanup=False, restore_only=False):
+    def __init__(self, session, port=0, allow_cleanup=False, restore_only=False, allow_purge=False):
         if not 0 <= port <= 65535:
             raise ValueError("Port must be between 0 and 65535")
         self.session = session
+        if allow_purge and (allow_cleanup or restore_only):
+            raise ValueError("Purge requires its own session.")
+        self.purge = Purge(session) if allow_purge else None
         self.cleanup = Cleanup(session, allow_cleanup, restore_only)
         self.token = secrets.token_urlsafe(32)
         self.expires = time.monotonic() + 8 * 3600
@@ -269,13 +274,19 @@ class Handler(BaseHTTPRequestHandler):
                     **srv.session.snapshot(),
                     "chunk": PREVIEW_SECONDS,
                     "restore_only": srv.cleanup.restore_only,
+                    "purge_only": bool(srv.purge),
                 },
             )
+        if self.command == "GET" and self.path == "/api/purge" and srv.purge:
+            return self.respond(200, srv.purge.listing())
         if self.command == "GET" and self.path == "/api/cleanup":
             return self.respond(200, srv.cleanup.preview())
         if self.command == "GET" and self.path == "/api/progress":
             return self.respond(200, {"busy": srv.cleanup.progress})
-        if self.command == "POST" and self.path in ("/api/mark", "/api/cleanup"):
+        purge_paths = ("/api/purge/preview", "/api/purge/confirm", "/api/purge/cancel")
+        if self.command == "POST" and self.path in ("/api/mark", "/api/cleanup", *purge_paths):
+            if (self.path in purge_paths) != bool(srv.purge):
+                return self.respond(403, {"error": "This action requires a separate session."})
             if self.path == "/api/cleanup" and not (
                 srv.cleanup.enabled or srv.cleanup.restore_only
             ):
@@ -286,6 +297,11 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= 2048 or self.headers.get("Transfer-Encoding"):
                 return self.respond(413, {"error": "Invalid request size"})
             body = json.loads(self.rfile.read(length))
+            if srv.purge:
+                handle = dict(
+                    zip(purge_paths, (srv.purge.preview, srv.purge.commit, srv.purge.cancel))
+                )
+                return self.respond(200, handle[self.path](body))
             if self.path == "/api/cleanup":
                 return self.respond(200, srv.cleanup.commit(body))
             return self.respond(200, srv.session.mark(body))
@@ -321,17 +337,21 @@ class Handler(BaseHTTPRequestHandler):
     do_POST = do_GET
 
 
-def serve(session, port, allow_cleanup=False, restore_only=False):
-    with Server(session, port, allow_cleanup, restore_only) as server:
+def serve(session, port, allow_cleanup=False, restore_only=False, allow_purge=False):
+    with Server(session, port, allow_cleanup, restore_only, allow_purge) as server:
         print(
-            "Restore only."
+            "Permanent purge session. Each removal needs fresh confirmation."
+            if allow_purge
+            else "Restore only."
             if restore_only
             else "Cleanup enabled. Confirm each action in the browser."
             if allow_cleanup
             else "Cleanup preview only."
         )
         print(
-            f"Review {len(session.items)} segments at {server.origin}/#{server.token}", flush=True
+            ("Purge" if allow_purge else f"Review {len(session.items)} segments")
+            + f" at {server.origin}/#{server.token}",
+            flush=True,
         )
         print(
             "Private session · expires in 8 hours · Ctrl-C to stop. Marks never edit media.",

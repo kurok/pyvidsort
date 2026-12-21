@@ -58,6 +58,12 @@ decoder test gives no evidence about media behavior.
   recovery after restart and refusal to overwrite. Verify restored bytes,
   unchanged references and the actual effect on free space. Keep recovery
   manifests and journals private.
+- For purge changes, run `test_purge`, the Chromium workflow and the
+  [Docker benchmark](TESTING.md#measuring-recovery-and-purge) with generated
+  files only. Never mount a personal media folder for these tests. Cover
+  missing or changed survivors, protection changes, cancellation, replay,
+  interrupted staging and untouched neighbors. Report logical bytes, actual
+  free space and CPU separately. Include the edit cost in net savings.
 - For performance changes compare the same inputs, flags and hardware. Report
   elapsed and CPU seconds, peak RSS, catalog growth and both fresh and cached
   runs. Separate user-generated reports from catalog size.

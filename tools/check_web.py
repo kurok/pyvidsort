@@ -9,6 +9,7 @@ from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
+from pyvidsort.cleanup import Cleanup
 from pyvidsort.cli import parser, run
 from pyvidsort.web import Server
 from test_redundancy import frames
@@ -132,6 +133,43 @@ def check(page, server):
     assert not errors, errors
 
 
+def check_purge(browser, args, root, retained):
+    session = run(parser().parse_args(["web", "--allow-purge", *args]))
+    with Server(session, allow_purge=True) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            page = browser.new_page()
+            page.goto(f"{server.origin}/#{server.token}")
+            select = page.locator(".purgeRow input:enabled")
+            expect(select).to_have_count(1)
+            verify = page.locator(".verifySelection")
+            expect(verify).to_be_disabled()
+            select.check()
+            verify.click()
+            expect(page.locator(".keepPath")).to_contain_text("Verified")
+            expect(page.locator(".purgeSubmit")).to_be_disabled()
+            page.get_by_role("button", name="Cancel", exact=True).click()
+            expect(verify).to_be_disabled()
+            select.check()
+            page.fill("#purgeGoal", "10")
+            verify.click()
+            page.fill("#purgeConfirmation", page.locator("#purgePhrase").inner_text())
+            if retained:
+                expect(page.locator(".purgeSubmit")).to_be_disabled()
+                ack = page.locator(".ackLoss")
+                ack.fill(ack.get_attribute("data-expected"))
+            page.click(".purgeSubmit")
+            expect(page.locator(".purgePanel h2")).to_contain_text("Measured free space change")
+            expect(page.locator(".purgePanel")).to_contain_text("Remaining goal")
+            assert not list((root / ".pyvidsort-quarantine").rglob("*.mp4"))
+            assert not list((root / ".pyvidsort-quarantine").rglob(".purge-*"))
+            page.close()
+        finally:
+            server.shutdown()
+            thread.join()
+
+
 def main():
     with tempfile.TemporaryDirectory() as folder, sync_playwright() as playwright:
         root = Path(folder) / "media"
@@ -147,12 +185,26 @@ def main():
             try:
                 browser = playwright.chromium.launch(executable_path=os.getenv("CHROME_PATH"))
                 check(browser.new_page(), server)
-                browser.close()
             finally:
                 server.shutdown()
                 thread.join()
         assert before == {p: p.read_bytes() for p in root.iterdir() if p.is_file()}
-    print("Browser review checks passed.")
+        check_purge(browser, args, root, False)
+        assert before == {p: p.read_bytes() for p in root.iterdir() if p.is_file()}
+        run(parser().parse_args(["scan", str(root), "--profile", "light", *args]))
+        session = run(parser().parse_args(["web", *args]))
+        key = next(key for key, item in session.items.items() if item["kind"] == "repeat")
+        session.mark({"key": key, "revision": 0, "choice": "trim", "trim": [1, 3]})
+        service = Cleanup(session, True)
+        file = service.preview()["files"][0]
+        service.commit({"ticket": file["ticket"], "confirm": "APPLY"})
+        edited = root / file["output"]
+        expected = edited.read_bytes()
+        check_purge(browser, args, root, True)
+        assert edited.read_bytes() == expected
+        assert (root / "master.mp4").read_bytes() == before[root / "master.mp4"]
+        browser.close()
+    print("Browser review, recovery and purge checks passed.")
 
 
 if __name__ == "__main__":

@@ -5,7 +5,10 @@ copies. [Review ranked segments in your browser](#review-the-ranked-queue-in-a-b
 compare recordings and mark what to keep, trim or delete.
 Scanning, reports and ordinary review leave originals in place.
 [Reversible cleanup](#preview-cleanup-and-undo-an-edit) requires a separate
-write-enabled session and confirmation for each recording. Visual matching, redundancy detection and quality scoring are experimental.
+write-enabled session and confirmation for each recording.
+[Permanent purge](#permanently-remove-selected-quarantine-files) requires
+a separate review of the files that will survive. Visual matching,
+redundancy detection and quality scoring are experimental.
 See the [roadmap](https://github.com/kurok/pyvidsort/issues/1).
 
 [Contribute](CONTRIBUTING.md) · [Architecture](docs/architecture.md) ·
@@ -433,8 +436,8 @@ Overlapping cuts are counted once. For example, removing 10–30 s and
 25–40 s from a 100 MB, 100 s clip gives 30 MB potential savings and
 roughly 70 MB for the new edit. **Quarantine frees 0 bytes.** While the
 original is retained, the edit takes additional space. These figures use
-the original average byte rate. The new file may be larger. Permanent
-purge is outside this workflow.
+the original average byte rate. The new file may be larger. Applying a cut
+or choosing Delete never authorizes permanent removal.
 
 **Apply on disposable copies first.** Keep a separate backup. Quarantine
 lives on the same drive and cannot protect against drive failure. The
@@ -486,6 +489,74 @@ does not import that file. An interrupted encode may leave staging files
 before a journal entry is written. At that stage the source is still in
 place. See [ADR 0009](docs/decisions/0009-reversible-cleanup.md) and
 [Docker Desktop tests](TESTING.md#docker-desktop).
+
+### Permanently remove selected quarantine files
+
+**Experimental and irreversible.** Test on disposable copies first. Keep
+a separate backup and check the retained video and sound yourself. A
+verified edit can omit footage, audio tracks, metadata and original quality.
+A second copy on the same drive can be lost with that drive.
+
+Use the same full-volume catalog, work directory and drive location.
+Stop ordinary review and other writers. Open a separate local session.
+
+```sh
+pyvidsort web --volume Trial --allow-purge
+```
+
+1. Select 1–32 operations. Nothing starts selected. An optional space
+   goal in MiB only affects reporting. Choose **Verify survivors**.
+2. Check each removal path, its surviving file and the cut times. The
+   service reads full file contents. Large files and many same-size
+   candidates can take time. A blocked entry stops the entire preview.
+3. For every trimmed master, type the displayed `LOSE …` acknowledgment
+   separately. Type the fresh `PURGE …` phrase for the selected batch and
+   confirm, or choose **Cancel**. The approval expires after five minutes.
+   New previews, cancellation and submission invalidate the old approval.
+4. Keep the drive connected until the result appears. Verification runs
+   again before each removal. Processing stops at the first failure.
+   **Earlier successful removals cannot be undone.** Check history and
+   review the remaining entries afresh. Closing the tab cannot stop a job.
+
+| File in quarantine | Required live survivor on the same volume |
+| --- | --- |
+| Whole recording | Another cataloged file with independent identity, equal length and matching SHA-256. There is no override for a missing exact copy. |
+| Original after a partial cut | The specific edit made during cleanup, verified against its recorded identity and hash. Each master requires the extra loss acknowledgment. |
+| Archived edit after Undo | The restored original, verified against its recorded identity and hash. Only the archived edit is removed. |
+
+LRF previews, visual matches and scores cannot establish survival. A
+reused path, changed review decision, Keep mark on the original, new
+companion lock, linked file or failed identity check can block removal.
+Older quarantined originals without a saved decision snapshot must be
+restored, rescanned, reviewed and quarantined again before purge.
+
+The CLI lists history with no IDs. Replace `RUN_ID` with a listed operation
+ID and repeat IDs as separate arguments for a batch of distinct entries.
+
+```sh
+pyvidsort purge --volume Trial
+pyvidsort purge RUN_ID --volume Trial --preview --json
+pyvidsort purge RUN_ID --volume Trial --goal-bytes 104857600 --apply
+```
+
+Only `--apply` in an interactive terminal can request confirmation. It
+rebuilds the preview. JSON previews contain private paths and cannot
+authorize removal. There is no unattended approval. Normal review,
+`--allow-cleanup` and `--restore-only` sessions cannot purge.
+
+The report separates logical file size from the measured change in
+available filesystem bytes. Blocks, filesystem snapshots and other writes
+can affect that change. To measure the net saving of a trim, compare
+available space **before rendering** with space after purge. Journal
+entries, recovery manifests, unrelated files and LRFs stay in place.
+
+**After interruption**, reconnect the same drive and inspect history.
+For a `purging` entry with the verified file still present, preview again
+or use `--restore-only` to recover a staged original. If the file is
+missing or both names exist, preserve the journal and directory for
+manual inspection. A crash after removal can leave the result unresolved.
+A `purged` entry has no Undo. See [ADR 0010](docs/decisions/0010-permanent-purge.md)
+and the [Docker measurements](TESTING.md#measuring-recovery-and-purge).
 
 ### Resource limits and recovery
 

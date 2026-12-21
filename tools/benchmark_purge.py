@@ -1,0 +1,231 @@
+"""Measure recovery and purge on freshly generated recordings, without accepting any paths."""
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+from contextlib import closing
+from pathlib import Path
+from unittest.mock import patch
+
+from pyvidsort import catalog, quarantine
+from pyvidsort.cleanup import Cleanup
+from pyvidsort.cli import parser, run
+from pyvidsort.purge import Purge
+from pyvidsort.resources import usage
+from pyvidsort.review import Session
+
+
+def measure(root, name, action):
+    def available():
+        v = os.statvfs(root)
+        return v.f_bavail * v.f_frsize
+
+    before = available()
+    cpu = usage()[0]
+    t = time.monotonic()
+    result = action()
+    elapsed = time.monotonic() - t
+    spent = usage()[0] - cpu
+    after = available()
+    print(
+        json.dumps(
+            {
+                "stage": name,
+                "elapsed_s": round(elapsed, 5),
+                "cpu_s": round(spent, 5),
+                "pct_core": round(spent * 100 / elapsed, 2),
+                "before": before,
+                "after": after,
+                "change": after - before,
+            }
+        ),
+        flush=True,
+    )
+    return result
+
+
+def generate(path):
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=1280x720:rate=24:duration=16",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=16",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "15",
+            "-threads",
+            "1",
+            "-c:a",
+            "aac",
+            path,
+        ],
+        check=True,
+    )
+
+
+def marked(file, home, trim=False):
+    """Stand in for a reviewer on the disposable recording only."""
+    args = parser().parse_args(
+        [
+            "scan",
+            str(file.parent),
+            "--profile",
+            "light",
+            "--volume",
+            "Demo",
+            "--work-dir",
+            str(home),
+        ]
+    )
+    scan = run(args)
+    assert scan["complete"] and not scan["errors"]
+    with closing(catalog.connect(home)) as db:
+        session = Session(
+            db,
+            home,
+            {
+                "volume": "Demo",
+                "analyzed": scan["files"],
+                "complete": True,
+                "version_bytes": 0,
+                "potential_bytes": 0,
+                "skipped": [],
+                "excluded": [],
+                "errors": [],
+                "warnings": [],
+                "queue": [
+                    {
+                        "rank": 1,
+                        "kind": "hold",
+                        "source": "original",
+                        "path": file.name,
+                        "interval": [0, 16],
+                    }
+                ],
+            },
+        )
+    session.mark(
+        {
+            "key": next(iter(session.items)),
+            "revision": 0,
+            "choice": "trim" if trim else "delete",
+            "trim": [2, 12] if trim else None,
+        }
+    )
+    cleanup = Cleanup(session, True)
+    plan = cleanup.preview()["files"][0]
+    return session, cleanup, plan
+
+
+def apply(cleanup, plan):
+    return cleanup.commit({"ticket": plan["ticket"], "confirm": "APPLY"})
+
+
+def approve_synthetic(root, session, plan, prefix):
+    service = Purge(session)
+    preview = measure(
+        root, prefix + " preview", lambda: service.preview({"ids": [plan["id"]], "goal_bytes": 0})
+    )
+    assert not preview["blocked"], preview
+    target = preview["items"][0]
+    print(
+        json.dumps(
+            {k: target[k] for k in ("kind", "logical_bytes", "allocated_bytes", "survivor_bytes")}
+        )
+    )
+    body = {
+        "ticket": preview["ticket"],
+        "confirm": preview["phrase"],
+        "acknowledgments": [target["ack"]] if target["ack"] else [],
+    }
+    result = measure(root, prefix + " purge", lambda: service.commit(body))
+    assert not result["errors"] and result["logical_bytes"] == target["logical_bytes"], result
+    assert not (root / target["target"]).exists()
+    assert (root / target["survivor"]).stat().st_size == target["survivor_bytes"]
+
+
+def benchmark(root, home):
+    working = root / "working.mp4"
+    keeper = root / "keeper.mp4"
+    generate(keeper)
+    shutil.copyfile(keeper, working)
+    assert keeper.stat().st_ino != working.stat().st_ino
+    session, cleanup, plan = marked(working, home)
+    move = quarantine.move
+
+    def interrupt(*args):
+        move(*args)
+        raise InterruptedError("after source rename")
+
+    def simulate():
+        with patch.object(quarantine, "move", interrupt):
+            try:
+                apply(cleanup, plan)
+            except InterruptedError:
+                return
+            raise AssertionError("missing interruption")
+
+    measure(root, "interrupted move", simulate)
+    assert not working.exists()
+    with closing(catalog.connect(home)) as db:
+        recovery = Cleanup(Session.recovery(db, home, "Demo"), restore_only=True)
+    item = recovery.preview()["history"][0]
+    assert item["state"] == "prepared"
+    measure(
+        root, "restore", lambda: recovery.commit({"ticket": item["ticket"], "confirm": "RESTORE"})
+    )
+    assert working.read_bytes() == keeper.read_bytes()
+    session, cleanup, plan = marked(working, home)
+    measure(root, "quarantine duplicate", lambda: apply(cleanup, plan))
+    approve_synthetic(root, session, plan, "duplicate")
+    session, cleanup, plan = marked(keeper, home, True)
+    start = shutil.disk_usage(root).free
+    measure(root, "render and quarantine", lambda: apply(cleanup, plan))
+    approve_synthetic(root, session, plan, "edit")
+    final = shutil.disk_usage(root).free
+    print(
+        json.dumps({"stage": "edit net", "before": start, "after": final, "change": final - start})
+    )
+    output = root / plan["output"]
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-xerror",
+            "-threads",
+            "1",
+            "-i",
+            output,
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a:0",
+            "-f",
+            "null",
+            "-",
+        ],
+        check=True,
+    )
+    print("Verified restored bytes and decoded final video and audio.")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir=Path.home()) as media, tempfile.TemporaryDirectory() as db:
+        benchmark(Path(media), Path(db))

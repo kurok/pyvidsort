@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from pyvidsort import catalog, quarantine
 from pyvidsort.cleanup import Cleanup, intervals
+from pyvidsort.purge import Purge
 from pyvidsort.review import Session, Stale
 from test_web import ReviewFixture
 
@@ -275,6 +276,26 @@ class CleanupTests(ReviewFixture):
         )
         self.assertAlmostEqual(float(data["format"]["duration"]), 4, delta=0.1)
         self.assertEqual([s["codec_name"] for s in data["streams"]], ["h264", "aac"])
+        purge = Purge(self.session)
+        selection = {"ids": [row["id"]], "goal_bytes": 0}
+        preview = purge.preview(selection)
+        self.assertEqual(preview["items"][0]["cuts"], row["cuts"])
+        with self.assertRaises(Stale):
+            purge.commit(
+                {"ticket": preview["ticket"], "confirm": preview["phrase"], "acknowledgments": []}
+            )
+        # Even a valid loss acknowledgment cannot permit a missing retained edit.
+        preview = purge.preview(selection)
+        moved = edited.rename(self.root / "offline.mp4")
+        result = purge.commit(
+            {
+                "ticket": preview["ticket"],
+                "confirm": preview["phrase"],
+                "acknowledgments": [preview["items"][0]["ack"]],
+            }
+        )
+        self.assertTrue(result["errors"])
+        moved.rename(edited)
         self.assertEqual((self.root / row["archive"]).read_bytes(), original)
         self.undo()
         self.assertEqual(self.target.read_bytes(), original)

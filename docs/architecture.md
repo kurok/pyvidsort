@@ -1,9 +1,9 @@
 # How pyvidsort works
 
 The current delivery supports local inventory, read-only analysis, browser
-review of ranked segments, optional reversible cleanup and a separate
-opt-in copy command. AI tagging, broader project workflows and irreversible
-purge remain on the
+review of ranked segments, optional reversible cleanup, separately confirmed
+quarantine purge and an opt-in copy command. AI tagging, broader project
+workflows and physical drive validation remain on the
 [roadmap](https://github.com/kurok/pyvidsort/issues/1).
 
 ## Data flow
@@ -46,6 +46,11 @@ flowchart LR
   H --> X[Validate and stage edit]
   X --> Y[(Local recovery journal)]
   Y --> Z[Exclusive moves and Undo]
+  Y --> AA[Select quarantine operation IDs]
+  AA --> AB[Verify holds and surviving files]
+  AB --> AC[Loss acknowledgment and fresh batch confirmation]
+  AC --> AD[Recheck each file and journal permanent removal]
+  AD --> Y
   V --> C
   Q --> C
   E --> R[Terminal or JSON]
@@ -71,6 +76,7 @@ flowchart LR
 | [static/](../pyvidsort/static/) | Render the queue and evidence, align players, collect marks and export JSON in the browser. |
 | [cleanup.py](../pyvidsort/cleanup.py) | Read the latest marks, merge cuts, protect retained ranges, compute estimates and bind confirmations to a snapshot. |
 | [quarantine.py](../pyvidsort/quarantine.py) | Encode from checked originals, journal transitions, move exclusively and reconcile interrupted restores. |
+| [purge.py](../pyvidsort/purge.py) | Resolve selected journal IDs, verify live survivor bytes and current holds, issue single-use confirmations and measure reclaimed space. |
 | [organize.py](../pyvidsort/organize.py) | Preview or explicitly copy by date or format without overwriting. |
 
 ## State and failure boundaries
@@ -128,6 +134,21 @@ in `cleanup.sqlite`. The scan already excludes `.pyvidsort-quarantine`.
 Only the edited copy is encoded. Original bytes are preserved through
 same-volume moves. Restore can run independently of analysis or an
 up-to-date ranking.
+
+[Permanent purge](decisions/0010-permanent-purge.md) uses a separate
+loopback session or an interactive terminal. Both use the same verifier.
+The work-directory journal binds each new quarantine to its review revisions,
+original identity and any retained edit. A preview reads the selected
+files and survivors sequentially. Only the server or terminal process holds
+the approval and its exact selection in memory. No media index is built.
+
+Each removal reacquires current evidence under the worker lock. The
+journal moves from `applied` or `restored` through `purging` to `purged`.
+The intermediate state records a private staging name so a fresh process
+can locate and verify the file after interruption. A missing file after
+an interrupted unlink requires inspection. Only a completed operation
+contributes to the logical total. Free-space deltas are independent
+measurements on the volume.
 
 ## Change history
 
