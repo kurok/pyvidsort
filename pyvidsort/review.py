@@ -24,6 +24,9 @@ class Decisions:
                 segment TEXT NOT NULL, revision INTEGER NOT NULL, choice TEXT,
                 start REAL, end REAL, created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 PRIMARY KEY(segment, revision)) WITHOUT ROWID""")
+            db.execute("""CREATE TABLE IF NOT EXISTS mark_context (
+                segment TEXT PRIMARY KEY, volume TEXT NOT NULL, evidence TEXT NOT NULL
+            ) WITHOUT ROWID""")
 
     @staticmethod
     def latest(db, key):
@@ -42,7 +45,7 @@ class Decisions:
         with closing(sqlite3.connect(self.path)) as db:
             return {key: self.latest(db, key) for key in keys}
 
-    def save(self, key, revision, choice, trim):
+    def save(self, key, revision, choice, trim, context=None):
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             if self.latest(db, key)["revision"] != revision:
@@ -51,6 +54,11 @@ class Decisions:
                 "INSERT INTO marks(segment,revision,choice,start,end) VALUES(?,?,?,?,?)",
                 (key, revision + 1, choice, *(trim or (None, None))),
             )
+            if context:
+                db.execute(
+                    "INSERT OR REPLACE INTO mark_context VALUES(?,?,?)",
+                    (key, context["root"]["name"], json.dumps(context)),
+                )
             return self.latest(db, key)
 
 
@@ -140,6 +148,26 @@ class Session:
                 "cards": cards,
                 "key": key,
             }
+
+        # Bind legacy decisions only when we can reconstruct their exact evidence key.
+        if self.items:
+            with closing(sqlite3.connect(self.store.path)) as review, review:
+                pending = review.execute("""SELECT DISTINCT segment FROM marks
+                    WHERE segment NOT IN (SELECT segment FROM mark_context)""")
+                for (key,) in pending.fetchall():
+                    if key in self.items:
+                        review.execute(
+                            "INSERT OR IGNORE INTO mark_context VALUES(?,?,?)",
+                            (key, self.root["name"], json.dumps(self.context(key))),
+                        )
+
+    def context(self, key):
+        item = self.items[key]
+        return {
+            "root": {k: self.root[k] for k in ("name", "path", "device", "inode")},
+            "item": item,
+            "sources": {c["id"]: self.sources[c["id"]] for c in item["cards"]},
+        }
 
     @classmethod
     def recovery(cls, db, home, volume):
@@ -252,4 +280,4 @@ class Session:
             with ExitStack() as stack:
                 for card in cards:
                     stack.enter_context(self.opened(card["id"], card["preview"]))
-            return self.store.save(key, revision, choice, trim)
+            return self.store.save(key, revision, choice, trim, self.context(key))

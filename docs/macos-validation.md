@@ -114,6 +114,45 @@ miss short peaks. CPU includes completed children and can exceed one core.
 Fixture creation, drive mounting and final decode are outside these stages.
 Image free space does not predict changes to host storage or USB throughput.
 
+## Frozen CLI workflow on macOS
+
+Two additional trials used the same driver and fresh disposable copies
+after [ADR 0016](decisions/0016-frozen-plans.md). Run
+`python -m tools.benchmark_macos` to repeat. The harness supplies simulated
+terminal responses only for the generated pair. The first pass scans,
+compares, rejects one copy, freezes the plan and checks the saved document.
+It then confirms and runs the approved job, verifies offline refusal on
+the APFS image and restores the original byte for byte after remount.
+The second pass rescans, reviews and freezes a new revision, quarantines
+again and separately confirms purge. The survivor stayed byte-identical.
+No incorrect exact matches or protected changes were observed.
+
+| Location and stage | First wall / CPU s | Second wall / CPU s | Free bytes gained in second trial |
+| --- | ---: | ---: | ---: |
+| exFAT scan through plan refusal | 0.10177 / 0.09790 | 0.10347 / 0.09866 | 0 |
+| APFS image, first scan through plan verification | 0.11591 / 0.11277 | 0.11629 / 0.11302 | 0 |
+| APFS image, restore after remount | 0.01640 / 0.01501 | 0.02042 / 0.01485 | −16,384 |
+| APFS image, second quarantine | 0.02889 / 0.02852 | 0.02903 / 0.02861 | −4,096 |
+| APFS image, separate duplicate purge | 0.01828 / 0.01820 | 0.01858 / 0.01849 | 9,183,232 |
+| Local APFS folder, duplicate purge | 0.01827 / 0.01817 | 0.01849 / 0.01839 | 9,166,848 |
+
+Both APFS image trials estimated 9,164,029 bytes and gained 9,179,136
+net from the second quarantine through purge. Restore overhead and free
+space changes across remount are outside that interval. The second
+purge averaged 99.54% of one CPU core for under 19 ms. The local work
+directory was outside the images. The exFAT capability check alone used
+0.00066 CPU seconds in the second trial. It prevented staging or moves.
+
+In the second trial the injected apply and purge interruptions recovered
+in 0.00851 and 0.01304 CPU seconds respectively. The separate 2–12 s trim
+saved 6,766,592 bytes net. Rendering and quarantine cost 1.38348 CPU
+seconds over 1.04516 seconds, or 132.37% of one core. Peak observed
+additional usage was 2,686,976 bytes. The edit purge cost 0.00877 CPU
+seconds. These samples illustrate filesystem variability.
+
+Follow the [terminal walkthrough](cleanup-cli.md) for interactive recovery
+and a separately approved job. The browser procedure follows below.
+
 ## Walkthrough with disposable copies
 
 Set `trial` to a disposable recording folder. Keep the private work

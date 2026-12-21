@@ -268,6 +268,11 @@ def execute(session, plan, journal, recheck, progress):
         "output": plan["output"],
         "archive": archive,
         "cuts": plan["cuts"],
+        "batch": plan.get("batch"),
+        "whole": plan.get("whole"),
+        "last_copy": plan.get("last_copy", False),
+        "companion": session.sources[plan["source"]].get("companion"),
+        "survivor": plan.get("survivor"),
         "stored": "original" + path.suffix,
         "decisions": session.store.read(
             key for key, row in session.items.items() if row["cards"][0]["path"] == str(path)
@@ -277,6 +282,8 @@ def execute(session, plan, journal, recheck, progress):
         with session.opened(plan["source"]) as src:
             progress("Checking original content")
             entry["original"] = fingerprint(src)
+            if plan.get("original") and entry["original"][-1] != plan["original"]["sha256"]:
+                raise Stale("The source differs from its frozen plan.")
             if plan["output"]:
                 progress("Encoding and verifying retained ranges")
                 fd = os.open(
@@ -323,12 +330,16 @@ def available(fd):
     return statv.f_bavail * statv.f_frsize
 
 
-def restore(session, record, journal, progress):
+def restore(session, record, journal, progress, *, preview=False):
     """Reconcile either side of each move, including interruption during Undo."""
     path = Path(record["path"])
     with directory(session, path.parent) as parent, directory(session, record["archive"]) as vault:
         progress("Verifying original and edited content")
         name = record["stored"]
+        if preview and record["state"] == "purging":
+            from .purge import locate
+
+            name = locate(vault, record, name)
         original = info_at(vault, name)
         in_place = info_at(parent, path.name)
         if bool(original) == bool(in_place):
@@ -348,12 +359,15 @@ def restore(session, record, journal, progress):
         session.check_volume()
         if original or published:
             require_moves(parent)
+        if preview:
+            return record
         journal.save(record, "restoring")
         progress("Restoring the original without overwriting")
         if original:
             if catalog.stamp(os.stat(name, dir_fd=vault, follow_symlinks=False)) != original_stamp:
                 raise Stale("Quarantined original changed.")
             move(vault, name, parent, path.name)
+        verify(parent, path.name, record["original"])
         if published:
             if catalog.stamp(os.stat(output, dir_fd=parent, follow_symlinks=False)) != edit_stamp:
                 raise Stale("Edit changed. Original is restored. Review the edited copy.")

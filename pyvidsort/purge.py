@@ -66,8 +66,23 @@ def check_holds(session, record, prior, db):
     if not session.root["complete"]:
         raise Stale("Complete the scan before purging.")
     if prior == "applied":
+        if record.get("last_copy"):
+            raise Stale("A last-copy isolation cannot be purged. Restore and review again.")
         marks = record.get("decisions")
-        if not marks or not any(d["choice"] in ("trim", "delete") for d in marks.values()):
+        if record.get("whole"):
+            from . import library
+
+            with library.connect(session.home) as review:
+                row = review.execute(
+                    "SELECT revision,data FROM library WHERE id=?", (record["whole"]["id"],)
+                ).fetchone()
+                if (
+                    not row
+                    or row["revision"] != record["whole"]["revision"]
+                    or json.loads(row["data"])["choice"] != "reject"
+                ):
+                    raise Stale("The whole-clip rejection changed. Restore and review again.")
+        elif not marks or not any(d["choice"] in ("trim", "delete") for d in marks.values()):
             raise Stale("Missing decision history. Restore and review this original first.")
         if session.store.read(marks) != marks or any(d["choice"] == "keep" for d in marks.values()):
             raise Stale("A Keep mark or changed decision protects the original.")
@@ -104,7 +119,18 @@ def exact_survivor(session, record, db):
          AND path<>? AND failure IS NULL ORDER BY path""",
         (session.root["name"], session.root["generation"], original[2], record["path"]),
     )
+    frozen = record.get("survivor")
     for path, stamp in rows:
+        if frozen and (path != frozen["path"] or stamp != frozen["stamp"]):
+            continue
+        if frozen:
+            from . import library
+
+            uid = library.clip_id(session.root, path, stamp)
+            with library.connect(session.home) as review:
+                saved = review.execute("SELECT data FROM library WHERE id=?", (uid,)).fetchone()
+                if saved and json.loads(saved["data"])["choice"] == "reject":
+                    continue
         try:
             live_path(path)
             with media.open_checked(session.directory, path, stamp) as f:

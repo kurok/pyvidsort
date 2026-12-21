@@ -9,7 +9,7 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
-from . import archive, batch, catalog, exchange, library_cli, media, organize
+from . import archive, batch, catalog, exchange, library_cli, media, organize, plans
 from .duplicates import duplicates
 from .resources import Budget, BudgetReached
 from .scan import scan
@@ -126,6 +126,7 @@ def parser():
     plan = commands.add_parser(
         "plan", parents=[controls], help="preview saved cleanup marks without applying them"
     )
+    plans.commands(plan, commands, common)
     web = commands.add_parser(
         "web",
         parents=[controls],
@@ -160,7 +161,7 @@ def parser():
         help="separate session to verify and permanently purge quarantine entries",
     )
     for command in (quality, redundancy, rank, web, plan):
-        command.add_argument("--volume", required=True)
+        command.add_argument("--volume", required=command is not plan)
         command.add_argument("--originals", action="store_true", help="bypass LRF previews")
         command.add_argument(
             "--clip", action="append", default=[], help="exact relative path, repeatable"
@@ -181,6 +182,8 @@ def parser():
 
 def run(args):
     home = args.work_dir.expanduser().resolve()
+    if args.command == "plan" and not (args.operation or args.volume):
+        raise ValueError("Use --volume NAME or plan show FILE.")
     if args.command == "batch":
         return batch.execute(args, home, parser, run)
     if args.command == "web" and (args.json or args.redact or args.port > 65535):
@@ -213,6 +216,12 @@ def run(args):
         if args.command == "cache":
             return catalog.cache(home, args.max_mib << 20)
         with closing(catalog.connect(home)) as db:
+            if (
+                args.command in ("quarantine", "restore")
+                or args.command == "plan"
+                and (args.out or args.operation or args.goal != "0")
+            ):
+                return plans.execute(db, home, args)
             if args.command == "archive":
                 return archive.execute(db, home, args)
             if args.command in exchange.COMMANDS:
@@ -485,6 +494,7 @@ def display(args, data, status):
                 "database_bytes",
                 "review_bytes",
                 "cleanup_bytes",
+                "plan_bytes",
                 "batch_bytes",
                 "archive_bytes",
                 "journal_bytes",
@@ -546,9 +556,11 @@ def display(args, data, status):
                 summary[key + "_count"] = len(data[key])
         data = summary
     if args.json or args.redact:
-        print(json.dumps(dict(schema=1, command=args.command, status=status, **data)))
+        print(json.dumps({"schema": 1, "command": args.command, "status": status, **data}))
         return
-    if args.command == "archive":
+    if "recordings" in data and "snapshot" in data:
+        plans.show(data)
+    elif args.command == "archive":
         print(
             "Archive",
             repr(data["destination"]),
@@ -741,7 +753,7 @@ def main(argv=None, legacy=False):
     except KeyboardInterrupt:
         print(
             "Interrupted. Check quarantine history before retrying."
-            if args.command == "purge"
+            if args.command in ("purge", "quarantine", "restore")
             else "Archive interrupted. Inspect the manifest before using --resume."
             if args.command == "archive"
             else "Interrupted. Check batch status before resuming."

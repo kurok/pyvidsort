@@ -333,10 +333,12 @@ root in the core test still permits disposable writes beneath `/tmp`.
 
 | Test environment | Observed coverage |
 | --- | --- |
-| Docker Desktop Linux ARM64, Python 3.13 | 108 passed and 11 audio-dependent cases skipped |
-| Docker Desktop Linux AMD64, Python 3.13 | 119 passed and Chromium workflow passed |
+| Docker Desktop Linux ARM64, Python 3.13 | 123 passed and 15 optional audio or metadata cases skipped |
+| Docker Desktop Linux AMD64, Python 3.13 | 134 passed, four optional metadata cases skipped and Chromium workflow passed |
 
-The native macOS ARM64 suite passed 119 tests and the Chrome check after verified archives.
+The native macOS ARM64 suite passed 134 of 138 tests with four optional
+metadata skips after frozen CLI plans. The Chrome check passed after
+verified archives. The dedicated metadata image covers the four skips.
 These Docker runs include the purge tests. See the native macOS section
 for separate filesystem checks.
 
@@ -443,3 +445,19 @@ records versions and fields. Check cancellation, a changed title, a simulated
 packet mismatch, a publication race, space loss during staging, single and
 multiple keywords, conflicting tags, timecode, HDR rejection and separate
 rescan identities. Four tests skip where optional writers are absent.
+
+## Frozen terminal plans
+
+```sh
+python -m unittest -q test_plans test_cleanup test_purge
+python -m tools.benchmark_macos
+```
+
+The second command requires macOS and generates disposable disk images.
+The [CLI results](docs/macos-validation.md#frozen-cli-workflow-on-macos)
+include two complete restore and purge trials and two exFAT refusals.
+The 13 plan tests cover saved segment edits, whole-clip decisions, explicit
+last-copy isolation, selection, approvals, plan modification, deadlines,
+no-space preflight, companion or keeper changes, interrupted moves,
+conflicts and partial batch restore. No test accepts a personal media path.
+See the [interactive and unattended workflows](docs/cleanup-cli.md).

@@ -1,6 +1,7 @@
 """Native macOS release checks. Accept no paths, volumes or external media."""
 
 import errno
+import io
 import json
 import os
 import plistlib
@@ -9,14 +10,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
 from pyvidsort import quarantine
 from pyvidsort.cleanup import Cleanup
 from pyvidsort.cli import parser, run
-from pyvidsort.purge import Purge
+from pyvidsort.purge import Purge, terminal
 from pyvidsort.review import Stale
 
 from .benchmark_purge import apply, benchmark, generate, marked, measure, reviewed
@@ -294,6 +295,96 @@ def interruptions(image, file, home, original):
         assert file.read_bytes() == original
 
 
+def cli_rehearsal(base, source, image=None):
+    """Use the CLI services with simulated terminal answers on this generated pair only."""
+    if image:
+        image.verify()
+    label = image.fs if image else "folder"
+    root = (image.mount if image else base) / "cli"
+    home = base / (label + "-cli-work")
+    file = copy_pair(root, source)
+    original = source.read_bytes()
+
+    def invoke(*argv):
+        return run(parser().parse_args([*map(str, argv), "--work-dir", str(home)]))
+
+    def simulated(action):
+        def answer(prompt):
+            return (
+                prompt.split("type " if "type " in prompt else "Type ")[1]
+                .split(" > ")[0]
+                .split(" to confirm")[0]
+            )
+
+        stream = io.StringIO()
+        with (
+            redirect_stdout(stream),
+            patch.object(stream, "isatty", return_value=True),
+            patch("sys.stdin.isatty", return_value=True),
+            patch("builtins.input", side_effect=answer),
+        ):
+            return action()
+
+    def prepare(n):
+        call(home, "scan", str(root), "--profile", "light")
+        copies = call(home, "duplicates", "--exact", "--prefer", "keeper.mp4")
+        assert copies["groups"][0]["copies"] == [file.name]
+        uid = next(i["id"] for i in call(home, "find")["items"] if i["path"] == file.name)
+        invoke("decide", uid, "--reject", "--reason", "generated duplicate")
+        path = home / f"review-{n}.json"
+        plan = call(home, "plan", "--out", str(path), "--goal", "10MiB")
+        assert plan["recordings"][0]["survivor"]["path"] == "keeper.mp4"
+        assert invoke("plan", "show", path)["revision"] == plan["revision"]
+        return path, plan
+
+    if label == "ExFAT":
+        measure(root, "cli exFAT refusal", lambda: must_block(lambda: prepare(1)))
+        assert not (root / quarantine.VAULT).exists()
+        assert file.read_bytes() == (root / "keeper.mp4").read_bytes() == original
+        return
+
+    for n in (1, 2):
+        path, plan = measure(root, f"cli plan {n}", lambda n=n: prepare(n))
+        run_id = plan["recordings"][0]["id"]
+
+        def quarantine_copy(path=path, plan=plan):
+            approved = simulated(lambda: invoke("quarantine", "--plan", path, "--approve"))
+            assert approved["approved_revision"] == plan["revision"]
+            return invoke(
+                "quarantine", "--plan", path, "--apply", "--approved-revision", plan["revision"]
+            )
+
+        result = measure(root, f"cli quarantine {n}", quarantine_copy)
+        assert result["immediate_bytes"] == 0 and not result["errors"] and not file.exists()
+        if n == 1:
+            if image:
+                with image.offline():
+                    must_block(lambda run_id=run_id: call(home, "restore", run_id))
+            undo = measure(
+                root,
+                "cli restore",
+                lambda run_id=run_id: simulated(lambda: call(home, "restore", run_id, "--apply")),
+            )
+            assert undo["applied"] and not undo["errors"] and file.read_bytes() == original
+        else:
+            args = parser().parse_args(
+                ["purge", run_id, "--volume", "Demo", "--apply", "--work-dir", str(home)]
+            )
+
+            def remove(args=args):
+                return simulated(lambda: terminal(run(args), args))
+
+            assert measure(root, "cli purge", remove) == 0
+            assert not (root / plan["recordings"][0]["archive"]).exists()
+            show(
+                cli_volume=label,
+                cli_projected=plan["projected_bytes"],
+                restore="verified",
+                purge="verified",
+            )
+        assert (root / "keeper.mp4").read_bytes() == original
+
+
 def main():
     if sys.platform != "darwin" or not __debug__ or len(sys.argv) != 1:
         raise SystemExit("Run without arguments on macOS with assertions enabled.")
@@ -305,6 +396,7 @@ def main():
     local = base / "local-flow"
     local.mkdir()
     benchmark(local, base / "local-journal")
+    cli_rehearsal(base, source)
     for fs in ("ExFAT", "APFS"):
         show(volume=fs)
         image = Image(base, fs)
@@ -332,6 +424,7 @@ def main():
                 flow = image.mount / "flow"
                 flow.mkdir()
                 benchmark(flow, base / "image-flow")
+            cli_rehearsal(base, source, image)
             assert (root / "protected.mp4").read_bytes() == protected == original
             assert (root / "keeper.mp4").read_bytes() == file.read_bytes() == original
             image.detach()

@@ -423,6 +423,11 @@ See [local review design](docs/decisions/0008-web-review.md) and the
 
 ### Preview cleanup and undo an edit
 
+For a [terminal walkthrough](docs/cleanup-cli.md), use `plan --volume Trial
+--out cleanup.json` to freeze reviewed whole-clip rejects and segment cuts.
+`plan show cleanup.json` rechecks the exact selection. `quarantine` and
+`restore` require independent approval. `purge` is always separate.
+
 **Start in preview mode.** Use the same volume and work directory as the
 light scan. The audio extra is required to rebuild the queue. The server
 and CLI plan from the latest saved marks, including marks hidden by browser

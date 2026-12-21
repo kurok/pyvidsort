@@ -69,7 +69,7 @@ def check_path(session, path, output, lrf):
             entry = Path(name)
             if entry.stem.casefold() not in {path.name.casefold(), path.stem.casefold()}:
                 continue
-            if name != path.name and entry.suffix.casefold() in COMPANIONS:
+            if name != path.name and entry.suffix.casefold() in COMPANIONS | {".keep", ".protect"}:
                 raise Stale("Companion file or recording lock present. Rescan.")
             if entry.suffix.casefold() == ".lrf" and (not lrf or name != Path(lrf).name):
                 raise Stale("Unrecognized LRF companion. Rescan.")

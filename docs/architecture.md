@@ -80,6 +80,7 @@ flowchart LR
 | [library_cli.py](../pyvidsort/library_cli.py) and [library_web.py](../pyvidsort/library_web.py) | Handle terminal decisions, metadata previews, dynamic collections and offline queries. |
 | [web.py](../pyvidsort/web.py) | Serve private loopback sessions, checked media ranges and temporary previews. |
 | [static/](../pyvidsort/static/) | Render the queue and evidence, align players, collect marks and export JSON in the browser. |
+| [plans.py](../pyvidsort/plans.py) | Rebuild frozen selections, verify exact keeper identity and digest, bind a single approval and restore selected journal entries. |
 | [cleanup.py](../pyvidsort/cleanup.py) | Read the latest marks, merge cuts, protect retained ranges, compute estimates and bind confirmations to a snapshot. |
 | [quarantine.py](../pyvidsort/quarantine.py) | Encode from checked originals, journal transitions, move exclusively and reconcile interrupted restores. |
 | [purge.py](../pyvidsort/purge.py) | Resolve selected journal IDs, verify live survivor bytes and current holds, issue single-use confirmations and measure reclaimed space. |
@@ -140,6 +141,12 @@ in `cleanup.sqlite`. The scan already excludes `.pyvidsort-quarantine`.
 Only the edited copy is encoded. Original bytes are preserved through
 same-volume moves. Restore can run independently of analysis or an
 up-to-date ranking.
+
+[Frozen terminal plans](decisions/0016-frozen-plans.md) bind a digest to
+the exact local plan document in `plans.sqlite`. Saved segment evidence
+in `review.sqlite` allows revalidation without fresh ranking. Both the
+interactive CLI and an explicitly approved batch use the same quarantine
+journal and non-overwriting moves. A plan cannot grant purge authority.
 
 [Permanent purge](decisions/0010-permanent-purge.md) uses a separate
 loopback session or an interactive terminal. Both use the same verifier.
