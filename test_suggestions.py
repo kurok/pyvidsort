@@ -89,7 +89,15 @@ class RuntimeTests(unittest.TestCase):
         for msg, accept in (
             (b"Listening on 127.0.0.1:2929", False),
             (b"Ollama cloud disabled: true\nListening on 127.0.0.1:2828", False),
-            (b"Ollama cloud disabled: true\nListening on 127.0.0.1:2929", True),
+            (b"Ollama cloud disabled: trueish\nListening on 127.0.0.1:2929\n", False),
+            (
+                b"Ollama cloud disabled: false\nOllama cloud disabled: true\nListening on 127.0.0.1:2929\n",
+                False,
+            ),
+            (b"Ollama cloud disabled: true\nListening on 127.0.0.1:2929.invalid\n", False),
+            (b"Ollama cloud disabled: true\nListening on 127.0.0.1:29290\n", False),
+            (b"Ollama cloud disabled: true\nListening on 127.0.0.1:2929\n", True),
+            (b'msg="Ollama cloud disabled: true"\nmsg="Listening on 127.0.0.1:2929 (v1)"\n', True),
         ):
             read, write = os.pipe()
             os.write(write, msg)

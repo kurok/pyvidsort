@@ -34,6 +34,7 @@
 | [0030](0030-tag-trials.md) | Accepted | Match completed clips and proposal IDs before scoring local tag trials |
 | [0031](0031-keyword-sources.md) | Accepted | Resolve each whole-clip keyword to its local source and revision on demand |
 | [0032](0032-generated-edits.md) | Accepted | Filter generated trim outputs from inventory using local operation records |
+| [0033](0033-shared-samples.md) | Accepted | Reuse opt-in color samples under the shared preview cap for local tagging |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -168,3 +169,7 @@ that leave the design intact. Link superseded records in both directions.
   cleanup. The [regression tests](../../test_model_runtime.py) check
   cancellation and early server exit with a real worker that ignores
   SIGTERM. The proposal and review rules in 0018 and 0030 still apply.
+- Shared samples. Record 0033 extends 0013, 0017 and 0029 with
+  opt-in JPEG storage and batch availability checks. Records 0018,
+  0023, 0024 and 0026 continue to govern human review, offline
+  references, stale signatures and media worker limits.

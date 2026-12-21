@@ -281,8 +281,12 @@ def wait_ready(proc, port, deadline):
             if not block:
                 break
             log += block
-            if b"Ollama cloud disabled: true" in log and re.search(
-                rb"Listening on 127\.0\.0\.1:" + str(port).encode() + rb"(?!\d)", log
+            # A read can end partway through a token or the port number.
+            cloud = re.findall(rb'(?:^|[\s"])Ollama cloud disabled: ([^\s"]+)(?=[\s"])', log)
+            if any(value != b"true" for value in cloud):
+                break
+            if cloud and re.search(
+                rb'(?:^|[\s"])Listening on 127\.0\.0\.1:' + str(port).encode() + rb'(?=[\s"])', log
             ):
                 return
     raise Unavailable("Local-only startup could not be verified. No image sent.")

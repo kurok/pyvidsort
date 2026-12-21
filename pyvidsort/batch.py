@@ -17,6 +17,7 @@ from .resources import BudgetReached, usage
 
 STAGES = {
     "scan": ["scan"],
+    "cache-samples": ["analyze", "--cache-samples"],
     "exact": ["duplicates", "--exact"],
     "similar": ["duplicates", "--similar"],
     "quality": ["quality"],
@@ -81,6 +82,8 @@ def load(path):
         or not 1 <= budgets.get("duty", 100) <= 100
     ):
         raise ValueError("Invalid job budget.")
+    if "cache-samples" in stages and budgets.get("cache_mib") == 0:
+        raise ValueError("The cache-samples stage requires a positive cache_mib budget.")
     roots = spec.get("roots")
     if not isinstance(roots, list) or not 1 <= len(roots) <= 100:
         raise ValueError("Expected 1–100 named roots.")
@@ -103,6 +106,8 @@ def load(path):
             or entry.get("profile", "inventory") not in ("inventory", "light", "deep")
         ):
             raise ValueError("Invalid or repeated root.")
+        if "cache-samples" in stages and entry.get("profile", "inventory") == "inventory":
+            raise ValueError("Use light or deep inventory for the cache-samples stage.")
         media = path.parent / entry["path"]
         if media.is_symlink() or media.resolve() in locations:
             raise ValueError("Use distinct real roots.")
@@ -192,7 +197,8 @@ def perform(db, job, spec, home, args, parser, run):
                 result["state"] = "skipped"
             elif (
                 args.resume
-                and stage not in ("scan", "tags")
+                # Pictures may have been evicted since a successful checkpoint.
+                and stage not in ("scan", "tags", "cache-samples")
                 and version
                 and prior
                 and prior[0] == version

@@ -2,13 +2,15 @@
 
 import json
 import math
+import os
 import re
 import subprocess
 import time
 from collections import Counter, deque
+from contextlib import ExitStack
 from pathlib import Path
 
-from . import catalog, media
+from . import catalog, media, previews
 from .resources import BudgetReached
 
 
@@ -28,7 +30,7 @@ def fingerprint(gray):
     return f"{bits:064x}" if texture >= 20 else None
 
 
-def sample(f, target, budget, *, accurate=False):
+def sample(f, target, budget, *, accurate=False, pictures=None):
     # A fresh seek per timestamp avoids decoding everything between samples.
     f.seek(0)
     args = [
@@ -52,37 +54,78 @@ def sample(f, target, budget, *, accurate=False):
         str(f.fileno()),
         "-i",
         "fd:",
-        "-map",
-        "0:V:0",
-        "-frames:v",
-        "1",
-        "-vf",
-        (f"select=gte(t\\,{target})," if accurate else "")
-        + "scale=17:16:flags=area,format=gray,showinfo",
-        "-threads",
-        "1",
-        "-f",
-        "rawvideo",
-        "pipe:1",
     ]
+    select = f"select=gte(t\\,{target})," if accurate else ""
+    grid = "scale=17:16:flags=area,format=gray,showinfo"
+    raw = ["-frames:v", "1", "-threads", "1", "-f", "rawvideo"]
     started = time.monotonic()
     try:
-        output = subprocess.run(
-            args,
-            pass_fds=(f.fileno(),),
-            capture_output=True,
-            timeout=budget.timeout(3 if accurate else 6),
-            check=True,
-        )
+        with ExitStack() as pipes:
+            fds = [f.fileno()]
+            if pictures is None:
+                args += ["-map", "0:V:0", "-vf", select + grid, *raw, "pipe:1"]
+            else:
+                # Exactly one 272-byte grid fits in a pipe without a reader.
+                # The larger JPEG and diagnostics drain through communicate().
+                reader, writer = os.pipe()
+                pipes.callback(os.close, reader)
+                pipes.callback(os.close, writer)
+                fds.append(writer)
+                graph = (
+                    f"[0:V:0]{select}trim=end_frame=1,split[g][c];[g]{grid}[hash];"
+                    "[c]scale=320:320:force_original_aspect_ratio=decrease[image]"
+                )
+                args += [
+                    "-filter_complex_threads",
+                    "1",
+                    "-filter_complex",
+                    graph,
+                    "-map",
+                    "[hash]",
+                    *raw,
+                    f"pipe:{writer}",
+                    "-map",
+                    "[image]",
+                    "-frames:v",
+                    "1",
+                    "-map_metadata",
+                    "-1",
+                    "-map_chapters",
+                    "-1",
+                    "-threads",
+                    "1",
+                    "-q:v",
+                    "5",
+                    "-c:v",
+                    "mjpeg",
+                    "-f",
+                    "image2pipe",
+                    "pipe:1",
+                ]
+            output = subprocess.run(
+                args,
+                pass_fds=fds,
+                capture_output=True,
+                timeout=budget.timeout(3 if accurate else 6),
+                check=True,
+            )
+            gray = output.stdout
+            if pictures is not None:
+                os.set_blocking(reader, False)
+                gray = os.read(reader, 273)
     except subprocess.SubprocessError as exc:
         raise OSError("Keyframe decode failed or timed out") from exc
     finally:
         budget.throttle(started)
     found = re.search(rb"Parsed_showinfo[^\n]+?\bpts_time:([0-9.eE+-]+)", output.stderr)
-    if not found or len(output.stdout) != 272:
+    if not found or len(gray) != 272:
         raise OSError("Missing keyframe or presentation timestamp")
     budget.sampled += 1
-    return float(found[1]), fingerprint(output.stdout)
+    at = float(found[1])
+    code = fingerprint(gray)
+    if pictures is not None and code:
+        pictures.setdefault((at, code), output.stdout)
+    return at, code
 
 
 def validate_preview(f, duration, budget):
@@ -96,7 +139,7 @@ def validate_preview(f, duration, budget):
         raise OSError("LRF duration mismatch")
 
 
-def extract(directory, path, stamp, duration, samples, budget, preview):
+def extract(directory, path, stamp, duration, samples, budget, preview, *, pictures=None):
     size = json.loads(stamp)[2]
     frames = []
     attempts = []
@@ -107,7 +150,7 @@ def extract(directory, path, stamp, duration, samples, budget, preview):
         for index in range(samples):
             budget.check(size)
             target = round(duration * (index + 0.5) / samples, 6)
-            pts, code = sample(f, target, budget)
+            pts, code = sample(f, target, budget, pictures=pictures)
             report = {"target": target, "keyframe": pts, "time": pts}
             attempts.append(report)
             # Re-seeking to one sync frame says nothing about motion between requests.
@@ -119,7 +162,7 @@ def extract(directory, path, stamp, duration, samples, budget, preview):
                 retries += 1
                 budget.check(size)
                 try:
-                    pts, code = sample(f, target, budget, accurate=True)
+                    pts, code = sample(f, target, budget, accurate=True, pictures=pictures)
                     report.update(time=pts, accurate=True)
                 except OSError as exc:
                     report["retry_error"] = str(exc)
@@ -151,6 +194,7 @@ def features(
     extractor=extract,
     namespace="",
     secondary=None,
+    sample_cache=None,
 ):
     """Read a feature set or a pair produced by one decoder pass.
 
@@ -179,7 +223,12 @@ def features(
             ).fetchone()
             if not old:
                 break
-            existing.append(json.loads(old["features"]))
+            entry = json.loads(old["features"])
+            if sample_cache is not None:
+                entry["frames"]["previews"] = previews.checksums(db, key, old["features"])
+                if not sample_cache.available(entry["frames"]):
+                    break
+            existing.append(entry)
     with media.open_checked(directory, row["path"], row["stamp"]):
         if len(existing) == len(keys) and len({item["source"] for item in existing}) == 1:
             cached = existing[0]
@@ -195,27 +244,54 @@ def features(
                 pass
         fallback = None
         frames = None
+        pictures = {}
+        options = {"pictures": pictures} if sample_cache is not None else {}
         if proxy:
             try:
                 frames = extractor(
-                    directory, proxy["path"], proxy["stamp"], duration, samples, budget, True
+                    directory,
+                    proxy["path"],
+                    proxy["stamp"],
+                    duration,
+                    samples,
+                    budget,
+                    True,
+                    **options,
                 )
             except (OSError, ValueError) as exc:
                 fallback = str(exc)
         source = "lrf"
         if frames is None:
             source = "original"
+            pictures.clear()
             frames = extractor(
-                directory, row["path"], row["stamp"], duration, samples, budget, False
+                directory, row["path"], row["stamp"], duration, samples, budget, False, **options
             )
     data = {"source": source, "frames": frames, "fallback": fallback}
     if not fallback and not (
         isinstance(frames, dict) and any("retry_error" in a for a in frames.get("coverage", []))
     ):
         for key, batch in zip(keys, frames if secondary else (frames,)):
+            payload = json.dumps({**data, "frames": batch})
+            if sample_cache is not None:
+                # Only retain successful, distinct frames after source checks.
+                digests = []
+                for point, code in frames["usable"]:
+                    budget.check()
+                    digests.append(sample_cache.put(pictures[(point, code)]))
+                db.execute(
+                    "INSERT OR REPLACE INTO signatures VALUES (?,?,?,?,?)",
+                    (*previews.sample_key(key, payload), json.dumps(digests)),
+                )
+                frames["previews"] = digests
+            elif key[2] in ("auto", "original"):
+                db.execute(
+                    "DELETE FROM signatures WHERE root=? AND path=? AND mode=?",
+                    (*key[:2], "pictures:" + key[2]),
+                )
             db.execute(
                 "INSERT OR REPLACE INTO signatures VALUES (?,?,?,?,?)",
-                (*key, json.dumps({**data, "frames": batch})),
+                (*key, payload),
             )
     return data, False
 
@@ -285,6 +361,7 @@ def collect_features(
     namespace,
     version_prefix,
     secondary=None,
+    sample_cache=None,
     originals=False,
     force=False,
     clips=(),
@@ -350,6 +427,7 @@ def collect_features(
                     extractor=extractor,
                     namespace=namespace,
                     secondary=secondary,
+                    sample_cache=sample_cache,
                 )
             except (OSError, ValueError) as exc:
                 result["errors"].append({"path": path, "error": str(exc)})
@@ -396,6 +474,7 @@ def similar(
     force=False,
     clips=(),
     compare=True,
+    sample_cache=None,
     progress=lambda message: None,
 ):
     observations, result = collect_features(
@@ -404,6 +483,7 @@ def similar(
         budget,
         samples=samples,
         extractor=extract,
+        sample_cache=sample_cache,
         namespace="",
         version_prefix="2:",
         clips=clips,
@@ -412,6 +492,8 @@ def similar(
         progress=progress,
     )
     result.update(samples=samples, insufficient=[], preview_bytes_used=0, preview_review_bytes=0)
+    if sample_cache is not None:
+        result["cached_samples"] = sum(sample_cache.count(item["frames"]) for item in observations)
     records = []
     streams = {}
     result["coverage"] = {}

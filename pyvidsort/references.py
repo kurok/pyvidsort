@@ -6,15 +6,13 @@ import os
 import re
 import secrets
 import stat
-import time
-from contextlib import suppress
 from pathlib import Path
 
-from . import catalog, library, media
+from . import catalog, library, media, previews
 from .review import Stale
 from .suggestions import picture
 
-MAX_JPEG = 512 * 1024
+MAX_JPEG = previews.MAX_JPEG
 
 
 def filename(uid):
@@ -24,31 +22,8 @@ def filename(uid):
 
 
 def read(home, uid):
-    name = filename(uid)
-    try:
-        directory = os.open(home / "previews", os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
-        try:
-            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
-            with os.fdopen(fd, "rb") as f:
-                info = os.fstat(f.fileno())
-                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > MAX_JPEG:
-                    return None
-                data = f.read(MAX_JPEG + 1)
-                if (
-                    len(data) == info.st_size
-                    and data.startswith(b"\xff\xd8")
-                    and data.endswith(b"\xff\xd9")
-                ):
-                    # Some mounts defer access timestamps. Refresh this checked cache
-                    # descriptor only. A read-only cache can still supply the image.
-                    with suppress(OSError, NotImplementedError):
-                        os.utime(f.fileno(), ns=(time.time_ns(), info.st_mtime_ns))
-                    return base64.b64encode(data).decode("ascii")
-        finally:
-            os.close(directory)
-    except OSError:
-        pass
-    return None
+    data = previews.read(home, filename(uid))
+    return base64.b64encode(data).decode("ascii") if data else None
 
 
 def save(index, item, home, at, budget, cap):
