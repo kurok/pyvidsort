@@ -375,3 +375,38 @@ blocked at 12,226,560 free bytes. Both images were detached.
 This exercises a normal filesystem unmount and interruption of the
 application. No physical USB cable was pulled. Do not infer USB transfer
 rates, power-loss survival or write support on exFAT from these results.
+
+## Journal reader recheck
+
+After sharing the read-only journal reader with inventory, a fresh
+`python -m tools.benchmark_macos` run repeated the trials on disposable
+256 MiB images. It verified the retained master and LRF and restored
+both original files byte for byte after the interrupted move. Both
+read-only keeper reports dropped to zero during unmount and returned
+the original groups after reconnect. All ten file checks passed in each
+case. Both images were detached and the temporary directory removed.
+
+| Trial | Elapsed s | CPU s | One core | Free bytes gained |
+| --- | ---: | ---: | ---: | ---: |
+| exFAT preflight refusal | 0.00102 | 0.00068 | 66.07% | 0 |
+| exFAT CLI scan through refusal | 0.10464 | 0.10048 | 96.03% | 0 |
+| APFS pair restoration at new mount | 0.01488 | 0.01466 | 98.50% | −12,288 |
+| APFS fresh paired quarantine | 0.03700 | 0.03618 | 97.76% | −12,288 |
+| APFS confirmed master purge | 0.02046 | 0.02036 | 99.52% | +9,183,232 |
+| APFS separately confirmed LRF purge | 0.01801 | 0.01406 | 78.09% | +208,896 |
+
+The fresh quarantine and both purges gained **9,379,840 bytes net**,
+against **9,388,294 logical bytes**. An independent trim and purge
+gained **6,766,592 bytes net** against 5,727,518 projected. Rendering
+and quarantine took 1.04088 seconds elapsed and 1.37535 CPU seconds,
+peaking at 2,686,976 extra bytes on the image. The separate preview
+and purge took 0.00457 and 0.00892 CPU seconds. The retained output
+decoded with both video and audio. These trials reuse a generated
+fixture. Do not add their results together.
+
+At 12,226,560 free bytes the exFAT capability check still blocked
+cleanup. At 12,079,104 free bytes APFS denied a new edit. The simulated
+ENOSPC during encoding left the original intact and removed the partial
+output. A [separate rescan test](../TESTING.md#scan-after-a-generated-trim)
+checks restoration after a catalog refresh. Physical USB removal,
+controller behavior and power loss remain untested.

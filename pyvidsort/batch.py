@@ -87,7 +87,7 @@ def load(path):
     names = set()
     locations = set()
     for entry in roots:
-        object_fields(entry, ("name", "path", "profile", "recursive", "exclude"))
+        object_fields(entry, ("name", "path", "profile", "recursive", "exclude", "include_edits"))
         name = entry.get("name")
         filters = entry.get("exclude", [])
         if (
@@ -97,6 +97,7 @@ def load(path):
             or not isinstance(entry.get("path"), str)
             or not entry["path"]
             or type(entry.get("recursive", True)) is not bool
+            or type(entry.get("include_edits", False)) is not bool
             or not isinstance(filters, list)
             or not all(isinstance(x, str) for x in filters)
             or entry.get("profile", "inventory") not in ("inventory", "light", "deep")
@@ -155,6 +156,8 @@ def invocation(parser, home, entry, stage, budget):
         flags.extend([entry["path"], "--profile", entry.get("profile", "inventory")])
         if entry.get("recursive", True):
             flags.append("-r")
+        if entry.get("include_edits"):
+            flags.append("--include-edits")
         flags.extend("--exclude=" + pattern for pattern in entry.get("exclude", []))
     if stage != "tags":
         flags.extend("--" + name.replace("_", "-") + "=" + str(n) for name, n in budget.items())

@@ -223,6 +223,11 @@ the two keyword exports and review evidence without opening footage.
 selected clip's local revisions for `find --origins` and the browser
 library. Ordinary search and tag exports do not replay history.
 
+On rescan, [recorded edit filtering](decisions/0032-generated-edits.md)
+reads the matching volume's local journal. It reuses file statistics
+already collected by the scanner. Restore and purge perform their own
+content verification.
+
 ## Change history
 
 Read the [architecture decision records](decisions/README.md) for alternatives,

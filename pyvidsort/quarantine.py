@@ -217,23 +217,38 @@ def render(src, dest, plan, home, limit):
         raise Stale("Could not encode or verify the edit. Original untouched.") from exc
 
 
+def journal_volume(root):
+    return json.dumps([root[k] for k in ("name", "path", "device", "inode")])
+
+
+def operations(path, volume):
+    if not path.exists():
+        return
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+        for row in db.execute(
+            "SELECT data FROM operations WHERE volume=? ORDER BY rowid DESC", (volume,)
+        ):
+            yield json.loads(row[0])
+
+
+def edit_identities(home, root):
+    """Inventory hints only. Recovery still verifies the full content digest."""
+    return {
+        (r["output"], *r["edited"][:4])
+        for r in operations(home / "cleanup.sqlite", journal_volume(root))
+        if r.get("output") and r.get("edited")
+    }
+
+
 class Journal:
     """Only the local work directory is authoritative for restore, never a media manifest."""
 
     def __init__(self, session):
         self.path = session.home / "cleanup.sqlite"
-        self.volume = json.dumps([session.root[k] for k in ("name", "path", "device", "inode")])
+        self.volume = journal_volume(session.root)
 
     def records(self):
-        if not self.path.exists():
-            return []
-        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db:
-            return [
-                json.loads(row[0])
-                for row in db.execute(
-                    "SELECT data FROM operations WHERE volume=? ORDER BY rowid DESC", (self.volume,)
-                )
-            ]
+        return list(operations(self.path, self.volume))
 
     def events(self):
         if not self.path.exists():

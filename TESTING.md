@@ -890,3 +890,16 @@ moves a generated pair on a disposable APFS image, interrupts between
 moves and remounts the same image elsewhere. It also checks that a
 master purge leaves the preview recoverable until a new LRF approval.
 The harness accepts no paths. Never substitute personal media.
+
+## Scan after a generated trim
+
+Run `python -m unittest -v test_cleanup test_batch` on disposable fixtures.
+The FFmpeg case trims a seven-second source to four seconds with audio.
+Inventory then skips its recorded output with zero media bytes charged,
+while retaining an unrelated file named like an edit. Repeating with
+`--include-edits` lists the retained recording as protected. The original
+review session is stale after a rescan. Reopening recovery restores the
+original bytes. A different file placed at the old output path appears
+in a fresh scan. The batch check tests the per-root boolean, unchanged
+source stamps, resume and equal savings with the edit excluded or
+protected. See the [macOS recheck](docs/macos-validation.md#journal-reader-recheck).

@@ -94,9 +94,10 @@ pyvidsort duplicates --volume Travel --prefer 'Originals/*' --backup 'Backup/*'
 - A volume name identifies **one scan root**. It defaults to the folder name.
   Each successful traversal replaces that root's view, including exclusions.
   Repeat the same root and flags when refreshing. By default comparisons stay inside it.
-- Relative globs are case-sensitive and `*` can span directories. Exclude
-  your own generated output explicitly. The scan skips symbolic links, nested
-  mount points, common trash folders and pyvidsort quarantine directories.
+- Relative globs are case-sensitive and `*` can span directories. The
+  scan skips symbolic links, nested mount points, common trash folders,
+  quarantine and [known pyvidsort edits](#scan-after-a-trim). Exclude
+  other output folders explicitly with `--exclude`.
 - Structured camera folders, raw formats such as BRAW and R3D, possible
   spans, matching sidecars, recording lock files, empty clips, hard links
   and failed probes are conservatively excluded from savings. These are
@@ -112,6 +113,28 @@ pyvidsort duplicates --volume Travel --prefer 'Originals/*' --backup 'Backup/*'
   Both accept repeatable globs. Otherwise the first path alphabetically wins.
   Logical potential excludes the keeper. Clones and compression may yield
   less physical space. No space is freed by running these commands.
+
+### Scan after a trim
+
+When you rescan with the same work directory and volume, pyvidsort skips
+its own recorded trim outputs by default. It checks the local journal,
+relative path, file identity, size and modification time. An unrelated
+file with a similar name still appears. This check requires no video
+reads. Reports include `excluded_edits` and `excluded_edit_bytes`.
+Those files still occupy space.
+
+To find retained edits, repeat your scan with the same options and add
+`--include-edits`. For example, run
+
+```sh
+pyvidsort scan /Volumes/Travel -r --volume Travel --exclude 'Exports' --profile light --include-edits
+```
+
+The edits appear as protected recordings. A fresh work directory, a
+renamed or changed output or a changed volume mapping may lack a matching
+record. Check unfamiliar files manually. After a rescan, reopen review
+or recovery before trying to restore. Purge still verifies the actual
+surviving file, including a retained edit excluded from inventory.
 
 ### Prefer a keeper on another volume
 

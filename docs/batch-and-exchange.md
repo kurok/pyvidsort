@@ -22,6 +22,7 @@ duty = 50
 name = "Trip"
 path = "footage"
 recursive = true
+include_edits = false
 profile = "light"
 exclude = ["scratch/*"]
 ```
@@ -34,6 +35,10 @@ pyvidsort batch run trip.toml --resume --redact
 
 Provide 1–100 distinct real roots. Use inventory, light or deep as the
 profile. Defaults are recursive inventory and the scan and exact stages.
+Each root can set `include_edits = true` to inventory known trim outputs
+as protected recordings. The default skips [recorded edits](../README.md#scan-after-a-trim).
+Keep explicit exclusions for other generated output folders.
+
 Choose each stage once. Start with scan. Additional choices are exact,
 similar, quality, segments, redundancy, audio, rank and tags. The tags
 stage reads current local labels. It never applies new labels. Optional

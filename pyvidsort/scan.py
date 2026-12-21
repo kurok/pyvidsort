@@ -124,8 +124,6 @@ def inventory(root, device, recursive, exclusions, errors, budget, previews):
             if ext in (".mp4", ".mov") and matches:
                 if len(matches) == 1 and masters[path.stem.casefold()] == 1:
                     lrf = matches[0]
-                    previews["paired"] += 1
-                    previews["paired_bytes"] += lrf["size"]
                 else:
                     reasons.append("ambiguous LRF")
             if companions:
@@ -151,6 +149,7 @@ def scan(
     *,
     recursive=False,
     exclusions=(),
+    include_edits=False,
     profile="inventory",
     threads=1,
     force=False,
@@ -171,6 +170,12 @@ def scan(
                     "Use restore --at-root for the same drive or choose a new volume name."
                 )
     generation, device, inode = catalog.begin(db, name, root, confirm, force=force)
+    edits = set()
+    if (budget.home / "cleanup.sqlite").exists():
+        from .quarantine import edit_identities
+
+        volume = db.execute("SELECT * FROM roots WHERE name=?", (name,)).fetchone()
+        edits = edit_identities(budget.home, volume)
     folders = Counter()
     errors, warnings, traversal_errors = [], [], []
     protected = {}
@@ -187,6 +192,8 @@ def scan(
         "files": 0,
         "logical_bytes": 0,
         "reused_probes": 0,
+        "excluded_edits": 0,
+        "excluded_edit_bytes": 0,
         "complete": False,
     }
     if details:
@@ -206,6 +213,16 @@ def scan(
         for path, info, reasons, companions, lrf in inventory(
             root, device, recursive, exclusions, traversal_errors, budget, result["lrf"]
         ):
+            if edits and (path, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns) in edits:
+                if not include_edits:
+                    budget.skipped += 1
+                    result["excluded_edits"] += 1
+                    result["excluded_edit_bytes"] += info.st_size
+                    continue
+                reasons.append("generated review edit")
+            if lrf:
+                result["lrf"]["paired"] += 1
+                result["lrf"]["paired_bytes"] += lrf["size"]
             stamp = catalog.stamp(info)
             prev = db.execute(
                 "SELECT * FROM clips WHERE root=? AND path=?", (name, path)

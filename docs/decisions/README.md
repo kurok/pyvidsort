@@ -33,6 +33,7 @@
 | [0029](0029-preview-eviction.md) | Accepted | Managed preview names, explicit access times and checked eviction |
 | [0030](0030-tag-trials.md) | Accepted | Match completed clips and proposal IDs before scoring local tag trials |
 | [0031](0031-keyword-sources.md) | Accepted | Resolve each whole-clip keyword to its local source and revision on demand |
+| [0032](0032-generated-edits.md) | Accepted | Filter generated trim outputs from inventory using local operation records |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -160,3 +161,6 @@ that leave the design intact. Link superseded records in both directions.
 - Keyword sources. Record 0031 reads local history from 0012 and the
   existing import and confirmation origins from 0013 and 0018. No
   additional persistent state, source reads or approval paths are needed.
+- Generated edits. Record 0032 connects inventory under 0001 to a
+  read-only view of the 0009 journal. Records 0010 and 0025 continue
+  to require independent recovery and survivor checks.

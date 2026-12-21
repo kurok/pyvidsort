@@ -54,6 +54,11 @@ def parser():
         "--confirm-root", action="store_true", help="replace an existing volume mapping"
     )
     inv.add_argument("--exclude", action="append", default=[], metavar="GLOB")
+    inv.add_argument(
+        "--include-edits",
+        action="store_true",
+        help="include known pyvidsort trim outputs as protected recordings",
+    )
     inv.add_argument("--profile", choices=["inventory", "light", "deep"], default="inventory")
     inv.add_argument("--threads", type=int, choices=range(1, 9), default=1)
     inv.add_argument("--jobs", type=int, choices=[1], default=1, help="one sequential worker")
@@ -374,6 +379,7 @@ def run(args):
                     budget,
                     recursive=args.recursive,
                     exclusions=args.exclude,
+                    include_edits=args.include_edits,
                     profile=args.profile,
                     threads=args.threads,
                     force=args.force,
@@ -618,6 +624,8 @@ def display(args, data, status):
             for k in (
                 "files",
                 "logical_bytes",
+                "excluded_edits",
+                "excluded_edit_bytes",
                 "logical_potential_bytes",
                 "database_bytes",
                 "review_bytes",
@@ -742,6 +750,11 @@ def display(args, data, status):
         )
         if "free_bytes" in data:
             print(f"Free space: {data['free_bytes']:,} bytes")
+        if data["excluded_edits"]:
+            print(
+                f"Skipped {data['excluded_edits']} generated edits "
+                f"({data['excluded_edit_bytes']:,} bytes). Use --include-edits to see them."
+            )
         lrf = data["lrf"]
         print(
             f"LRF previews: {lrf['paired']}/{lrf['files']} paired, {lrf['paired_bytes']:,} paired bytes (separate from duplicate savings)"

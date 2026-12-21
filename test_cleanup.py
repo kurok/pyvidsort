@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from pyvidsort import catalog, quarantine
 from pyvidsort.cleanup import Cleanup, intervals
+from pyvidsort.cli import parser, run
 from pyvidsort.purge import Purge
 from pyvidsort.review import Session, Stale
 from test_web import ReviewFixture
@@ -338,6 +339,44 @@ class CleanupTests(ReviewFixture):
         self.assertTrue(result["errors"])
         moved.rename(edited)
         self.assertEqual((self.root / row["archive"]).read_bytes(), original)
-        self.undo()
+
+        def rescan(*extra):
+            return run(
+                parser().parse_args(
+                    [
+                        "scan",
+                        str(self.root),
+                        "--details",
+                        "--volume",
+                        "Test",
+                        "--work-dir",
+                        str(self.home),
+                        *extra,
+                    ]
+                )
+            )
+
+        lookalike = self.root / "holiday.review-ab123456.mp4"
+        lookalike.write_bytes(b"unrelated")
+        before = catalog.stamp(edited.stat())
+        with patch("pyvidsort.media.open_checked", side_effect=AssertionError):
+            report = rescan()
+        self.assertEqual(report["excluded_edits"], 1)
+        self.assertEqual(report["excluded_edit_bytes"], edited.stat().st_size)
+        self.assertEqual(
+            {x["path"] for x in report["clips"]}, {self.reference.name, lookalike.name}
+        )
+        self.assertEqual(report["metrics"]["charged_bytes"], 0)
+        included = rescan("--include-edits")
+        self.assertEqual(included["excluded_edits"], 0)
+        self.assertIn("generated review edit", included["protected"][edited.name])
+        self.assertEqual(catalog.stamp(edited.stat()), before)
+        with self.assertRaises(Stale):
+            self.undo()
+        self.undo(Cleanup(Session.recovery(self.db, self.home, "Test"), restore_only=True))
         self.assertEqual(self.target.read_bytes(), original)
         self.assertFalse(edited.exists())
+        edited.write_bytes(b"replacement at a previously generated path")
+        report = rescan()
+        self.assertEqual(report["excluded_edits"], 0)
+        self.assertIn(edited.name, {x["path"] for x in report["clips"]})

@@ -14,7 +14,7 @@ alone never permits a move or purge.
 | [#2](https://github.com/kurok/pyvidsort/issues/2) | Creator research and [walkthrough](walkthrough.md) | The [private scoring tool](creator-trial.md) checks matched exports. Observations from real creators remain open. |
 | [#3](https://github.com/kurok/pyvidsort/issues/3) | [18 generated examples](../TESTING.md#labeled-review-examples), private labels and redaction | Exact group, ranges and unchanged bytes checked. |
 | [#4](https://github.com/kurok/pyvidsort/issues/4) | [CLI installation and diagnostics](../README.md#quick-start), shared services and legacy copy preview | macOS and Linux tests. Native Windows unsupported. |
-| [#5](https://github.com/kurok/pyvidsort/issues/5) | [Named volumes](../README.md#scan-a-usb-drive), repeated paths, RAW, card, companion and LRF handling | Read-only images, interrupted traversal and changed roots tested. Physical removal open. |
+| [#5](https://github.com/kurok/pyvidsort/issues/5) | [Named volumes](../README.md#scan-a-usb-drive), repeated paths, RAW, card, companion and LRF handling | [Recorded edit exclusions](../README.md#scan-after-a-trim), read-only images, interrupted traversal and changed roots tested. Physical removal open. |
 | [#6](https://github.com/kurok/pyvidsort/issues/6) | [Local catalog and refresh](decisions/0024-catalog-refresh.md), [bounded preview cache](decisions/0029-preview-eviction.md) | 1,708 bytes per basic entry in the [10k trial](../TESTING.md#inventory-and-comparison-at-scale). Detailed timelines cost more. |
 | [#7](https://github.com/kurok/pyvidsort/issues/7) | [Shared worker](decisions/0026-shared-worker.md), pause, limits and resume | [Read-only rerun](walkthrough.md#shared-worker-recheck) and two-process contention passed. Physical USB throughput remains unknown. |
 | [#8](https://github.com/kurok/pyvidsort/issues/8) | [Full byte comparison](decisions/0002-comparison.md), [named keeper roots](../README.md#prefer-a-keeper-on-another-volume) and backup exclusions | Three 2 GiB copies yielded 4 GiB logical potential together or 2 GiB for one target. [Unmounting the keeper](macos-validation.md#read-only-keeper-images) invalidated the report. |
@@ -38,7 +38,7 @@ alone never permits a move or purge.
 | [#16](https://github.com/kurok/pyvidsort/issues/16) | [Frozen plans](cleanup-cli.md), target gaps and separate last-copy warnings | Tampering and changes invalidate approval. A unique reject can only be isolated. |
 | [#17](https://github.com/kurok/pyvidsort/issues/17) | [Quarantine and restore](cleanup-cli.md#quarantine-and-restore) with a durable journal | [Paired moves](cleanup-cli.md#quarantine-a-duplicate-and-its-lrf), interrupted recovery, alternate mount and keep-both collisions tested. Other companion groups remain protected. |
 | [#18](https://github.com/kurok/pyvidsort/issues/18) | [Separate purge approval](../README.md#permanently-remove-selected-quarantine-files) and survivor verification | Changed and missing survivors, interrupted staging and separately confirmed LRF removal tested. |
-| [#19](https://github.com/kurok/pyvidsort/issues/19) | [macOS validation and recovery](macos-validation.md#paired-lrf-recovery) and [Docker trials](../TESTING.md#measuring-recovery-and-purge) | APFS recovered a pair after remount at a new path. Both [keeper disconnects](macos-validation.md#read-only-keeper-images) passed. Tested exFAT driver supports review only. Physical low-space USB, cable pull and power loss remain open. |
+| [#19](https://github.com/kurok/pyvidsort/issues/19) | [macOS validation and recovery](macos-validation.md#paired-lrf-recovery) and [Docker trials](../TESTING.md#measuring-recovery-and-purge) | APFS [recovered a pair](macos-validation.md#journal-reader-recheck) after remount at a new path. Both [keeper disconnects](macos-validation.md#read-only-keeper-images) passed. Tested exFAT driver supports review only. Physical low-space USB, cable pull and power loss remain open. |
 
 ## M4 · Local browser
 
@@ -69,9 +69,9 @@ alone never permits a move or purge.
 
 ## Verification snapshot
 
-The 210-test suite passed 206 tests on macOS Python 3.14 and AMD64
-Docker with four optional skips in each. ARM64 Docker passed 195 with
-15 skips. System Python 3.9 on macOS passed 169 with 41 skips.
+The 220-test suite passed 216 tests on macOS Python 3.14 and AMD64
+Docker with four optional skips in each. ARM64 Docker passed 205 with
+15 skips. System Python 3.9 on macOS passed 179 with 41 skips.
 The separate Docker metadata suite passed six tests. Chrome on macOS
 and Chromium in Docker completed the review and recovery checks.
 Use [TESTING.md](../TESTING.md) to reproduce each environment.

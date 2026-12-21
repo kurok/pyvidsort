@@ -2,12 +2,13 @@ import io
 import json
 import sys
 import unittest
-from contextlib import redirect_stdout
+from contextlib import closing, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from pyvidsort import cli
+from pyvidsort import catalog, cli, quarantine
+from pyvidsort.review import Session
 from test_inventory import snapshot
 
 
@@ -51,6 +52,29 @@ class BatchTests(unittest.TestCase):
         after = self.invoke("--resume")["stages"][1]
         self.assertEqual(after["attempts"], 1)
         self.assertFalse(after["report"]["groups"])
+
+    def test_recorded_edit_default_exclusion_and_opt_in(self):
+        self.invoke()
+        path = self.root / "a.review-fedcba98.mp4"
+        path.write_bytes(b"identical")
+        before = snapshot(self.root)
+        with closing(catalog.connect(self.work)) as db, path.open("rb") as f:
+            journal = quarantine.Journal(Session.recovery(db, self.work, "Trip"))
+            journal.save(
+                {"id": "fedcba98", "output": path.name, "edited": quarantine.fingerprint(f)},
+                "purged",
+            )
+        default = self.invoke("--resume")["stages"]
+        self.assertEqual(default[0]["report"]["excluded_edits"], 1)
+        self.assertEqual(default[1]["report"]["logical_potential_bytes"], 9)
+        self.spec["roots"][0]["include_edits"] = True
+        opt_in = self.invoke()["stages"]
+        self.assertEqual(opt_in[0]["report"]["files"], 3)
+        self.assertIn("generated review edit", opt_in[1]["report"]["excluded"][path.name])
+        self.assertEqual(opt_in[1]["report"]["logical_potential_bytes"], 9)
+        self.spec["roots"][0]["include_edits"] = "true"
+        self.invoke(code=2)
+        self.assertEqual(snapshot(self.root), before)
 
     def test_explicit_rescan_and_coarse_preview_disable_resume(self):
         (self.root / "a.LRF").write_bytes(b"proxy")
