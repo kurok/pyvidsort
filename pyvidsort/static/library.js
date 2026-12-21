@@ -191,7 +191,85 @@ function showProposals(item, proposals) {
 function promptLabel(word) {
   return window.prompt("Keyword to add instead", word)?.trim();
 }
+let evidenceRequest = 0;
+async function inspectClip(options) {
+  if (!active?.editable) return;
+  const version = ++evidenceRequest;
+  const item = active;
+  const target = $("findings");
+  target.textContent = "Checking two short windows…";
+  try {
+    const report = await request("evidence", { id: item.id, ...options });
+    if (version !== evidenceRequest || active?.id !== item.id) return;
+    if (report.score === null) {
+      target.textContent = "Unscored · " + report.reason;
+      return;
+    }
+    const sample = report.coverage;
+    target.replaceChildren(
+      node(
+        "p",
+        "Technical score v" +
+          report.scoring_version +
+          " · " +
+          report.score +
+          "/100 · " +
+          Object.keys(report.sources).join(", ") +
+          " · " +
+          sample.frames +
+          " frames in " +
+          sample.windows +
+          " windows · " +
+          report.sampled_seconds +
+          " s sampled · other moments unchecked.",
+      ),
+    );
+    if (sample.motion_windows < sample.windows)
+      target.append(node("p", "Motion could not be measured in every window."));
+    const listen = (time, text) => {
+      const b = node("button", text + " · " + time.toFixed(3) + " s");
+      b.onclick = () => {
+        video.currentTime = time;
+        video.play().catch(() => notice("Playback unavailable. Check the original in a local player."));
+      };
+      return b;
+    };
+    const audio = report.sound;
+    target.append(node("p", "Sound · " + audio.status));
+    for (const s of audio.samples) target.append(listen(s.start, s.status));
+    for (const f of report.flags) {
+      const row = node("div", "");
+      row.className = "finding";
+      row.append(
+        node(
+          "strong",
+          f.signal +
+            " · " +
+            f.observations.length +
+            " of " +
+            sample.windows +
+            " windows" +
+            (f.dismissed ? " · dismissed" : ""),
+        ),
+        node("p", f.advice),
+      );
+      for (const o of f.observations) row.append(listen(o.start, "−" + o.points + " pts"));
+      const act = node("button", f.dismissed ? "Restore flag" : "Dismiss flag");
+      act.onclick = () => inspectClip({ [f.dismissed ? "restore" : "dismiss"]: f.id });
+      row.append(act);
+      target.append(row);
+    }
+  } catch (e) {
+    if (version === evidenceRequest) target.textContent = e.message;
+  }
+}
+$("checkPicture").onclick = () => inspectClip({});
+$("checkSound").onclick = () => inspectClip({ audio: true });
 async function choose(item) {
+  ++evidenceRequest;
+  $("findings").replaceChildren();
+  $("technical").hidden = !item?.editable;
+  $("technical").open = false;
   const id = ++opening;
   active = item;
   video.pause();

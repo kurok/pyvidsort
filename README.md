@@ -196,6 +196,32 @@ Decode errors are reported without inventing a score. Always check the original,
 including audio. A few sampled windows can miss a defect or a useful moment.
 No rating authorizes a file operation.
 
+### Inspect and dismiss a technical flag
+
+Use the clip ID from `pyvidsort find --volume Trial`. Inspect the two
+sample windows used for whole-clip prioritization. With the audio extra
+add `--audio` to check up to half a second of the first original track
+at each sampled start. This can reveal near silence or possible clipping.
+A signal at full scale is a reason to listen. It does not prove distortion.
+
+```sh
+pyvidsort inspect "$clip" --evidence
+pyvidsort inspect "$clip" --evidence --audio --json
+pyvidsort inspect "$clip" --evidence --dismiss "$flag"
+pyvidsort inspect "$clip" --evidence --restore "$flag"
+```
+
+In the library, open **Technical evidence** and request the picture
+or original sound check. Select a timestamp to start playback. Review
+the number of affected windows and reasons the moment may still matter.
+Use the displayed flag ID in the terminal. For `--originals` checks,
+use that switch when dismissing or restoring the corresponding flag.
+
+Dismissals apply only to matching measurements in the technical part
+of `review --list`. They do not change raw `quality` results, segment
+ranking, creator ratings, reviewed choices or protection. See
+[ADR 0022](docs/decisions/0022-technical-flags.md).
+
 ### Find usable sections inside a recording
 
 After a light scan, run the optional timeline pass using the quality extra.

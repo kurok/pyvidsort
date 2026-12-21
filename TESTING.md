@@ -596,3 +596,14 @@ stale decisions, unknown IDs, expiry, replay, a missing survivor, offline
 approval consumption, last-copy isolation and a second-item failure.
 The [native recheck](docs/macos-validation.md#shared-batch-execution-recheck)
 uses the shared execution service on APFS and exFAT images.
+
+## Technical evidence review
+
+Run `python -m unittest test_quality test_evidence test_priority` with the
+audio extra. The generated eight-second fixture has four black seconds
+followed by moving content and a continuous tone. Only the opening
+window should trigger near blank. Both sound windows should be audible.
+A separate silent fixture checks dismissal, restoration and unchanged
+technical scores. Damaged input should receive no score. Chrome checks
+on-demand evidence from the library. The original media checks cover
+synthetic patterns, without measuring independent creator preferences.

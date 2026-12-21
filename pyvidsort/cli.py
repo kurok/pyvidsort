@@ -105,6 +105,19 @@ def parser():
     )
     pair.add_argument("--originals", action="store_true")
     pair.add_argument("--force", action="store_true")
+    detail = commands.add_parser(
+        "inspect",
+        parents=[controls],
+        allow_abbrev=False,
+        help="explain sampled concerns on one clip from find",
+    )
+    detail.add_argument("id", metavar="CLIP")
+    detail.add_argument("--evidence", action="store_true", required=True)
+    detail.add_argument("--audio", action="store_true")
+    detail.add_argument("--originals", action="store_true")
+    response = detail.add_mutually_exclusive_group()
+    response.add_argument("--dismiss", metavar="FLAG")
+    response.add_argument("--restore", metavar="FLAG")
     quality = commands.add_parser(
         "quality", parents=[controls], help="score sampled technical quality for review"
     )
@@ -281,7 +294,21 @@ def run(args):
                 print(message, file=sys.stderr)
 
             cache = catalog.cache(home, args.cache_mib << 20)
-            if args.command == "scan":
+            if args.command == "inspect":
+                from . import evidence, library
+
+                with library.connect(home) as review:
+                    data = evidence.inspect(
+                        db,
+                        review,
+                        args.id,
+                        budget,
+                        audio=args.audio,
+                        originals=args.originals,
+                        dismiss=args.dismiss,
+                        restore=args.restore,
+                    )
+            elif args.command == "scan":
                 data = scan(
                     db,
                     root,
@@ -670,6 +697,10 @@ def display(args, data, status):
             print(json.dumps(clip, ensure_ascii=False))
     elif args.command == "rank":
         display_rank(data, args.limit)
+    elif args.command == "inspect":
+        from .evidence import display as explain
+
+        explain(data)
     elif args.command == "compare":
         from .overlap import display as show_pair
 

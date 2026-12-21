@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 from . import archive, catalog, exchange, inspection, library, suggestions
 from .library_cli import collection
+from .resources import Budget
 from .review import Stale
 
 
@@ -36,6 +37,34 @@ class Library:
                 if action == "find":
                     return self.find(index, db, body)
                 self.session.check_volume()
+                if action == "evidence":
+                    from . import evidence
+
+                    uid = library.text(body["id"], 32)
+                    self.selection(index, db, [uid])
+                    result = evidence.inspect(
+                        index,
+                        db,
+                        uid,
+                        Budget(self.home, max_bytes=128 << 30, seconds=30),
+                        audio=body.get("audio") is True,
+                        dismiss=body.get("dismiss"),
+                        restore=body.get("restore"),
+                    )
+                    if result["score"] is None:
+                        return {"score": None, "reason": result["reason"]}
+                    return {
+                        k: result[k]
+                        for k in (
+                            "score",
+                            "flags",
+                            "coverage",
+                            "sound",
+                            "scoring_version",
+                            "sampled_seconds",
+                            "sources",
+                        )
+                    }
                 if action == "verify":
                     return inspection.verify(self.session, index, db, body.get("tokens"))
                 if action == "choice":

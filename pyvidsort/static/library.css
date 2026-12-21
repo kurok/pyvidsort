@@ -389,3 +389,27 @@ dialog::backdrop {
 .proposal .line {
   flex-wrap: wrap;
 }
+
+#technical {
+  margin: 10px 0;
+  font-size: 14px;
+}
+#technical summary {
+  cursor: pointer;
+  color: var(--ink);
+}
+#technical button {
+  font-size: 13px;
+  margin: 6px 4px 0 0;
+  padding: 7px 9px;
+}
+#findings p {
+  color: var(--hint);
+  margin-top: 6px;
+}
+.finding {
+  margin: 10px 0;
+  padding: 12px;
+  border-left: 2px solid #edbb76;
+  background: #15181c;
+}

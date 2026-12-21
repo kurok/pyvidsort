@@ -240,3 +240,10 @@ expiring plan per write-enabled server. `plans.py` revalidates the
 selection and journals each operation, with progress and a pause check
 between recordings. `static/basket.js` never submits filesystem paths.
 See [ADR 0021](decisions/0021-browser-batches.md).
+
+## Technical flags
+
+`evidence.py` turns cached quality windows into timestamped observations
+for `inspect` and the library. Optional short audio checks use original
+samples in memory. `priority.py` filters dismissed technical concerns
+from the storage queue. See [ADR 0022](decisions/0022-technical-flags.md).

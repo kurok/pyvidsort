@@ -23,6 +23,7 @@
 | [0019](0019-pair-overlap.md) | Accepted | Ordered overlaps, boundary samples and brief soundtrack comparisons |
 | [0020](0020-browser-inspection.md) | Accepted | Full recordings, independent playheads, byte checks and clip holds |
 | [0021](0021-browser-batches.md) | Accepted | Browser quarantine approvals and pauses between journaled moves |
+| [0022](0022-technical-flags.md) | Accepted | Per-signal evidence, brief audio levels and reversible dismissals |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -95,3 +96,6 @@ that leave the design intact. Link superseded records in both directions.
 - Batch quarantine in the browser. Record 0021 reuses 0016 and extends
   0009. The single-use purge workflow and drive gates in 0010–0011 are
   unchanged. See `test_web_plans.py` and the native measurements.
+- Technical flags. Record 0022 extends the interpretation of 0003 and
+  0017. Dismissals leave raw measurements, clip metadata and authorization
+  boundaries intact. See `test_evidence.py`.

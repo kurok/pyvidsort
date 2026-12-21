@@ -7,7 +7,7 @@ import shutil
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-from . import catalog, library, media, plans, visual
+from . import catalog, evidence, library, media, plans, visual
 from .duplicates import duplicates
 from .exchange import to_cell
 from .resources import Budget
@@ -294,7 +294,7 @@ def run(index, db, home, args, filters):
                 from .quality import quality
 
                 report = quality(index, args.volume, budget, samples=2, clips=remaining)
-                technical = report["clips"]
+                technical = evidence.for_queue(db, by_path, report)
                 errors.extend(report["errors"])
                 warnings.extend(report["warnings"])
             except (ModuleNotFoundError, ValueError) as exc:
