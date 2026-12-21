@@ -90,6 +90,21 @@ def parser():
     match.add_argument("--exact", action="store_true", help="compare all bytes (default)")
     dup.add_argument("--prefer", action="append", default=[], metavar="GLOB")
     dup.add_argument("--backup", action="append", default=[], metavar="GLOB")
+    pair = commands.add_parser(
+        "compare",
+        parents=[controls],
+        allow_abbrev=False,
+        help="inspect two catalog paths for approximate overlap and unchecked passages",
+    )
+    pair.add_argument("clip", nargs=2, metavar="CLIP")
+    pair.add_argument("--volume", required=True)
+    pair.add_argument("--overlap", action="store_true", required=True)
+    pair.add_argument("--audio", action="store_true", help="compare two seconds of original sound")
+    pair.add_argument(
+        "--audition", action="store_true", help="also play the samples locally in A/B order"
+    )
+    pair.add_argument("--originals", action="store_true")
+    pair.add_argument("--force", action="store_true")
     quality = commands.add_parser(
         "quality", parents=[controls], help="score sampled technical quality for review"
     )
@@ -254,9 +269,13 @@ def run(args):
                 return session
             if args.command == "catalog":
                 return catalog.stats(db, home)
-            budget = Budget(
-                home, args.max_bytes, args.max_seconds, args.min_free_mib << 20, args.duty
-            )
+            byte_limit, time_limit = args.max_bytes, args.max_seconds
+            if args.command == "compare":
+                if byte_limit is None:
+                    byte_limit = 128 << 30
+                if time_limit is None:
+                    time_limit = 90
+            budget = Budget(home, byte_limit, time_limit, args.min_free_mib << 20, args.duty)
 
             def progress(message):
                 print(message, file=sys.stderr)
@@ -277,9 +296,15 @@ def run(args):
                     details=args.details,
                     progress=progress,
                 )
-            elif args.command in ("quality", "redundancy", "rank", "web", "plan"):
+            elif args.command in ("quality", "redundancy", "rank", "web", "plan", "compare"):
                 try:
-                    if args.command == "quality":
+                    if args.command == "compare":
+                        from .overlap import compare as analyze
+
+                        if args.audio or args.audition:
+                            from . import audio  # noqa: F401 - fail before visual analysis
+                        options = {"audio": args.audio, "audition": args.audition}
+                    elif args.command == "quality":
                         from .quality import quality as analyze
 
                         options = {"samples": args.samples, "timeline": args.segments}
@@ -645,6 +670,10 @@ def display(args, data, status):
             print(json.dumps(clip, ensure_ascii=False))
     elif args.command == "rank":
         display_rank(data, args.limit)
+    elif args.command == "compare":
+        from .overlap import display as show_pair
+
+        show_pair(data)
     elif args.command == "redundancy":
         display_redundancy(data)
     elif args.command == "quality":

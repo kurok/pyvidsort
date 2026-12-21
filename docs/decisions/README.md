@@ -20,6 +20,7 @@
 | [0016](0016-frozen-plans.md) | Accepted | Frozen terminal plans, expiring local batch approval and verified recovery |
 | [0017](0017-storage-review.md) | Accepted | Sample coverage, weak visual matches and a storage-goal queue |
 | [0018](0018-local-proposals.md) | Accepted | Opt-in local vision proposals and explicit human review |
+| [0019](0019-pair-overlap.md) | Accepted | Ordered overlaps, boundary samples and brief soundtrack comparisons |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -83,3 +84,6 @@ that leave the design intact. Link superseded records in both directions.
   govern read-only measurements, path identity and storage accounting.
   The new benchmarks use isolated catalogs. Only generated media enters
   decision and reconnect tests. See [results](../walkthrough.md).
+- Pair inspection. Record 0019 revises only the reference ordering in
+  0005 and uses the checked sample readers from 0003 and 0006. Pair
+  observations cannot approve a plan or verify a survivor. See `test_overlap.py`.

@@ -38,9 +38,9 @@ Changing the matching policy requires no resampling or schema migration.
    matches from a stationary camera. Within-file matches may never overlap.
 3. Prefer longer, stronger matches. Reserve both sides of each accepted
    match and discard intersecting candidates. Show gaps outside these
-   intervals, including unmatched heads and tails. A protected file, higher
-   average bitrate and longer duration take precedence in that order when
-   choosing a reference. No reference is an automatic keeper.
+   intervals, including unmatched heads and tails. The original reference
+   ordering by protection, bitrate and duration was replaced by
+   [0019](0019-pair-overlap.md). No reference is an automatic keeper.
 4. Report low-change holds separately. Require at least ten seconds with
    at most 10% change between adjacent observations and 14% drift from the
    first. Omit holds overlapping either side of an accepted match.

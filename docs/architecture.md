@@ -216,3 +216,10 @@ comparison, visual analysis, ranking and in-memory frame readers. It checks
 source stamps between passes and emits aggregate counters. The separate
 `tools/benchmark_walkthrough.py` creates its own fixtures before exercising
 decisions, offline lookup and checked playback. See [measurements](walkthrough.md).
+
+## Selected pair inspection
+
+`overlap.py` reads ordered pairs from the same fingerprint store as
+`redundancy.py`. It uses original recordings for bounded edge refinement
+and optional two-second sound checks. It returns evidence and gaps
+directly to the caller. See [ADR 0019](decisions/0019-pair-overlap.md).

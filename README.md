@@ -235,6 +235,30 @@ bitrate. Actual savings depend on the edit, codec and allocation. The
 tool leaves media untouched. Keeping both master and export requires more
 storage. See [ADR 0004](docs/decisions/0004-segments.md).
 
+### Check which passages two recordings share
+
+After a light scan, give the exact relative catalog paths in A/B order.
+
+```sh
+pyvidsort compare source.mp4 edit.mp4 --volume Trial --overlap
+pyvidsort compare source.mp4 edit.mp4 --volume Trial --overlap --audio --json
+pyvidsort compare source.mp4 edit.mp4 --volume Trial --overlap --audition
+```
+
+Use the quality extra for pictures and the audio extra for sound.
+`--audition` also requires ffplay. It plays two seconds from A and then B
+at the strongest match. Only the first mono or stereo track is sampled.
+A soundtrack warning calls for listening to the complete originals.
+
+An offset of −3 s means 3 s in A aligns with 0 s in B. Review unchecked
+heads, gaps and tails on both sides. Matched intervals span observed
+frames and can still contain unique moments. Shared openings, competing
+offsets and brief common passages can be inconclusive. There is no trim
+recommendation or equality claim. By default the pair pass allows 90 s
+and charges up to 128 GiB, counting each external read at file length.
+Adjust `--max-seconds` or `--max-bytes` for the selected pair.
+See [ADR 0019](docs/decisions/0019-pair-overlap.md).
+
 ### Find repeated footage and long holds
 
 Use `redundancy` after a light scan. This opt-in pass looks for repeated
@@ -265,7 +289,7 @@ the originals with sound before deciding what to keep.
 For example, if 2–29 s in a master aligns with 0–27 s in an export,
 the first two seconds of the master remain outside the match. The estimate
 covers only 0.5–26.5 s of the export if eligible. A protected file takes
-priority as the reference, followed by higher average bitrate and longer
+priority as the reference, followed by audio presence and longer
 duration. The reference is a comparison aid. It cannot establish creative value.
 
 **Potential space** uses average bytes per second of the reviewed file.

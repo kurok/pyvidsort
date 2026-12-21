@@ -219,7 +219,7 @@ def summarize(records, result, budget):
 
     def keep_rank(i):
         c = records[i]
-        return (c["protected"], c["size"] / c["duration"], c["duration"])
+        return (c["protected"], bool(c["audio"]), c["duration"])
 
     matches = repeated(timelines, budget, result)
     for j, i, left, right, similarity, hits in sorted(

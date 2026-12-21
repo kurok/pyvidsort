@@ -548,3 +548,18 @@ reuse counters before comparing results. Omit `--rank` for a lighter run.
 The source snapshot covers entries in visible directories on the same
 device and checks catalog stamps, without hashing the media. Inspect any
 report for privacy before sharing. See the [measured walkthrough](docs/walkthrough.md).
+
+## Ordered pair review
+
+Run `python -m unittest -v test_overlap test_redundancy`. The generated
+16 s source and ten-second excerpt start three seconds apart. On macOS
+the measured offset was −3 s and +3 s in reverse order. The first frame
+matched the cut and the last observation was 0.1 s before the exclusive
+end at 10 fps. The samples used an LRF for one side and original frames
+for refinement. A 440 Hz versus 880 Hz soundtrack raised a warning.
+The optional ffplay trial uses dummy SDL devices and does not verify the
+speakers. Other tests use generated fingerprints for inserted material,
+a moving repeated slate, a static shot, a shared intro and a ten-second
+excerpt in a 120 s timeline. Tests also verify redaction, changed sources,
+exhausted budgets and reference ordering. These cases do not establish
+accuracy for arbitrary codecs or variable frame rates.
