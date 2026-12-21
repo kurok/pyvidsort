@@ -873,6 +873,44 @@ No video files or preview images were read in this query benchmark.
 The separate browser rehearsal saves a frame, previews a spelling merge
 and reverses it.
 
+## Offline replay in a browser
+
+Run from the repository root with assertions enabled. Use the
+[local browser setup](#local-browser-review) and a browser that decodes
+H.264 and AAC. The quality extra and Playwright suffice for this check.
+Set `CHROME_PATH` if the bundled Chromium lacks these codecs.
+
+```sh
+python -m tools.benchmark_reconnect
+# On macOS, repeat with two disposable 256 MiB disk images as well
+python -m tools.benchmark_reconnect --images
+```
+
+The tool accepts no media or volume paths. It creates a temporary exact
+pair, a version with matching video and different audio, and a recording
+with a dark opening. It verifies the scripted space target and counts
+visual pairs separately from exact copies. It checks exposure at 4.5 and
+10.5 seconds. Missing coverage fails the check.
+
+After the directory goes offline, a new browser tab must find the later
+tag without a media request. After reconnect, the same search must seek
+to 10 s and present a frame within 10–14 s, despite an earlier tag at
+0–1 s. On macOS the optional image pass unmounts only the generated
+exFAT and APFS filesystems and remounts each at its original path.
+The tool verifies media and AppleDouble bytes and modification times.
+It emits one JSON object per run. Check the exit status as well as stdout.
+
+For Docker Desktop use the folder test without mounting host storage.
+
+```sh
+docker build --platform linux/amd64 --target full -f Dockerfile.test -t pyvidsort:reconnect .
+docker run --rm --platform linux/amd64 --network none --cpus=2 --memory=3g --shm-size=512m pyvidsort:reconnect python -m tools.benchmark_reconnect
+```
+
+The generated cases passed on macOS and in the isolated AMD64 container.
+See the [separate camera preview trial](docs/walkthrough.md#offline-replay-on-disposable-camera-previews)
+for timing boundaries and limitations.
+
 ## Paired quarantine, collisions and remounts
 
 Run `python3 -m unittest test_plans test_web_plans test_cleanup test_purge`

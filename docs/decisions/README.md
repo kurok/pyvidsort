@@ -111,7 +111,10 @@ that leave the design intact. Link superseded records in both directions.
   boundaries intact. See `test_evidence.py`.
 - Offline recall. Record 0023 reuses the identity model from 0012 and
   portable transfers from 0013. A saved frame is disposable. Eviction
-  cannot remove a label or hold. See `test_references.py`.
+  cannot remove a label or hold. See `test_references.py` and the
+  [offline browser trial](../../TESTING.md#offline-replay-in-a-browser).
+  Replaying a matching range after remount preserves the existing
+  separation between library search and cleanup approval.
 - Catalog refresh. Record 0024 extends 0001, 0002 and 0013. Version 3
   keeps existing identities and measurements during migration. The
   [scale checks](../../TESTING.md#inventory-and-comparison-at-scale)

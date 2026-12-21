@@ -187,6 +187,53 @@ worst jitter window shifted from 1.083 s to 6.417 s in automatic mode.
 Keep the original for inspection and treat
 visual matches and blur warnings as review prompts only.
 
+## Offline replay on disposable camera previews
+
+A separate trial used two private 1280 × 720 H.264/AAC camera previews.
+One supplied the base recording, a renamed exact copy and a version with
+replacement audio. A short excerpt from the second contained a dark
+opening followed by a brighter scene. These four disposable files totaled
+41,483,044 bytes. Each run used an empty catalog and scripted decisions.
+The original catalog and the camera files received no marks or edits.
+
+| Check | Result in each run |
+| --- | --- |
+| Exact copies | The renamed copy was the only match. Zero misses and zero false exact matches. |
+| Visual versions | Both expected pairs with the alternate soundtrack were found. Excluding the exact pair, precision and recall were both 2/2. No weak or unexpected pairs. |
+| Audio | The comparison flagged a possible soundtrack conflict. Independent packet hashes confirmed identical video and different audio. The script protected this version. |
+| Exposure | Two spot checks agreed with brightness measurements. One dark sample triggered an underexposure warning and one bright sample did not. Blur and detail warnings remain unjudged. |
+| Saved range | The script kept the recording with a dark opening and tagged a later four-second range. A fresh Chrome tab found the tag offline with zero media requests. After reconnect, Chrome sought to the later range and presented a frame inside it. |
+
+The script kept the base and rejected the renamed copy in a disposable
+review database. That met an 8,829,519-byte logical target. **Zero bytes
+were reclaimed.** The table repeats the same four examples on the Mac
+described above. The folder test temporarily renamed the directory.
+The disk image tests unmounted and remounted the same virtual filesystem.
+
+| Storage | Through scripted target, wall / CPU s | Full review, wall / CPU s | Offline search ms | Seek ready ms |
+| --- | ---: | ---: | ---: | ---: |
+| Local folder | 0.154 / 0.149 | 1.326 / 1.354 | 60.4 | 238.3 |
+| exFAT image | 0.154 / 0.148 | 1.314 / 1.341 | 60.2 | 82.9 |
+| APFS image | 0.154 / 0.149 | 1.338 / 1.368 | 53.3 | 84.0 |
+
+Target timing starts at the light scan and includes verification, queue
+creation, both marks and readback. Full review includes that work, visual
+matching, overlap and audio checks, segment scoring, holds and tagging.
+CPU includes completed child processes. Preparation, integrity checks and
+browser work are separate. Browser timings start at search submission and
+exclude startup and mounting. Seek readiness requires the player to finish
+seeking with a frame available. A subsequent video frame callback verified
+playback inside the range.
+
+The catalog and review database were 40,960 and 53,248 bytes respectively.
+Hashes and modification times stayed unchanged for the four files and
+all four AppleDouble companions on exFAT. Original file identities, sizes
+and modification times also stayed unchanged. These controlled examples
+cannot establish accuracy across a library, human review speed or behavior
+after physical device loss. The tested exFAT driver remains
+[review only](macos-validation.md). No camera media is needed for the
+[generated reproduction](../TESTING.md#offline-replay-in-a-browser).
+
 ## Remaining validation
 
 The scripted decision time excludes human review. Use the

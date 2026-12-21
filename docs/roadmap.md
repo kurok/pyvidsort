@@ -54,7 +54,7 @@ alone never permits a move or purge.
 | Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
 | [#24](https://github.com/kurok/pyvidsort/issues/24) | [Labels, ratings and reusable selects](library.md#metadata-and-selects), bulk edits and undo | Overlapping ranges stay protected. Keyword merges have a preview. |
-| [#25](https://github.com/kurok/pyvidsort/issues/25) | [Offline search](library.md#offline-and-browser-search), collections, optional frames and verified relinking | [10k search trial](../TESTING.md#offline-references-and-relinking), protected cache eviction and seeking to a later matching note on reconnect. |
+| [#25](https://github.com/kurok/pyvidsort/issues/25) | [Offline search](library.md#offline-and-browser-search), collections, optional frames and verified relinking | [10k search trial](../TESTING.md#offline-references-and-relinking), protected cache eviction and [browser playback after remount](walkthrough.md#offline-replay-on-disposable-camera-previews). |
 | [#26](https://github.com/kurok/pyvidsort/issues/26) | [Portable JSON, CSV and XMP](batch-and-exchange.md#tags-sidecars-and-editor-ranges) | [Keyword sources](library.md#keyword-sources) work offline across merge and undo. Some formats lose range data. |
 | [#27](https://github.com/kurok/pyvidsort/issues/27) | [Embedded keyword matrix](embedded-keywords.md) for new MP4, MOV and MKV copies | Six isolated copy tests passed, including two-reader verification of selected SDR derivatives. Use sidecars for camera masters. |
 | [#28](https://github.com/kurok/pyvidsort/issues/28) | [Select lists and verified archives](batch-and-exchange.md#verified-keeper-archives) | Resume, duplicate basenames, low space, failed verification and disconnect tested. Unsupported card layouts are blocked. |
@@ -65,7 +65,7 @@ alone never permits a move or purge.
 | --- | --- | --- |
 | [#29](https://github.com/kurok/pyvidsort/issues/29) | [Local-only suggestions](local-tags.md), opt-in model checks and budgets | Generated frames and [worker shutdown](../TESTING.md#optional-local-vision-model) tested with a simulated service. No installed Ollama runtime or Gemma weights in this trial. |
 | [#30](https://github.com/kurok/pyvidsort/issues/30) | [Proposal review](local-tags.md#review-before-adding-keywords), edits, dismissals, undo and private evaluation | [Trial checks](decisions/0030-tag-trials.md) reject missing and mixed reports. Use manual tagging until live model and creator comparisons are available. |
-| [#31](https://github.com/kurok/pyvidsort/issues/31) | [Private footage measurements and reproducible generated walkthrough](walkthrough.md) | 16 private clips analyzed read-only. Peak observed work files totaled 442,936 bytes. Real USB traffic, creator review time and accuracy on independently labeled camera footage remain open. |
+| [#31](https://github.com/kurok/pyvidsort/issues/31) | [Private footage measurements and reproducible generated walkthrough](walkthrough.md) | 16 private clips analyzed read-only. Peak observed work files totaled 442,936 bytes. [Four disposable versions](walkthrough.md#offline-replay-on-disposable-camera-previews) verified a scripted byte target and offline recall on APFS and exFAT. Real USB traffic, creator review time and accuracy on independently labeled camera footage remain open. |
 
 ## Verification snapshot
 
