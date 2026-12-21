@@ -1,0 +1,199 @@
+# What a local review costs
+
+## A private sample on macOS
+
+Two runs used the same 16 evenly spaced nonempty recordings in path order
+on internal storage. Together they occupied 21,657,029,482 logical bytes.
+The set included 15 HEVC and one H.264 master, all with paired LRFs.
+The host was an Apple M5 Max running macOS 27.2.1, Python 3.14 and
+FFmpeg 9.0.2. Each profile began with an empty catalog. Filesystem caches
+remained enabled. Timings exclude the initial inventory for sample selection,
+argument parsing, directory setup and before/after checks.
+
+| Operation | First pass, wall / CPU seconds | Repeat, wall / CPU seconds | Catalog bytes per clip |
+| --- | ---: | ---: | ---: |
+| Inventory | 0.0202 / 0.0200 | 0.0146 / 0.0144 | 2,048 |
+| Light, 16 probes | 0.4741 / 0.4576 | 0.0541 / 0.0526 | 4,608 |
+| Deep, 16 probes | 0.4647 / 0.4492 | 0.0639 / 0.0611 | 4,608 |
+| Three visual samples per LRF | 2.7812 / 2.7372 | 0.0395 / 0.0386 | 6,656 |
+| Rank, 1,716 sampled frames | 19.7619 / 20.9547 | 0.0689 / 0.0680 | 26,624 |
+
+These figures come from run two. Run one took 19.5808 wall and 20.7008 CPU
+seconds for ranking. Both repeats decoded zero new frames. CPU includes
+children. The second initial rank averaged 106% of one core and the single
+largest process high-water mark across the trial was 151,781,376 bytes.
+SQLite allocated 425,984 bytes for the final light catalog, including page
+overhead. Each pass reported zero cached preview bytes. The first in-memory
+JPEG from a checked LRF took 42.4 ms after analysis. Browser startup and
+player buffering are separate costs.
+
+All 16 sizes differed. Exact checks skipped payload reads and found zero
+groups. No space was claimed or freed. Both runs produced two ranked items.
+Neither run found a changed source stamp, an analysis error or an incomplete
+pass. The controls charge complete file lengths per external pass. The
+57,068,948,740 bytes charged to ranking include repeated charges. Physical
+drive traffic was unavailable. The private set lacks independent labels.
+Its results measure cost only.
+
+## Sampled working space
+
+Two further runs on the same Mac and 16 clips enabled
+[`--sample-storage`](../TESTING.md#private-review-measurements). The largest
+observed work footprint was **442,936 bytes**. SQLite journals accounted
+for all observed temporary space. The largest journal was 62,072 bytes
+on a warm light or deep scan. No pass retained preview data on disk.
+The figures below are from the second instrumented run.
+
+| Stage | Final catalog B | Peak journal B | Peak total B | Wall / CPU s |
+| --- | ---: | ---: | ---: | ---: |
+| First inventory | 32,768 | 8,720 | 33,296 | 0.0201 / 0.0200 |
+| Repeat inventory | 32,768 | 16,928 | 49,696 | 0.0146 / 0.0145 |
+| First light | 73,728 | 16,928 | 73,728 | 0.4611 / 0.4511 |
+| Repeat light | 73,728 | 62,072 | 135,800 | 0.0513 / 0.0506 |
+| First deep | 73,728 | 16,928 | 73,728 | 0.4579 / 0.4471 |
+| Repeat deep | 73,728 | 62,072 | 135,800 | 0.0523 / 0.0513 |
+| First visual | 106,496 | 16,928 | 115,232 | 2.8489 / 2.8280 |
+| First ranking | 425,984 | 29,240 | 442,936 | 19.5339 / 20.8353 |
+| Repeat ranking | 425,984 | 0 | 425,984 | 0.0737 / 0.0729 |
+
+The first ranking stage sampled 1,716 frames and averaged 106.7% of
+one core. Its monitoring thread used 0.1361 CPU seconds over 1,567
+observations. The earlier instrumented run took 20.8676 CPU seconds
+including 0.1373 for monitoring and peaked at 425,984 work bytes. SQLite
+can grow the database and remove a journal between observations.
+Each sum covers one directory pass, excluding the other profiles and
+the initial selection catalog. Use the figures as observations of
+logical lengths only. Short spikes, allocation overhead and physical
+drive traffic require separate headroom.
+
+Both runs decoded zero new frames on repeat ranking. The first checked
+LRF JPEG took 42.7 and 43.8 ms. There were zero changed source stamps,
+errors, incomplete stages or exact groups. No cleanup was requested.
+
+## Shared worker recheck
+
+After [ADR 0026](decisions/0026-shared-worker.md), the same monitored
+16-clip sample used all 16 LRFs. Compare with the second instrumented
+run above. Inventory took 0.0205 wall and 0.0204 CPU seconds on the
+first pass, then 0.0143 seconds each on repeat. First light and deep
+scans used 0.4687 and 0.4613 CPU seconds. Inventory decoded no frames.
+
+| Ranking | Wall s | CPU s | Frames | Final catalog B |
+| --- | ---: | ---: | ---: | ---: |
+| First | 19.5503 | 20.8792 | 1,716 | 425,984 |
+| Repeat | 0.0695 | 0.0691 | 0 | 425,984 |
+
+The largest process peak was 152,666,112 bytes. Work files peaked at
+425,984 observed bytes, SQLite journals at 62,072 bytes and cached
+previews at zero. The first LRF JPEG took 43.4 ms. No source stamps
+changed and there were no errors. Command metrics begin after admission.
+The small differences in CPU between trials are within ordinary run
+variation. This trial measures an uncontended job. Separate
+[process tests](../test_workers.py) verify exclusion under load.
+
+## Known answers on generated clips
+
+Run `python -m tools.benchmark_walkthrough` with the quality extra and
+FFmpeg. This builds eight short videos and two disposable LRFs. It checks
+the privacy of the aggregate output, then starts a fresh catalog and
+exercises a complete review without file operations.
+
+1. The exact group contained only the original and its renamed copy.
+   Scan through scripted rejection and Keep took 0.2224 s for the 195,710
+   byte logical goal. Free space claimed was zero.
+2. A version with an alternate audio track was protected. Six test patterns
+   drew technical flags. The intentionally black clip with a tone was
+   correctly flagged for exposure and had a valuable two-second range.
+   Treating that flag as a deletion decision would lose the sound.
+3. The generated folder was renamed offline. A keyword query returned the
+   range at 2 s. Reconnecting, checking identity and decoding at that
+   timestamp took 24.2 ms. No protected file was lost, no false exact
+   match occurred and all eight masters and both LRFs retained their bytes
+   and modification times.
+
+The [labeled visual trial](../TESTING.md#labeled-visual-and-storage-review)
+measures near matches separately. The [native recovery trials](macos-validation.md)
+measure actual free space after restore and purge. Use only disposable copies
+for that workflow.
+
+## Generated signal trial
+
+This [second test set](../TESTING.md#independent-generated-signals)
+checks 16 generated clips with known transformations. Four have silent
+192 × 108 LRFs. The first pass used these and 12 masters. The second
+read all 16 masters. The clip names below are generated labels. Thresholds
+were unchanged throughout the comparison.
+
+**Exact copies.** One copied file matched its master. There were zero
+incorrect or missed exact pairs. Comparing all four versions yields
+six pairs. Removing the exact pair leaves five expected visual pairs
+among the original, its copy, a re-encode and a stereo dub.
+
+**Visual matches.** Both modes made 55 comparisons across 11 eligible
+clips. Both recovered all five expected visual pairs and added one
+false positive, for 83.3% precision and 100% recall. The two takes
+called `upper` and `lower` move the subject through different parts
+of the same background. Both still reached the main list. Five clips
+were inconclusive because of flat or repeated frames. These were
+`covered`, `white`, `freeze`, `tripod` and `late`. All soundtracks
+remained unverified by visual matching.
+
+**Technical signals.** A clip contributes at most once per signal across
+its three sampled windows. A label records an intended physical condition,
+including intentional darkness and tripod stillness. Other detections
+count as extra flags against the generator recipe. Check optics and
+creative intent on the original before deciding.
+
+| Signal | Labeled clips | Missed in either mode | Extra with LRFs enabled | Extra on masters |
+| --- | ---: | ---: | ---: | ---: |
+| Underexposure | 3 | 0 | 0 | 0 |
+| Overexposure | 1 | 0 | 0 | 0 |
+| Near blank | 3 | 0 | 0 | 0 |
+| Low contrast or detail | 3 | 0 | 1 | 1 |
+| Possible blur | 1 | 0 | 5 | 3 |
+| Possible shake | 1 | 0 | 0 | 0 |
+| Static or frozen | 5 | 0 | 0 | 0 |
+
+The night shot drew the extra contrast flag. Both modes flagged blur
+on the moving camera, smooth pan and lower-resolution re-encode. LRF
+analysis added blur on `upper` and `late`. Only `smear` had intentionally
+blurred pixels. For the separate editorial question, six clips had a
+deliberate fault. Treating any warning as a call for intervention found
+all six but would also flag five other clips in automatic mode and four
+with masters. That includes the desired night and tripod shots.
+
+**Timestamps and sound.** The late-start clip's worst window began at
+1.083 s. Its subject appears at 3 s and remains until 8 s. The covered
+lens example has useful sound throughout. The only ranked interval was
+4.0–7.5 s on `freeze`. It had 3.5 s of sound and was marked for listening.
+Quiet-range and version estimates were both zero. All 20 generated files
+retained their bytes and modification times.
+
+| macOS pass | Wall s | CPU s | Decoded frames |
+| --- | ---: | ---: | ---: |
+| Visual with LRFs enabled | 1.3077 | 1.2895 | 53 |
+| Visual on masters | 1.2402 | 1.2241 | 53 |
+| Quality with LRFs enabled | 1.4483 | 1.4725 | 384 |
+| Quality on masters | 1.3752 | 1.4037 | 384 |
+| Combined ranking | 0.8045 | 0.8283 | 256 |
+
+These are the second macOS run's stage measurements, excluding generation.
+The catalog ended at 172,032 bytes. The previews added probe overhead
+on these small 384 × 216 or smaller masters. The results provide no
+speed estimate for 4K camera footage. Conditions are artificial and
+sample sizes are small. The AMD64 Docker trial reproduced the match counts,
+per-signal errors, listening interval and unchanged source checks. The
+worst jitter window shifted from 1.083 s to 6.417 s in automatic mode.
+Keep the original for inspection and treat
+visual matches and blur warnings as review prompts only.
+
+## Remaining validation
+
+The scripted decision time excludes human review. Use the
+[private creator protocol](creator-trial.md) for an independent trial. First,
+label equal-sized sets for manual scrubbing and assisted review before the
+first scan. Counterbalance the order. Record time to the same reviewed byte
+goal, rescued ranges, missed unique moments and technical false alarms
+per labeled flag. Repeat offline search and seek without revealing the
+answer in the query. Keep the answers private. Physical USB traffic, power
+loss, a human comparison and model accuracy still need direct measurements.

@@ -1,0 +1,55 @@
+# 0018 · Run an optional local vision job and review labels independently
+
+Status — Accepted for an opt-in experiment
+
+## Context
+
+[Issue #29](https://github.com/kurok/pyvidsort/issues/29) asks for local
+vision suggestions. [Issue #30](https://github.com/kurok/pyvidsort/issues/30)
+requires human review and a measured comparison with manual tagging.
+A remote model shortcut or an opaque existing server could expose media.
+A machine proposal must never become evidence for file removal.
+
+## Decision
+
+Require a separate CLI command, Keep choices and explicit application.
+Start a dedicated loopback Ollama process with cloud features, automatic
+pruning and disk KV caching disabled. Verify the child's local-only log,
+an exact installed model name and digest, sufficient estimated memory and
+vision support. Refuse remote model markers and redirects. No pull,
+web search, tools or external fallback. Terminate the process group on
+completion, interruption or timeout. Use a trusted local installation.
+
+Decode up to three bounded JPEGs per clip. Reuse the sample times in
+[0017](0017-storage-review.md) when possible. Request a closed vocabulary
+and validate it locally. Keep the proposed word, model version, prompt
+revision, picture source and decoded time in separate private tables.
+Only active, reviewed clip versions can be edited. A confirmed acceptance
+and its [library revision](0012-creator-library.md) share one transaction.
+Discarding the machine data preserves manually approved keywords.
+
+## Alternatives and consequences
+
+Reusing an existing model endpoint saves startup cost but cannot prove
+its configuration. Free-form labels risk inventing identities and places.
+A small vocabulary limits coverage and still permits incorrect labels.
+The memory estimate is advisory. Startup checks may be incompatible
+with particular builds. Inference and human trial results are required
+before recommending this feature on constrained machines.
+
+## Validation
+
+[Test cases](../../test_suggestions.py) cover protocol restrictions, RAM,
+timeouts, cancellation, unchanged work, real generated LRF decoding,
+corrections, dismissals, undo, stale revisions and aggregate evaluation.
+[Shutdown tests](../../test_model_runtime.py) reproduce a runner
+surviving the server. Waiting for the server alone left the runner's
+lock held after cancellation. Both the deadline and final cleanup
+therefore target the private process group. The log reader can stop
+without waiting for inherited pipe handles to close. This covers
+members of the job's group. A process that independently starts a
+new session is outside that boundary.
+
+[Browser checks](../../tools/check_web.py) use a seeded proposal.
+The current environment lacked Ollama and local weights. No model
+quality, GPU or operator productivity claim follows from these checks.

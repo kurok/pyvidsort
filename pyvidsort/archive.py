@@ -1,0 +1,349 @@
+"""Copy reviewed keepers and their known companions. Never open source media for writing."""
+
+import hashlib
+import json
+import os
+import secrets
+import sqlite3
+import stat
+from contextlib import closing
+from pathlib import Path
+from types import SimpleNamespace
+
+from . import catalog, library, media
+from . import quarantine as storage
+from .library_cli import collection
+from .review import Stale
+from .scan import COMPANIONS
+
+SUPPORTED = {".xmp", ".xml", ".srt", ".json", ".wav", ".aac", ".thm", ".lrf"}
+BLOCK = 1024 * 1024
+
+
+def add_command(commands, common):
+    p = commands.add_parser(
+        "archive",
+        parents=[common],
+        allow_abbrev=False,
+        help="copy reviewed keepers and verified companions",
+    )
+    p.add_argument("--volume")
+    choice = p.add_mutually_exclusive_group(required=True)
+    choice.add_argument("--clip", action="append", help="explicit keeper ID, repeatable")
+    choice.add_argument("--collection", help="saved search or favorites")
+    p.add_argument("--dest", required=True, type=Path)
+    p.add_argument("--resume", action="store_true")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--preview", action="store_true")
+    mode.add_argument("--apply", action="store_true")
+
+
+def destination(index, home, path):
+    if path.is_symlink():
+        raise Stale("Choose a real archive directory.")
+    path = path.expanduser().resolve(strict=True)
+    for root in [home, *(Path(r[0]) for r in index.execute("SELECT path FROM roots"))]:
+        if path.is_relative_to(root) or root.is_relative_to(path):
+            raise Stale("Archive and source or work folders must be separate.")
+    device, inode = catalog.identity(path)
+    dest = SimpleNamespace(directory=path, root={"device": device, "inode": str(inode)})
+    with storage.directory(dest) as fd:
+        storage.require_moves(fd)
+        if not os.access(".", os.W_OK, dir_fd=fd):
+            raise Stale("Archive directory is not writable.")
+    return dest
+
+
+def members(index, item):
+    if item["data"]["choice"] != "keep":
+        raise Stale("Archive needs an explicit whole-clip Keep decision.")
+    if set(item["protections"]) - {"companion"}:
+        raise Stale("Unsupported camera structure, recording lock or protected media.")
+    root = library.checked(index, item)
+    source = SimpleNamespace(directory=Path(root["path"]), root=root)
+    path = Path(item["path"])
+    row = index.execute(
+        "SELECT companions,lrf FROM clips WHERE root=? AND path=?", (item["volume"], item["path"])
+    ).fetchone()
+    expected = set(json.loads(row["companions"]))
+    proxy = json.loads(row["lrf"]) if row["lrf"] else None
+    if proxy:
+        expected.add(Path(proxy["path"]).name)
+    files = []
+    with storage.directory(source, path.parent) as folder:
+        found = {
+            s
+            for s in os.listdir(folder)
+            if s != path.name
+            and Path(s).stem.casefold() in {path.stem.casefold(), path.name.casefold()}
+            and Path(s).suffix.casefold() in COMPANIONS | {".lrf"}
+        }
+        if found != expected or any(Path(s).suffix.casefold() not in SUPPORTED for s in found):
+            raise Stale("Companion set changed or unsupported. Inspect and rescan.")
+        for name in [path.name, *sorted(found)]:
+            info = storage.info_at(folder, name)
+            if (
+                not info
+                or not stat.S_ISREG(info.st_mode)
+                or info.st_nlink != 1
+                or info.st_dev != root["device"]
+            ):
+                raise Stale("Missing, linked or cross-device member.")
+            relative = path.parent / name
+            stamp = catalog.stamp(info)
+            if (
+                name == path.name
+                and stamp != item["stamp"]
+                or proxy
+                and str(relative) == proxy["path"]
+                and stamp != proxy["stamp"]
+            ):
+                raise Stale("Recording or LRF changed.")
+            target = Path(storage.component(item["volume"])) / relative
+            files.append(
+                {
+                    "id": item["id"],
+                    "revision": item["revision"],
+                    "volume": item["volume"],
+                    "source": str(relative),
+                    "output": str(target),
+                    "stamp": stamp,
+                    "size": info.st_size,
+                }
+            )
+    return files
+
+
+def journal(home):
+    db = sqlite3.connect(home / "archive.sqlite")
+    db.execute("CREATE TABLE IF NOT EXISTS transfers (target TEXT PRIMARY KEY, data TEXT)")
+    return db
+
+
+def key(dest, entry):
+    return json.dumps([str(dest.directory), dest.root, entry["output"]])
+
+
+def save(db, dest, entry, record):
+    with db:
+        db.execute(
+            "INSERT OR REPLACE INTO transfers VALUES(?,?)", (key(dest, entry), json.dumps(record))
+        )
+
+
+def load(db, dest, entry):
+    row = db.execute("SELECT data FROM transfers WHERE target=?", (key(dest, entry),)).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def existing(db, dest, entry, resume):
+    target = Path(entry["output"])
+    record = load(db, dest, entry)
+    try:
+        with storage.directory(dest, target.parent) as folder:
+            info = storage.info_at(folder, target.name)
+            if record is None:
+                if info:
+                    raise Stale("An untracked archive destination exists.")
+                return "new", 0
+            if not resume or record["entry"] != entry:
+                raise Stale(
+                    "Tracked destination. Resume requires the original selection and sources."
+                )
+            temp = storage.info_at(folder, record["temp"])
+            if bool(temp) == bool(info):
+                raise Stale("Missing or ambiguous archive data. Inspect the destination.")
+            obj = temp or info
+            if (
+                not stat.S_ISREG(obj.st_mode)
+                or obj.st_nlink != 1
+                or [obj.st_dev, obj.st_ino] != record["identity"]
+                or obj.st_size > entry["size"]
+            ):
+                raise Stale("Archive member changed or linked.")
+            if info and not record.get("verified"):
+                raise Stale("An unverified file occupies the destination.")
+            return ("verify" if info else "resume"), obj.st_size
+    except FileNotFoundError:
+        if record:
+            raise Stale("Archive directory missing.") from None
+        return "new", 0
+
+
+def prepare(index, home, items, dest, resume):
+    if not items:
+        raise ValueError("Select reviewed keepers.")
+    files = []
+    errors = []
+    seen = set()
+    required = 0
+    with closing(journal(home)) as db, storage.directory(dest) as fd:
+        free = storage.available(fd)
+        for item in items:
+            try:
+                for entry in members(index, item):
+                    normalized = library.key(entry["output"])
+                    if normalized in seen:
+                        raise Stale("Overlapping archive names.")
+                    seen.add(normalized)
+                    state, done = existing(db, dest, entry, resume)
+                    files.append({**entry, "action": state, "copied_bytes": done})
+                    required += entry["size"] - done
+            except (OSError, Stale) as exc:
+                errors.append({"path": item["path"], "error": str(exc)})
+    if required and free < required + storage.RESERVE:
+        errors.append({"error": "Insufficient destination space including the safety reserve."})
+    return {
+        "destination": str(dest.directory),
+        "identity": dest.root,
+        "members": files,
+        "files": len(files),
+        "required_bytes": required,
+        "free_bytes": free,
+        "errors": errors,
+        "applied": False,
+    }
+
+
+def parents(dest, target):
+    rel = Path(".")
+    for part in target.parent.parts:
+        with storage.directory(dest, rel) as fd:
+            info = storage.info_at(fd, part)
+            if not info:
+                os.mkdir(part, 0o700, dir_fd=fd)
+                os.fsync(fd)
+            elif not stat.S_ISDIR(info.st_mode):
+                raise Stale("Destination component is not a directory.")
+        rel /= part
+
+
+def copy_stream(src, out, already):
+    """Never append to an unverified prefix, even on an interrupted transfer."""
+    digest = hashlib.sha256()
+    remaining = already
+    while remaining:
+        count = min(remaining, BLOCK)
+        chunk = src.read(count)
+        if len(chunk) != count or out.read(count) != chunk:
+            raise Stale("Partial copy does not match the source.")
+        remaining -= count
+        digest.update(chunk)
+    while block := src.read(BLOCK):
+        if out.write(block) != len(block):
+            raise OSError("Short archive write")
+        digest.update(block)
+    out.flush()
+    os.fsync(out.fileno())
+    out.seek(0)
+    proof = storage.fingerprint(out)
+    if proof[-1] != digest.hexdigest():
+        raise Stale("Destination readback differs.")
+    return proof
+
+
+def transfer(db, index, dest, entry, resume):
+    target = Path(entry["output"])
+    root = index.execute("SELECT * FROM roots WHERE name=?", (entry["volume"],)).fetchone()
+    if not catalog.online(root):
+        raise Stale("Source disconnected.")
+    parents(dest, target)
+    state, done = existing(db, dest, entry, resume)
+    with storage.directory(dest, target.parent) as fd:
+        storage.require_moves(fd)
+        if entry["size"] > done and storage.available(fd) < entry["size"] - done + storage.RESERVE:
+            raise Stale("Destination space fell below the reserve.")
+        with media.open_checked(Path(root["path"]), entry["source"], entry["stamp"]) as src:
+            if state == "new":
+                temp = ".pyvidsort-" + secrets.token_hex(16) + ".part"
+                outfd = os.open(temp, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600, dir_fd=fd)
+                info = os.fstat(outfd)
+                record = {"entry": entry, "temp": temp, "identity": [info.st_dev, info.st_ino]}
+            else:
+                record = load(db, dest, entry)
+                temp = record["temp"]
+                if state == "verify":
+                    storage.verify(fd, target.name, record["verified"])
+                    if storage.fingerprint(src)[-1] != record["verified"][-1]:
+                        raise Stale("Archive no longer matches the source.")
+                    save(db, dest, entry, {**record, "published": True})
+                    return "reverified"
+                outfd = os.open(
+                    storage.component(temp), os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd
+                )
+            with os.fdopen(outfd, "r+b") as out:
+                info = os.fstat(outfd)
+                if (
+                    [info.st_dev, info.st_ino] != record["identity"]
+                    or info.st_size != done
+                    or info.st_nlink != 1
+                ):
+                    raise Stale("Staging identity changed.")
+                save(db, dest, entry, record)
+                os.fsync(fd)
+                proof = copy_stream(src, out, done)
+                if proof[2] != entry["size"]:
+                    raise Stale("Unexpected archive length.")
+        if not catalog.online(root):
+            raise Stale("Source disconnected during transfer.")
+        record["verified"] = proof
+        save(db, dest, entry, record)
+        with storage.directory(dest, target.parent) as current:
+            if not os.path.samestat(os.fstat(current), os.fstat(fd)):
+                raise Stale("Destination directory changed.")
+            storage.verify(fd, temp, proof)
+            storage.move(fd, temp, fd, target.name)
+            storage.verify(fd, target.name, proof)
+        save(db, dest, entry, {**record, "published": True})
+        return "verified"
+
+
+def apply(index, home, items, dest, resume, plan):
+    fresh = prepare(index, home, items, dest, resume)
+    if fresh["errors"] or fresh["members"] != plan["members"] or plan["errors"]:
+        raise Stale("Archive plan changed or blocked. Preview again.")
+    report = {**fresh, "applied": True, "verified": 0}
+    manifest = home / ("archive-" + secrets.token_hex(12) + ".jsonl")
+    report["manifest"] = str(manifest)
+    with closing(journal(home)) as db, manifest.open("x", encoding="utf-8") as out:
+        for member in report["members"]:
+            entry = {k: v for k, v in member.items() if k not in ("action", "copied_bytes")}
+            try:
+                member["status"] = transfer(db, index, dest, entry, resume)
+                report["verified"] += 1
+            except (OSError, Stale, sqlite3.Error) as exc:
+                member["status"] = "failed"
+                report["errors"].append({"path": entry["output"], "error": str(exc)})
+            out.write(
+                json.dumps(
+                    {**member, "destination": str(dest.directory), "errors": report["errors"]}
+                )
+                + "\n"
+            )
+            out.flush()
+            os.fsync(out.fileno())
+            if report["errors"]:
+                break
+    return report
+
+
+def execute(index, home, args):
+    dest = destination(index, home, args.dest)
+    with library.connect(home) as db:
+        q = (
+            {"favorite": True}
+            if args.collection == "favorites"
+            else collection(db, args.collection)
+            if args.collection
+            else {}
+        )
+        q["include_offline"] = True
+        if args.volume:
+            q["volume"] = args.volume
+        items = library.records(index, db, q, args.clip)
+        if args.clip and len(items) != len(args.clip):
+            raise Stale("Unknown or repeated keeper.")
+        plan = prepare(index, home, items, dest, args.resume)
+        if args.apply and not plan["errors"]:
+            return apply(index, home, items, dest, args.resume, plan)
+        return plan

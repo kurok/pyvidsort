@@ -1,0 +1,432 @@
+"""Rank whole recordings for a storage target. Evidence never grants write access."""
+
+import csv
+import json
+import os
+import shutil
+from fnmatch import fnmatchcase
+from pathlib import Path
+
+from . import catalog, evidence, library, media, plans, visual
+from .duplicates import duplicates
+from .exchange import to_cell
+from .resources import Budget
+from .review import Stale
+
+
+def arguments(parser):
+    parser.add_argument("--list", action="store_true", help="rank candidates for storage review")
+    parser.add_argument("--goal", help="bytes to reclaim, e.g. 20GiB")
+    parser.add_argument(
+        "--output", type=Path, help="new private .json or .csv file for the goal queue"
+    )
+    parser.add_argument("--evidence", choices=("auto", "exact", "visual", "all"))
+    parser.add_argument("--max-bytes", type=int)
+    parser.add_argument("--max-seconds", type=int)
+    parser.add_argument("--duty", type=int, choices=range(1, 101), metavar="1-100")
+    for flag in ("prefer", "backup", "camera-original", "valuable-audio"):
+        parser.add_argument("--" + flag, action="append", default=[], metavar="GLOB")
+
+
+def requested(args):
+    return args.command == "review" and (
+        args.list
+        or args.goal is not None
+        or args.output
+        or args.evidence
+        or args.prefer
+        or args.backup
+        or args.camera_original
+        or args.valuable_audio
+        or args.max_bytes is not None
+        or args.max_seconds is not None
+        or args.duty is not None
+    )
+
+
+def matches(path, patterns):
+    return any(fnmatchcase(path, p) for p in patterns)
+
+
+def detail(item, data, args):
+    audio = [s for s in data.get("streams", []) if s.get("codec_type") == "audio"]
+    path = item["path"]
+    return {
+        "id": item["id"],
+        "path": path,
+        "bytes": item["bytes"],
+        "width": item["width"],
+        "height": item["height"],
+        "fps": item["fps"],
+        "duration": item["duration"],
+        "created": item["created"],
+        "camera": item["data"]["camera"],
+        "rating": item["data"]["rating"],
+        "choice": item["data"]["choice"],
+        "container": data.get("container"),
+        "audio_tracks": len(audio) if data.get("streams") else None,
+        "audio_channels": [s.get("channels") for s in audio],
+        "audio_languages": [s.get("tags", {}).get("language") for s in audio],
+        "audio_codecs": [s.get("codec_name") for s in audio],
+        "camera_original": matches(path, args.camera_original),
+        "preferred": matches(path, args.prefer),
+        "valuable_audio": matches(path, args.valuable_audio),
+    }
+
+
+AUDIO_HOLD = "user requested sound protection for this queue"
+
+
+def preference(item):
+    # Size and bitrate are deliberately absent. Same content can have many encodings.
+    return (
+        item["choice"] == "reject",
+        not item["valuable_audio"],
+        not item["camera_original"],
+        not item["preferred"],
+        -item["rating"],
+        item["path"],
+    )
+
+
+def why(item):
+    if item["valuable_audio"]:
+        return "Retain the recording flagged for valuable sound."
+    if item["camera_original"]:
+        return "Prefer the camera original you identified."
+    if item["preferred"]:
+        return "Prefer your selected folder or filename."
+    if item["rating"]:
+        return "The reference has a saved rating."
+    return "Path order breaks a tie. Check which recording you want to keep."
+
+
+def row(
+    kind, item, keeper, reason, *, verified=0, review=0, evidence=None, seconds=0, conflict=False
+):
+    return {
+        "kind": kind,
+        "clip": item,
+        "survivor": keeper,
+        "reasons": reason,
+        "verified_bytes": verified,
+        "review_bytes": review,
+        "evidence": evidence or [],
+        "seek": seconds,
+        "conflict": conflict,
+    }
+
+
+def arrange(assets, eligible, exact, pairs, technical, excluded):
+    reserved = set()
+    verified = []
+    versions = []
+    issues = []
+    for group in exact:
+        names = [group["keeper"], *group["copies"]]
+        ordered = sorted([assets[n] for n in names], key=preference)
+        keeper = ordered[0]
+        reserved.update(names)
+        if keeper["choice"] == "reject":
+            for n in names:
+                excluded[n] = ["unresolved keeper conflict"]
+            continue
+        for clip in ordered[1:]:
+            if clip["path"] not in eligible or clip["valuable_audio"]:
+                continue
+            verified.append(
+                row(
+                    "exact",
+                    clip,
+                    keeper,
+                    [
+                        "Full byte comparison matched.",
+                        why(keeper),
+                        "Allocation and backup policy can change actual savings.",
+                    ],
+                    verified=clip["bytes"],
+                )
+            )
+    for pair in sorted(pairs, key=lambda p: (-p["mean_similarity"], p["paths"])):
+        paths = pair["paths"]
+        if any(
+            n in reserved or (n in excluded and excluded[n] != [AUDIO_HOLD]) or n not in assets
+            for n in paths
+        ):
+            continue
+        keeper, clip = sorted([assets[n] for n in paths], key=preference)
+        if clip["path"] not in eligible or keeper["choice"] == "reject":
+            continue
+        col = paths.index(clip["path"])
+        evidence = [
+            {"at": x[col], "reference_at": x[1 - col], "agreement": x[2]} for x in pair["evidence"]
+        ]
+        reason = [
+            f"{pair['matched']} sampled frames matched. Check both beginnings and endings.",
+            why(keeper),
+        ]
+        conflict = False
+        if (
+            clip["audio_tracks"] != keeper["audio_tracks"]
+            or clip["audio_channels"] != keeper["audio_channels"]
+            or clip.get("audio_languages") != keeper.get("audio_languages")
+            or clip.get("audio_codecs") != keeper.get("audio_codecs")
+        ):
+            conflict = True
+            reason.append("Soundtrack layouts differ. Listen to all tracks before choosing.")
+        if (clip["width"] or 0) * (clip["height"] or 0) > (keeper["width"] or 0) * (
+            keeper["height"] or 0
+        ):
+            conflict = True
+            reason.append("The proposed review copy has higher resolution. Compare fine detail.")
+        if clip["duration"] != keeper["duration"] or clip["fps"] != keeper["fps"]:
+            conflict = True
+            reason.append("Duration or frame rate differs. Inspect unique content.")
+        reason.append("Audio equivalence is unknown. Visual evidence cannot verify a survivor.")
+        versions.append(
+            row(
+                "version",
+                clip,
+                keeper,
+                reason,
+                review=clip["bytes"],
+                evidence=evidence,
+                seconds=evidence[0]["at"],
+                conflict=conflict,
+            )
+        )
+        reserved.update(paths)
+    for entry in technical:
+        path = entry["path"]
+        if path in reserved or path not in eligible or path in excluded or not entry["reasons"]:
+            continue
+        clip = assets[path]
+        reason = [
+            "Sampled picture concerns include " + ", ".join(entry["reasons"]) + ".",
+            "Review the original sound and picture. A sample cannot justify whole-file removal.",
+        ]
+        issues.append(
+            row(
+                "technical",
+                clip,
+                None,
+                reason,
+                review=clip["bytes"],
+                seconds=entry["worst_at"],
+                evidence=[
+                    {"at": entry["worst_at"], "score": entry["score"], "source": entry["source"]}
+                ],
+            )
+        )
+        reserved.add(path)
+    key = lambda r: (-r["clip"]["bytes"], r["clip"]["path"])
+    return sorted(verified, key=key) + sorted(versions, key=key) + sorted(issues, key=key)
+
+
+def run(index, db, home, args, filters):
+    if (
+        not args.volume
+        or args.offline_only
+        or args.include_offline
+        or args.save_as
+        or args.redact
+        or any(n is not None and n < 0 for n in (args.max_bytes, args.max_seconds))
+    ):
+        raise ValueError(
+            "Use review --volume NAME --list with an online volume and nonnegative limits."
+        )
+    goal = plans.size(args.goal if args.goal is not None else "0")
+    budget = Budget(home, args.max_bytes, args.max_seconds, duty=args.duty or 100)
+    mode = args.evidence or "auto"
+    exact = duplicates(index, args.volume, budget, prefer=args.prefer, backups=args.backup)
+    root = index.execute("SELECT * FROM roots WHERE name=?", (args.volume,)).fetchone()
+    items = library.records(index, db, {"volume": args.volume})
+    if not catalog.online(root):
+        raise Stale("Volume disconnected.")
+    by_path = {item["path"]: item for item in items}
+    candidates = {i["path"] for i in library.records(index, db, filters)}
+    excluded = dict(exact["excluded"])
+    assets = {}
+    for entry in index.execute(
+        "SELECT path,metadata,failure FROM clips WHERE root=?", (args.volume,)
+    ):
+        path = entry["path"]
+        item = by_path[path]
+        assets[path] = detail(item, json.loads(entry["metadata"] or "{}"), args)
+        if entry["failure"]:
+            excluded.setdefault(path, []).append("unreadable media")
+        if assets[path]["valuable_audio"]:
+            excluded.setdefault(path, []).append(AUDIO_HOLD)
+    eligible = candidates - set(excluded)
+    groups = [
+        g
+        for g in exact["groups"]
+        if not any("unreadable media" in excluded.get(p, []) for p in [g["keeper"], *g["copies"]])
+    ]
+    rows = arrange(assets, eligible, groups, [], [], excluded)
+    verified = sum(r["verified_bytes"] for r in rows)
+    target_missing = not goal or verified < goal
+    pairs = []
+    technical = []
+    errors = exact["errors"]
+    warnings = []
+    reserved = {n for g in groups for n in [g["keeper"], *g["copies"]]}
+    paths = sorted(
+        n
+        for n in assets
+        if (n not in excluded or excluded[n] == [AUDIO_HOLD])
+        and n not in reserved
+        and assets[n]["duration"]
+    )
+    if not errors and paths and (mode in {"visual", "all"} or mode == "auto" and target_missing):
+        try:
+            report = visual.similar(index, args.volume, budget, clips=paths)
+            pairs = report["pairs"]
+            errors.extend(report["errors"])
+            warnings.extend(report["warnings"])
+        except ValueError as exc:
+            warnings.append(str(exc))
+        matched = arrange(assets, eligible, groups, pairs, [], excluded)
+        paired = {s["path"] for r in matched for s in (r["clip"], r["survivor"]) if s}
+        remaining = [n for n in paths if n in eligible and n not in paired]
+        if remaining and not errors and mode != "visual":
+            try:
+                from .quality import quality
+
+                report = quality(index, args.volume, budget, samples=2, clips=remaining)
+                technical = evidence.for_queue(db, by_path, report)
+                errors.extend(report["errors"])
+                warnings.extend(report["warnings"])
+            except (ModuleNotFoundError, ValueError) as exc:
+                warnings.append("Technical sampling unavailable. " + str(exc))
+    if not paths and (eligible - reserved) and mode != "exact" and target_missing:
+        warnings.append(
+            "No eligible clip durations. Scan with --profile light for visual evidence."
+        )
+    rows = arrange(assets, eligible, groups, pairs, technical, excluded)
+    directory = Path(root["path"])
+    for path in {side["path"] for r in rows for side in (r["clip"], r["survivor"]) if side}:
+        with media.open_checked(directory, path, by_path[path]["stamp"]):
+            pass
+    if not catalog.online(root):
+        raise Stale("Volume disconnected.")
+    free = shutil.disk_usage(directory).free
+    total_rows = len(rows)
+    rows = rows[: args.limit or None]
+    verified = 0
+    for rank, r in enumerate(rows, 1):
+        verified += r["verified_bytes"]
+        r.update(
+            rank=rank, free_bytes=free, goal_bytes=goal, remaining_bytes=max(0, goal - verified)
+        )
+    report = {
+        "volume": args.volume,
+        "goal_bytes": goal,
+        "free_bytes": free,
+        "remaining_bytes": max(0, goal - verified),
+        "verified_bytes": verified,
+        "review_bytes": sum(r["review_bytes"] for r in rows),
+        "queue": rows,
+        "files": len(rows),
+        "available_rows": total_rows,
+        "excluded": excluded,
+        "errors": errors,
+        "warnings": warnings,
+        "metrics": budget.metrics(),
+        "shortfall": "Insufficient verified copies in the displayed selection. Review bytes cannot close the gap."
+        if goal > verified
+        else "",
+    }
+    if args.output:
+        export(index, args.output, report)
+    if args.interactive:
+        report["items"] = [
+            {**by_path[r["clip"]["path"]], "seek": r["seek"], "priority": r} for r in rows
+        ]
+    return report
+
+
+def export(index, target, result):
+    target = target.expanduser()
+    parent = target.parent.resolve(strict=True)
+    if any(parent.is_relative_to(Path(r[0])) for r in index.execute("SELECT path FROM roots")):
+        raise Stale("Save review reports outside source roots.")
+    extension = target.suffix.lower()
+    if extension not in {".json", ".csv"}:
+        raise ValueError("Choose a .csv or .json report.")
+    with os.fdopen(
+        os.open(parent / target.name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600),
+        "w",
+        encoding="utf-8",
+        newline="",
+    ) as out:
+        if extension == ".json":
+            json.dump(result, out, ensure_ascii=False, allow_nan=False, indent=2)
+        else:
+            fields = [
+                "rank",
+                "kind",
+                "clip",
+                "survivor",
+                "reasons",
+                "verified_bytes",
+                "review_bytes",
+                "free_bytes",
+                "goal_bytes",
+                "remaining_bytes",
+                "conflict",
+                "seek",
+                "evidence",
+            ]
+            writer = csv.DictWriter(out, fieldnames=fields)
+            writer.writeheader()
+            for r in result["queue"]:
+                writer.writerow({k: to_cell(v) for k, v in r.items()})
+
+
+def display_row(r):
+    print(
+        f"#{r['rank']} {r['kind']} · verified {r['verified_bytes']:,} B · inspect {r['review_bytes']:,} B · gap {r['remaining_bytes']:,} B"
+    )
+    for label, i in (("Review", r["clip"]), ("Reference", r["survivor"])):
+        if i:
+            print(
+                label,
+                i["id"],
+                repr(i["path"]),
+                i["bytes"],
+                "B",
+                i["width"],
+                "×",
+                i["height"],
+                i["fps"],
+                "fps",
+                i["duration"],
+                "s",
+                i["audio_tracks"],
+                "audio tracks",
+                i["audio_channels"],
+                i["audio_languages"],
+                repr(i["created"]),
+                repr(i["camera"]),
+                i["rating"],
+                "stars",
+            )
+    print("  Seek", r["seek"], "s", *r["reasons"])
+
+
+def display(data):
+    print(data["free_bytes"], "bytes free · goal", data["goal_bytes"], "additional bytes")
+    print(
+        "Verified logical potential",
+        data["verified_bytes"],
+        "bytes · unverified footage to inspect",
+        data["review_bytes"],
+        "bytes",
+    )
+    for r in data["queue"]:
+        display_row(r)
+    if data["shortfall"]:
+        print(data["shortfall"])
+    for name, reasons in data["excluded"].items():
+        print("Excluded", repr(name), ", ".join(reasons))

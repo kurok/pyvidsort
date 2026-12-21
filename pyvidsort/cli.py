@@ -9,9 +9,9 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
-from . import catalog, media, organize
+from . import archive, batch, catalog, exchange, library_cli, media, organize, plans, suggestions
 from .duplicates import duplicates
-from .resources import Budget, BudgetReached
+from .resources import Budget, BudgetReached, media_job
 from .scan import scan
 from .visual import similar
 
@@ -35,6 +35,10 @@ def parser():
     output.add_argument(
         "--redact", action="store_true", help="aggregate JSON only, no paths or metadata"
     )
+    library_cli.add_commands(commands, common)
+    exchange.add_commands(commands, common)
+    batch.add_command(commands, common)
+    archive.add_command(commands, common)
     controls = argparse.ArgumentParser(add_help=False, parents=[common])
     controls.add_argument("--max-bytes", type=number, help="input byte budget for media reads")
     controls.add_argument("--max-seconds", type=number)
@@ -50,11 +54,32 @@ def parser():
         "--confirm-root", action="store_true", help="replace an existing volume mapping"
     )
     inv.add_argument("--exclude", action="append", default=[], metavar="GLOB")
+    inv.add_argument(
+        "--include-edits",
+        action="store_true",
+        help="include known pyvidsort trim outputs as protected recordings",
+    )
     inv.add_argument("--profile", choices=["inventory", "light", "deep"], default="inventory")
     inv.add_argument("--threads", type=int, choices=range(1, 9), default=1)
     inv.add_argument("--jobs", type=int, choices=[1], default=1, help="one sequential worker")
-    inv.add_argument("--force", action="store_true", help="ignore cached metadata")
+    inv.add_argument(
+        "--force",
+        action="store_true",
+        help="invalidate saved probes, measurements and batch reuse for this volume",
+    )
     inv.add_argument("--details", action="store_true", help="include per-file records")
+    sample = commands.add_parser(
+        "analyze",
+        parents=[controls],
+        allow_abbrev=False,
+        help="sample checked timestamps for visual comparison and review",
+    )
+    sample.add_argument("--volume", required=True)
+    sample.add_argument("--profile", choices=["light"], default="light")
+    sample.add_argument("--samples", type=int, choices=[3, 4, 5], default=3)
+    sample.add_argument("--clip", action="append", default=[])
+    sample.add_argument("--originals", action="store_true")
+    sample.add_argument("--force", action="store_true")
     dup = commands.add_parser(
         "duplicates", parents=[controls], help="verify exact copies or flag visually similar clips"
     )
@@ -72,12 +97,64 @@ def parser():
     )
     dup.add_argument("--force", action="store_true", help="resample visual features")
     match.add_argument("--exact", action="store_true", help="compare all bytes (default)")
+    dup.add_argument(
+        "--keeper-volume",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="prefer this separately scanned volume for exact reports only, in flag order",
+    )
     dup.add_argument("--prefer", action="append", default=[], metavar="GLOB")
     dup.add_argument("--backup", action="append", default=[], metavar="GLOB")
+    pair = commands.add_parser(
+        "compare",
+        parents=[controls],
+        allow_abbrev=False,
+        help="inspect two catalog paths for approximate overlap and unchecked passages",
+    )
+    pair.add_argument("clip", nargs=2, metavar="CLIP")
+    pair.add_argument("--volume", required=True)
+    pair.add_argument("--overlap", action="store_true", required=True)
+    pair.add_argument("--audio", action="store_true", help="compare two seconds of original sound")
+    pair.add_argument(
+        "--audition", action="store_true", help="also play the samples locally in A/B order"
+    )
+    pair.add_argument("--originals", action="store_true")
+    pair.add_argument("--force", action="store_true")
+    reference = commands.add_parser(
+        "reference",
+        parents=[controls],
+        allow_abbrev=False,
+        help="save a private offline reference JPEG under the shared cache cap",
+    )
+    reference.add_argument("id", metavar="CLIP")
+    reference.add_argument(
+        "--at", type=float, help="seconds from start, default first saved range or zero"
+    )
+    detail = commands.add_parser(
+        "inspect",
+        parents=[controls],
+        allow_abbrev=False,
+        help="explain sampled concerns on one clip from find",
+    )
+    detail.add_argument("id", metavar="CLIP")
+    detail.add_argument("--evidence", action="store_true", required=True)
+    detail.add_argument("--audio", action="store_true")
+    detail.add_argument("--originals", action="store_true")
+    response = detail.add_mutually_exclusive_group()
+    response.add_argument("--dismiss", metavar="FLAG")
+    response.add_argument("--restore", metavar="FLAG")
     quality = commands.add_parser(
         "quality", parents=[controls], help="score sampled technical quality for review"
     )
-    quality.add_argument("--volume", required=True)
+    redundancy = commands.add_parser(
+        "redundancy", parents=[controls], help="review repeated sequences and low-change shots"
+    )
+    redundancy.add_argument(
+        "--audio",
+        action="store_true",
+        help="check original sound in low-change intervals and estimate only sustained near-silence",
+    )
     mode = quality.add_mutually_exclusive_group()
     mode.add_argument(
         "--segments",
@@ -87,11 +164,76 @@ def parser():
     mode.add_argument(
         "--samples", type=int, choices=range(1, 6), default=3, help="maximum short windows per clip"
     )
-    quality.add_argument("--originals", action="store_true", help="bypass LRF previews")
-    quality.add_argument(
-        "--clip", action="append", default=[], help="exact relative path, repeatable"
+    rank = commands.add_parser(
+        "rank",
+        parents=[controls],
+        help="rank segments for cleanup review using visual and audio evidence",
     )
-    quality.add_argument("--force", action="store_true", help="replace saved measurements")
+    rank.add_argument(
+        "--limit",
+        type=number,
+        default=10,
+        help="terminal rows, 0 for all (JSON always includes the full queue)",
+    )
+    purge = commands.add_parser(
+        "purge",
+        parents=[common],
+        help="verify quarantined entries and separately confirm permanent removal",
+        allow_abbrev=False,
+    )
+    purge.add_argument("--volume", required=True)
+    purge.add_argument("ids", metavar="RUN_ID", nargs="*")
+    purge.add_argument("--goal-bytes", type=number, default=0)
+    mode = purge.add_mutually_exclusive_group()
+    mode.add_argument("--preview", action="store_true", help="verify survivors only (default)")
+    mode.add_argument(
+        "--apply", action="store_true", help="prompt for fresh interactive confirmation"
+    )
+    plan = commands.add_parser(
+        "plan", parents=[controls], help="preview saved cleanup marks without applying them"
+    )
+    plans.commands(plan, commands, common)
+    suggestions.add_commands(commands, common)
+    web = commands.add_parser(
+        "web",
+        parents=[controls],
+        allow_abbrev=False,
+        help="local browser review with saved segment marks",
+    )
+    web.add_argument(
+        "--port", type=number, default=0, help="loopback port, default selects a free port"
+    )
+    web.add_argument(
+        "--archive-dest",
+        type=Path,
+        help="allow reviewed Keep copies to this directory in library mode",
+    )
+    access = web.add_mutually_exclusive_group()
+    access.add_argument(
+        "--library",
+        action="store_true",
+        help="search metadata across volumes and tag clips on the named drive",
+    )
+    access.add_argument(
+        "--allow-cleanup", action="store_true", help="permit individually confirmed edits and Undo"
+    )
+    access.add_argument(
+        "--restore-only",
+        action="store_true",
+        help="recover quarantined originals without ranking or applying edits",
+    )
+    access.add_argument(
+        "--allow-purge",
+        action="store_true",
+        help="separate session to verify and permanently purge quarantine entries",
+    )
+    for command in (quality, redundancy, rank, web, plan):
+        command.add_argument("--volume", required=command is not plan)
+        command.add_argument("--originals", action="store_true", help="bypass LRF previews")
+        command.add_argument(
+            "--clip", action="append", default=[], help="exact relative path, repeatable"
+        )
+        command.add_argument("--force", action="store_true", help="replace saved measurements")
     stats = commands.add_parser("catalog", parents=[common], help="catalog size and drive status")
     stats.add_argument("operation", choices=["stats"])
     cache = commands.add_parser("cache", parents=[common], help="limit disposable previews")
@@ -105,11 +247,52 @@ def parser():
     return cli
 
 
+def needs_media(args):
+    # Interactive sessions take the slot for each operation, never while idle.
+    if args.command == "web":
+        return not (args.library or args.restore_only or args.allow_purge)
+    if args.command == "review":
+        from .priority import requested
+
+        return requested(args)
+    if args.command == "tags":
+        return args.operation != "export" or args.portable
+    return args.command in (
+        "scan",
+        "duplicates",
+        "analyze",
+        "quality",
+        "compare",
+        "rank",
+        "redundancy",
+        "inspect",
+        "reference",
+        "suggest-tags",
+        "archive",
+        "plan",
+        "quarantine",
+        "restore",
+        "decide",
+    )
+
+
 def run(args):
     home = args.work_dir.expanduser().resolve()
+    if args.command == "plan" and not (args.operation or args.volume):
+        raise ValueError("Use --volume NAME or plan show FILE.")
+    if args.command == "batch":
+        return batch.execute(args, home, parser, run)
+    if args.command == "web" and (args.json or args.redact or args.port > 65535):
+        raise ValueError("Use web with a valid port and without report flags. Use rank for JSON.")
+    if args.command == "web" and args.archive_dest and not args.library:
+        raise ValueError("Use --archive-dest with --library only.")
+    if args.command == "web" and args.library and args.clip:
+        raise ValueError("Library sessions use a named volume, without --clip.")
+    if args.command == "web" and args.allow_cleanup and args.clip:
+        raise ValueError("Use the full volume to check Keep marks before applying cleanup.")
     if args.command == "duplicates":
-        if args.similar and (args.prefer or args.backup):
-            raise ValueError("--prefer and --backup apply only to exact copies")
+        if args.similar and (args.prefer or args.backup or args.keeper_volume):
+            raise ValueError("--prefer, --backup and --keeper-volume apply only to exact copies")
         if not args.similar and (args.originals or args.samples or args.force):
             raise ValueError("--originals, --samples and --force require --similar")
     if args.command == "scan":
@@ -121,7 +304,7 @@ def run(args):
     if args.command == "doctor":
         return media.doctor(home)
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with (home / "worker.lock").open("a") as lock:
+    with media_job(enabled=needs_media(args)), (home / "worker.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
@@ -129,17 +312,66 @@ def run(args):
         if args.command == "cache":
             return catalog.cache(home, args.max_mib << 20)
         with closing(catalog.connect(home)) as db:
+            if (
+                args.command in ("quarantine", "restore")
+                or args.command == "plan"
+                and (args.out or args.operation or args.goal != "0" or args.with_lrf)
+            ):
+                return plans.execute(db, home, args)
+            if args.command in suggestions.COMMANDS:
+                return suggestions.execute(db, home, args)
+            if args.command == "archive":
+                return archive.execute(db, home, args)
+            if args.command in exchange.COMMANDS:
+                return exchange.execute(db, home, args)
+            if args.command in library_cli.COMMANDS:
+                return library_cli.execute(db, home, args)
+            if args.command == "purge" or (
+                args.command == "web" and (args.restore_only or args.allow_purge or args.library)
+            ):
+                from .review import Session
+
+                session = Session.recovery(db, home, args.volume)
+                if args.command == "web" and args.library:
+                    session.reference_cap = args.cache_mib << 20
+                if args.command == "web" and args.archive_dest:
+                    session.archive_dest = archive.destination(db, home, args.archive_dest)
+                return session
             if args.command == "catalog":
                 return catalog.stats(db, home)
-            budget = Budget(
-                home, args.max_bytes, args.max_seconds, args.min_free_mib << 20, args.duty
-            )
+            byte_limit, time_limit = args.max_bytes, args.max_seconds
+            if args.command == "compare":
+                if byte_limit is None:
+                    byte_limit = 128 << 30
+                if time_limit is None:
+                    time_limit = 90
+            budget = Budget(home, byte_limit, time_limit, args.min_free_mib << 20, args.duty)
 
             def progress(message):
                 print(message, file=sys.stderr)
 
+            if args.command == "reference":
+                from . import references
+
+                result = references.command(db, home, args, budget)
+                result["metrics"] = budget.metrics()
+                return result
             cache = catalog.cache(home, args.cache_mib << 20)
-            if args.command == "scan":
+            if args.command == "inspect":
+                from . import evidence, library
+
+                with library.connect(home) as review:
+                    data = evidence.inspect(
+                        db,
+                        review,
+                        args.id,
+                        budget,
+                        audio=args.audio,
+                        originals=args.originals,
+                        dismiss=args.dismiss,
+                        restore=args.restore,
+                    )
+            elif args.command == "scan":
                 data = scan(
                     db,
                     root,
@@ -147,6 +379,7 @@ def run(args):
                     budget,
                     recursive=args.recursive,
                     exclusions=args.exclude,
+                    include_edits=args.include_edits,
                     profile=args.profile,
                     threads=args.threads,
                     force=args.force,
@@ -154,32 +387,95 @@ def run(args):
                     details=args.details,
                     progress=progress,
                 )
-            elif args.command == "quality":
+            elif args.command in ("quality", "redundancy", "rank", "web", "plan", "compare"):
                 try:
-                    from .quality import quality
+                    if args.command == "compare":
+                        from .overlap import compare as analyze
+
+                        if args.audio or args.audition:
+                            from . import audio  # noqa: F401 - fail before visual analysis
+                        options = {"audio": args.audio, "audition": args.audition}
+                    elif args.command == "quality":
+                        from .quality import quality as analyze
+
+                        options = {"samples": args.samples, "timeline": args.segments}
+                    elif args.command in ("rank", "web", "plan"):
+                        from .ranking import analyze
+
+                        options = {}
+                    else:
+                        from .redundancy import analyze
+
+                        options = {}
+                        if args.audio:
+                            from .audio import review as review_audio
                 except ModuleNotFoundError as exc:
+                    if exc.name == "silero_vad_lite" or (
+                        exc.name == "numpy"
+                        and (
+                            args.command in ("rank", "web", "plan") or getattr(args, "audio", False)
+                        )
+                    ):
+                        raise ValueError(
+                            "Install the audio extra with pip install -e '.[audio]'"
+                        ) from exc
                     if exc.name != "numpy":
                         raise
                     raise ValueError(
                         "Install the quality extra with pip install -e '.[quality]'"
                     ) from exc
-                data = quality(
+                data = analyze(
                     db,
                     args.volume,
                     budget,
-                    samples=args.samples,
-                    timeline=args.segments,
+                    **options,
                     originals=args.originals,
                     force=args.force,
                     clips=args.clip,
                     progress=progress,
                 )
-            elif args.similar:
+                if args.command in ("web", "plan"):
+                    from .cleanup import Cleanup
+                    from .review import Session
+
+                    session = Session(db, home, data)
+                    if args.command == "web":
+                        return session
+                    preview = Cleanup(session).preview_locked()
+                    preview["recordings"] = preview.pop("files")
+                    preview["files"] = len(preview["recordings"])
+                    preview.update(
+                        {
+                            key: data[key]
+                            for key in (
+                                "analyzed",
+                                "reused",
+                                "ranked",
+                                "errors",
+                                "warnings",
+                                "complete",
+                                "skipped",
+                                "excluded",
+                            )
+                        }
+                    )
+                    if preview["blocked"]:
+                        preview["warnings"] = [
+                            *preview["warnings"],
+                            "Some recordings were blocked. Review the plan.",
+                        ]
+                    preview["metrics"] = budget.metrics()
+                    return preview
+                if args.command == "redundancy" and args.audio:
+                    review_audio(db, args.volume, data, budget, force=args.force)
+            elif args.command == "analyze" or args.similar:
                 data = similar(
                     db,
                     args.volume,
                     budget,
                     samples=args.samples or 3,
+                    compare=args.command == "duplicates",
+                    clips=getattr(args, "clip", ()),
                     originals=args.originals,
                     force=args.force,
                     progress=progress,
@@ -191,10 +487,133 @@ def run(args):
                     budget,
                     prefer=args.prefer,
                     backups=args.backup,
+                    keeper_volumes=args.keeper_volume,
                     progress=progress,
                 )
             data.update(cache, metrics=budget.metrics())
             return data
+
+
+def display_redundancy(data):
+    def describe(item):
+        a, b = item["interval"]
+        flags = [item["source"]]
+        if item["protected"]:
+            flags.append("protected")
+        if item["audio"]:
+            flags.append("audio")
+        return f"{item['path']} [{', '.join(flags)}] {a:.2f}–{b:.2f}s"
+
+    def estimate(item):
+        if "excluded_reason" in item:
+            print(f"    Excluded from savings · {item['excluded_reason']}")
+        if "trim_range" in item:
+            a, b = item["trim_range"]
+            print(f"    Review {a:.2f}–{b:.2f}s · {item['potential_bytes']:,} potential bytes")
+
+    metrics = data["metrics"]
+    print(
+        f"{data['analyzed']} analyzed, {data['reused']} cached, "
+        f"{len(data.get('insufficient', []))} with too few observations. Sources: {dict(data['sources'])}"
+    )
+    print(
+        f"{metrics['cpu_seconds']:.3f} CPU seconds in {metrics['elapsed_seconds']:.3f} s, "
+        f"{metrics['sampled_frames']} frames decoded."
+    )
+    if "audio_summary" in data:
+        print(
+            "Original audio checked for low-change shots only. Repeated sequences are visual matches."
+        )
+    else:
+        print("Visual evidence only. Check the original action, edits and audio before trimming.")
+    for path, reason in data["skipped"].items():
+        print(f"Skipped: {path} — {reason}")
+    for path, reason in data["fallbacks"].items():
+        print(f"Using original: {path} — {reason}")
+    print(f"{len(data['matches'])} repeated sequences · {data['matches_bytes']:,} potential bytes")
+    for item in data["matches"]:
+        print(f"  {item['agreement']:.1%} fingerprint agreement across {item['hits']} samples")
+        print(f"    Reference {describe(item['reference'])}")
+        print(f"    Compare   {describe(item['review'])}")
+        estimate(item)
+    for path, gaps in data["unmatched"].items():
+        if gaps:
+            ranges = ", ".join(f"{a:.2f}–{b:.2f}s" for a, b in gaps)
+            print(f"  Outside reported matches · {path} {ranges}")
+    if "audio_summary" in data:
+        details = data["audio_summary"]
+        print(
+            f"{len(data['holds'])} low-change shots · {data['visual_holds_bytes']:,} visual-only bytes · "
+            f"{data['holds_bytes']:,} potential bytes in sustained near-silence."
+        )
+        print(
+            f"Audio states {details['states']} · {details['reused']} cached · {details['cpu_seconds']:.3f} CPU seconds"
+        )
+        print("Speech and sound labels are estimates. Check the original recording with audio.")
+    else:
+        print(
+            f"{len(data['holds'])} low-change shots · {data['holds_bytes']:,} potential bytes "
+            "if shortened. These may contain unique events."
+        )
+    for item in data["holds"]:
+        print(f"  {describe(item)} · {item['adjacent_agreement']:.1%} adjacent agreement")
+        estimate(item)
+        if "audio_state" in item:
+            print(f"    Original audio · {item['audio_state']}")
+            for segment in item.get("audio_regions", []):
+                label = segment.get("cue", segment["kind"])
+                if label == "silence":
+                    label = "near-silence"
+                print(
+                    f"    {segment['start']:.3f}–{segment['end']:.3f}s {label} · peak {segment['peak_dbfs']:.1f} dBFS · voice {segment['voice_score']:.2f}"
+                )
+            for a, b in item.get("quiet_ranges", []):
+                print(f"    Quiet review {a:.3f}–{b:.3f}s")
+            if item.get("quiet_ranges"):
+                print(f"    {item['potential_bytes']:,} potential bytes")
+
+
+def display_rank(data, limit):
+    print(
+        f"{data['ranked']} ranked, {len(data['excluded'])} excluded. Higher scores mean review first."
+    )
+    print(
+        f"Quiet edits · {data['potential_bytes']:,} potential bytes. "
+        f"Separate version comparisons · {data['version_bytes']:,} conditional bytes."
+    )
+    print("Check the originals. Neither figure is verified free space.")
+    m = data["metrics"]
+    print(
+        f"{m['cpu_seconds']:.3f} CPU seconds in {m['elapsed_seconds']:.3f}s · {data['reused']} cached visuals"
+    )
+    for item in data["queue"][: limit or None]:
+        a, b = item["interval"]
+        print(
+            f"#{item['rank']}  {item['score']}/100 · {item['action']} · {item['path']} [{item['source']}] {a:.3f}–{b:.3f}s"
+        )
+        if "reference" in item:
+            ref = item["reference"]
+            c, d = ref["interval"]
+            print(f"  Compare with {ref['path']} {c:.3f}–{d:.3f}s")
+        print("  " + " ".join(item["reasons"]))
+        print("  " + " · ".join(f"{k} {v:+d}" for k, v in item["components"].items() if v))
+        if item.get("audio_regions"):
+            regions = item["audio_regions"]
+            key = max(
+                regions,
+                key=lambda r: (
+                    r["kind"] == "speech",
+                    r.get("cue") in ("tone", "transient"),
+                    r["end"] - r["start"],
+                ),
+            )
+            label = key.get("cue", key["kind"])
+            print(f"  Listen at {key['start']:.3f}–{key['end']:.3f}s · {label}")
+        for c, d in item["quiet_ranges"]:
+            print(f"  Check quiet range {c:.3f}–{d:.3f}s")
+        print(
+            f"  Quiet edits {item['potential_bytes']:,} bytes · versions {item['version_bytes']:,} bytes"
+        )
 
 
 def display(args, data, status):
@@ -205,17 +624,43 @@ def display(args, data, status):
             for k in (
                 "files",
                 "logical_bytes",
+                "excluded_edits",
+                "excluded_edit_bytes",
                 "logical_potential_bytes",
                 "database_bytes",
+                "review_bytes",
+                "cleanup_bytes",
+                "plan_bytes",
+                "batch_bytes",
+                "archive_bytes",
+                "journal_bytes",
+                "temp_bytes",
                 "cache_bytes",
                 "pruned_bytes",
                 "metrics",
                 "sources",
                 "reused",
+                "analyzed",
+                "ranked",
+                "actions",
+                "visual_bytes",
+                "version_bytes",
+                "matches_bytes",
+                "matches_seconds",
+                "audio_summary",
+                "visual_holds_bytes",
+                "visual_holds_seconds",
+                "holds_bytes",
+                "holds_seconds",
+                "bucket_evictions",
+                "dropped_offsets",
                 "eligible",
                 "scored",
                 "potential_bytes",
                 "potential_seconds",
+                "immediate_bytes",
+                "extra_bytes",
+                "removed_seconds",
                 "segment_states",
                 "flagged",
                 "sampled_seconds",
@@ -230,10 +675,14 @@ def display(args, data, status):
         }
         for key in (
             "protected",
+            "blocked",
             "excluded",
             "groups",
             "pairs",
+            "matches",
+            "holds",
             "insufficient",
+            "weak_pairs",
             "recording_issues",
             "fallbacks",
             "skipped",
@@ -244,15 +693,68 @@ def display(args, data, status):
                 summary[key + "_count"] = len(data[key])
         data = summary
     if args.json or args.redact:
-        print(json.dumps(dict(schema=1, command=args.command, status=status, **data)))
+        print(json.dumps({"schema": 1, "command": args.command, "status": status, **data}))
         return
-    if args.command == "scan":
+    if "recordings" in data and "snapshot" in data:
+        plans.show(data)
+    elif args.command == "archive":
+        print(
+            "Archive",
+            repr(data["destination"]),
+            data["required_bytes"],
+            "bytes to copy",
+            data["free_bytes"],
+            "available",
+        )
+        for entry in data["members"]:
+            print(entry.get("status", entry["action"]), repr(entry["output"]))
+        if data.get("manifest"):
+            print("Private manifest", repr(data["manifest"]))
+    elif args.command == "tags" and args.operation == "embed":
+        print("Verified copy" if data["applied"] else "Preview only", repr(data["output"]))
+        print("Required free bytes", data["required_bytes"], "Streams", ", ".join(data["streams"]))
+        print("Keywords", repr(data["keywords"]), "Omitted ranges", data["ranges_omitted"])
+    elif args.command in exchange.COMMANDS and "output" in data:
+        print(data["files"], "rows saved to", repr(data["output"]))
+        if data["limitations"]:
+            print(data["limitations"])
+    elif args.command == "review" and "queue" in data:
+        from .priority import display as display_priority
+
+        display_priority(data)
+    elif args.command in (*library_cli.COMMANDS, *exchange.COMMANDS):
+        library_cli.display(data)
+    elif args.command == "plan":
+        print(
+            f"Dry run · {data['files']} pending recordings · {data['removed_seconds']:.3f}s of cuts"
+        )
+        print(
+            f"Potential savings {data['potential_bytes']:,} bytes · estimated extra space {data['extra_bytes']:,} bytes · 0 freed now"
+        )
+        print("Quarantine retains originals. Actual edit sizes may differ.")
+        for item in data["recordings"]:
+            print(item["path"], "→", item["output"] or "quarantine only")
+            for mark in item["marks"]:
+                start, end = mark["range"]
+                print(f"  {mark['choice']} {start:.3f}–{end:.3f}s")
+            print("  Retain", item["retain"])
+        for item in data["blocked"]:
+            print("Blocked", item["path"], item["reason"])
+        print(
+            f"{data['metrics']['cpu_seconds']:.4f} CPU seconds in {data['metrics']['elapsed_seconds']:.4f}s"
+        )
+    elif args.command == "scan":
         print(
             f"{data['volume']}: {data['files']} videos, {data['logical_bytes']:,} bytes, "
             f"{len(data['protected'])} protected, {data['reused_probes']} reused probes"
         )
         if "free_bytes" in data:
             print(f"Free space: {data['free_bytes']:,} bytes")
+        if data["excluded_edits"]:
+            print(
+                f"Skipped {data['excluded_edits']} generated edits "
+                f"({data['excluded_edit_bytes']:,} bytes). Use --include-edits to see them."
+            )
         lrf = data["lrf"]
         print(
             f"LRF previews: {lrf['paired']}/{lrf['files']} paired, {lrf['paired_bytes']:,} paired bytes (separate from duplicate savings)"
@@ -265,6 +767,21 @@ def display(args, data, status):
             print(f"  Protected {path}: {', '.join(reasons)}")
         for clip in data.get("clips", []):
             print(json.dumps(clip, ensure_ascii=False))
+    elif args.command == "rank":
+        display_rank(data, args.limit)
+    elif args.command == "reference":
+        print("Saved local JPEG at", data["at"], "s", repr(data["reference"]))
+        print(data["cache_bytes"], "bytes in preview cache")
+    elif args.command == "inspect":
+        from .evidence import display as explain
+
+        explain(data)
+    elif args.command == "compare":
+        from .overlap import display as show_pair
+
+        show_pair(data)
+    elif args.command == "redundancy":
+        display_redundancy(data)
     elif args.command == "quality":
         print(f"{data['scored']} scored, {data['reused']} cached. Sources: {dict(data['sources'])}")
         print("Sampled technical quality only. Review original video and audio before decisions.")
@@ -312,6 +829,27 @@ def display(args, data, status):
                 if window["shake"] is None:
                     flags += ", motion unknown"
                 print(f"  {window['start']:.2f}–{window['end']:.2f}s  {flags}")
+    elif args.command == "analyze":
+        for path, info in data["coverage"].items():
+            print(
+                repr(path),
+                info["source"],
+                info["usable"],
+                "distinct samples",
+                "rotation",
+                info["rotation"],
+            )
+            for sample in info["samples"]:
+                print(
+                    " ",
+                    sample["target"],
+                    "requested",
+                    sample["time"],
+                    "decoded",
+                    sample["state"],
+                    sample.get("retry_error", ""),
+                )
+        print(data["reused"], "cached clips")
     elif args.command == "duplicates" and args.similar:
         print(
             f"{data['eligible']} comparable clips, {len(data['insufficient'])} with insufficient frames, "
@@ -325,15 +863,30 @@ def display(args, data, status):
             )
         for path, why in data["fallbacks"].items():
             print(f"  Used original for {path}: {why}")
+        for pair in data["weak_pairs"]:
+            print("Weak resemblance", pair["paths"], pair["uncertainty"])
         for pair in data["pairs"]:
             print(f"{pair['mean_similarity']:.1%} fingerprint agreement: {pair['paths']}")
             print(f"  Matched timestamps (seconds) and agreement: {pair['evidence']}")
+            for side in pair["media"]:
+                print("  ", side["duration"], "s", side["video"], "audio", side["audio"])
+            print("  Differing fields", pair["differences"], pair["uncertainty"])
         print(f"{len(data['pairs'])} candidate pairs. No storage savings inferred.")
     elif args.command == "duplicates":
         for group in data["groups"]:
-            print(f"Keep {group['keeper']} ({group['reason']})")
+            volume = f"[{group['keeper_volume']}] " if args.keeper_volume else ""
+            print(f"Keep {volume}{group['keeper']} ({group['reason']})")
+            for other in group.get("retained", ()):
+                print(f"  Also retained [{other['volume']}] {other['path']}")
             for path in group["copies"]:
-                print(f"  Identical: {path}")
+                prefix = f"[{args.volume}] " if args.keeper_volume else ""
+                print(f"  Identical: {prefix}{path}")
+        if args.keeper_volume:
+            print(
+                f"Read-only estimate for [{args.volume}] only. External keepers cannot authorize cleanup."
+            )
+            for name, excluded in data["keeper_excluded"].items():
+                print(f"[{name}] {len(excluded)} excluded")
         print(
             f"{len(data['groups'])} verified groups, {len(data['excluded'])} excluded, "
             f"{data['logical_potential_bytes']:,} potential bytes"
@@ -352,15 +905,58 @@ def main(argv=None, legacy=False):
         argv = ["organize", *argv]
     args = parser().parse_args(argv)
     try:
+        if args.command == "review" and args.interactive:
+            return library_cli.interactive(args, parser, run)
         if args.command == "organize":
-            organize(args.source, args.destination, args.by, args.apply)
+            with media_job():
+                organize(args.source, args.destination, args.by, args.apply)
             return 0
         data = run(args)
+        if args.command == "batch":
+            if args.json or args.redact:
+                print(json.dumps(data))
+            else:
+                for step in data["stages"]:
+                    print(
+                        repr(step.get("volume", "")),
+                        step["stage"],
+                        step["state"],
+                        "resumed" if step.get("resumed") else "",
+                        repr(step.get("error", "")),
+                    )
+                print(data["cpu_seconds"], "CPU seconds")
+            return int(bool(data["errors"]))
+        if args.command == "purge":
+            from .purge import terminal
+
+            return terminal(data, args)
+        if args.command == "web":
+            from .web import serve
+
+            return serve(
+                data,
+                args.port,
+                args.allow_cleanup,
+                args.restore_only,
+                args.allow_purge,
+                args.library,
+            )
         partial = bool(data.get("errors") or data.get("warnings"))
         display(args, data, "partial" if partial else "ok")
         return 1 if partial else 0
     except KeyboardInterrupt:
-        print("Canceled. Rerun to resume from saved probe results.", file=sys.stderr)
+        print(
+            "Interrupted. Check quarantine history before retrying."
+            if args.command in ("purge", "quarantine", "restore")
+            else "Archive interrupted. Inspect the manifest before using --resume."
+            if args.command == "archive"
+            else "Interrupted. Check batch status before resuming."
+            if args.command == "batch"
+            else "Interrupted. Check metadata history before retrying."
+            if args.command in (*exchange.COMMANDS, *library_cli.COMMANDS, *suggestions.COMMANDS)
+            else "Canceled. Rerun to resume from saved probe results.",
+            file=sys.stderr,
+        )
         return 130
     except (OSError, ValueError, sqlite3.Error, BudgetReached) as exc:
         if getattr(args, "json", False) or getattr(args, "redact", False):

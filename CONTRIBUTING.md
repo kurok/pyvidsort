@@ -7,7 +7,9 @@ Use a short-lived branch and open a pull request against `main`.
 
 ## Set up a checkout
 
-Use Python 3.9 or newer on macOS or Linux. Install FFmpeg and ffprobe with
+The core uses Python 3.9 or newer on macOS or Linux. For the full test suite
+use standard CPython 3.10–3.14 with a supported Silero VAD Lite wheel.
+For a visual-only setup substitute `.[quality]` for `.[audio]` below. Install FFmpeg and ffprobe with
 the `fd` protocol for media integration tests. Check local support with
 `ffmpeg -protocols` and `ffprobe -protocols`.
 
@@ -17,11 +19,11 @@ cd pyvidsort
 git switch -c feature/short-description
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e '.[quality]' ruff
+python -m pip install -e '.[audio]' ruff
 pyvidsort doctor
 python -m unittest -v
-ruff check pyvidsort tools test_inventory.py test_quality.py test_segments.py
-ruff format --check pyvidsort tools test_inventory.py test_quality.py test_segments.py
+ruff check pyvidsort tools test_*.py
+ruff format --check pyvidsort tools test_*.py
 ```
 
 The core should import without NumPy. Run the suite in a clean, minimal
@@ -40,6 +42,32 @@ decoder test gives no evidence about media behavior.
 - Prefer a failing test before a fix. Cover CLI and JSON behavior, cache
   invalidation, budgets and failure modes when relevant. For scoring changes,
   include an intentional counterexample such as a static shot or bright surf.
+  For audio changes cover low-level sounds, stereo cancellation and unknown
+  tracks. Keep recorded voices and private listening examples off GitHub.
+  For ranking changes, test a picture and soundtrack that disagree, include
+  a tie and check that overlapping evidence cannot increase byte totals twice.
+- For browser changes run the [isolated browser check](TESTING.md#local-browser-review)
+  with synthetic media. Keep the loopback boundary, check stale marks and
+  verify that neither the comparison reference nor the review file changes.
+  Never post session links, exported decisions, browser logs or private
+  screenshots. Keep static assets local and runnable without a build step.
+- For cleanup or recovery changes, run [the Docker Desktop checks](TESTING.md#docker-desktop)
+  and `python -m unittest -v test_cleanup`. Use only generated or explicitly
+  disposable inputs for writes. Keep the default preview free of source
+  writes. Test stale decisions, changed sources, movement interruption,
+  recovery after restart and refusal to overwrite. Verify restored bytes,
+  unchanged references and the actual effect on free space. Keep recovery
+  manifests and journals private.
+- For purge changes, run `test_purge`, the Chromium workflow and the
+  [Docker benchmark](TESTING.md#measuring-recovery-and-purge) with generated
+  files only. Never mount a personal media folder for these tests. Cover
+  missing or changed survivors, protection changes, cancellation, replay,
+  interrupted staging and untouched neighbors. Report logical bytes, actual
+  free space and CPU separately. Include the edit cost in net savings.
+- When changing move semantics or volume checks, run the [macOS image
+  checks](docs/macos-validation.md) on a Mac. Preserve review on unsupported
+  filesystems. Check that a block occurs before encoding or writing a
+  journal intent. Record image and physical device coverage separately.
 - For performance changes compare the same inputs, flags and hardware. Report
   elapsed and CPU seconds, peak RSS, catalog growth and both fresh and cached
   runs. Separate user-generated reports from catalog size.

@@ -45,6 +45,78 @@ For a private report use `--json`. For sharing use `--redact` instead and
 share only stdout. This allow-lists numeric totals and resource counters,
 omitting filenames, drive labels, dates, tags, frames and individual errors.
 
+### Labeled review examples
+
+Run `python3 tools/fixtures.py "$base/scratch/labeled" --labeled` with
+FFmpeg, libx264 and AAC. Use a new destination. The 18 generated files
+correspond to [the example manifest](tools/manifest.example.json).
+The original six are joined by an alternate soundtrack, a smaller
+re-encode, two independent takes on the same background, a 1–4 s
+excerpt, portrait long-GOP video, simulated shake, a dark silent shot
+and a 2–4 s useful moment between black sections. The static black
+example has sound. All patterns are synthetic. The labels describe
+expected judgments for this exercise and never authorize operations.
+
+`python3 -m unittest test_inventory test_batch` checks the roster against
+the manifest, exact membership, valid select bounds and unchanged source
+bytes. It also covers schema upgrades, interrupted forced scans, a coarse
+LRF clock, failed probe protection and invalidation of prior batch reports.
+
+## Inventory and comparison at scale
+
+Run `python3 -m tools.benchmark_inventory` from the checkout with FFmpeg
+and ffprobe supporting the fd protocol. It accepts no source paths. Use
+a temporary filesystem with sparse files and at least 8.5 GiB free in case
+holes allocate real blocks. It compares four independent 2 GiB files
+before building a separate 10,000-file catalog. Only the generated
+directory is removed at exit.
+
+On the M5 Max with APFS, macOS 27.2.1 and Python 3.14, the result was
+one group of three, a preferred keeper and **4 GiB logical potential**.
+The fourth file had the same edges and a different middle byte. The
+comparison took 0.4674 s elapsed and 0.4669 CPU seconds. Its 10,739,777,536
+application bytes included sparse zeros. All four files together occupied
+196,608 allocated bytes. No space was reclaimed. Removing the test root
+from view blocked comparison. Hiding only the keeper folder produced a
+partial report for the remaining pair, 2 GiB logical. All file stamps
+matched after the harness put both directories back.
+
+The [named keeper](README.md#prefer-a-keeper-on-another-volume) rerun also
+scans those four directories separately. With one target and three
+ordered keeper roots, the preferred same-name copy won. The other
+verified peer stayed under `retained`. The changed middle failed comparison.
+Only **2 GiB logical** counted on the target, with zero bytes reclaimed.
+The separate-root pass took 0.4080 s elapsed, 0.4076 CPU seconds and
+10,739,777,536 application bytes. The single-root repeat took 0.5004 s
+elapsed and 0.5000 CPU seconds for the same read count. The passes run
+in sequence on local sparse files, so times include filesystem cache
+effects. Hiding the preferred volume blocked the report. File stamps
+matched afterward. See the [image trials](docs/macos-validation.md#read-only-keeper-images)
+for unmounts during a report and `test_inventory.py` for file replacement,
+aliases, holds, budget limits, redaction and a late keeper withdrawal.
+
+The original catalog trial measured the following values.
+
+| Stage | Result |
+| --- | ---: |
+| Initial inventory, wall / CPU s | 0.1551 / 0.1521 |
+| Repeat inventory, wall / CPU s | 0.1721 / 0.1687 |
+| Inventory database | 1,601,536 bytes |
+| With probe and basic visual evidence | 17,080,320 bytes |
+| Mean per clip, target ≤5 KiB | 1,708.03 bytes |
+| Warm signatures reused | 10,000 |
+| Warm frames decoded and preview bytes | 0 |
+
+Inventory uses real one-byte placeholders without opening their contents.
+To isolate storage costs the test reuses one generated two-stream probe
+and three real visual samples across the entries. Separate paths, stamps,
+SQLite inserts and cache checks use the normal scanner. This measures
+catalog size. It excludes segment analysis, journals, notes, previews
+and the cost of decoding 10,000 distinct videos. See the
+[private walkthrough](docs/walkthrough.md) for full analysis costs and
+[native recovery trial](docs/macos-validation.md#catalog-upgrade-and-recovery)
+for measured free-space changes.
+
 ## Local baseline
 
 On an Apple M5 Max Mac with internal storage, Python 3.14 and ffprobe 9.0.2,
@@ -91,3 +163,748 @@ private. Check paired sources, gaps, repeated scores, missing timestamps,
 logical estimates and catalog size. Compare the original and LRF at the
 reported times. Record CPU and wall time separately. An interrupted run can
 reuse completed clips. Work on the interrupted clip starts over.
+
+## Redundancy detection
+
+Install the quality extra and run `python -m unittest test_redundancy -v`.
+The integration test encodes generated changing patterns at one keyframe per
+second. A ten-second, brighter re-encode starts three seconds into its
+sixteen-second source. Expect samples 3–12 s and 0–9 s, with each observed
+end one frame interval before the exclusive cut. The test also replaces a
+preview, then a master, and checks cache isolation, budgets and redaction.
+Unit tests cover a loop, an insertion, flat frames, static holds, protected
+targets, audio on one side, missing samples and overlapping candidates.
+
+For a local benchmark use a completed light scan and the same two paths
+with and without previews. Pick a master with an LRF and an edited excerpt.
+Keep private output in your work directory.
+
+```sh
+pyvidsort catalog stats --redact
+pyvidsort redundancy --volume Trial --clip 'source.MP4' --clip 'edit.mp4' --force --redact
+pyvidsort redundancy --volume Trial --clip 'source.MP4' --clip 'edit.mp4' --redact
+pyvidsort redundancy --volume Trial --clip 'source.MP4' --clip 'edit.mp4' --originals --force --redact
+pyvidsort catalog stats --redact
+```
+
+Compare CPU and elapsed seconds, peak RSS, frames, sources, candidate counts
+and database growth. The warm pass should decode zero frames when identities
+are unchanged and all observations were cached. Use private `--json` runs
+to compare offsets, uncovered intervals and agreement against known edits.
+Check the opening and closing moments and listen for differences. Count a
+static interview as a counterexample when assessing possible savings. Track
+bucket evictions and dropped offsets when testing long repetitive recordings.
+
+## Audio regression and performance checks
+
+On standard CPython 3.10–3.14 with a supported wheel, install
+`python -m pip install -e '.[audio]'` and run `python -m unittest test_audio -v`.
+The FFmpeg integration test generates a 27-second static recording with a
+tone at 5–9 seconds. The paired LRF has silence instead. Verify that the
+tone is preserved and audio time continues correctly past the 24-second
+decoder boundary. A changed master should fail identity checks until a
+rescan, after which the old audio result must be ignored.
+
+Other cases exercise a faint tone on opposite stereo phases, a short click,
+steady background, a partial final block, uncertain detector output, missing
+tracks, timestamp discontinuities and protected intervals. Deterministic
+voice scores test classification. The media fixture runs the actual detector.
+Use local, consented speech to assess real detection quality.
+
+For an incremental benchmark use the same completed light scan for each run.
+Start with a fresh catalog if you want to measure the initial audio cost.
+Warm the visual fingerprints first.
+
+```sh
+pyvidsort redundancy --volume Trial --redact
+pyvidsort catalog stats --redact
+pyvidsort redundancy --volume Trial --audio --redact
+pyvidsort redundancy --volume Trial --audio --max-bytes 0 --redact
+pyvidsort catalog stats --redact
+```
+
+Confirm that the last analysis reuses all complete audio holds and returns
+the same category durations and estimates. Compare `audio_summary` timings
+with total command CPU, wall time, peak RSS and database growth. Avoid
+`--force` in this comparison because it also rebuilds visual fingerprints.
+Review the original around quiet boundaries and listen for soft speech,
+distant wildlife, alerts and changes in background sound. Never publish
+private recordings, extracted sound, local reports or identifying paths.
+
+## Combined ranking
+
+Install the audio extra and run `python -m unittest test_ranking -v`.
+The synthetic integration test uses two 15-second static videos, one with
+a tone and one silent. Both previews are silent. Expect only 30 visual
+samples for both analyses together and a higher priority for the silent
+clip. Its quiet range is 3–11 s. The tone must survive the review. Verify
+that the standalone timeline and redundancy commands can reuse the same
+cache without media reads. Unit tests check ties, overlap, missing audio,
+protected targets, versions and score arithmetic.
+
+For timing, use a completed light scan and keep the selected volume and
+flags fixed. The first command refreshes visual and audio evidence. The
+second permits no additional media reads.
+
+```sh
+pyvidsort rank --volume Trial --force --redact
+pyvidsort rank --volume Trial --max-bytes 0 --redact
+pyvidsort rank --volume Trial --limit 5
+```
+
+Compare CPU time, elapsed time, peak RSS, decoded frames and cache reuse.
+A fallback from an invalid preview can require new reads. Keep a private
+JSON pair for comparison of queue order, score components, regions and
+byte estimates. Check that protected files, stale sources and budget stops
+cannot create eligible quiet edits. Do not compare entire JSON files for
+equality because timing and cache counters vary.
+
+## Local browser review
+
+Run `python -m unittest -v test_web` with permission to listen on loopback.
+The tests create a disposable catalog and an isolated decision store. The
+FFmpeg test requires the `fd` input protocol, libx264 and AAC encoding.
+The optional browser check needs the audio extra and Playwright in a test
+environment. Neither Playwright nor Node is required to use the interface.
+
+```sh
+python -m pip install -e '.[audio]' playwright
+python -m playwright install chromium
+python -m tools.check_web
+```
+
+For an installed Chrome build with H.264/AAC support, set `CHROME_PATH`
+to its executable before running the last command. The check creates a
+temporary pair with a three-second offset and different tones, runs a light
+scan, opens the web queue and verifies the advancing playheads, audio
+selection, a 12-second chunk transition, marks, reload, Undo, export and
+unchanged source bytes. A machine with no browser can still run the HTTP
+and SQLite tests. Use `node --check pyvidsort/static/app.js` for a syntax
+check when Node is installed.
+
+For manual review, use a private disposable work directory and a scanned
+volume. Run `pyvidsort web --volume Trial`. Open the printed link on the
+same machine. Check wide and narrow layouts, search, speech and decision
+filters, playhead trim boundaries, cancel, keyboard navigation and an
+empty result. Rescan in a second terminal. Confirm the old session refuses
+new marks. Restart and verify unchanged targets retain their decisions.
+Compare source bytes or record file size, device, inode and modification
+and change times before and after. Report which check you performed.
+
+Measure startup separately from the first visible thumbnails. Use a fresh
+browser profile and record the codec, dimensions and presence of audio.
+Compare idle, a single LRF, two synchronized players and a compatibility
+conversion. The session's authenticated `/api/metrics` returns cumulative
+process CPU seconds including completed child jobs and the largest peak
+RSS among parent and workers. In the local page's developer console use
+the following expression at each boundary. Never share credentials.
+
+```js
+await fetch("/api/metrics", {
+  headers: { "X-Review-Token": sessionStorage.getItem("token") }
+}).then(response => response.json()).then(value => ({ wall: performance.now()/1000, ...value }))
+```
+
+Divide the change in CPU seconds by elapsed seconds and multiply by 100
+for percentage of one core. Finish pending conversions before sampling.
+Measure browser and helper processes separately. GPU load and hardware
+video decoding are outside these CPU counters. Keep screenshots, exports,
+catalogs and measurements outside the repository.
+
+## Reversible cleanup
+
+Use disposable media for every write. `python -m unittest -v test_cleanup`
+exercises a local server, a synthetic volume and fresh journals. The real
+encoder case combines one Delete and one Trim in a seven-second recording
+with audio. Verify a four-second H.264/AAC edit, then Undo and compare
+the complete source bytes. A second test interrupts the operation after
+a move and reopens the journal in a new service. Also run `test_ranking`
+to exercise `plan --json`, a cached run, CLI output and redaction.
+
+The browser test now opens a write-enabled server **only on its generated
+temporary folder**. It checks playback of the retained portion, cancellation,
+keyboard-only typed approval, a page reload and Undo. Verify the original
+bytes after Undo. In separate purge sessions, cancel a preview, remove
+the archived edit, rescan, apply a new trim and verify that the final
+confirmation requires a separate loss acknowledgment. Check the space
+goal report and compare retained edit and reference bytes after purge.
+
+For private measurements, make a consistent SQLite backup of the work
+databases into a disposable work directory. Keep the same scanned root.
+Use a standard preview session without write flags. Measure an empty or
+existing plan first. Save hypothetical marks only into the disposable copy.
+Run `pyvidsort plan --volume Trial --max-bytes 0 --json` against that copy.
+Check for a complete cached analysis before interpreting the totals.
+Compare the input file roster, size, inode, modification and change times
+before and after. Separate process startup and ranking from in-session
+preview time. Do not include playback CPU in planning measurements.
+
+## Batch and metadata exchange
+
+Run `python -m unittest -v test_batch test_exchange` with FFmpeg and
+ffprobe available. JSON jobs support Python 3.9+. TOML tests need 3.11+.
+Check that an interrupted import leaves the entire batch unchanged, a
+replayed revision is refused, a renamed duplicate remains ambiguous and
+XMP never replaces an existing file. See the
+[example job](docs/batch-and-exchange.md).
+
+## Verified archive copies
+
+Use `python -m unittest -v test_archive` with the generated sources and
+temporary destinations. Check same-name clips, a linked parent, foreign
+output, failed readback, interrupted append, modified prefix, LRF copying,
+insufficient space, zero source changes and repeat verification. The
+browser workflow also downloads a CSV and verifies a confirmed copy.
+See [the archive guide](docs/batch-and-exchange.md#verified-keeper-archives).
+
+## Creator library
+
+Run `python -m unittest -v test_library` and `python -m tools.benchmark_library`.
+The latter builds a temporary synthetic 10,000-entry catalog with identical
+basenames across two disconnected volumes. No recordings are opened.
+On the ARM64 Mac, a text lookup returned two matching paths in 55.93 ms.
+Two normalized keywords found 100 tagged entries in 1.502 ms and 1.276 ms
+on repeat. The catalog held 1,724,416 bytes and the sparse review fixture
+110,592 bytes. No edit history was simulated for this measurement.
+
+The Chrome check also tests I/O marking, preview cancellation, Unicode
+search, seeking to the matched range, undo, editing two checked clips and
+narrow-screen overflow. See the [library guide](docs/library.md).
+
+## Native macOS disk images
+
+Run `python -m tools.benchmark_macos` from the repository root on macOS.
+Read the [test protocol, measurements and recovery runbook](docs/macos-validation.md)
+first. This check creates, mounts, unmounts and discards its own 256 MiB
+images. The tested exFAT image allows review only. The local folder and
+APFS image exercised real purge. Never supply a disk or a folder argument.
+
+## Docker Desktop
+
+Build from the repository root. The image build needs network access.
+Runtime tests execute as an unprivileged user with no external network,
+published ports, host directories or Docker socket. All test inputs are
+synthetic. No personal videos or work databases are needed. The image is
+a test environment only. Keep the live review server on the host.
+
+```sh
+docker build --target core -f Dockerfile.test -t pyvidsort:review-core .
+docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,size=512m \
+  --cpus=2 --memory=3g --shm-size=512m pyvidsort:review-core
+
+docker build --platform linux/amd64 --target full -f Dockerfile.test -t pyvidsort:review-tests .
+docker run --rm --platform linux/amd64 --network none --cpus=2 --memory=3g \
+  --shm-size=512m pyvidsort:review-tests
+```
+
+On Apple silicon the second command pair uses AMD64 emulation. In this
+test environment the ARM64 speech package needed a source build. The
+native core target omits that optional dependency. The AMD64 full target
+installs the audio wheel and runs Chromium with Playwright. The read-only
+root in the core test still permits disposable writes beneath `/tmp`.
+
+| Test environment | Observed coverage |
+| --- | --- |
+| Docker Desktop Linux ARM64, Python 3.13 | 142 passed and 15 optional audio or metadata cases skipped |
+| Docker Desktop Linux AMD64, Python 3.13 | 153 passed, four optional metadata cases skipped and Chromium workflow passed |
+
+The native macOS ARM64 suite passed 153 of 157 tests with four optional
+metadata skips after optional suggestion review. The Chrome check also
+passed with a seeded proposal. The dedicated metadata image covers the four skips.
+These Docker runs include the purge tests. See the native macOS section
+for separate filesystem checks.
+
+A separate 32 MiB temporary filesystem check rejected the cut before creating
+quarantine. To repeat it, use the same core image with no host mounts.
+
+```sh
+docker run --rm -i --network none --read-only --tmpfs /tmp:rw,nosuid,size=32m \
+  pyvidsort:review-core python - <<'PY'
+from test_cleanup import CleanupTests
+from pyvidsort.cleanup import Cleanup
+from pyvidsort.quarantine import VAULT
+
+case = CleanupTests()
+case.setUp()
+try:
+    case.session.mark(dict(case.body, choice="delete"))
+    plan = Cleanup(case.session, True).preview()
+    assert not plan["files"] and "Insufficient free space" in plan["blocked"][0]["reason"]
+    assert not (case.root / VAULT).exists()
+finally:
+    case.doCleanups()
+PY
+```
+
+Physical USB removal, power loss and non-Chromium playback remain
+untested. The exFAT results above apply only to the tested macOS driver. Simulated interruption and mount replacement cover software
+recovery paths. Keep [the USB release gate](https://github.com/kurok/pyvidsort/issues/19)
+open until validation on disposable hardware is complete.
+
+### Measuring recovery and purge
+
+Use an anonymous Docker volume for the generated recordings and a separate
+temporary filesystem for the work databases. Do not bind mount a host
+folder. The container exits after checking the resulting media, and
+`--rm` discards its anonymous volume.
+
+```sh
+docker build --platform linux/arm64 --target core -f Dockerfile.test -t pyvidsort:purge-core .
+docker run --rm --platform linux/arm64 --network none --cpus=2 --memory=2g \
+  --read-only --tmpfs /tmp:rw,nosuid,size=512m \
+  --mount type=volume,destination=/home/reviewer \
+  pyvidsort:purge-core python -m tools.benchmark_purge
+```
+
+The [benchmark](tools/benchmark_purge.py) generates a 16-second 720p
+H.264/AAC recording and a byte-identical copy with a different inode.
+It interrupts the operation just after moving the original, opens a new
+recovery session and verifies every restored byte. It then quarantines
+and purges the duplicate. Finally it cuts 2–12 seconds from the remaining
+recording, acknowledges the loss of the master, purges it and decodes
+the resulting video and audio with FFmpeg. The synthetic driver can
+approve only the files it generates in its temporary directory.
+
+| Stage | Wall seconds | CPU seconds | % of one core | Available space change in bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Interrupt after rename | 0.00973 | 0.00538 | 55.27 | −12,288 |
+| Restore original | 0.00413 | 0.00375 | 90.76 | 0 |
+| Quarantine duplicate | 0.00831 | 0.00454 | 54.58 | −8,192 |
+| Verify duplicate and survivor | 0.00643 | 0.00643 | 100.04 | 0 |
+| Recheck and purge duplicate | 0.01101 | 0.01015 | 92.21 | +9,166,848 |
+| Render edit and quarantine original | 1.24608 | 1.64756 | 132.22 | −2,789,376 |
+| Verify master and edit | 0.00461 | 0.00461 | 100.07 | 0 |
+| Recheck and purge master | 0.00912 | 0.00843 | 92.44 | +9,166,848 |
+
+In this Docker Desktop ARM64 run each original contained 9,164,045 logical
+bytes and occupied 9,166,848 allocated bytes. The duplicate purge moved
+available space from 443,880,595,456 to 443,889,762,304 bytes. Including
+the earlier quarantine overhead, the duplicate workflow gained
+**9,158,656 bytes**. The 2,671,230-byte retained edit and supporting files
+reduced the full trim gain to **6,377,472 bytes**, measured from
+443,889,762,304 before rendering to 443,896,139,776 after purge. A second
+run produced the same purge deltas and net trim gain.
+
+CPU seconds include the process and completed child processes, including
+the encoder. Divide by elapsed seconds and multiply by 100 for percent of
+one core. Parallel work can exceed 100%. Generation, scanning and final
+decode are outside the reported stages. Millisecond timings on warm files
+vary. Available bytes come from the volume's filesystem in the shared
+Docker VM. Background writes, block allocation and snapshots can change
+the results. These measurements cannot predict host disk image shrinkage
+or performance on a physical USB drive.
+
+Run `python -m unittest -v test_purge` in the core image to check the
+failure paths separately. The tests simulate a lost drive identity,
+an interrupted purge before and after unlink, a changed survivor during
+staging, ticket replay, missing decision history and unrelated neighbors.
+See [ADR 0010](docs/decisions/0010-permanent-purge.md) for the recovery
+boundary.
+
+## Keyword attribution
+
+Run `python -m unittest test_exchange test_suggestions` and the browser
+check. The generated embedded and XMP examples verify source bytes and
+origin separately. A preexisting “CAFÉ” remains manual after importing
+“café”. A newly imported “夕日” receives XMP credit. JSON and CSV
+imports into new review stores both record imported sources.
+
+A second test accepts a corrected model suggestion, clears the proposal
+list, merges terms and undoes the merge. With media reads forbidden,
+the terminal and library must agree on both labels and revisions while
+the drive is disconnected. A stale request fails. The browser test
+expands **Keyword sources** after accepting a suggestion and after a
+manual bulk edit. Undo hides the panel when no clip labels remain.
+
+## Embedded keyword compatibility
+
+The optional metadata target includes ExifTool, MKVToolNix and MediaInfo.
+It runs six generated-media tests with no network or mounted host files.
+
+```sh
+docker build --target metadata -f Dockerfile.test -t pyvidsort:metadata .
+docker run --rm --network none --read-only --cpus=2 --memory=1g \
+  --tmpfs /tmp:rw,nosuid,size=256m pyvidsort:metadata
+```
+
+All six passed in Docker Desktop on Linux ARM64. The [matrix](docs/embedded-keywords.md)
+records versions and fields. Check cancellation, a changed title, a simulated
+packet mismatch, a publication race, space loss during staging, single and
+multiple keywords, conflicting tags, timecode, HDR rejection and separate
+rescan identities. Four tests skip where optional writers are absent.
+
+## Frozen terminal plans
+
+```sh
+python -m unittest -q test_plans test_cleanup test_purge
+python -m tools.benchmark_macos
+```
+
+The second command requires macOS and generates disposable disk images.
+The [CLI results](docs/macos-validation.md#frozen-cli-workflow-on-macos)
+include two complete restore and purge trials and two exFAT refusals.
+The 13 plan tests cover saved segment edits, whole-clip decisions, explicit
+last-copy isolation, selection, approvals, plan modification, deadlines,
+no-space preflight, companion or keeper changes, interrupted moves,
+conflicts and partial batch restore. No test accepts a personal media path.
+See the [interactive and unattended workflows](docs/cleanup-cli.md).
+
+## Labeled visual and storage review
+
+Run `python -m tools.benchmark_similarity` on a machine with FFmpeg,
+ffprobe and the quality extra. Seven six-second generated clips include
+three versions of one picture sequence (a scaled re-encode and a second
+soundtrack), two different subjects crossing the same backdrop, one
+unrelated pattern and a black clip. Three positive pairs were labeled
+before comparison. The black clip provided insufficient evidence.
+
+The initial macOS ARM64 run found the three true pairs and incorrectly
+flagged the two takes with one backdrop. Precision was 75% and recall
+100% in 15 comparisons. The changing edge positions never coincided in
+that false positive. The subsequent rule in [ADR 0017](docs/decisions/0017-storage-review.md)
+moved that pair to `weak_pairs`. On the **same development set** the
+repeat run had three true pairs, no false positives among the primary
+candidates and no missed labeled pair. This is a regression result.
+Independent footage is needed for an accuracy estimate.
+
+| Operation | Elapsed s | CPU s including children | Decoded samples |
+| --- | ---: | ---: | ---: |
+| Cold visual matching | 0.4800 | 0.4708 | 21 |
+| Warm coverage report | 0.0384 | 0.0373 | 0 |
+| Storage review with optional technical checks | 0.3676 | 0.3691 | 80 |
+
+The catalog occupied 40,960 bytes after all passes. Preview cache and
+changed sources were both zero. The alternate soundtrack stayed
+unverified. A 20 GiB goal retained its full gap because there were no
+exact copies. The review pass reused the visual samples and ran separate
+quality windows. `test_priority.py` covers sparse keyframes, slow seek
+failure, VFR, rotation, HDR markers, a short dark leader, audio conflicts,
+held paths, distinct totals, report order and CSV or JSON export.
+
+## Independent generated signals
+
+Use the audio extra, FFmpeg with libx264, MPEG-4, AAC and the fd protocol,
+and ffprobe. Run the following from the checkout.
+
+```sh
+python -m tools.benchmark_signals
+```
+
+Alternatively, build the full test image and use only its disposable
+temporary filesystem.
+
+```sh
+docker build --platform linux/amd64 -f Dockerfile.test --target full -t pyvidsort:signals .
+docker run --rm --platform linux/amd64 --network none --read-only --tmpfs /tmp:rw,nosuid,size=512m pyvidsort:signals python -m tools.benchmark_signals
+```
+
+The [script](tools/benchmark_signals.py) accepts no input directories.
+It generates sixteen 8 s clips and four LRFs, then checks the byte hashes
+and modification times again after both modes and audio ranking. It fails
+on a wrong exact group, an incorrect preview source, incomplete results
+or changed inputs. Visual candidates, missing evidence, per-signal errors
+and conditional estimates on retained ranges remain visible in the report.
+A visual false positive is a measured outcome. Keep it in the record even
+when exact comparison succeeds.
+
+The fixtures use seeded colored tiles and a moving foreground. Their
+labels were set before comparing the two modes. This set is separate
+from the seven examples used to develop the changing-edge rule. See the
+[results and limitations](docs/walkthrough.md#generated-signal-trial).
+
+## Optional local vision model
+
+Run `python -m unittest -v test_model_runtime test_suggestions` on
+macOS or Linux. These tests use generated video and simulated model
+responses. The shutdown checks start a Python server stand-in with
+a child that ignores SIGTERM and holds a temporary file lock. Both
+Ctrl-C and an early server exit must release the lock and remove the
+temporary home. No Ollama installation or weights are needed.
+
+Chrome checked timestamp seeks, cancellation, acceptance, dismissal and Undo.
+The actual runtime preflight on this Mac reported no Ollama executable
+or installed store and decoded zero samples. **No live model inference
+or human timing trial was performed.** Keep manual tagging as the
+low-power recommendation until independent results are available.
+
+For a private comparison use an existing local model and the
+[review commands](docs/local-tags.md). Use two separate work directories
+and the same single volume, starting with the same Keep choices and a
+reference manifest like [this example](tools/manifest.example.json).
+Fill the `tags` arrays before the trial. Use opaque filenames and one
+path per labeled clip. Counterbalance the order of the two methods.
+Time each from first inspection to the last confirmed label, including
+inference and corrections in the assisted pass. Export whole-clip tags
+as JSON from both catalogs. Record the assisted `suggest-tags --apply
+--json` result and `suggestions list --state all --json` after review.
+Use a fresh catalog for each pass, with the same root name, unchanged
+files and exactly the same 1–100 labeled clips. Use `--clip ID` repeatedly
+to limit the reports when the catalog includes other footage. Set
+`--limit` to cover the full set in one assisted run. Each input must
+use the same relative paths. Keep clip IDs and proposal IDs private.
+
+The scorer checks volume, path, size and clip version in both exports.
+It checks all completed clip IDs against the assisted pass, including
+clips with no proposed terms. It requires one resolved review per new
+proposal with matching clip, model, digest and prompt, plus valid sample
+sources and timestamps.
+Skipped, reused, missing, duplicate and pending rows cannot produce an
+accuracy result. Earlier reports without `analyzed_clips` cannot establish
+coverage. Use a fresh trial for a new measurement.
+
+```sh
+python -m tools.evaluate_tags truth.json manual.json assisted.json review.json run.json \
+  --manual-seconds "$manual_seconds" --assisted-seconds "$assisted_seconds"
+```
+
+The aggregate report counts accepted, corrected, dismissed and inaccurate
+proposals, wrong and missed final labels and exact keyword retrievals.
+A retrieval succeeds only when the matched labeled paths equal the
+expected set for that keyword. CPU includes completed helper processes.
+Peak RSS is the larger process high-water mark, not simultaneous total
+RAM. Review database growth excludes model weights, reported separately.
+GPU readings are unavailable. Keep all input reports private. A simulated
+test of the arithmetic supplies no evidence of actual model accuracy.
+The test also checks redaction on malformed input, invalid metrics,
+a missed keyword when no proposals were made, and mismatched proposal
+IDs under the same model digest.
+
+## Concurrent worker checks
+
+Run `python -m unittest -v test_workers test_batch test_inspection` on
+a machine with loopback sockets. These checks run real subprocesses
+and a private browser server over generated inputs. Run test suites
+sharing one user and temporary filesystem sequentially. Separate Docker
+containers have their own temporary filesystems and can run in parallel.
+The competing scan must fail before catalog creation. Recheck after
+Ctrl-C and termination of the test holder. A new browser decode must
+wait briefly or stop, while an already checked cached frame and a direct
+range remain readable. The session admits eight preview requests,
+including the active decode. See [ADR 0026](docs/decisions/0026-shared-worker.md).
+
+The follow-up ARM64 [Docker rehearsal](#measuring-recovery-and-purge)
+verified restored bytes and decoded final video and audio. Duplicate
+purge took 0.01111 CPU seconds and released 9,166,848 bytes. In the edit
+scenario the measured gain from before rendering to after purge was
+6,483,968 bytes against 5,727,528 projected. These figures describe
+the disposable Docker filesystem only.
+
+## Private review measurements
+
+Install the audio extra for ranking and use FFmpeg with fd support.
+The generated rehearsal accepts no media paths. The optional second
+command uses a private source folder and deletes its separate temporary
+catalog when it exits normally.
+
+```sh
+python -m tools.benchmark_walkthrough
+python -m tools.benchmark_readonly "$HOME/Movies/pyvidsort-test/input" --limit 16 --rank --sample-storage
+```
+
+Select 1–20 evenly spaced nonempty clips. The 90 second limit applies to
+each stage separately. Inspect completion, errors, source mix, budget and
+reuse counters before comparing results. Omit `--rank` for a lighter run.
+The source snapshot covers entries in visible directories on the same
+device and checks catalog stamps, without hashing the media. Inspect any
+report for privacy before sharing. See the [measured walkthrough](docs/walkthrough.md).
+
+Use `--sample-storage` to observe the active profile at entry, exit and
+roughly every 10 ms. Each stage reports samples, worker thread CPU time
+and the highest logical byte count observed for each category. Temporary
+bytes combine SQLite journals and other work files. The total is the
+largest sum observed in a single pass. Avoid adding individual peaks,
+which can occur at different times. The sampler contributes to CPU
+figures. Omit the option for timing without this overhead. Short-lived
+files can escape observation. The initial selection catalog, other
+profiles, memory, filesystem overhead and files outside the current
+profile are excluded.
+
+`first_jpeg` records time to one in-memory JPEG from a checked LRF or
+master, including any earlier failed attempts within a shared ten-second
+budget. A missing image gives `null`. No frame is saved. Run
+`python -m unittest -v test_benchmark_readonly` to check a master without
+a proxy, transient journal and cache sizes, symlink exclusion and error
+propagation using only generated fixtures.
+
+## Matched creator review
+
+Follow the [private protocol](docs/creator-trial.md) for the two real
+review sessions. Run `python -m unittest -v test_review_trial` for the
+generated checks. They use real decision exports and fictional timings
+to test goal accounting, unconfirmed keepers, overlapping groups, held or
+unmarked moments, incomplete answers, an exclusive range end and private
+errors. Never treat fixture times as creator results.
+
+## Ordered pair review
+
+Run `python -m unittest -v test_overlap test_redundancy`. The generated
+16 s source and ten-second excerpt start three seconds apart. On macOS
+the measured offset was −3 s and +3 s in reverse order. The first frame
+matched the cut and the last observation was 0.1 s before the exclusive
+end at 10 fps. The samples used an LRF for one side and original frames
+for refinement. A 440 Hz versus 880 Hz soundtrack raised a warning.
+The optional ffplay trial uses dummy SDL devices and does not verify the
+speakers. Other tests use generated fingerprints for inserted material,
+a moving repeated slate, a static shot, a shared intro and a ten-second
+excerpt in a 120 s timeline. Tests also verify redaction, changed sources,
+exhausted budgets and reference ordering. These cases do not establish
+accuracy for arbitrary codecs or variable frame rates.
+
+## Soundtrack and three-take checks
+
+Run `python -m unittest test_web test_inspection test_workers` and
+`python -m tools.check_web` in the browser environment. These use
+synthesized audio and generated pictures. [ADR 0027](docs/decisions/0027-original-soundtracks.md)
+describes the playback boundary.
+
+- A silent LRF accompanies an original with 440 Hz and 880 Hz tracks.
+  The test decodes each returned MP4, then counts positive zero crossings
+  in one second of PCM. The sequence 2, 1, 2 must yield 880, 440, 880 Hz
+  within two cycles per second. Invalid ordinals cannot select a stream.
+  A cached context chunk must be unavailable while the source is offline,
+  play again after reconnect and fail after replacement.
+- The browser checks both language choices in the generated master,
+  selects the second track in the queue, full pair and single player,
+  and confirms the whole-clip decision appears in a CLI export.
+- Three related recordings include two that share an opening and end
+  with different action, plus a cropped version with alternate audio.
+  Checking all three disables pair actions. Comparing two at a time and
+  keeping the crop must leave the protected take and undecided take
+  unchanged after reload.
+- An unreadable file remains visible with an explanation. A black
+  recording with a spoken line shows underexposure and audible content.
+  The test selects playback from a measured sound window. It uses FFmpeg
+  Flite where installed or local macOS speech synthesis. Without either,
+  it reports a tone-only run. Neither test establishes speech recognition
+  accuracy or verifies the computer's speakers.
+
+macOS Chrome and AMD64 Docker Chromium completed the checks with
+synthesized speech. All five generated media files in the additional
+library retained their original bytes.
+
+## Whole-clip browser checks
+
+Run `python -m unittest test_inspection test_web test_library` and
+`python -m tools.check_web` in the browser test environment above.
+The latter runs only against generated recordings. Inspect the two
+timelines at both desktop and phone widths. Chrome on macOS displayed
+the pair at 1360 × 850 and 390 × 840 with no horizontal overflow.
+
+The tests seek past 6 GiB in a sparse file and cancel a running child
+after the peer socket closes. When libx265 is available a cropped
+14-second HEVC source rotated by 90 degrees with an unusable LRF
+produces 12 s and 2 s H.264/AAC context chunks. The portrait frames
+must have height greater than width and no remaining rotation metadata. Changing the source invalidates cached
+playback. Browser checks cover a different soundtrack, unchecked head,
+a 1/12 s seek step, manual alignment, one moving side, byte comparison,
+clip holds, filtering, undo, ordinary marks, recovery and separate purge.
+The HEVC case exercises the server fallback explicitly. Browser codec
+autodetection varies by device. A real three-take creator trial and
+physical drive removal during playback remain open.
+
+## Browser batch rehearsal
+
+Run `python -m unittest test_web_plans test_plans test_cleanup test_purge`
+and `python -m tools.check_web`. The browser uses generated identical
+recordings. First cancel a verified plan, then select and confirm two
+copies by keyboard, refresh and restore each. Assert the keeper and
+both restored recordings and previews match the original bytes.
+
+A second browser pass stops the worker between the actual first master
+rename and the LRF move. Reload the page while the worker is still busy.
+Cleanup must offer a pause and withhold Undo. Release the worker and
+wait for four individual recovery entries. In a separate purge session
+the two LRF choices must be disabled. Select one master by keyboard and
+verify its survivor, then temporarily move the generated keeper out of
+the test root. Submit the displayed phrase. Require zero removals, zero
+logical bytes removed, four unchanged quarantined files and no staged
+purge name. Return the keeper and verify recovery of both pairs.
+The macOS Chrome and AMD64 Docker Chromium runs exercised this sequence.
+
+A separate HTTP test holds the first move open, refreshes progress and requests a pause.
+The first move completes. The second never starts. Other cases cover
+stale decisions, unknown IDs, expiry, replay, a missing survivor, offline
+approval consumption, last-copy isolation and a second-item failure.
+The [native recheck](docs/macos-validation.md#shared-batch-execution-recheck)
+uses the shared execution service on APFS and exFAT images.
+
+## Technical evidence review
+
+Run `python -m unittest test_quality test_evidence test_priority` with the
+audio extra. The generated eight-second fixture has four black seconds
+followed by moving content and a continuous tone. Only the opening
+window should trigger near blank. Both sound windows should be audible.
+A separate silent fixture checks dismissal, restoration and unchanged
+technical scores. Damaged input should receive no score. Chrome checks
+on-demand evidence from the library. The original media checks cover
+synthetic patterns, without measuring independent creator preferences.
+
+## Offline references and relinking
+
+Run `python -m unittest test_inventory test_references test_library test_exchange test_benchmark_readonly`,
+`python -m tools.benchmark_library` and the browser rehearsal. Cache
+tests generate a private frame, disconnect the fixture, forbid media
+reads during lookup and evict all disposable images. The 0.5 s select
+remains searchable. Moving the directory and introducing two identical
+targets blocks implicit matching. Selecting one verified destination
+restores the protected range without transferring a decision.
+
+The two-entry cache test views the older JPEG, lowers the cap to one
+entry and checks that the viewed JPEG survives with its original
+modification time. A refused timestamp update still allows reading.
+The zero-cap test removes one managed frame and an interrupted staging
+file, totaling five bytes. It preserves a personal `.preview` file, a
+hard link, a symlink, the source fingerprint and the catalog. Other
+tests replace an entry between enumeration and deletion, or link the
+whole cache directory elsewhere. Neither case removes the replacement
+or a file outside the cache.
+
+A two-select check searches for a Japanese note on the second select.
+After cache eviction and disconnect the saved query still returns 1.25 s
+instead of the first select at 0.50 s. Reconnecting and opening that
+collection in the library returns the same position. The browser test
+looks for “final line” in a separate generated recording and verifies
+the video player reaches 2 s, with an earlier select at zero.
+
+The repeat 10,000-entry local catalog trial returned two matching text
+rows in 59.241 ms, and 100 tagged entries in 1.572 ms and 1.360 ms.
+The catalog used 1,724,416 bytes and the review database 110,592 bytes.
+No video files or preview images were read in this query benchmark.
+The separate browser rehearsal saves a frame, previews a spelling merge
+and reverses it.
+
+## Paired quarantine, collisions and remounts
+
+Run `python3 -m unittest test_plans test_web_plans test_cleanup test_purge`
+on synthetic data. The CLI tests reject an unmatched or changed preview,
+a late hold, missing keepers, links and ambiguous mappings. They interrupt
+both moves and a restore, then verify the original bytes. A second
+recording at the old filename survives `--keep-both` and its interrupted
+retry. A separate retained-edit test checks that purge verifies the
+restored sibling. Offline history must report failures without exposing
+raw OS errors.
+
+The [browser check](tools/check_web.py) first cancels a default batch with
+LRFs left in place. The second pass explicitly selects two duplicates and
+both LRFs. It checks keeper paths, confirms using the keyboard, reloads,
+opens the UTC event history and restores four individual entries. The
+master and LRF keepers must remain byte-identical throughout.
+
+The [native rehearsal](docs/macos-validation.md#paired-lrf-recovery)
+moves a generated pair on a disposable APFS image, interrupts between
+moves and remounts the same image elsewhere. It also checks that a
+master purge leaves the preview recoverable until a new LRF approval.
+The harness accepts no paths. Never substitute personal media.
+
+## Scan after a generated trim
+
+Run `python -m unittest -v test_cleanup test_batch` on disposable fixtures.
+The FFmpeg case trims a seven-second source to four seconds with audio.
+Inventory then skips its recorded output with zero media bytes charged,
+while retaining an unrelated file named like an edit. Repeating with
+`--include-edits` lists the retained recording as protected. The original
+review session is stale after a rescan. Reopening recovery restores the
+original bytes. A different file placed at the old output path appears
+in a fresh scan. The batch check tests the per-root boolean, unchanged
+source stamps, resume and equal savings with the edit excluded or
+protected. See the [macOS recheck](docs/macos-validation.md#journal-reader-recheck).

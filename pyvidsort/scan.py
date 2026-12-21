@@ -124,8 +124,6 @@ def inventory(root, device, recursive, exclusions, errors, budget, previews):
             if ext in (".mp4", ".mov") and matches:
                 if len(matches) == 1 and masters[path.stem.casefold()] == 1:
                     lrf = matches[0]
-                    previews["paired"] += 1
-                    previews["paired_bytes"] += lrf["size"]
                 else:
                     reasons.append("ambiguous LRF")
             if companions:
@@ -151,6 +149,7 @@ def scan(
     *,
     recursive=False,
     exclusions=(),
+    include_edits=False,
     profile="inventory",
     threads=1,
     force=False,
@@ -158,7 +157,25 @@ def scan(
     details=False,
     progress=lambda message: None,
 ):
-    generation, device, inode = catalog.begin(db, name, root, confirm)
+    if confirm and (budget.home / "cleanup.sqlite").exists():
+        from .quarantine import Journal
+        from .review import Session
+
+        old = db.execute("SELECT * FROM roots WHERE name=?", (name,)).fetchone()
+        if old and (old["path"] != str(root) or not catalog.online(old)):
+            journal = Journal(Session.recovery(db, budget.home, name))
+            if any(row["state"] not in {"restored", "purged"} for row in journal.records()):
+                raise ValueError(
+                    "Recover pending quarantines before changing this volume mapping. "
+                    "Use restore --at-root for the same drive or choose a new volume name."
+                )
+    generation, device, inode = catalog.begin(db, name, root, confirm, force=force)
+    edits = set()
+    if (budget.home / "cleanup.sqlite").exists():
+        from .quarantine import edit_identities
+
+        volume = db.execute("SELECT * FROM roots WHERE name=?", (name,)).fetchone()
+        edits = edit_identities(budget.home, volume)
     folders = Counter()
     errors, warnings, traversal_errors = [], [], []
     protected = {}
@@ -175,6 +192,8 @@ def scan(
         "files": 0,
         "logical_bytes": 0,
         "reused_probes": 0,
+        "excluded_edits": 0,
+        "excluded_edit_bytes": 0,
         "complete": False,
     }
     if details:
@@ -183,7 +202,7 @@ def scan(
     if profile != "inventory":
         version = media.tool("ffprobe", "-version").partition("\n")[0]
         if version and "fd" in media.tool("ffprobe", "-hide_banner", "-protocols").split():
-            probe_key = f"2:{profile}:{threads}:{version}"
+            probe_key = f"3:{profile}:{threads}:{version}"
         else:
             warnings.append(
                 "ffprobe with fd protocol unavailable. Only file statistics were collected."
@@ -194,14 +213,27 @@ def scan(
         for path, info, reasons, companions, lrf in inventory(
             root, device, recursive, exclusions, traversal_errors, budget, result["lrf"]
         ):
+            if edits and (path, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns) in edits:
+                if not include_edits:
+                    budget.skipped += 1
+                    result["excluded_edits"] += 1
+                    result["excluded_edit_bytes"] += info.st_size
+                    continue
+                reasons.append("generated review edit")
+            if lrf:
+                result["lrf"]["paired"] += 1
+                result["lrf"]["paired_bytes"] += lrf["size"]
             stamp = catalog.stamp(info)
             prev = db.execute(
                 "SELECT * FROM clips WHERE root=? AND path=?", (name, path)
             ).fetchone()
             failure = "Empty" if not info.st_size else None
             key = metadata = None
-            coarse = info.st_mtime_ns % 1_000_000_000 == info.st_ctime_ns % 1_000_000_000 == 0
-            if prev and prev["stamp"] == stamp and not (force or coarse):
+            coarse = catalog.coarse_stamp(stamp)
+            unchanged = prev and prev["stamp"] == stamp
+            if prev and (not unchanged or coarse or (lrf and catalog.coarse_stamp(lrf["stamp"]))):
+                db.execute("DELETE FROM signatures WHERE root=? AND path=?", (name, path))
+            if unchanged and not (force or coarse):
                 key, metadata = prev["probe_key"], prev["metadata"]
                 if not probe_key or key == probe_key:
                     failure = prev["failure"] or failure
@@ -214,8 +246,13 @@ def scan(
                             "cached": True,
                         }
                     )
-                elif not probe_key and "probe failed or changed" in json.loads(prev["protections"]):
-                    reasons.append("probe failed or changed")
+            if (
+                unchanged
+                and (not probe_key or key != probe_key)
+                and "probe failed or changed" in json.loads(prev["protections"])
+            ):
+                failure = prev["failure"] or failure
+                reasons.append("probe failed or changed")
             if failure:
                 result["recording_issues"][path] = failure
             if reasons:
@@ -260,12 +297,18 @@ def scan(
                 with media.open_checked(root, path, stamp) as f:
                     metadata = json.dumps(media.probe(f, profile, threads, budget))
                 key = probe_key
+                if "probe failed or changed" in reasons:
+                    reasons.remove("probe failed or changed")
+                    result["recording_issues"].pop(path, None)
+                    if not reasons:
+                        protected.pop(path, None)
             except (OSError, ValueError) as exc:
                 if isinstance(exc, media.UnsupportedMedia):
                     key = probe_key
                 failure = str(exc)
                 result["recording_issues"][path] = failure
-                reasons.append("probe failed or changed")
+                if "probe failed or changed" not in reasons:
+                    reasons.append("probe failed or changed")
                 protected[path] = reasons
                 errors.append({"path": path, "error": str(exc)})
                 metadata = None

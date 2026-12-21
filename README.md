@@ -1,12 +1,53 @@
 # pyvidsort
 
 Inspect unedited videos on a local or removable drive and find byte-identical
-copies. Scanning and duplicate reports leave originals in place. They never
-move, rewrite or delete videos. Visual matching and quality scoring are experimental.
-See the [roadmap](https://github.com/kurok/pyvidsort/issues/1).
+copies. [Review ranked segments in your browser](#review-the-ranked-queue-in-a-browser),
+compare recordings and mark what to keep, trim or delete.
+[Tag clips and save reusable ranges](docs/library.md) with `pyvidsort web
+--volume Trial --library`. Use `pyvidsort review --interactive --resume`
+to record whole-clip decisions or `pyvidsort find --include-offline` to
+search disconnected drives. Add `--origins` to see
+[where each clip keyword came from](docs/library.md#keyword-sources).
+[Save an optional offline frame](docs/library.md#save-a-private-reference-frame)
+with `pyvidsort reference CLIP --at 12 --cache-mib 32`. The frame stays
+in the private work cache and can be evicted.
+[Optional local Gemma suggestions](docs/local-tags.md) require an existing
+model and human review. Manual tagging works independently.
+[Run resumable jobs or exchange decisions, tags and editor ranges](docs/batch-and-exchange.md).
+[Archive reviewed keepers](docs/batch-and-exchange.md#verified-keeper-archives)
+to a separate location with resume and readback verification.
+[Write keywords to verified derivative copies](docs/embedded-keywords.md)
+or use sidecars for camera originals.
+Scanning, reports and ordinary review leave originals in place.
+[Reversible cleanup](#preview-cleanup-and-undo-an-edit) requires a separate
+write-enabled session and confirmation for one recording or a
+[reviewed batch](docs/cleanup-cli.md#review-a-batch-in-the-browser).
+[Paired LRF quarantine](docs/cleanup-cli.md#quarantine-a-duplicate-and-its-lrf)
+is optional and requires two verified survivors.
+[Permanent purge](#permanently-remove-selected-quarantine-files) requires
+a separate review of the files that will survive. Visual matching,
+redundancy detection and quality scoring are experimental.
+See the [roadmap](https://github.com/kurok/pyvidsort/issues/1) and
+[implementation and test coverage by issue](docs/roadmap.md).
+
+**macOS drive compatibility.** The tested exFAT image supports scan,
+comparison and review. It rejected the exclusive moves needed for
+quarantine, restore moves and purge. The app checks this before staging.
+APFS passed the disposable image checks. See the
+[macOS measurements and recovery runbook](docs/macos-validation.md).
+Physical USB disconnect and power-loss tests remain open.
+See [scan, ranking and offline search results](docs/walkthrough.md).
+Use the [private creator trial](docs/creator-trial.md) to compare manual
+and assisted review against the same logical byte goal.
 
 [Contribute](CONTRIBUTING.md) · [Architecture](docs/architecture.md) ·
 [Decision records](docs/decisions/README.md) · [Testing](TESTING.md)
+
+**Upgrading an existing catalog.** Stop jobs and back up the private work
+directory first. Opening the catalog upgrades it to schema 3. Keep any
+quarantine and its recovery journal together. See
+[upgrade and recovery checks](docs/macos-validation.md#catalog-upgrade-and-recovery)
+and [rollback precautions](docs/decisions/0024-catalog-refresh.md).
 
 ## Quick start
 
@@ -21,7 +62,7 @@ python -m pip install -e .
 pyvidsort doctor
 ```
 
-Only the optional quality command needs NumPy. Inventory and exact matching work without
+The optional quality and redundancy commands need NumPy. Inventory and exact matching work without
 FFmpeg. Metadata profiles need an ffprobe build with the `fd` input protocol.
 The fixture generator also needs ffmpeg. On macOS these tools are available
 through `brew install ffmpeg`.
@@ -52,10 +93,11 @@ pyvidsort duplicates --volume Travel --prefer 'Originals/*' --backup 'Backup/*'
 
 - A volume name identifies **one scan root**. It defaults to the folder name.
   Each successful traversal replaces that root's view, including exclusions.
-  Repeat the same root and flags when refreshing. Comparisons stay inside it.
-- Relative globs are case-sensitive and `*` can span directories. Exclude
-  your own generated output explicitly. The scan skips symbolic links, nested
-  mount points, common trash folders and pyvidsort quarantine directories.
+  Repeat the same root and flags when refreshing. By default comparisons stay inside it.
+- Relative globs are case-sensitive and `*` can span directories. The
+  scan skips symbolic links, nested mount points, common trash folders,
+  quarantine and [known pyvidsort edits](#scan-after-a-trim). Exclude
+  other output folders explicitly with `--exclude`.
 - Structured camera folders, raw formats such as BRAW and R3D, possible
   spans, matching sidecars, recording lock files, empty clips, hard links
   and failed probes are conservatively excluded from savings. These are
@@ -72,6 +114,66 @@ pyvidsort duplicates --volume Travel --prefer 'Originals/*' --backup 'Backup/*'
   Logical potential excludes the keeper. Clones and compression may yield
   less physical space. No space is freed by running these commands.
 
+### Scan after a trim
+
+When you rescan with the same work directory and volume, pyvidsort skips
+its own recorded trim outputs by default. It checks the local journal,
+relative path, file identity, size and modification time. An unrelated
+file with a similar name still appears. This check requires no video
+reads. Reports include `excluded_edits` and `excluded_edit_bytes`.
+Those files still occupy space.
+
+To find retained edits, repeat your scan with the same options and add
+`--include-edits`. For example, run
+
+```sh
+pyvidsort scan /Volumes/Travel -r --volume Travel --exclude 'Exports' --profile light --include-edits
+```
+
+The edits appear as protected recordings. A fresh work directory, a
+renamed or changed output or a changed volume mapping may lack a matching
+record. Check unfamiliar files manually. After a rescan, reopen review
+or recovery before trying to restore. Purge still verifies the actual
+surviving file, including a retained edit excluded from inventory.
+
+### Prefer a keeper on another volume
+
+Scan the second folder in the same work directory. To estimate how much
+of Travel you already have in Vault, run
+
+```sh
+pyvidsort scan /Volumes/Vault -r --volume Vault --profile light
+pyvidsort duplicates --exact --volume Travel --keeper-volume Vault --json
+```
+
+Repeat `--keeper-volume` in preference order. Each root must be online,
+fully scanned and separate from the others. A volume name identifies a
+folder. Two folders might share the same physical drive. Confirm you
+have an independent backup before making decisions.
+
+- Only verified copies on Travel count toward `logical_potential_bytes`.
+  When a group has no eligible match on another root, one Travel copy stays.
+  The first matching keeper volume wins. Within it, `--prefer` wins over
+  alphabetical order. Backup globs and protections apply on every root.
+- In each group, read `keeper` relative to `keeper_volume` and `copies`
+  relative to Travel. Other verified copies outside Travel appear under
+  `retained`. The report lists exclusions separately in `excluded` and
+  `keeper_excluded`. Use `--redact` for totals without names.
+- A disconnected root invalidates the comparison. Reconnect, verify drive
+  identity and rescan before relying on a new report. A changed file or
+  exhausted budget can leave partial results. Check `status` and `errors`.
+- This option is for read-only reports. Storage review, batch jobs and
+  cleanup still check survivors inside the selected root. An external
+  keeper gives no permission to remove the last local copy.
+
+### Review against a storage goal
+
+Use `pyvidsort review --volume Trial --goal 20GiB --list` to see
+verified duplicates first, then possible versions and technical concerns.
+Only verified logical copy bytes reduce the requested gap. Use
+`--evidence exact` to avoid visual sampling. See the
+[storage queue and export guide](docs/library.md#rank-a-storage-review).
+
 ### DJI previews and visual comparison
 
 Run a metadata scan, then request a separate visual report. Both tools need
@@ -79,6 +181,7 @@ the FFmpeg `fd` protocol. The commands below use the same private catalog.
 
 ```sh
 pyvidsort scan /Volumes/Travel -r --volume Travel --profile light
+pyvidsort analyze --volume Travel --profile light --samples 3
 pyvidsort duplicates --volume Travel --similar
 pyvidsort duplicates --volume Travel --similar --originals --json
 ```
@@ -99,11 +202,20 @@ pyvidsort duplicates --volume Travel --similar --originals --json
   (`--samples 3`, `4` or `5`). Actual timestamps and 256-bit difference hashes
   go into SQLite. Raw frames remain in memory. Repeat runs reuse matching
   signatures. `--force` rebuilds them. Rescan after changing source files.
+  The optional `analyze` command reports actual timestamps and coverage
+  using the same signatures. For a repeated seek or flat frame the sampler
+  may retry up to twice per recording, within four seconds of a keyframe.
+  JSON distinguishes repeated timestamps, repeated fingerprints, low
+  detail and decoder errors. No persistent frames are generated.
 * The matcher compares up to 64 preceding neighbors in duration order within
   3% or 0.35 seconds, whichever is larger. Flat and repeated samples are
   discarded. A candidate needs at least three distinct ordered matches and
   at least 80% of requested samples, each within 40 differing bits out of 256.
   The JSON evidence is a list of [first seconds, second seconds, bit agreement].
+  Check `media` and `differences` for codec, timing, rotation, color and
+  audio layout or language changes. `weak_pairs` records a matching
+  background with disjoint changes in the pictures. Those pairs are
+  excluded from version recommendations.
   Agreement measures sampled frames only. Sound is unverified. Similarity
   cannot establish byte equality, project usage or safe deletion.
 * Short clips, sparse keyframes, static scenes and low-contrast shots can yield
@@ -152,6 +264,32 @@ Decode errors are reported without inventing a score. Always check the original,
 including audio. A few sampled windows can miss a defect or a useful moment.
 No rating authorizes a file operation.
 
+### Inspect and dismiss a technical flag
+
+Use the clip ID from `pyvidsort find --volume Trial`. Inspect the two
+sample windows used for whole-clip prioritization. With the audio extra
+add `--audio` to check up to half a second of the first original track
+at each sampled start. This can reveal near silence or possible clipping.
+A signal at full scale is a reason to listen. It does not prove distortion.
+
+```sh
+pyvidsort inspect "$clip" --evidence
+pyvidsort inspect "$clip" --evidence --audio --json
+pyvidsort inspect "$clip" --evidence --dismiss "$flag"
+pyvidsort inspect "$clip" --evidence --restore "$flag"
+```
+
+In the library, open **Technical evidence** and request the picture
+or original sound check. Select a timestamp to start playback. Review
+the number of affected windows and reasons the moment may still matter.
+Use the displayed flag ID in the terminal. For `--originals` checks,
+use that switch when dismissing or restoring the corresponding flag.
+
+Dismissals apply only to matching measurements in the technical part
+of `review --list`. They do not change raw `quality` results, segment
+ranking, creator ratings, reviewed choices or protection. See
+[ADR 0022](docs/decisions/0022-technical-flags.md).
+
 ### Find usable sections inside a recording
 
 After a light scan, run the optional timeline pass using the quality extra.
@@ -192,6 +330,425 @@ bitrate. Actual savings depend on the edit, codec and allocation. The
 tool leaves media untouched. Keeping both master and export requires more
 storage. See [ADR 0004](docs/decisions/0004-segments.md).
 
+### Check which passages two recordings share
+
+After a light scan, give the exact relative catalog paths in A/B order.
+
+```sh
+pyvidsort compare source.mp4 edit.mp4 --volume Trial --overlap
+pyvidsort compare source.mp4 edit.mp4 --volume Trial --overlap --audio --json
+pyvidsort compare source.mp4 edit.mp4 --volume Trial --overlap --audition
+```
+
+Use the quality extra for pictures and the audio extra for sound.
+`--audition` also requires ffplay. It plays two seconds from A and then B
+at the strongest match. Only the first mono or stereo track is sampled.
+A soundtrack warning calls for listening to the complete originals.
+
+An offset of −3 s means 3 s in A aligns with 0 s in B. Review unchecked
+heads, gaps and tails on both sides. Matched intervals span observed
+frames and can still contain unique moments. Shared openings, competing
+offsets and brief common passages can be inconclusive. There is no trim
+recommendation or equality claim. By default the pair pass allows 90 s
+and charges up to 128 GiB, counting each external read at file length.
+Adjust `--max-seconds` or `--max-bytes` for the selected pair.
+See [ADR 0019](docs/decisions/0019-pair-overlap.md).
+
+### Find repeated footage and long holds
+
+Use `redundancy` after a light scan. This opt-in pass looks for repeated
+moving sequences within a recording or across recordings of different lengths.
+It can find a shorter edit inside its source. To check a specific pair, include
+both relative paths. A single `--clip` checks only that recording.
+
+```sh
+python -m pip install -e '.[quality]'
+pyvidsort redundancy --volume Trial
+pyvidsort redundancy --volume Trial --clip 'source.MP4' --clip 'edit.mp4' --originals --json
+pyvidsort redundancy --volume Trial --duty 50 --redact
+```
+
+One worker samples spaced keyframes from a validated LRF where available.
+The scanner falls back to the original when needed. A repeat run checks file
+identity and reuses compact visual fingerprints. Use `--force` to refresh
+them or `--originals` to check a finding against the camera files. Inspect
+the originals with sound before deciding what to keep.
+
+| Report | How to read it |
+| --- | --- |
+| `matches` | Two aligned intervals in seconds, each with its source, audio presence and protection. At least seven ordered observations must span six seconds. Agreement measures visual fingerprint similarity. |
+| `unmatched` | Heads, gaps and tails outside the reported matches on each matched timeline. These may contain unique footage or missed matches. |
+| `holds` | At least ten seconds with little visual change. An interview or a distant subject can still be important. |
+| `insufficient`, `skipped`, `fallbacks` | Fewer than seven textured samples, unavailable clips and explanations for using an original after a preview failed. |
+
+For example, if 2–29 s in a master aligns with 0–27 s in an export,
+the first two seconds of the master remain outside the match. The estimate
+covers only 0.5–26.5 s of the export if eligible. A protected file takes
+priority as the reference, followed by audio presence and longer
+duration. The reference is a comparison aid. It cannot establish creative value.
+
+**Potential space** uses average bytes per second of the reviewed file.
+`matches_bytes` leaves half a second at each end. `holds_bytes` leaves
+three seconds at each end. Protected targets and matches with audio only
+on the review side contribute zero. The visual matcher does not compare soundtracks.
+The report avoids overlapping intervals, including references. Keep the
+two estimates separate from each other and from quality and exact-copy
+reports. Actual savings require a successful replacement edit and depend
+on encoding, cut points and filesystem allocation. No source is edited.
+
+Shared intros and similar backgrounds can look alike. Fast edits, sparse
+keyframes, crops, speed changes, low texture and the bounded search can
+hide repeats. Recheck a pair on its own when the candidate cap is reached.
+For thresholds, cache costs and failure modes see
+[ADR 0005](docs/decisions/0005-redundancy.md).
+
+### Listen for speech and sounds in low-change shots
+
+Use `redundancy --audio` to check a visually quiet shot before estimating
+how much of it you could shorten. For example, a stationary camera can
+record a conversation, a distant bird or a warning tone. Install the
+optional audio extra on supported CPython 3.10–3.14 systems. It includes
+NumPy and [Silero VAD Lite](https://pypi.org/project/silero-vad-lite/).
+The detector works locally after installation. It produces no transcript.
+
+```sh
+python -m pip install -e '.[audio]'
+pyvidsort redundancy --volume Trial --audio
+pyvidsort redundancy --volume Trial --audio --clip 'day1/shot.MP4' --json
+pyvidsort redundancy --volume Trial --audio --redact
+```
+
+Start with a completed light scan. Visual selection still prefers a
+validated LRF. The audio pass decodes **only the original soundtrack**
+at the selected holds, even when the LRF contains sound. `--originals`
+changes visual selection. The optional pass leaves repeated-sequence
+estimates unchanged and does not establish that two soundtracks match.
+
+| Audio region | What to check |
+| --- | --- |
+| `speech` | Likely voice activity. Listen for dialogue or narration. |
+| `sound` | A tone, short transient, prominent level or possible voice. Listen to decide whether it matters. |
+| `ambience` | Background sound. A quiet scene can still contain important detail. |
+| `silence` | Near-silence by level and detector thresholds. Very faint sounds may remain. |
+
+Times in `audio_regions` are seconds from the start of the original.
+`voice_score` is the highest detector output in the region. `peak_dbfs`
+and `max_rms_dbfs` report the peak sample and loudest block level in
+decibels relative to full scale. A higher value is louder. A missing track
+is `no_track`. Multiple tracks, unsupported channels, incomplete coverage
+and interruptions leave affected holds `unknown` and return partial results.
+
+**Estimated space with audio enabled.** Compare the earlier
+`visual_holds_bytes` with the revised `holds_bytes`. Only sustained
+near-silence in unprotected holds counts. Keep three seconds at each end
+of the visual hold and half a second at each end of the quiet region.
+At least two seconds must remain. The resulting `quiet_ranges` replace
+the visual trim proposal. A five-second quiet interval well inside the
+hold would contribute four seconds at the original average byte rate.
+Missing or unchecked sound contributes zero. The two estimates overlap.
+Never add them or assume a flagged sound has no value.
+
+`audio_summary` includes timings, reuse, durations by class and counts.
+Repeat runs reuse local summaries. `--force` refreshes both visual and
+audio features. For cache keys, thresholds and trade-offs see
+[ADR 0006](docs/decisions/0006-audio.md).
+
+### Rank segments for cleanup review
+
+Use the audio extra and a completed light scan. A single command combines
+visual repeats, long holds and technically poor sections with the original
+soundtrack. The default terminal view shows the first ten candidates.
+
+```sh
+python -m pip install -e '.[audio]'
+pyvidsort rank --volume Trial --limit 5
+pyvidsort rank --volume Trial --clip 'day1/shot.MP4' --limit 0
+pyvidsort rank --volume Trial --json
+pyvidsort rank --volume Trial --duty 50 --redact
+```
+
+Higher scores mean **inspect sooner**. A score of 80 is a review priority,
+not an 80% chance that a cut is safe. Each row gives the original time range,
+reasons, signed points and an action. A comparison also names its reference.
+Repeated `--clip` options restrict the comparison set. Include both sides
+of a suspected match. `--limit 0` shows all rows. JSON always includes the
+entire ordered `queue`, audio regions, exclusions and totals.
+
+| Action | Interpretation |
+| --- | --- |
+| `compare` | Compare two versions. Only pairs with no track on either side contribute to `version_bytes`. An export can contain a unique grade or edit. |
+| `quiet` | Listen around each `quiet_ranges` boundary. Only these intervals count toward `potential_bytes`. |
+| `listen` | Review the original sound and picture. The interval contributes zero estimated quiet bytes. |
+
+The default score weighs visual evidence up to 60 points, quiet or ambient
+sound up to 30 and size up to 10. Likely speech subtracts 25. Tones,
+transients or uncertain voice activity subtract another 8 once. For example,
+a dark shot may have a high visual priority and still rank below a quiet
+hold because someone is speaking. The [scoring decision](docs/decisions/0007-ranking.md)
+gives the complete formula and tie-breakers.
+
+Protected targets and incomplete audio checks are excluded. Missing tracks
+do not establish silence. Both sides of a repeat and every accepted hold
+are reserved before considering standalone visual defects. Overlapping
+technical problems can raise a hold's score without adding a second estimate.
+`visual_bytes` measures the size under review after visual margins, before
+audio checks. Do not add it to the two conditional estimates. Neither an
+estimated edit nor an alternate version is verified free space.
+
+A fresh rank run shares one sparse frame pass between the quality and
+repetition detectors. Existing compatible results are reused. `--force`
+refreshes both visual measurements and candidate audio. The command only
+reports evidence. It cannot edit, quarantine or delete media.
+
+### Review the ranked queue in a browser
+
+Use the same work directory and volume as your completed light scan.
+Install the audio extra and FFmpeg with the `fd` protocol. If you have
+already run `rank`, the browser command reuses the cached evidence.
+
+```sh
+python -m pip install -e '.[audio]'
+pyvidsort web --volume Trial
+# To focus on a pair, include both paths relative to the scanned root.
+pyvidsort web --volume Trial --clip 'camera/shot.MP4' --clip 'edit/grade.mp4'
+```
+
+Open the full private link printed in the terminal on the same computer.
+Keep that terminal open. Ctrl-C stops the server. Each session lasts up to
+eight hours. Rerun the command to reconnect after a rescan or expiry.
+The server listens only on `127.0.0.1` and chooses a free port unless you
+set `--port`. Keep the link and any exported decisions private. The link
+grants access to the recordings in the queue, including full source files.
+
+1. Search filenames or filter by matches, low change, quality issues,
+   likely speech or mark. Check the score, reasons and conditional estimate.
+   Expand **Project, evidence and size** for a project, tag, minimum size,
+   reason, visual agreement or whole-clip status. The queue covers the
+   named drive. Its free space is a snapshot. Use the library to search
+   across drives.
+2. Press **Space** to play. Seek five seconds with ← or → and move between
+   segments with ↑ or ↓. Click a colored sound region to seek there.
+   Amber indicates likely speech, purple other sound, blue-gray ambience
+   and green near-silence. Use **L** to loop and **?** for shortcuts.
+3. Matches open side by side. A is the reference. B is the review target.
+   Playback follows the detected offset. **C** toggles the reference.
+   Switch **Audio source** to listen to either recording. For multiple
+   soundtracks use the numbered selector below the corresponding player.
+   This pauses playback and prepares a short preview with that original
+   track. The visual match percentage says nothing about audio.
+4. **Auto** prefers the selected LRF preview. Its sound and picture can
+   differ from the original. Choose **Original files** to check the camera
+   tracks. **Compatible preview** uses FFmpeg to create short H.264/AAC
+   chunks with original audio when present. The picture can come from the
+   LRF. Use `--originals` at startup to bypass LRF throughout. Unsupported
+   native playback may fall back to this preview. Expect a pause during
+   conversion, especially without an LRF. Check the source label below
+   each player.
+5. Mark the **review** segment with **K** to keep, **T** to trim or **D**
+   to flag the full segment for deletion. Trim records the part to remove
+   in absolute seconds from the review file's start. Use the playhead or
+   type the boundaries. Confirm the range before saving. A mark never
+   changes the reference or any media file.
+
+[Track selection](docs/decisions/0027-original-soundtracks.md) affects listening only.
+It never changes the score, identifies a keeper or selects an edit soundtrack.
+The audio detector requires a single supported track. Use **Inspect recording**
+in the library to audition other tracks even when a clip is absent from the queue.
+
+Press **I** on a match to [inspect the full pair](docs/library.md#inspect-two-recordings).
+**P** protects the entire review clip, **H** sets Later, and **R** opens a
+separate whole-clip rejection warning. Confirm each whole-clip choice or
+cancel it. Whole-clip Keep, Protect and Later hold the recording against
+cleanup. Reject only makes it eligible for planning. Use **Undo clip choice**
+before leaving the page to revert the last whole-clip choice. The CLI
+and library read these same revisions. Whole-clip choices are separate
+from the exported segment marks.
+
+**Saving a mark leaves your footage untouched.** The local
+`review.sqlite` file in the work directory keeps revisions separately from
+the analysis cache. **Clear** removes the current mark and **Undo** restores
+the previous mark from this tab's history. **Export marks** saves a private
+JSON file with the current marked ranges across the session, including rows
+hidden by filters. It contains relative filenames. Old marks stay in the
+database if the source identity, paired recording or detected interval
+changes. They do not silently transfer to the new target.
+
+The analysis budget options apply when building the queue. Watching a
+recording and generating thumbnails or compatibility chunks require
+additional reads. The browser may buffer beyond the visible interval.
+See [local review design](docs/decisions/0008-web-review.md) and the
+[synthetic browser check](TESTING.md#local-browser-review).
+
+### Preview cleanup and undo an edit
+
+For a [terminal walkthrough](docs/cleanup-cli.md), use `plan --volume Trial
+--out cleanup.json` to freeze reviewed whole-clip rejects and segment cuts.
+`plan show cleanup.json` rechecks the exact selection. `quarantine` and
+`restore` require independent approval. `purge` is always separate.
+
+**Start in preview mode.** Use the same volume and work directory as the
+light scan. The audio extra is required to rebuild the queue. The server
+and CLI plan from the latest saved marks, including marks hidden by browser
+filters. An empty plan means there are no eligible marked cuts in that queue.
+
+```sh
+pyvidsort web --volume Trial
+pyvidsort plan --volume Trial
+pyvidsort plan --volume Trial --json
+pyvidsort plan --volume Trial --redact --max-bytes 0
+```
+
+Open **Cleanup** to see one row per recording. To include whole-clip
+rejects or pause between recordings, choose **Review batch and whole-clip
+rejects** in a write-enabled session. Start with nothing selected. See the
+[batch safeguards](docs/cleanup-cli.md#review-a-batch-in-the-browser).
+For individual segment decisions, inspect the timeline. Green ranges survive. Pink
+ranges would be removed. **Review** returns to a marked segment. **Play
+retained ranges** skips cuts in the browser without rendering an edit.
+Playback boundaries are approximate and require a browser-compatible
+source. This preview prefers the original for sound. Check the original
+for important audio, color or timing before approving.
+
+| Saved choice | Proposed operation |
+| --- | --- |
+| Keep | Block any intersecting cut. Reference intervals get the same protection. |
+| Trim | Remove only the chosen subrange, measured in seconds from the original start. |
+| Delete | Remove the marked interval. A whole recording is quarantined without a replacement only when cuts cover its entire duration. |
+
+Overlapping cuts are counted once. For example, removing 10–30 s and
+25–40 s from a 100 MB, 100 s clip gives 30 MB potential savings and
+roughly 70 MB for the new edit. **Quarantine frees 0 bytes.** While the
+original is retained, the edit takes additional space. These figures use
+the original average byte rate. The new file may be larger. Applying a cut
+or choosing Delete never authorizes permanent removal.
+
+**Apply on disposable copies first.** Keep a separate backup. Quarantine
+lives on the same drive and cannot protect against drive failure. The
+write-enabled mode is experimental. It requires a full-volume session,
+a complete ranking, a supported exclusive rename and a writable source
+drive. Keep the work directory private and use only one catalog per drive.
+
+```sh
+pyvidsort web --volume Trial --allow-cleanup
+```
+
+1. Open the newly printed private link. Check the volume, paths, retained
+   ranges and available space. The review queue still starts without any
+   automatic approvals. Refresh a plan older than ten minutes.
+2. Choose **Apply cuts** or **Quarantine recording** for one recording.
+   Type `APPLY` to confirm. Wait for completion before disconnecting the
+   drive. Closing the tab does not cancel an ongoing job.
+3. For a partial cut, FFmpeg writes and checks a new
+   `<stem>.review-<id>.mp4` from the original's first video and optional
+   first audio track. It uses 8-bit H.264 and AAC. Additional streams,
+   camera metadata, subtitles, HDR and exact color can be lost in this
+   derivative. Allow time for a full decode, re-encode and content checks.
+   LRF files stay in place. Only the original recording moves to
+   `.pyvidsort-quarantine/<operation>/original.<extension>`.
+4. Under **Recovery history** choose **Undo cleanup** and type `RESTORE`
+   to return the original to its prior path. Undo moves the generated edit
+   into the operation folder where it still uses disk space. The ordinary
+   segment **Undo** button only changes marks.
+5. Rescan the same source with the original scan settings after applying
+   or restoring, then restart review. File timestamps and identities can
+   change during a move. Old marks can therefore become inactive.
+
+If the plan says **Review only**, leave the original and quarantine in
+place. Do not substitute an ordinary rename or reformat the drive.
+See [filesystem troubleshooting](docs/macos-validation.md#recovery-runbook).
+
+**Recovery after interruption.** Use `pyvidsort restore --volume Trial --history`
+to inspect recorded events offline. Reconnect the same volume in the same
+location for browser recovery. If it mounted elsewhere or a filename is
+occupied, see [alternate recovery options](docs/cleanup-cli.md#resolve-a-mount-change-or-name-conflict).
+Use the same work directory and volume name. This command opens
+the recovery history without ranking, encoding or enabling new edits.
+
+```sh
+pyvidsort web --volume Trial --restore-only
+```
+
+Inspect `prepared`, `applied` or `restoring` entries and use Undo. A
+collision, missing file or identity mismatch stops recovery. Preserve
+both locations and resolve conflicts separately. Never overwrite an
+unfamiliar file. Keep `catalog.sqlite`, `review.sqlite`, `cleanup.sqlite`
+and the quarantine tree together when backing up. If the journal is
+lost, the private `recovery.json` beside each quarantined original records
+the prior path and checksums for manual verification. The application
+does not import that file. An interrupted encode may leave staging files
+before a journal entry is written. At that stage the source is still in
+place. See [ADR 0009](docs/decisions/0009-reversible-cleanup.md) and
+[Docker Desktop tests](TESTING.md#docker-desktop).
+
+### Permanently remove selected quarantine files
+
+**Experimental and irreversible.** Test on disposable copies first. Keep
+a separate backup and check the retained video and sound yourself. A
+verified edit can omit footage, audio tracks, metadata and original quality.
+A second copy on the same drive can be lost with that drive.
+
+Use the same full-volume catalog, work directory and drive location.
+Stop ordinary review and other writers. Open a separate local session.
+
+```sh
+pyvidsort web --volume Trial --allow-purge
+```
+
+1. Select 1–32 operations. Nothing starts selected. An optional space
+   goal in MiB only affects reporting. Choose **Verify survivors**.
+2. Check each removal path, its surviving file and the cut times. The
+   service reads full file contents. Large files and many same-size
+   candidates can take time. A blocked entry stops the entire preview.
+3. For every trimmed master, type the displayed `LOSE …` acknowledgment
+   separately. Type the fresh `PURGE …` phrase for the selected batch and
+   confirm, or choose **Cancel**. The approval expires after five minutes.
+   New previews, cancellation and submission invalidate the old approval.
+4. Keep the drive connected until the result appears. Verification runs
+   again before each removal. Processing stops at the first failure.
+   **Earlier successful removals cannot be undone.** Check history and
+   review the remaining entries afresh. Closing the tab cannot stop a job.
+
+| File in quarantine | Required live survivor on the same volume |
+| --- | --- |
+| Whole recording | Another cataloged file with independent identity, equal length and matching SHA-256. There is no override for a missing exact copy. |
+| Original after a partial cut | The specific edit made during cleanup, verified against its recorded identity and hash. Each master requires the extra loss acknowledgment. |
+| Archived edit after Undo | The restored original, verified against its recorded identity and hash. Only the archived edit is removed. |
+| Explicitly quarantined duplicate LRF | Its own verified LRF copy beside the verified master keeper. Only eligible for separate review after a successful master purge. |
+
+An LRF, a visual match or a score cannot establish survival of a master. A
+reused path, changed review decision, Keep mark on the original, new
+companion lock, linked file or failed identity check can block removal.
+Older quarantined originals without a saved decision snapshot must be
+restored, rescanned, reviewed and quarantined again before purge.
+
+The CLI lists history with no IDs. Replace `RUN_ID` with a listed operation
+ID and repeat IDs as separate arguments for a batch of distinct entries.
+
+```sh
+pyvidsort purge --volume Trial
+pyvidsort purge RUN_ID --volume Trial --preview --json
+pyvidsort purge RUN_ID --volume Trial --goal-bytes 104857600 --apply
+```
+
+Only `--apply` in an interactive terminal can request confirmation. It
+rebuilds the preview. JSON previews contain private paths and cannot
+authorize removal. There is no unattended approval. Normal review,
+`--allow-cleanup` and `--restore-only` sessions cannot purge.
+
+The report separates logical file size from the measured change in
+available filesystem bytes. Blocks, filesystem snapshots and other writes
+can affect that change. To measure the net saving of a trim, compare
+available space **before rendering** with space after purge. Journal
+entries, recovery manifests, unrelated files and unselected LRFs stay in place.
+
+**After interruption**, reconnect the same drive and inspect history.
+For a `purging` entry with the verified file still present, preview again
+or use `--restore-only` to recover a staged original. If the file is
+missing or both names exist, preserve the journal and directory for
+manual inspection. A crash after removal can leave the result unresolved.
+A `purged` entry has no Undo. See [ADR 0010](docs/decisions/0010-permanent-purge.md)
+and the [Docker measurements](TESTING.md#measuring-recovery-and-purge).
+
 ### Resource limits and recovery
 
 | Profile | Work per clip |
@@ -201,26 +758,42 @@ storage. See [ADR 0004](docs/decisions/0004-segments.md).
 | `deep` | Explicitly request 8 MiB probe size, 5 s analysis window and 20 s timeout |
 
 Probe sizes and analysis windows guide ffprobe. They do not cap physical
-disk I/O. Inspection creates no image files or permanent proxies.
-One sequential worker runs per catalog, with one requested decoder thread
-by default. `--threads` adjusts the request. Child tools may use helper threads.
+disk I/O. Analysis creates no image files or permanent proxies. Browser review uses temporary previews.
+[One media worker](docs/decisions/0026-shared-worker.md) runs across
+catalogs for the same OS user sharing `/tmp`. It requests one decoder
+thread by default. `--threads` adjusts that request. Child tools may use
+helper threads. Keep the empty worker file in place. Its lock releases
+automatically on exit.
 
-- `--max-bytes` charges the entire input length per probe or visual seek
-  and each requested read for byte comparisons. File statistics are free. Measured read
-  bytes include direct comparison reads only. `--max-seconds` and
+If another media job is running, wait for it to finish and retry.
+A competing terminal exits with code 2. For a partially completed
+batch, use `--resume`. A busy browser preview can be retried. Direct
+byte-range playback and cached frames remain available subject to
+source checks. Each browser session limits pending and active preview
+requests to eight and runs one decoder at a time.
+
+- `--max-bytes` charges the entire input length per probe, visual seek or
+  audio chunk, plus each requested read for byte comparisons. File statistics
+  are free. Measured read bytes include direct comparison reads only. `--max-seconds` and
   `--min-free-mib` check elapsed time and work disk space at checkpoints.
   `--duty 50` adds rest time between probes or reads. These are best-effort
   controls on work, not OS-level quotas.
 - Press Ctrl-C or create a file named `pause` in the work directory. Remove the
   pause marker and rerun the same command. Scans enumerate again and reuse
   saved results when file identity, timestamps, profile and tool match.
-  Coarse timestamps trigger rechecks. Use `--force` for suspected changes or a
-  failed probe. Full duplicate verification always restarts from source.
+  Coarse timestamps can trigger new probes and sampling on every rescan.
+  Use `scan ROOT --volume NAME --profile light --force` for suspected
+  changes. This clears that volume's saved probes and measurements before
+  traversal and prevents reuse of old batch reports. An inventory-only scan
+  cannot clear a known failed probe's protection. A direct exact comparison
+  always reads the candidates again.
 - SQLite lives in `~/.pyvidsort` unless overridden by `PYVIDSORT_HOME` or
   `--work-dir`. Keep this private directory outside the media tree.
   `catalog stats` reports database and cache sizes. `cache prune --max-mib 0`
-  removes only disposable `previews/*.preview` entries. The default preview
-  budget is 128 MiB, configurable with `--cache-mib`. M1 produces none.
+  clears [managed offline frames](docs/library.md#save-a-private-reference-frame)
+  and their interrupted staging files. The default preview budget is
+  128 MiB, configurable with `--cache-mib`. The least recently accessed
+  frames go first. Inventory creates none.
 - JSON schema 1 includes `command` and `status`. Progress goes to stderr.
   Exit codes are 0 for success, 1 for partial results (including an unsupported
   clip), 2 for configuration or runtime failure, and 130 for cancellation.

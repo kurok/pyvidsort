@@ -1,0 +1,43 @@
+# 0013 · Separate resumable analysis from local metadata exchange
+
+Status — Accepted
+
+## Context
+
+[Batch work](https://github.com/kurok/pyvidsort/issues/15) needs bounded
+execution and restart. [Portable labels](https://github.com/kurok/pyvidsort/issues/26)
+and [editor selects](https://github.com/kurok/pyvidsort/issues/28) must
+travel without authorizing cleanup or replacing camera footage.
+
+## Decision
+
+Accept versioned analysis jobs with a strict allowlist of stages, root
+options and budgets. Construct argument lists internally and use existing
+services. Keep a job lock and checkpoint each root and stage independently
+in local SQLite. Resume after inventory, matching a versioned job and
+input snapshot. Reuse completed evidence only. Never resume a write.
+
+Apply metadata separately through the revision checks, protection rules
+and atomic batches of [ADR 0012](0012-creator-library.md). Require explicit
+application. Reject stale decisions, new imported rejections, releases of
+held choices and ambiguous matches. Preserve manual keywords and selects.
+Make expensive content matching optional. Keep notes and sensitive fields
+out of shared tag exports by default. Use exclusive creation and require
+opt-in for adjacent metadata.
+
+## Alternatives and consequences
+
+Allowing shell fragments or serialized cleanup steps would give a job
+file authority over original recordings. Automatic path relinking can
+confuse renamed clips and backups. Full-content matching costs reads.
+Private compressed checkpoints take extra local storage. CSV needs
+formula handling. XMP support is deliberately limited to subject and
+rating. Keep JSON for complete ranges.
+
+## Verification
+
+[Batch tests](../../test_batch.py) cover interruption, offline drives,
+budgets, repeated work, Unicode and invalid actions. [Exchange tests](../../test_exchange.py)
+cover multilingual sidecars, revision conflicts, changed paths, interrupted
+imports, FFmpeg keywords, XMP and bounded handles. See the
+[walkthrough](../batch-and-exchange.md).

@@ -1,0 +1,53 @@
+# 0012 · Keep creator metadata versioned and independent of analysis
+
+Status — Accepted
+
+## Context
+
+[Terminal review](https://github.com/kurok/pyvidsort/issues/14),
+[selects](https://github.com/kurok/pyvidsort/issues/24) and
+[offline search](https://github.com/kurok/pyvidsort/issues/25) need durable
+human judgments that survive analysis and cache eviction.
+
+## Decision
+
+Use additive tables in the private review database for whole-clip state,
+revision history, normalized keyword lookups and saved filter expressions.
+Bind opaque IDs to the catalog volume identity, relative path and observed
+file stamp. Retain changes under a batch ID. Resolve IDs from the catalog,
+check revision and media identity, and commit an entire group in one
+transaction under the worker lock. Undo appends a new revision and refuses
+to clobber intervening changes.
+
+Whole-clip keep, protection, deferral, favorite, project and range holds
+block pending writes at the original relative path. Do not reuse the
+metadata of a replaced file. Retain old path holds conservatively.
+A whole-clip rejection never authorizes a cut, quarantine or purge.
+Check same-size candidates directly before accepting rejection of an exact
+copy. Keep an independent survivor. Require explicit unique-loss awareness
+for a rejection without a verified peer.
+
+Allow offline text queries and timestamps. In the dedicated library browser,
+restrict playback and edits to the selected live volume. Bind a metadata
+preview to exact records and revisions for five minutes. Use random
+playback tokens, check the source on each read and never accept a browser
+path. Do not register cleanup actions in this session.
+
+## Alternatives and consequences
+
+File-adjacent metadata would require permission to modify removable
+storage. Path-only IDs can attach private notes to an unrelated replacement.
+Versioned identity costs a new review after a change or restore. Old path
+holds may require manual reconciliation. Keyword lookup has an index,
+while free-text filters currently scan catalog text. History consumes
+local space. Back up `review.sqlite` and avoid older clients for cleanup
+because they cannot enforce these additional holds.
+
+## Verification
+
+[Tests](../../test_library.py) exercise revision conflicts, duplicate
+survival, project references, Unicode, offline volumes and holds added
+after preview. The [browser check](../../tools/check_web.py) covers
+playback, range marking, matching seeks, preview, bulk editing and undo.
+The [benchmark](../../tools/benchmark_library.py) queries two simulated
+offline drives without opening a recording.

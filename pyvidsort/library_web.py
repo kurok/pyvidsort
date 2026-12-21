@@ -1,0 +1,387 @@
+"""A separate searchable metadata view with private, checked playback."""
+
+import fcntl
+import json
+import secrets
+import time
+from contextlib import closing
+from types import SimpleNamespace
+
+from . import archive, catalog, exchange, inspection, library, references, suggestions
+from .library_cli import collection
+from .resources import Budget, media_job
+from .review import Stale
+
+
+class Library:
+    def __init__(self, session):
+        self.session = session
+        self.home = session.home
+        self.pending = None
+        self.last = None
+        self.dismissed = False
+        self.dest = getattr(session, "archive_dest", None)
+        self.copy_ticket = None
+        self.last_choice = None
+
+    def request(self, body):
+        if not isinstance(body, dict) or "action" not in body:
+            raise ValueError("Expected an object")
+        analysis = body["action"] in (
+            "save-reference",
+            "evidence",
+            "verify",
+            "choice",
+            "undo-choice",
+            "archive",
+            "copy",
+        )
+        with media_job(enabled=analysis, wait=1), (self.home / "worker.lock").open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise Stale("Catalog busy. Try again.") from exc
+            with closing(catalog.connect(self.home)) as index, library.connect(self.home) as db:
+                action = body.get("action")
+                if action in ("reference", "origins"):
+                    uid = library.text(body["id"], 32)
+                    # Both lookups use local data even if the drive is offline.
+                    items = library.records(index, db, {"include_offline": True}, [uid])
+                    if len(items) != 1:
+                        raise Stale("Unknown clip.")
+                    if action == "origins":
+                        if body.get("revision") != items[0]["revision"]:
+                            raise Stale("Keywords changed. Refresh the library.")
+                        return {"keyword_origins": library.keyword_origins(db, items[0])}
+                    return {"image": references.read(self.home, uid)}
+                if action == "find":
+                    return self.find(index, db, body)
+                self.session.check_volume()
+                if action == "save-reference":
+                    item = self.selection(index, db, [library.text(body["id"], 32)])[0]
+                    limit = getattr(self.session, "reference_cap", 128 << 20)
+                    result = references.save(
+                        index, item, self.home, body.get("at"), Budget(self.home, seconds=10), limit
+                    )
+                    return {"at": result["at"], "cache_bytes": result["cache_bytes"]}
+                if action == "evidence":
+                    from . import evidence
+
+                    uid = library.text(body["id"], 32)
+                    self.selection(index, db, [uid])
+                    result = evidence.inspect(
+                        index,
+                        db,
+                        uid,
+                        Budget(self.home, max_bytes=128 << 30, seconds=30),
+                        audio=body.get("audio") is True,
+                        dismiss=body.get("dismiss"),
+                        restore=body.get("restore"),
+                    )
+                    if result["score"] is None:
+                        return {"score": None, "reason": result["reason"]}
+                    return {
+                        k: result[k]
+                        for k in (
+                            "score",
+                            "flags",
+                            "coverage",
+                            "sound",
+                            "scoring_version",
+                            "sampled_seconds",
+                            "sources",
+                        )
+                    }
+                if action == "verify":
+                    return inspection.verify(self.session, index, db, body.get("tokens"))
+                if action == "choice":
+                    result = inspection.decide(self.session, index, db, body)
+                    self.last_choice = result["batch"]
+                    return result
+                if action == "undo-choice":
+                    if not self.last_choice or self.last_choice != body.get("batch"):
+                        raise Stale("No current clip decision to undo.")
+                    result = library.undo(index, self.home, db, self.last_choice, True)
+                    self.last_choice = None
+                    return result
+                if action == "pair":
+                    ids = body.get("ids")
+                    if (
+                        not isinstance(ids, list)
+                        or len(ids) != 2
+                        or not all(isinstance(i, str) for i in ids)
+                        or len(set(ids)) != 2
+                    ):
+                        raise ValueError("Select two different clips.")
+                    items = self.selection(index, db, ids)
+                    if any(not item["duration"] for item in items):
+                        raise Stale("A recording has no duration. Check the source and light scan.")
+                    items.sort(key=lambda item: ids.index(item["id"]))
+                    return {"cards": [self.open(index, db, item["id"])["card"] for item in items]}
+                if action in ("archive", "copy", "selects"):
+                    return self.handoff(index, db, body)
+                if action == "open":
+                    return self.open(index, db, library.text(body["id"], 32))
+                if action == "suggest":
+                    self.pending = None
+                    return self.suggest(index, db, body)
+                if action == "preview":
+                    self.pending = None
+                    return self.preview(index, db, body)
+                if action == "undo" and self.last and body.get("batch") == self.last:
+                    if self.dismissed:
+                        result = suggestions.review(
+                            index,
+                            db,
+                            self.home,
+                            SimpleNamespace(
+                                action="undo",
+                                ids=[self.last],
+                                apply=True,
+                                rename=None,
+                                clip=None,
+                                volume=None,
+                            ),
+                        )
+                    else:
+                        result = library.undo(index, self.home, db, self.last, True)
+                    self.last = None
+                    self.pending = None
+                    return result
+                if action == "apply":
+                    pending, self.pending = self.pending, None
+                    if (
+                        not pending
+                        or pending[0] < time.monotonic()
+                        or body.get("ticket") != pending[1]
+                    ):
+                        raise Stale("Refresh the metadata preview.")
+                    if len(pending) == 4:
+                        args, version = pending[2:]
+                        item = self.selection(index, db, args.clip)[0]
+                        if item["revision"] != version:
+                            raise Stale("The metadata changed. Review this clip again.")
+                        library.checked(index, item)
+                        args.apply = True
+                        result = suggestions.review(index, db, self.home, args)
+                        result["files"] = 1
+                        self.dismissed = args.action == "dismiss"
+                    else:
+                        result = library.save(index, self.home, db, pending[2], "browser")
+                        self.dismissed = False
+                    self.last = result["batch"]
+                    return result
+                raise ValueError("Unknown action")
+
+    def find(self, index, db, body):
+        q = {}
+        if body.get("collection"):
+            q = collection(db, library.text(body["collection"]))
+        if body.get("search"):
+            q["search"] = library.text(body["search"])
+        if body.get("tags"):
+            q["tag"] = library.keywords(body["tags"])
+            q["any_tag"] = body.get("any") is True
+        if body.get("exclude"):
+            q["exclude_tag"] = library.keywords(body["exclude"])
+        if body.get("choice"):
+            if body["choice"] not in library.CHOICES:
+                raise ValueError("Unknown choice.")
+            q["choice"] = body["choice"]
+        for key in ("min_width", "min_height", "min_duration", "max_duration"):
+            value = body.get(key)
+            if value is not None:
+                if type(value) not in (float, int) or not 0 <= value <= 1_000_000_000:
+                    raise Stale("Invalid dimension or duration.")
+                q[key] = value
+        for key in ("camera", "project", "since", "until"):
+            if body.get(key):
+                q[key] = library.text(body[key])
+        if body.get("offline") is True:
+            q["offline_only"] = True
+        if body.get("favorite"):
+            q["favorite"] = True
+        if body.get("rating"):
+            rating = body["rating"]
+            if type(rating) is not int or not 1 <= rating <= 5:
+                raise ValueError("Invalid rating")
+            q["rating_min"] = rating
+        if body.get("all") is not True:
+            q["volume"] = self.session.root["name"]
+        q["include_offline"] = True
+        offset = body.get("offset", 0)
+        if type(offset) is not int or offset < 0:
+            raise ValueError("Invalid offset")
+        items = library.records(index, db, q)
+        if body.get("save"):
+            name = library.key(library.text(body["save"]))
+            if not name:
+                raise ValueError("Enter a collection name")
+            with db:
+                db.execute("INSERT INTO collections VALUES(?,?)", (name, json.dumps(q)))
+        page = items[offset : offset + 100]
+        for item in page:
+            item.pop("stamp")
+            item["editable"] = bool(
+                item["online"] and item["complete"] and item["volume"] == self.session.root["name"]
+            )
+        return {
+            "items": page,
+            "archive": bool(self.dest),
+            "files": len(items),
+            "volume": self.session.root["name"],
+            "collections": [r[0] for r in db.execute("SELECT name FROM collections ORDER BY name")],
+        }
+
+    def selection(self, index, db, ids):
+        items = library.records(index, db, {"volume": self.session.root["name"]}, ids)
+        if len(items) != len(ids):
+            raise Stale("Missing or changed clip. Refresh the library.")
+        return items
+
+    def open(self, index, db, uid):
+        item = self.selection(index, db, [uid])[0]
+        library.checked(index, item)
+        token = secrets.token_urlsafe(24)
+        card = inspection.card(index, item, token)
+        sources = self.session.sources
+        if len(sources) >= 32:
+            sources.pop(next(iter(sources)))
+        sources[token] = {
+            "path": item["path"],
+            "stamp": item["stamp"],
+            "lrf": None,
+            "interval": [0, item["duration"] or 0],
+            "duration": item["duration"] or 0,
+            "audio_tracks": len(card["tracks"]),
+        }
+        proposals = []
+        if db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='suggestions'"
+        ).fetchone():
+            for row in db.execute(
+                "SELECT id,label,category,evidence FROM suggestions WHERE clip=? AND state='pending' ORDER BY label",
+                (uid,),
+            ):
+                proposals.append({**dict(row), "evidence": json.loads(row["evidence"])})
+        return {"media": token, "proposals": proposals, "card": card}
+
+    def suggest(self, index, db, body):
+        action = body.get("decision")
+        if action not in ("accept", "dismiss", "rename"):
+            raise ValueError("Unknown suggestion decision.")
+        uid = library.text(body.get("clip"), 32)
+        item = self.selection(index, db, [uid])[0]
+        library.checked(index, item)
+        if item["revision"] != body.get("revision"):
+            raise Stale("Metadata changed. Refresh the library.")
+        args = SimpleNamespace(
+            command="suggestions",
+            action=action,
+            clip=[uid],
+            volume=self.session.root["name"],
+            ids=[library.text(body.get("id"), 24)],
+            state="pending",
+            apply=False,
+            rename=body.get("rename"),
+        )
+        preview = suggestions.review(index, db, self.home, args)
+        ticket = secrets.token_urlsafe(24)
+        self.pending = (time.monotonic() + 300, ticket, args, item["revision"])
+        return {**preview, "ticket": ticket}
+
+    def handoff(self, index, db, body):
+        action = body["action"]
+        if action == "copy":
+            pending, self.copy_ticket = self.copy_ticket, None
+            if (
+                not pending
+                or pending[0] < time.monotonic()
+                or body != {"action": "copy", "ticket": pending[1], "confirm": "COPY"}
+            ):
+                raise Stale("Archive confirmation invalid. Preview again.")
+            plan, ids = pending[2:]
+        else:
+            ids = body.get("ids")
+        if (
+            not isinstance(ids, dict)
+            or not 1 <= len(ids) <= 100
+            or not all(type(v) is int for v in ids.values())
+        ):
+            raise ValueError("Choose up to 100 items.")
+        items = self.selection(index, db, ids)
+        if any(i["revision"] != ids[i["id"]] for i in items):
+            raise Stale("Selection changed. Refresh before handoff.")
+        if action == "selects":
+            return {"csv": exchange.dump("selects", list(exchange.selects(items, 0)), "csv")}
+        if not self.dest:
+            raise Stale("Archive disabled. Set --archive-dest when opening the library.")
+        if action == "copy":
+            return archive.apply(index, self.home, items, self.dest, True, plan)
+        self.copy_ticket = None
+        plan = archive.prepare(index, self.home, items, self.dest, True)
+        if plan["errors"]:
+            return plan
+        ticket = secrets.token_urlsafe(24)
+        self.copy_ticket = (time.monotonic() + 300, ticket, plan, ids)
+        return {**plan, "ticket": ticket}
+
+    def preview(self, index, db, body):
+        ids = body.get("ids")
+        if (
+            not isinstance(ids, dict)
+            or not 1 <= len(ids) <= 100
+            or not all(type(v) is int for v in ids.values())
+        ):
+            raise ValueError("Choose 1–100 clips")
+        fields = body.get("fields", {})
+        if not isinstance(fields, dict) or set(fields) - set(library.FIELDS) - {
+            "rating",
+            "favorite",
+            "project_hold",
+        }:
+            raise ValueError("Unknown field")
+        if body.get("keep") is True:
+            fields = {**fields, "choice": "keep"}
+        tags = library.keywords(body.get("tags", []))
+        start, end = body.get("start"), body.get("end")
+        rename = body.get("rename")
+        if rename is not None:
+            if (
+                not isinstance(rename, list)
+                or len(rename) != 2
+                or tags
+                or fields
+                or start is not None
+                or end is not None
+            ):
+                raise Stale("Preview a keyword merge separately from other edits.")
+            rename = [library.text(word, 100) for word in rename]
+            if not all(rename):
+                raise Stale("Use two nonempty keyword spellings.")
+        if not tags and not fields and start is None and not rename:
+            raise ValueError("Add a tag, rating, note or range")
+        if len(ids) != 1 and (start is not None or end is not None):
+            raise ValueError("Mark one source range at a time")
+        changes = []
+        for item in self.selection(index, db, ids):
+            if ids[item["id"]] != item["revision"]:
+                raise Stale("Metadata changed. Refresh the library.")
+            if "choice" in fields and item["data"]["choice"] == "protected":
+                raise Stale("A protected decision cannot be replaced here.")
+            if rename and library.key(rename[0]) not in library.tagset(item["data"]):
+                continue
+            changes.append(
+                (
+                    item,
+                    library.edit(
+                        item, fields, tags, start, end, body.get("name", ""), rename=rename
+                    ),
+                )
+            )
+        if not changes:
+            raise Stale("No matching spelling on the selected clips or ranges.")
+        result = library.save(index, self.home, db, changes, "browser", apply=False)
+        ticket = secrets.token_urlsafe(24)
+        self.pending = (time.monotonic() + 300, ticket, changes)
+        return {**result, "ticket": ticket}

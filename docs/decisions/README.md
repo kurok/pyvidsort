@@ -6,6 +6,34 @@
 | [0002](0002-comparison.md) | Accepted | Exact matches, preview selection and evidence |
 | [0003](0003-quality.md) | Accepted | Optional analysis dependencies and scoring |
 | [0004](0004-segments.md) | Accepted | Timeline boundaries and reviewed storage estimates |
+| [0005](0005-redundancy.md) | Accepted | Partial visual overlap, low-change holds and conservative review estimates |
+| [0006](0006-audio.md) | Accepted | Original audio checks for low-change intervals and revised space estimates |
+| [0007](0007-ranking.md) | Accepted | Combined review priority, overlap handling and separate space estimates |
+| [0008](0008-web-review.md) | Accepted | Private browser review, synchronized playback and reversible segment marks |
+| [0009](0009-reversible-cleanup.md) | Accepted | Shared dry runs, per-recording confirmation, quarantined originals and crash recovery |
+| [0010](0010-permanent-purge.md) | Accepted | Separate purge approval, survivor verification, interruption handling and measured space |
+| [0011](0011-volume-capabilities.md) | Accepted | Verify macOS rename capability before preparing writes and preserve safe recovery |
+| [0012](0012-creator-library.md) | Accepted | Whole-clip review, versioned selects, cleanup holds and offline search |
+| [0013](0013-batches-and-exchange.md) | Accepted | Resumable analysis, decision exchange and portable metadata |
+| [0014](0014-verified-archives.md) | Accepted | Reviewed full-file archives, destination checks, resumable verification and handoff |
+| [0015](0015-copy-only-keywords.md) | Accepted | Embedded clip keywords, derivative-only output and packet-level verification |
+| [0016](0016-frozen-plans.md) | Accepted | Frozen terminal plans, expiring local batch approval and verified recovery |
+| [0017](0017-storage-review.md) | Accepted | Sample coverage, weak visual matches and a storage-goal queue |
+| [0018](0018-local-proposals.md) | Accepted | Opt-in local vision proposals and explicit human review |
+| [0019](0019-pair-overlap.md) | Accepted | Ordered overlaps, boundary samples and brief soundtrack comparisons |
+| [0020](0020-browser-inspection.md) | Accepted | Full recordings, independent playheads, byte checks and clip holds |
+| [0021](0021-browser-batches.md) | Accepted | Browser quarantine approvals and pauses between journaled moves |
+| [0022](0022-technical-flags.md) | Accepted | Per-signal evidence, brief audio levels and reversible dismissals |
+| [0023](0023-offline-reference.md) | Accepted | Opt-in offline JPEGs, spelling correction and verified metadata relinking |
+| [0024](0024-catalog-refresh.md) | Accepted | Forced rechecks, coarse clocks and invalidating batch reports |
+| [0025](0025-paired-recovery.md) | Accepted | Explicit paired LRF moves, separate purge approvals, remounted recovery and collisions |
+| [0026](0026-shared-worker.md) | Accepted | One media job across catalogs, bounded browser requests and process-exit recovery |
+| [0027](0027-original-soundtracks.md) | Accepted | Audition a checked original track with the selected picture in a bounded preview |
+| [0028](0028-named-keepers.md) | Accepted | Named keeper preference, target-only estimates and invalidation on disconnect |
+| [0029](0029-preview-eviction.md) | Accepted | Managed preview names, explicit access times and checked eviction |
+| [0030](0030-tag-trials.md) | Accepted | Match completed clips and proposal IDs before scoring local tag trials |
+| [0031](0031-keyword-sources.md) | Accepted | Resolve each whole-clip keyword to its local source and revision on demand |
+| [0032](0032-generated-edits.md) | Accepted | Filter generated trim outputs from inventory using local operation records |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -18,3 +46,125 @@ that leave the design intact. Link superseded records in both directions.
 - Initial segment release. The same source identity checks, preview validation,
   CPU accounting and optional dependency boundary apply to all segment runs.
   Segment results use their own cache entries. See `test_segments.py`.
+- Redundancy detection. Records 0001–0004 still apply to input identity,
+  preview validation, optional NumPy and bounded timeline decoding. Record
+  0005 adds separate fingerprints and prevents double counting within a run.
+  See `test_redundancy.py`.
+- Audio review. Records 0001–0005 continue to govern the catalog, visual
+  selection and unmodified sources. Record 0006 narrows only the optional
+  audio-aware estimate for low-change holds. See `test_audio.py`.
+- Segment ranking. Records 0001–0006 still govern media identity, sparse
+  sampling, original audio and the standalone commands. Record 0007 defines
+  the joint cache read and ranking policy. See `test_ranking.py`.
+- Local review. Records 0001–0007 continue to govern checked media, analysis
+  and queue selection. Record 0008 separates mutable review decisions from
+  those caches. See `test_web.py` and `tools/check_web.py`.
+
+- Reversible cleanup. Records 0001–0007 govern read-only evidence and
+  selection. Record 0009 extends the default review mode in 0008 with an
+  explicit write capability and an independent recovery journal. See
+  `test_cleanup.py`, `test_ranking.py` and the Docker Desktop checks.
+- Permanent purge. Records 0001–0008 still govern read-only analysis and
+  review. Record 0010 extends the journal in 0009 with decision snapshots
+  and explicit purge states. Apply and Restore keep their existing scope.
+  See `test_purge.py`, `tools/check_web.py` and `tools/benchmark_purge.py`.
+- Native macOS validation. Record 0011 extends 0009 and 0010 with
+  a preflight check and consumption of approvals on offline attempts.
+  Read-only evidence under 0001–0008 is unchanged. See `test_cleanup.py`,
+  `test_purge.py` and `tools/benchmark_macos.py`.
+- Creator library. Record 0012 extends 0008 with searchable metadata and
+  adds holds to 0009–0011. The media inspection boundary remains intact.
+  See `test_library.py` and `tools/check_web.py`.
+- Batch and exchange. Record 0013 reuses the catalog and review boundaries
+  of 0001 and 0012. Reports and metadata cannot grant permissions under
+  0009–0011. See `test_batch.py` and `test_exchange.py`.
+- Archive. Record 0014 combines the move checks in 0011 with library
+  choices in 0012 and select exports in 0013. Source recovery and purge
+  remain independent. See `test_archive.py` and `tools/check_web.py`.
+- Embedded keyword export. Record 0015 adds derivative-copy validation to
+  0013 and reuses 0011 and 0014. It has no authority over the original or
+  its cleanup status. See `test_embed.py`.
+- Terminal cleanup. Record 0016 extends 0008–0012 with mark context,
+  frozen plans and versioned whole-clip rejections. Purge still needs
+  separate approval. See `test_plans.py` and `tools/benchmark_macos.py`.
+- Storage review. Record 0017 extends 0002 with coverage and 0007 with
+  whole-clip ordering. Decisions in 0012 and approvals in 0016 remain
+  independent. See `test_priority.py` and `tools/benchmark_similarity.py`.
+- Local suggestions. Record 0018 uses the library and sample times from
+  0012 and 0017. Approval updates library metadata only. Cleanup and
+  embedded export remain separate. See `test_suggestions.py`.
+- Private walkthrough. Records 0001, 0002, 0007, 0012 and 0017 still
+  govern read-only measurements, path identity and storage accounting.
+  The new benchmarks use isolated catalogs. Only generated media enters
+  decision and reconnect tests. See [results](../walkthrough.md).
+- Pair inspection. Record 0019 revises only the reference ordering in
+  0005 and uses the checked sample readers from 0003 and 0006. Pair
+  observations cannot approve a plan or verify a survivor. See `test_overlap.py`.
+- Browser inspection. Record 0020 extends 0008 and 0012 with shared
+  playback and decisions. Records 0009–0011 and 0016 still require their
+  own approval, identity and survivor checks. See `test_inspection.py`.
+- Batch quarantine in the browser. Record 0021 reuses 0016 and extends
+  0009. The single-use purge workflow and drive gates in 0010–0011 are
+  unchanged. See `test_web_plans.py` and the native measurements.
+- Technical flags. Record 0022 extends the interpretation of 0003 and
+  0017. Dismissals leave raw measurements, clip metadata and authorization
+  boundaries intact. See `test_evidence.py`.
+- Offline recall. Record 0023 reuses the identity model from 0012 and
+  portable transfers from 0013. A saved frame is disposable. Eviction
+  cannot remove a label or hold. See `test_references.py`.
+- Catalog refresh. Record 0024 extends 0001, 0002 and 0013. Version 3
+  keeps existing identities and measurements during migration. The
+  [scale checks](../../TESTING.md#inventory-and-comparison-at-scale)
+  distinguish logical duplicate bytes from physical release under 0010.
+  The macOS trial also checks migration with a recoverable operation.
+- Paired recovery. Record 0025 extends 0009–0011, 0016 and 0021 with
+  two journaled moves and independent approvals. Single-file plans keep
+  their existing scope. A checked temporary recovery root never changes
+  the mapping maintained by 0001 and 0024. See the
+  [native rehearsal](../macos-validation.md#paired-lrf-recovery).
+- Browser fault coverage. Records 0010, 0021 and 0025 still apply. The
+  [browser rehearsal](../../TESTING.md#browser-batch-rehearsal) now reloads
+  during a live move and verifies a stopped purge after the approved
+  keeper disappears. No additional permissions or state changes are needed.
+- Read-only measurements. Records 0001, 0017 and 0024 still apply. The
+  [storage sampler](../../TESTING.md#private-review-measurements) is
+  confined to the temporary work profile. It observes SQLite journals
+  without changing commit policy or keeping frames. No catalog fields,
+  cleanup rights or runtime workers are added to the application.
+- Generated signal validation. Records 0003, 0007, 0017 and 0022 still
+  apply. A [separate generated set](../walkthrough.md#generated-signal-trial)
+  exposed a same-background false positive and extra proxy blur warnings.
+  Keep visual matches advisory and inspect the master. This trial changes
+  no threshold, storage estimate or permission.
+- Matched creator review. Records 0012, 0013, 0016 and 0017 still apply.
+  The [private study](../creator-trial.md) reads existing exports and
+  externally supplied labels. A reviewed byte count remains separate
+  from authorization and physical free space. No media or catalog
+  access is needed for scoring.
+- Worker coordination. Record 0026 extends the per-catalog lock in 0001
+  and limits outstanding decodes under 0008. Existing identity, journal
+  and approval checks in 0009–0011, 0016, 0021 and 0025 remain separate.
+- Soundtrack review. Record 0027 extends 0020 and uses the shared slot
+  from 0026. Playback changes leave signal scoring in 0006–0007 and the
+  edit and purge contracts in 0009–0010 unchanged.
+- Named keeper reports. Record 0028 extends 0002 for read-only exact
+  comparisons and reuses the checked scan generations from 0024.
+  Records 0010, 0016 and 0025 retain local survivor and recovery rules.
+- Preview eviction. Record 0029 narrows pruning under 0001 and 0023
+  without changing the catalog schema, the 128 MiB default or the
+  original-media checks used for saving a frame. Under 0012 and 0023,
+  playback offsets use matching select text and keywords. The search
+  result survives eviction without any extra index or decision changes.
+- Tag trials. Record 0030 extends the report in 0018 using the same
+  clip identities and keyword exports as 0012 and 0013. It changes
+  neither approval rules nor storage of frames.
+- Keyword sources. Record 0031 reads local history from 0012 and the
+  existing import and confirmation origins from 0013 and 0018. No
+  additional persistent state, source reads or approval paths are needed.
+- Generated edits. Record 0032 connects inventory under 0001 to a
+  read-only view of the 0009 journal. Records 0010 and 0025 continue
+  to require independent recovery and survivor checks.
+- Local model shutdown. Record 0018 already requires process group
+  cleanup. The [regression tests](../../test_model_runtime.py) check
+  cancellation and early server exit with a real worker that ignores
+  SIGTERM. The proposal and review rules in 0018 and 0030 still apply.

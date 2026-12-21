@@ -1,0 +1,202 @@
+# Review and apply a frozen cleanup plan
+
+Use a disposable copy on a supported volume and keep the private work
+directory outside the footage. See [installation](../README.md#quick-start)
+and the [tested filesystems and recovery runbook](macos-validation.md).
+On the tested macOS exFAT driver, stop after review. Cleanup requires
+same-volume exclusive moves. Never use your only copy for a trial.
+
+## Select and inspect
+
+```sh
+pyvidsort scan "$trial" -r --volume Trial --profile light
+pyvidsort duplicates --volume Trial --exact
+pyvidsort web --volume Trial --library
+pyvidsort find --volume Trial
+```
+
+Play both files. Stop the browser server when finished. Set `clip` to
+the ID of the unwanted copy and choose an unused plan filename outside
+the recording tree. A duplicate report cannot create a rejection.
+
+```sh
+pyvidsort decide "$clip" --reject --reason "Checked against the keeper"
+pyvidsort plan --volume Trial --out cleanup.json --goal 20GiB
+pyvidsort plan show cleanup.json
+pyvidsort quarantine --plan cleanup.json --preview
+```
+
+Without `--out`, the original `plan --volume Trial` rebuilds a ranked
+segment preview. With `--out`, the CLI freezes current whole-clip rejects
+and reviewed segment cuts directly from local history. Use repeated
+`--clip relative/path.mp4` options to select up to 32 pending recordings.
+All Keep and reference holds still apply. Reopen the original ranked
+review to associate older segment IDs before freezing. A mixed rejection
+and segment decision on the same recording needs resolution first.
+
+The private JSON file contains relative paths, root location and identity,
+generation, revision, decisions, reasons, source and reference checks,
+LRF details, estimated staging, present free space and projected gain.
+Keep it private. A changed or foreign file is rejected before interpreting
+its contents. Recheck with the same work directory after reconnecting.
+A rescan or changed decision requires a fresh revision and filename.
+
+A complete duplicate needs a distinct verified survivor on this volume.
+Keep an independent backup. A unique rejection requires
+`decide --reject --acknowledge-unique` after review. Its separate
+`ISOLATE` prompt permits reversible quarantine only. It contributes zero
+projected bytes and cannot be purged under this decision. The selected
+members of an exact group cannot all be isolated as unique.
+
+## Quarantine and restore
+
+```sh
+pyvidsort quarantine --plan cleanup.json --apply
+pyvidsort restore --volume Trial
+pyvidsort restore --volume Trial "$run" --preview
+pyvidsort restore --volume Trial "$run" --apply
+```
+
+The first command displays the plan and asks for confirmation. Use a
+returned operation ID for `run`. Supply multiple IDs for selected recovery
+or use `--batch "$revision"` for all outstanding members of one plan.
+Review the restore preview and type the confirmation in the terminal.
+Restore verifies original bytes again after returning the file. It archives
+a retained edit. A collision stops the operation. Inspect both files, keep
+the interloper under a different unused name after backing it up, then
+preview again. No recovery action overwrites a file.
+
+The journal records each operation before the source moves. Processing
+stops at the first failure. Earlier members can already be quarantined.
+After interruption, stop writers. Run `pyvidsort restore --volume Trial --history`
+to list recorded transitions and failures in UTC, even offline. The browser
+includes this timeline in **Recovery history**. A full or unavailable
+journal disk can prevent recording an error. Inspect the files as well.
+If the private journal was lost, use the
+[manual recovery procedure](macos-validation.md#recovery-runbook).
+The on-drive manifest cannot authorize moves.
+
+## Quarantine a duplicate and its LRF
+
+By default the paired LRF stays in place. To include it, select only
+reviewed whole-clip rejects. The proposed keeper must be a complete
+byte-identical recording with its own byte-identical same-stem LRF.
+The option rejects missing, unique, ambiguous or changed pairs. Other
+sidecars and locks still block cleanup. Use two disposable pairs first.
+
+```sh
+pyvidsort plan --volume Trial --clip copies/take.mp4 --with-lrf --out pair.json
+pyvidsort quarantine --plan pair.json --preview
+pyvidsort quarantine --plan pair.json --apply
+pyvidsort restore --volume Trial --history
+```
+
+In a write-enabled browser batch, select **Also move paired LRFs** before
+verification. The checkbox starts clear. Check both surviving paths and
+both destinations. Quarantine frees zero bytes. The two recovery IDs share
+one plan revision. `restore --volume Trial --batch "$revision" --preview`
+checks both, including a file that never moved during an interruption.
+Replace `--preview` with `--apply` and confirm to recover the outstanding
+entries. In the browser choose Undo separately for each entry.
+
+Master purge leaves the quarantined LRF untouched. Only after master
+purge can you preview the separate LRF ID for permanent removal. Its
+keeper must still match and the original decision must still be valid.
+If unsure, recover both before purging either file.
+
+## Resolve a mount change or name conflict
+
+Keep the original work directory and volume name. If the old folder
+is absent, provide the new absolute path to the **same** scanned folder.
+
+```sh
+pyvidsort restore --volume Trial --at-root "$new_root" --batch "$revision" --preview
+pyvidsort restore --volume Trial --at-root "$new_root" --batch "$revision" --apply
+```
+
+This checks the device, directory inode, catalog generation and file
+contents. It refuses a changed identity, symlink or reused old path.
+A changed device number can require manual recovery. The temporary
+path is used only for this restore. Do not use `scan --confirm-root`
+to bypass recovery. Rebinding is blocked while operations are pending.
+
+When a regular file occupies the original filename, select **one** ID.
+Inspect the generated sibling name first. Both files will remain.
+
+```sh
+pyvidsort restore --volume Trial "$run" --keep-both --preview
+pyvidsort restore --volume Trial "$run" --keep-both --apply
+```
+
+The destination is `<stem>.recovered-<operation-id>.<extension>`.
+Paired IDs use the master ID for the suffix. The command refuses a
+linked occupant or a used destination. An interrupted restore remembers
+the selected name. Verify both versions and any separately retained LRF
+before rescanning. Neither option grants permission to purge.
+
+## Apply a reviewed batch
+
+For unattended execution of a specific plan, first approve it at a terminal.
+Use the printed full revision for a single job in the next five minutes.
+
+```sh
+pyvidsort quarantine --plan next.json --approve
+pyvidsort quarantine --plan next.json --apply --approved-revision "$revision" --json
+```
+
+An offline attempt consumes this approval. The revision by itself grants
+no authority. Analysis jobs cannot approve a plan. Quarantine frees zero
+bytes and a trim needs space for a new H.264/AAC copy plus the reserve.
+A trim can lose audio streams, color information and metadata. Inspect it
+before proceeding. Projected bytes are an estimate. Guaranteed gain is zero.
+
+## Separate permanent removal
+
+After the restore rehearsal, rescan and review the restored version again.
+Freeze and confirm a new plan. Use its newly returned operation ID.
+Review the survivor and the [permanent purge safeguards](../README.md#permanently-remove-selected-quarantine-files)
+before the last command.
+
+```sh
+pyvidsort purge --volume Trial "$run" --preview
+pyvidsort purge --volume Trial "$run" --apply
+```
+
+The permanent command requires fresh interactive confirmation. Purging
+a trimmed original requires individual loss acknowledgment. A completed
+purge has no Undo. Check the measured free-space change on the drive.
+
+## Review a batch in the browser
+
+Run `pyvidsort web --volume Trial --allow-cleanup` on a supported
+disposable volume. Use **Cleanup → Review batch and whole-clip rejects**.
+This view includes saved decisions from the terminal and browser for
+the whole volume. All checkboxes start clear. Read-only, recovery and
+permanent purge sessions have no batch quarantine endpoint.
+
+1. Select up to 32 reviewed recordings. Protected items and conflicting
+   choices may be unavailable. Choose **Verify selected** to check media
+   identities, decisions, references, companions, survivor contents,
+   free space and the reserve. Full-file reads may take time. If a check
+   fails, no batch authorization is issued.
+2. Read each relative path, quarantine destination, retained range and
+   proposed output. For an exact copy check the surviving path. A possible
+   last copy requires its own `ISOLATE` phrase and can only be restored.
+   Same-drive quarantine frees zero bytes. An edited copy takes extra space.
+3. To abandon the review choose **Cancel batch**. To proceed type the
+   displayed revision-specific `QUARANTINE` phrase within five minutes.
+   The server consumes the approval before checking the volume again.
+   A failed or repeated submission needs a fresh preview.
+4. **Pause after current recording** lets an in-progress move and journal
+   update finish. The next recording stays untouched. Reloading the page
+   does not cancel an accepted operation. Reopen Cleanup to check progress,
+   pause or review the recovery history. A failure stops the rest of the
+   batch. Verify which recordings moved before taking further action.
+5. Use **Undo cleanup** and `RESTORE` for each recoverable recording.
+   Review the remaining selection from scratch when ready. Rescan after
+   changes. Permanent removal always requires the independent purge session.
+
+The browser holds one temporary approval in memory. A server restart
+discards that approval. Completed actions and recovery instructions remain
+in the same local journal as CLI operations. See
+[ADR 0021](decisions/0021-browser-batches.md).

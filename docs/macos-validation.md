@@ -1,0 +1,412 @@
+# macOS drive validation and recovery
+
+**Release status for [#19](https://github.com/kurok/pyvidsort/issues/19)**
+remains open. The tested macOS exFAT driver rejected exclusive rename.
+Use exFAT for inventory, comparison and review. The APFS results below
+cover disposable copies only. Keep a separate backup.
+
+## Repeat the native checks
+
+Follow the [installation guide](../README.md#quick-start). Use a Mac with
+Python 3.9+, FFmpeg and ffprobe with the fd protocol, H.264 and AAC, the
+standard disk utilities and at least 1 GiB of temporary space. Run from the
+checkout with the virtual environment active.
+
+```sh
+pyvidsort doctor
+python -m unittest -q
+python -m tools.benchmark_macos
+```
+
+The [driver](../tools/benchmark_macos.py) accepts no paths. It generates
+media in a private temporary directory, checks a local folder and creates
+two 256 MiB disk images. It verifies image identity, filesystem, size and
+mount location before low-space tests or unmount. It uses normal unmounts
+and attaches both images read-only for a second check. Keep images and
+logs private. On failure inspect the uniquely named temporary directory
+and check mount status before removing any test data.
+
+The initial runs used macOS 27.2.1 on ARM64 with Python 3.14.10.
+The first tables report the second run. Later trials cover
+[catalog upgrades](#catalog-upgrade-and-recovery) and
+[paired LRF recovery at a new mount point](#paired-lrf-recovery). Generated clips were 16 seconds of 720p
+H.264/AAC. Only the test driver creates synthetic review decisions.
+Scanning, comparison, validation, moves, confirmation checks and purge
+use the application services. The browser workflow is tested separately.
+
+## Compatibility and safety checks
+
+| Environment or format | Observed behavior |
+| --- | --- |
+| Local APFS folder | Exact verification, recovery, trim, purge and final video/audio decode passed |
+| APFS disk image | Same workflow passed, including re-opening recovery after unmount and remount |
+| exFAT disk image | Exact verification and read-only review passed. Exclusive renames unsupported. Cleanup and purge blocked |
+| Read-only APFS and exFAT images | No cleanup approval issued. Original, protected clip and verified keeper remained byte-identical |
+| MP4 with H.264/AAC | Source, retained derivative and restored bytes tested |
+| Other recognized containers, camera structures, LRF and proprietary RAW | Inventory support varies. Camera structures and RAW are protected. Generated LRF pairs were tested separately below. No other format is certified for writes by this run |
+| Physical USB, forced removal, power failure, other drivers | Untested. A real disposable drive is still required |
+
+Before [ADR 0011](decisions/0011-volume-capabilities.md), exFAT returned
+error 45 on exclusive rename. A trial trim consumed 2,699,264 bytes and
+1.36786 CPU seconds before it stopped. The master never moved. Undo
+verified the files and reconciled the journal in 0.00529 CPU seconds.
+An attempt to purge the archived edit stopped before unlink, used 0.00506
+CPU seconds and freed **0 bytes**. Both files were verified present. With
+the new guard, preflight took 0.00088 seconds elapsed and 0.00058 CPU
+seconds. It created no quarantine or operation entry. A fresh purge preview
+also rejected the earlier interrupted entry.
+
+The test filled each image with bounded temporary data. At 12,226,560 bytes
+free on exFAT the capability check still blocked cleanup. At 12,079,104 bytes
+free on APFS the 64 MiB reserve blocked both planning and an earlier
+approved trim. A separate simulated ENOSPC during rendering removed the
+partial output, preserved the original and created no journal entry.
+
+The offline simulation unmounted only the generated filesystem. A missing
+volume and a different directory at the old path were refused. On APFS,
+we injected an interruption immediately after each tested exclusive move,
+closed the descriptors, unmounted, checked the offline state, remounted
+and started a fresh recovery session. Original bytes matched after recovery
+from both the source move and purge staging. Reusing an offline approval
+failed. This tests restart logic, with no claim of crash-consistent hardware
+writes during a cable pull.
+
+## Scan and storage results
+
+| Location | Cold wall / CPU s | Warm wall / CPU s | Exact wall / CPU s |
+| --- | ---: | ---: | ---: |
+| Local folder | 0.10876 / 0.10531 | 0.03991 / 0.03841 | 0.00392 / 0.00392 |
+| exFAT image | 0.11028 / 0.10656 | 0.04038 / 0.03893 | 0.00395 / 0.00364 |
+| APFS image | 0.10751 / 0.10545 | 0.03842 / 0.03725 | 0.00356 / 0.00356 |
+
+Each set contained an original, an identical copy, a same-size file with
+one changed middle byte and a locked copy. Each run found exactly the
+expected pair and zero wrong matches. The lock excluded one file.
+Inspection left input names, modification times and bytes unchanged.
+Three cold probes charged 27,492,087 bytes. All three were reused on the
+warm run in this earlier build. See the final section for the new exFAT behavior. The exact comparison read 39,496,186 bytes through the application.
+Physical USB reads were unavailable. Each catalog grew from absent to
+24,576 bytes and stayed there on repeat. The preview cache used zero
+bytes under its default 128 MiB cap.
+
+| APFS image operation | Wall s | CPU s | % of one core | Free bytes gained |
+| --- | ---: | ---: | ---: | ---: |
+| Recover interrupted Apply after remount | 0.00852 | 0.00501 | 58.75 | −8,192 |
+| Recover interrupted purge after remount | 0.01321 | 0.00940 | 71.19 | −12,288 |
+| Quarantine duplicate | 0.00500 | 0.00490 | 97.92 | −4,096 |
+| Verify duplicate | 0.00667 | 0.00667 | 100.04 | 0 |
+| Purge duplicate | 0.01102 | 0.01089 | 98.81 | +9,183,232 |
+| Render and quarantine | 1.04864 | 1.37959 | 131.56 | −2,686,976 |
+| Verify edit | 0.00452 | 0.00452 | 100.03 | 0 |
+| Purge original | 0.00894 | 0.00883 | 98.79 | +9,191,424 |
+
+The duplicate contained 9,164,029 logical bytes. From before quarantine
+to after purge the APFS image gained **9,179,136 bytes**. Removing seconds
+2–12 predicted 5,727,518 bytes of savings. The retained six-second MP4 used
+2,670,022 logical bytes and decoded with audio. Available space went from
+220,987,392 to 227,491,840 bytes across the trim, a **6,504,448-byte net
+gain**. The first run gained 5,627,904 bytes. The ordinary folder gained
+9,166,848 bytes during duplicate purge and 6,696,960 net across the second
+trim. Its restore and duplicate purge used 0.00394 and 0.01111 CPU seconds.
+
+Available space includes filesystem metadata and delayed allocation.
+The largest sampled free-space drop during rendering was 2,686,976 bytes
+on the APFS image and 2,744,320 bytes locally. Sampling every 10 ms can
+miss short peaks. CPU includes completed children and can exceed one core.
+Fixture creation, drive mounting and final decode are outside these stages.
+Image free space does not predict changes to host storage or USB throughput.
+
+## Frozen CLI workflow on macOS
+
+Two additional trials used the same driver and fresh disposable copies
+after [ADR 0016](decisions/0016-frozen-plans.md). Run
+`python -m tools.benchmark_macos` to repeat. The harness supplies simulated
+terminal responses only for the generated pair. The first pass scans,
+compares, rejects one copy, freezes the plan and checks the saved document.
+It then confirms and runs the approved job, verifies offline refusal on
+the APFS image and restores the original byte for byte after remount.
+The second pass rescans, reviews and freezes a new revision, quarantines
+again and separately confirms purge. The survivor stayed byte-identical.
+No incorrect exact matches or protected changes were observed.
+
+| Location and stage | First wall / CPU s | Second wall / CPU s | Free bytes gained in second trial |
+| --- | ---: | ---: | ---: |
+| exFAT scan through plan refusal | 0.10177 / 0.09790 | 0.10347 / 0.09866 | 0 |
+| APFS image, first scan through plan verification | 0.11591 / 0.11277 | 0.11629 / 0.11302 | 0 |
+| APFS image, restore after remount | 0.01640 / 0.01501 | 0.02042 / 0.01485 | −16,384 |
+| APFS image, second quarantine | 0.02889 / 0.02852 | 0.02903 / 0.02861 | −4,096 |
+| APFS image, separate duplicate purge | 0.01828 / 0.01820 | 0.01858 / 0.01849 | 9,183,232 |
+| Local APFS folder, duplicate purge | 0.01827 / 0.01817 | 0.01849 / 0.01839 | 9,166,848 |
+
+Both APFS image trials estimated 9,164,029 bytes and gained 9,179,136
+net from the second quarantine through purge. Restore overhead and free
+space changes across remount are outside that interval. The second
+purge averaged 99.54% of one CPU core for under 19 ms. The local work
+directory was outside the images. The exFAT capability check alone used
+0.00066 CPU seconds in the second trial. It prevented staging or moves.
+
+In the second trial the injected apply and purge interruptions recovered
+in 0.00851 and 0.01304 CPU seconds respectively. The separate 2–12 s trim
+saved 6,766,592 bytes net. Rendering and quarantine cost 1.38348 CPU
+seconds over 1.04516 seconds, or 132.37% of one core. Peak observed
+additional usage was 2,686,976 bytes. The edit purge cost 0.00877 CPU
+seconds. These samples illustrate filesystem variability.
+
+Follow the [terminal walkthrough](cleanup-cli.md) for interactive recovery
+and a separately approved job. The browser procedure follows below.
+
+## Walkthrough with disposable copies
+
+Set `trial` to a disposable recording folder. Keep the private work
+directory outside it. Use the same volume name, folder and work directory
+throughout. Install the [optional analysis dependencies](../README.md#quick-start)
+for ranking. Inspect the exact report and play each proposed range and
+its reference. Save Keep, Trim or Delete only after reviewing the sound.
+Stop each web session before starting the next one.
+
+```sh
+pyvidsort scan "$trial" -r --volume Trial --profile light
+pyvidsort duplicates --volume Trial --exact
+pyvidsort web --volume Trial
+pyvidsort plan --volume Trial
+pyvidsort web --volume Trial --allow-cleanup
+pyvidsort web --volume Trial --restore-only
+```
+
+Confirm one supported recording, inspect the output and Undo. Compare
+the restored bytes to the backup. Rescan and repeat the review and plan
+before applying again. Exact reports alone create no destructive decisions.
+List the journal and replace the example IDs with distinct reviewed entries.
+The batch preview is harmless. The final command asks for new approval
+and permanently ends recovery for successfully removed files.
+
+```sh
+pyvidsort purge --volume Trial
+pyvidsort purge RUN_ID_ONE RUN_ID_TWO --volume Trial --preview
+pyvidsort purge RUN_ID_ONE RUN_ID_TWO --volume Trial --apply
+```
+
+## Recovery runbook
+
+1. Stop all writers. Reconnect the same volume at its original location.
+   Preserve the catalog, review and cleanup databases and quarantine tree.
+   If the same volume remounted elsewhere, inspect
+   [restore --at-root](cleanup-cli.md#resolve-a-mount-change-or-name-conflict).
+   Never use `--confirm-root` to bypass a recovery identity mismatch.
+2. Open `pyvidsort web --volume Trial --restore-only`. Review the history
+   and type `RESTORE` for one recoverable operation. A prepared entry whose
+   original never moved can be reconciled after verification.
+3. For an interrupted purge, restore the verified staged original if still
+   present, or re-verify from a new purge session. Missing or conflicting
+   names require manual inspection. A completed purge has no Undo.
+4. If the volume lacks exclusive rename, keep all copies. Back up the
+   complete tree separately and use the recovery manifest and SHA-256 to
+   check any manual recovery into an empty destination. Never overwrite a
+   collision. If the journal is lost the manifest is a manual reference only.
+5. For low space, free room independently, reconnect and preview again.
+   Rescan after verified restoration. Stop testing if a protected file
+   changes, a keeper disappears or restored bytes differ. Record the
+   failure against [#19](https://github.com/kurok/pyvidsort/issues/19).
+
+### When the private catalog is missing
+
+Keep a copy of the entire quarantine tree before inspecting files. If the
+original work directory has a matching backup, restore it separately and
+check its history against the media before any new operation. A fresh
+scan cannot recreate operation IDs or approvals.
+
+With no trusted journal, inspect each `recovery.json` as text. Treat its
+paths as untrusted. In each operation directory look for the stored
+original, a generated edit or a staged `.purge-…` file. For each candidate
+check the byte length and SHA-256 against the third and fifth elements
+of the corresponding `original` or `edited` array and compare against
+independent backups where available. For example, on macOS use
+`shasum -a 256 "$candidate"` on a manually selected regular file.
+A master and its LRF have separate records. Inspect both live and
+archived copies. Copy verified bytes into a new empty folder on a
+separate drive and verify them again. Preserve conflicting or unidentified
+files. A manifest on the same drive cannot authenticate its own contents
+or authorize automated deletion.
+
+## Shared batch execution recheck
+
+After adding [browser batch review](decisions/0021-browser-batches.md),
+a third CLI trial used new generated copies and fresh disk images. Both
+images blocked read-only writes. The expected exact pair, unchanged
+protected recording and byte-identical survivor were verified. The
+simulated offline and reused mount cases refused writes. No physical
+drive was involved. The current Mac printed deprecation warnings for
+`hdiutil` attach and detach. All images were detached before cleanup.
+
+| Operation | Wall s | CPU s including children | Change in free bytes |
+| --- | ---: | ---: | ---: |
+| exFAT capability check alone | 0.00099 | 0.00063 | 0 |
+| exFAT scan through plan refusal | 0.10178 | 0.09769 | 0 |
+| APFS recovery after interrupted source move | 0.01201 | 0.00846 | −8,192 |
+| APFS recovery after interrupted purge staging | 0.01339 | 0.01214 | −12,288 |
+| APFS CLI restore after remount | 0.01572 | 0.01470 | −16,384 |
+| APFS CLI second quarantine | 0.02997 | 0.02950 | −4,096 |
+| APFS CLI duplicate purge | 0.01851 | 0.01838 | +9,183,232 |
+| APFS render and quarantine | 1.04432 | 1.36563 | −2,686,976 |
+| APFS purge original after trim | 0.00875 | 0.00866 | +9,453,568 |
+| Ordinary APFS folder CLI duplicate purge | 0.01804 | 0.01792 | +9,166,848 |
+
+The APFS image gained **9,179,136 bytes net** after quarantine and
+duplicate purge against 9,164,029 estimated. Purge averaged 99.31% of
+one core for 18.51 ms. The separate trim gained **6,766,592 bytes net**
+against 5,727,518 estimated. Rendering averaged 130.77% of one core.
+The observed peak staging cost was 2,686,976 bytes. At 12,079,104 bytes
+free the APFS reserve still blocked cleanup. exFAT refused before staging
+even with normal free space. The compatibility and recovery guidance
+above remains in force.
+
+## Catalog upgrade and recovery
+
+The fourth CLI rehearsal used new disposable images, the same generated
+source and [schema 3](decisions/0024-catalog-refresh.md). In a local APFS
+folder and on the APFS image, the harness recreated the previous root
+table in the private test catalog after quarantining a copy. Upgrading
+from schema 2 preserved every clip row. Restore returned the exact source
+bytes, including after an unmount and remount on the image. A new plan
+and separate purge confirmation were required for the second pass.
+
+| Catalog upgrade trial | Wall s | CPU s | Change in free bytes |
+| --- | ---: | ---: | ---: |
+| exFAT exclusive rename check | 0.00097 | 0.00069 | 0 |
+| exFAT CLI scan through plan refusal | 0.10984 | 0.10553 | 0 |
+| APFS recovery after source move | 0.00924 | 0.00795 | −8,192 |
+| APFS recovery after purge staging | 0.01505 | 0.01156 | −12,288 |
+| APFS CLI restore after upgrade and remount | 0.01597 | 0.01487 | −16,384 |
+| APFS CLI second quarantine | 0.03230 | 0.03192 | −4,096 |
+| APFS CLI duplicate purge | 0.01962 | 0.01956 | +9,183,232 |
+| APFS render and quarantine, removing 2–12 s | 1.13717 | 1.44970 | −3,452,928 |
+| APFS purge of trimmed master | 0.00935 | 0.00928 | +9,191,424 |
+
+Net available space increased by **9,179,136 bytes** for the duplicate
+against 9,164,029 projected. Purge averaged 99.69% of one core. The
+separate trim gained **5,738,496 bytes** against 5,727,518 projected.
+The render averaged 127.48% of one core including children. Peak observed
+extra usage was 3,452,928 bytes. Free space includes filesystem overhead
+and varies between runs. The ordinary folder's duplicate purge alone
+added 9,166,848 bytes and cost 0.01941 CPU seconds.
+
+The new clock check repeated all three probes on exFAT. The cold and
+warm scans took 0.11535 and 0.11292 CPU seconds. APFS took 0.11610 and
+0.04265 CPU seconds and reused all three. Both catalogs stayed at 24,576
+bytes with zero cached preview bytes. Each exact check read 39,496,186
+application bytes and found only the expected pair. Physical I/O was
+unmeasured. Both read-only checks, the low-space cases and the changed
+mount path refused writes. The protected clip and survivor were intact.
+Both images were detached and removed. A cable pull and power loss on
+physical hardware remain untested.
+
+## Paired LRF recovery
+
+Two additional runs of `python -m tools.benchmark_macos` exercised
+[paired moves](decisions/0025-paired-recovery.md). Both used an independent
+9,164,029-byte H.264/AAC copy and a generated 224,265-byte, 320 px-wide
+H.264 LRF beside each master. The second run included the final survivor
+and event checks. The harness stopped after the master move and before
+the LRF move. Both IDs were already in the local journal.
+
+The test unmounted the APFS image, kept its virtual device attached,
+then mounted it at a new path. Default restore refused the absent old
+path. `restore --at-root` verified the device, root inode and both files,
+restored the moved master and reconciled the still-live LRF. Both masters
+and both LRFs matched the generated bytes. A fresh plan and two separate
+purge approvals then exercised permanent removal on the duplicate pair.
+
+| Second run, APFS image | Wall s | CPU s | One core | Change in free bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Injected stop after master move | 0.02946 | 0.02903 | 98.51% | −12,288 |
+| Restore at new mount | 0.01490 | 0.01475 | 99.00% | −12,288 |
+| New paired quarantine | 0.03706 | 0.03635 | 98.07% | −12,288 |
+| Purge duplicate master | 0.02108 | 0.02096 | 99.43% | +9,183,232 |
+| Separately purge duplicate LRF | 0.01862 | 0.01417 | 76.11% | +208,896 |
+
+From just before the fresh quarantine through both purges, the image
+gained **9,379,840 bytes net** against 9,388,294 projected. The first
+trial measured the same net change. Both keeper files were verified
+after each removal. The LRF stayed recoverable after master purge.
+The timed stages exclude the earlier scan, plan generation and remount.
+CPU includes child processes. Free-space readings can vary with filesystem
+allocation. Do not combine this trial with the independent trim results.
+
+In the second run the exFAT capability check cost 0.00085 CPU seconds,
+and the CLI scan through refusal took 0.10529 CPU seconds. Both gained
+zero bytes. At 12,226,560 free bytes exFAT still refused moves. At
+12,079,104 free bytes APFS blocked cleanup. Both read-only checks passed.
+The protected clip and verified keeper were unchanged. The test detached
+both images and removed the temporary tree. Physical removal, a changed
+device number and a real power fault remain outside this rehearsal.
+
+## Read-only keeper images
+
+The [named keeper check](../README.md#prefer-a-keeper-on-another-volume)
+uses the local generated folder as the target. The driver attaches each
+image read-only, scans it as a second volume and compares all eligible
+files. Each side has two identical videos, one changed middle and one
+protected recording with a lock file. The same change was made on both
+sides, so the two altered videos form a separate exact group.
+
+| Read-only keeper | Report wall s | CPU s | One core | Logical bytes on target | Free bytes gained on image |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| exFAT | 0.00833 | 0.00834 | 100.02% | 27,492,087 | 0 |
+| APFS | 0.00832 | 0.00832 | 100.02% | 27,492,087 | 0 |
+
+Times include command setup and comparison. The reader counted 115,648,488
+bytes per pass, including repeated comparisons on both roots. No video
+decode was needed. After full comparison and before the final volume
+check, the harness unmounted the keeper. Both interrupted reports had
+zero groups, zero potential bytes and an error. A new comparison refused
+the missing volume. Remount restored the original reports. The bytes
+and modification times of all ten entries matched on each trial.
+
+The same run repeated the independent cleanup checks. On APFS, restoring
+the interrupted master and LRF after the mount changed took 0.01493 CPU
+seconds. New quarantine followed by separately approved master and LRF
+purges gained **9,379,840 bytes net**, against 9,388,294 projected. The
+two purge steps used 0.02136 and 0.01434 CPU seconds. The low-space
+guard blocked the edit at 12,079,104 free bytes and an injected ENOSPC
+removed the partial edit. The exFAT preflight used 0.00067 CPU seconds,
+blocked cleanup even with ample space and gained zero bytes. It also
+blocked at 12,226,560 free bytes. Both images were detached.
+
+This exercises a normal filesystem unmount and interruption of the
+application. No physical USB cable was pulled. Do not infer USB transfer
+rates, power-loss survival or write support on exFAT from these results.
+
+## Journal reader recheck
+
+After sharing the read-only journal reader with inventory, a fresh
+`python -m tools.benchmark_macos` run repeated the trials on disposable
+256 MiB images. It verified the retained master and LRF and restored
+both original files byte for byte after the interrupted move. Both
+read-only keeper reports dropped to zero during unmount and returned
+the original groups after reconnect. All ten file checks passed in each
+case. Both images were detached and the temporary directory removed.
+
+| Trial | Elapsed s | CPU s | One core | Free bytes gained |
+| --- | ---: | ---: | ---: | ---: |
+| exFAT preflight refusal | 0.00102 | 0.00068 | 66.07% | 0 |
+| exFAT CLI scan through refusal | 0.10464 | 0.10048 | 96.03% | 0 |
+| APFS pair restoration at new mount | 0.01488 | 0.01466 | 98.50% | −12,288 |
+| APFS fresh paired quarantine | 0.03700 | 0.03618 | 97.76% | −12,288 |
+| APFS confirmed master purge | 0.02046 | 0.02036 | 99.52% | +9,183,232 |
+| APFS separately confirmed LRF purge | 0.01801 | 0.01406 | 78.09% | +208,896 |
+
+The fresh quarantine and both purges gained **9,379,840 bytes net**,
+against **9,388,294 logical bytes**. An independent trim and purge
+gained **6,766,592 bytes net** against 5,727,518 projected. Rendering
+and quarantine took 1.04088 seconds elapsed and 1.37535 CPU seconds,
+peaking at 2,686,976 extra bytes on the image. The separate preview
+and purge took 0.00457 and 0.00892 CPU seconds. The retained output
+decoded with both video and audio. These trials reuse a generated
+fixture. Do not add their results together.
+
+At 12,226,560 free bytes the exFAT capability check still blocked
+cleanup. At 12,079,104 free bytes APFS denied a new edit. The simulated
+ENOSPC during encoding left the original intact and removed the partial
+output. A [separate rescan test](../TESTING.md#scan-after-a-generated-trim)
+checks restoration after a catalog refresh. Physical USB removal,
+controller behavior and power loss remain untested.

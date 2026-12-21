@@ -1,0 +1,651 @@
+"use strict";
+const $ = (id) => document.getElementById(id);
+const video = document.querySelector("video");
+const token = location.hash.slice(1) || sessionStorage.getItem("token");
+if (location.hash) {
+  sessionStorage.setItem("token", token);
+  history.replaceState(null, "", location.pathname);
+}
+let active,
+  items = [],
+  offset = 0,
+  lastBatch,
+  ticket,
+  seq = 0,
+  opening = 0;
+const selected = new Set();
+const fields = {
+  project: "Project",
+  client: "Client",
+  location: "Location",
+  camera: "Camera",
+  subject: "Subject",
+  shot_type: "Shot type",
+};
+function node(tag, text) {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  return e;
+}
+for (const [name, label] of Object.entries(fields)) {
+  const l = node("label", label),
+    input = document.createElement("input");
+  input.id = name;
+  input.maxLength = 250;
+  l.append(input);
+  $("fields").append(l);
+}
+function notice(text = "") {
+  $("status").hidden = !text;
+  $("status").textContent = text;
+}
+async function request(action, body = {}) {
+  const r = await fetch("/api/library", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Review-Token": token },
+    body: JSON.stringify({ action, ...body }),
+  });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error);
+  return data;
+}
+const words = (id) =>
+  $(id)
+    .value.split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
+$("pair").onclick = async () => {
+  if (selected.size !== 2) return;
+  video.pause();
+  try {
+    const { cards } = await request("pair", { ids: [...selected] });
+    window.inspectPair(cards, request, () => search(), $("volume").textContent);
+  } catch (e) {
+    notice(e.message);
+  }
+};
+function updateSelection() {
+  $("pair").disabled = selected.size !== 2;
+  $("editHeading").textContent = selected.size
+    ? "Edit " + selected.size + " checked clips"
+    : "Edit this clip";
+  $("editor").hidden = !selected.size && !active?.editable;
+  $("handoff").hidden = $("editor").hidden;
+  $("checkPage").checked = selected.size > 0 && selected.size === items.filter((i) => i.editable).length;
+  $("checkPage").indeterminate = !!selected.size && !$("checkPage").checked;
+  $("range").hidden = !!selected.size;
+  if (selected.size) for (const k of ["start", "end", "name"]) $(k).value = "";
+}
+function list() {
+  const entries = $("clips");
+  entries.replaceChildren();
+  if (!items.length) entries.append(node("p", "No matches. Try fewer filters."));
+  for (const item of items) {
+    const card = node("div", ""),
+      check = document.createElement("input"),
+      b = node("button", item.path);
+    card.className = "clip";
+    card.dataset.active = item.id === active?.id;
+    check.type = "checkbox";
+    check.disabled = !item.editable;
+    check.checked = selected.has(item.id);
+    check.setAttribute("aria-label", "Select " + item.path);
+    check.onchange = () => {
+      if (check.checked) selected.add(item.id);
+      else selected.delete(item.id);
+      updateSelection();
+    };
+    b.append(
+      node(
+        "small",
+        [
+          item.volume,
+          item.online ? "Online" : "Offline",
+          item.data.choice,
+          item.protections.length ? "Protected" : "",
+          item.data.rating ? "★ " + item.data.rating : "",
+          item.data.ranges.length ? item.data.ranges.length + " selects" : "",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      ),
+    );
+    b.onclick = () => choose(item);
+    card.append(check, b);
+    entries.append(card);
+  }
+  updateSelection();
+}
+function mark(which) {
+  if (!active?.editable || selected.size || !Number.isFinite(video.duration)) return;
+  $("range").open = true;
+  $(which).value = Number(video.currentTime.toFixed(3));
+}
+$("markIn").onclick = () => mark("start");
+$("markOut").onclick = () => mark("end");
+document.addEventListener("keydown", (e) => {
+  if (
+    e.ctrlKey ||
+    e.altKey ||
+    e.metaKey ||
+    e.target.matches("input,select,textarea") ||
+    document.querySelector("dialog[open]")
+  )
+    return;
+  if (["i", "o"].includes(e.key.toLowerCase())) mark(e.key.toLowerCase() === "i" ? "start" : "end");
+});
+function showProposals(item, proposals) {
+  $("suggestions").hidden = !proposals?.length;
+  for (const p of proposals || []) {
+    const line = node("div", "");
+    line.className = "proposal";
+    const { model, prompt, digest, moments } = p.evidence;
+    const heading = node("strong", p.label);
+    line.append(heading, node("small", [p.category, model, prompt, digest.slice(0, 12)].join(" · ")));
+    const controls = node("div", "");
+    controls.className = "line";
+    for (const moment of moments) {
+      const jump = node("button", moment.source.toUpperCase() + " · " + moment.at.toFixed(2) + " s");
+      jump.onclick = () => {
+        video.pause();
+        video.currentTime = moment.at;
+      };
+      controls.append(jump);
+    }
+    for (const decision of ["accept", "rename", "dismiss"]) {
+      const button = node("button", decision[0].toUpperCase() + decision.slice(1));
+      button.onclick = async () => {
+        const rename = decision === "rename" ? promptLabel(p.label) : null;
+        if (decision === "rename" && !rename) return;
+        try {
+          const plan = await request("suggest", {
+            clip: item.id,
+            revision: item.revision,
+            id: p.id,
+            decision,
+            rename,
+          });
+          if (active?.id !== item.id) return;
+          ticket = plan.ticket;
+          const suggestion = plan.proposals[0];
+          $("summary").replaceChildren(
+            node(
+              "div",
+              item.path +
+                "\\n" +
+                (decision === "dismiss"
+                  ? "Dismiss " + suggestion.label
+                  : "Add keyword " + suggestion.resolution),
+            ),
+          );
+          $("confirm").showModal();
+        } catch (e) {
+          notice(e.message);
+        }
+      };
+      controls.append(button);
+    }
+    line.append(controls);
+    $("proposals").append(line);
+  }
+}
+function promptLabel(word) {
+  return window.prompt("Keyword to add instead", word)?.trim();
+}
+async function showReference(save = false) {
+  const item = active,
+    version = opening;
+  if (!item) return;
+  const label = $("referenceState");
+  label.textContent = save ? "Decoding one original frame…" : "Checking local cache…";
+  try {
+    let message = "Cached frame · may differ from current footage";
+    if (save) {
+      const at = video.currentTime;
+      const result = await request("save-reference", { id: item.id, at });
+      if (version !== opening) return;
+      message =
+        "Saved at " +
+        result.at.toFixed(3) +
+        " s · " +
+        (result.cache_bytes / 1024).toFixed(1) +
+        " KiB cached";
+    }
+    const r = await request("reference", { id: item.id });
+    if (version !== opening) return;
+    const canvas = $("still");
+    canvas.hidden = true;
+    if (!r.image) {
+      label.textContent = "No cached frame for this clip version.";
+      return;
+    }
+    const raw = Uint8Array.from(atob(r.image), (c) => c.charCodeAt(0));
+    const image = await createImageBitmap(new Blob([raw], { type: "image/jpeg" }));
+    try {
+      if (version !== opening) return;
+      canvas.width = image.width;
+      canvas.height = image.height;
+      canvas.getContext("2d").drawImage(image, 0, 0);
+      canvas.hidden = false;
+      label.textContent = message;
+    } finally {
+      image.close();
+    }
+  } catch (e) {
+    if (version === opening) label.textContent = e.message;
+  }
+}
+$("storeStill").onclick = () => showReference(true);
+$("readStill").onclick = () => showReference(false);
+let evidenceRequest = 0;
+async function inspectClip(options) {
+  if (!active?.editable) return;
+  const version = ++evidenceRequest;
+  const item = active;
+  const target = $("findings");
+  target.textContent = "Checking two short windows…";
+  try {
+    const report = await request("evidence", { id: item.id, ...options });
+    if (version !== evidenceRequest || active?.id !== item.id) return;
+    if (report.score === null) {
+      target.textContent = "Unscored · " + report.reason;
+      return;
+    }
+    const sample = report.coverage;
+    target.replaceChildren(
+      node(
+        "p",
+        "Technical score v" +
+          report.scoring_version +
+          " · " +
+          report.score +
+          "/100 · " +
+          Object.keys(report.sources).join(", ") +
+          " · " +
+          sample.frames +
+          " frames in " +
+          sample.windows +
+          " windows · " +
+          report.sampled_seconds +
+          " s sampled · other moments unchecked.",
+      ),
+    );
+    if (sample.motion_windows < sample.windows)
+      target.append(node("p", "Motion could not be measured in every window."));
+    const listen = (time, text) => {
+      const b = node("button", text + " · " + time.toFixed(3) + " s");
+      b.onclick = () => {
+        video.currentTime = time;
+        video.play().catch(() => notice("Playback unavailable. Check the original in a local player."));
+      };
+      return b;
+    };
+    const audio = report.sound;
+    target.append(node("p", "Sound · " + audio.status));
+    for (const s of audio.samples) target.append(listen(s.start, s.status));
+    for (const f of report.flags) {
+      const row = node("div", "");
+      row.className = "finding";
+      row.append(
+        node(
+          "strong",
+          f.signal +
+            " · " +
+            f.observations.length +
+            " of " +
+            sample.windows +
+            " windows" +
+            (f.dismissed ? " · dismissed" : ""),
+        ),
+        node("p", f.advice),
+      );
+      for (const o of f.observations) row.append(listen(o.start, "−" + o.points + " pts"));
+      const act = node("button", f.dismissed ? "Restore flag" : "Dismiss flag");
+      act.onclick = () => inspectClip({ [f.dismissed ? "restore" : "dismiss"]: f.id });
+      row.append(act);
+      target.append(row);
+    }
+  } catch (e) {
+    if (version === evidenceRequest) target.textContent = e.message;
+  }
+}
+$("checkPicture").onclick = () => inspectClip({});
+$("checkSound").onclick = () => inspectClip({ audio: true });
+$("keywordSources").ontoggle = async () => {
+  if (!$("keywordSources").open || !active) return;
+  const id = opening;
+  const target = $("origins");
+  const names = {
+    manual: "Manual",
+    xmp: "XMP sidecar",
+    embedded: "Embedded metadata",
+    imported: "Imported tags",
+    "confirmed suggestion": "Approved model suggestion",
+    unknown: "Unknown source",
+  };
+  target.replaceChildren(node("li", "Reading keyword history…"));
+  try {
+    const result = await request("origins", { id: active.id, revision: active.revision });
+    if (id !== opening) return;
+    target.replaceChildren();
+    for (const entry of result.keyword_origins) {
+      const revision = entry.revision == null ? "" : " · revision " + entry.revision;
+      target.append(node("li", entry.keyword + " · " + names[entry.origin] + revision));
+    }
+  } catch (error) {
+    if (id === opening) target.replaceChildren(node("li", error.message));
+  }
+};
+async function choose(item) {
+  ++evidenceRequest;
+  $("findings").replaceChildren();
+  $("technical").hidden = !item?.editable;
+  $("technical").open = false;
+  $("openPlayer").hidden = true;
+  $("openPlayer").onclick = null;
+  $("storeStill").hidden = !item?.editable;
+  $("storeStill").disabled = true;
+  $("readStill").hidden = !item;
+  $("referenceState").textContent = "";
+  $("still").hidden = true;
+  $("still").width = 0;
+  const id = ++opening;
+  active = item;
+  video.pause();
+  video.removeAttribute("src");
+  video.load();
+  $("editor").reset();
+  $("range").open = false;
+  list();
+  $("tags").replaceChildren();
+  $("keywordSources").open = false;
+  $("keywordSources").hidden = !item?.data.keywords.length;
+  $("origins").replaceChildren();
+  $("selects").replaceChildren();
+  $("suggestions").hidden = true;
+  $("proposals").replaceChildren();
+  $("facts").textContent = "";
+  $("title").textContent = item?.path || "No matching clips";
+  $("drive").textContent = item?.volume || "";
+  $("state").textContent = item?.data.choice || "";
+  $("offline").hidden = !!item?.editable;
+  $("offline").textContent = item
+    ? "Connect " + item.volume + " and start its library session to play or edit this recording."
+    : "Change your search to see more clips.";
+  if (!item) return;
+  const d = item.data;
+  $("facts").textContent = [
+    item.duration ? item.duration.toFixed(2) + " s" : "",
+    item.created ? item.created + " · " + (item.creation_source || "recorded date") : "",
+    item.width ? item.width + " × " + item.height : "",
+    (item.bytes / 1e6).toFixed(2) + " MB",
+    item.protections.includes("probe failed or changed")
+      ? "Video unavailable · damaged, unsupported or changed since scan"
+      : "",
+    item.protections.length ? "Protected · " + item.protections.join(", ") : "",
+    d.favorite ? "Favorite" : "",
+    d.rating ? "★ " + d.rating : "",
+    d.project_hold ? "Project hold" : "",
+    d.range_hold ? "Select protected" : "",
+    ...Object.keys(fields).map((k) => d[k]),
+    d.notes,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  for (const tag of d.keywords) $("tags").append(node("span", tag));
+  for (const s of d.ranges) {
+    const b = node(
+      "button",
+      [s.start + "–" + s.end + " s", s.name, ...s.keywords, s.notes].filter(Boolean).join(" · "),
+    );
+    b.disabled = !item.editable;
+    b.onclick = () => {
+      video.currentTime = s.start;
+      video.play().catch((e) => notice(e.message));
+    };
+    $("selects").append(b);
+  }
+  if (!item.editable) return;
+  try {
+    const r = await request("open", { id: item.id });
+    if (id !== opening) return;
+    if (r.card.duration) {
+      $("openPlayer").hidden = false;
+      $("openPlayer").onclick = () => {
+        video.pause();
+        const startAt = video.readyState ? video.currentTime : item.seek;
+        window.inspectPair([{ ...r.card, startAt }], request, () => search(), item.volume);
+      };
+    }
+    video.onloadedmetadata = () => {
+      if (id === opening) {
+        video.currentTime = item.seek;
+        $("storeStill").disabled = false;
+      }
+    };
+    video.onerror = () =>
+      notice(
+        r.card.duration
+          ? "Direct playback unavailable. Try Inspect recording for a compatible preview."
+          : "Unable to play. Check the source and run a light scan.",
+      );
+    video.src = "/media/" + r.media + "/original";
+    showProposals(item, r.proposals);
+  } catch (e) {
+    if (id === opening) notice(e.message);
+  }
+}
+async function search(save) {
+  const id = ++seq;
+  notice();
+  try {
+    const r = await request("find", {
+      search: $("search").value,
+      tags: words("filterTags"),
+      exclude: words("omitTags"),
+      min_width: $("minWidth").valueAsNumber,
+      min_height: $("minHeight").valueAsNumber,
+      min_duration: $("fromSeconds").valueAsNumber,
+      max_duration: $("toSeconds").valueAsNumber,
+      camera: $("searchCamera").value.trim(),
+      project: $("searchProject").value.trim(),
+      since: $("since").value,
+      until: $("until").value,
+      offline: $("offlineOnly").checked,
+      choice: $("decisionFilter").value,
+      any: $("match").value === "Any",
+      favorite: $("fav").checked,
+      rating: Number($("stars").value),
+      all: $("all").checked,
+      offset,
+      collection: $("collection").value,
+      save,
+    });
+    if (seq !== id) return;
+    $("volume").textContent = r.volume;
+    $("archive").hidden = !r.archive;
+    const collection = $("collection").value;
+    $("collection").replaceChildren(
+      new Option("All collections", ""),
+      ...r.collections.map((n) => new Option(n, n)),
+    );
+    $("collection").value = collection;
+    $("count").textContent = r.files;
+    $("prev").disabled = offset === 0;
+    $("next").disabled = offset + 100 >= r.files;
+    selected.clear();
+    items = r.items;
+    await choose(items.find((i) => i.id === active?.id) || items[0]);
+    if (save) notice("Collection saved.");
+  } catch (e) {
+    notice(e.message);
+  }
+}
+$("checkPage").onchange = () => {
+  selected.clear();
+  if ($("checkPage").checked) for (const i of items) if (i.editable) selected.add(i.id);
+  list();
+};
+$("save").onclick = () => {
+  const name = prompt("Name this dynamic collection");
+  if (name) search(name);
+};
+$("searchForm").onsubmit = (e) => {
+  e.preventDefault();
+  offset = 0;
+  search();
+};
+$("prev").onclick = () => {
+  offset = Math.max(0, offset - 100);
+  search();
+};
+$("next").onclick = () => {
+  offset += 100;
+  search();
+};
+$("merge").onclick = async () => {
+  const choices = selected.size ? items.filter((i) => selected.has(i.id)) : [active];
+  const rename = [$("oldKeyword").value.trim(), $("newKeyword").value.trim()];
+  if (!rename.every(Boolean)) return notice("Enter the old and new spellings.");
+  try {
+    const result = await request("preview", {
+      ids: Object.fromEntries(choices.map((i) => [i.id, i.revision])),
+      rename,
+    });
+    ticket = result.ticket;
+    $("summary").replaceChildren(
+      node(
+        "p",
+        "Merge " + rename.join(" → ") + " on clips and ranges. Other unsaved edits are excluded.",
+      ),
+    );
+    for (const item of result.items) $("summary").append(node("div", item.path));
+    $("confirm").showModal();
+  } catch (e) {
+    notice(e.message);
+  }
+};
+$("editor").onsubmit = async (e) => {
+  e.preventDefault();
+  const choices = selected.size ? items.filter((i) => selected.has(i.id)) : [active];
+  const payload = {
+    ids: Object.fromEntries(choices.map((i) => [i.id, i.revision])),
+    fields: {},
+    keep: $("keeper").checked,
+    tags: words("keywords"),
+  };
+  for (const k of [...Object.keys(fields), "notes"])
+    if ($(k).value.trim()) payload.fields[k] = $(k).value.trim();
+  if ($("rating").value !== "") payload.fields.rating = Number($("rating").value);
+  for (const k of ["favorite", "project_hold"]) if ($(k).checked) payload.fields[k] = true;
+  if ($("start").value !== "" || $("end").value !== "" || $("name").value) {
+    if (!$("start").value || !$("end").value) return notice("Set both an in point and an out point.");
+    payload.start = Number($("start").value);
+    payload.end = Number($("end").value);
+    payload.name = $("name").value;
+  }
+  try {
+    const plan = await request("preview", payload);
+    ticket = plan.ticket;
+    $("summary").replaceChildren();
+    for (const i of plan.items) {
+      const lines = [
+        i.path,
+        ...Object.entries(payload.fields).map(([k, v]) => (fields[k] || k) + " · " + v),
+      ];
+      if (payload.keep) lines.push("Mark the entire recording Keep");
+      if (payload.tags.length) lines.push("Keywords · " + payload.tags.join(", "));
+      if (payload.start !== undefined)
+        lines.push("Protected select · " + payload.start + "–" + payload.end + " s · " + payload.name);
+      $("summary").append(node("div", lines.join("\n")));
+    }
+    $("confirm").showModal();
+  } catch (e) {
+    notice(e.message);
+  }
+};
+$("cancel").onclick = () => $("confirm").close();
+$("apply").onclick = async () => {
+  $("confirm").close();
+  try {
+    const data = await request("apply", { ticket });
+    lastBatch = data.batch;
+    $("undo").disabled = false;
+    await search();
+    notice("Saved changes to " + data.files + " clips.");
+  } catch (e) {
+    notice(e.message);
+  }
+};
+$("undo").onclick = async () => {
+  try {
+    await request("undo", { batch: lastBatch });
+    $("undo").disabled = true;
+    await search();
+    notice("Last change undone.");
+  } catch (e) {
+    notice(e.message);
+  }
+};
+function handoffSelection() {
+  const choices = selected.size ? items.filter((i) => selected.has(i.id)) : [active];
+  return { ids: Object.fromEntries(choices.map((i) => [i.id, i.revision])) };
+}
+$("exportSelects").onclick = async () => {
+  try {
+    const { csv } = await request("selects", handoffSelection());
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "selects.csv";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch {
+    notice("No exportable ranges. Check this selection and refresh the library.");
+  }
+};
+let copyTicket;
+$("archive").onclick = async () => {
+  try {
+    const plan = await request("archive", handoffSelection());
+    if (plan.errors.length) return notice(plan.errors.map((e) => e.error).join(" · "));
+    copyTicket = plan.ticket;
+    $("archiveStats").textContent = [
+      plan.destination,
+      plan.required_bytes.toLocaleString() + " bytes to copy",
+      plan.free_bytes.toLocaleString() + " bytes free",
+    ].join(" · ");
+    $("archiveList").replaceChildren(
+      ...plan.members.map((m) => node("div", m.action + " · " + m.output)),
+    );
+    $("doCopy").disabled = true;
+    $("archiveText").value = "";
+    $("archiveDialog").showModal();
+  } catch (e) {
+    notice(e.message);
+  }
+};
+$("archiveText").oninput = () => {
+  $("doCopy").disabled = $("archiveText").value !== "COPY";
+};
+$("dismissArchive").onclick = () => $("archiveDialog").close();
+$("doCopy").onclick = async () => {
+  $("doCopy").disabled = true;
+  $("archiveDialog").close();
+  notice("Copying and verifying keepers. Keep both drives connected.");
+  try {
+    const r = await request("copy", { ticket: copyTicket, confirm: $("archiveText").value });
+    notice(
+      r.verified +
+        " of " +
+        r.files +
+        " files verified · " +
+        (r.errors.length ? r.errors[0].error + " · " : "") +
+        "Manifest " +
+        r.manifest,
+    );
+  } catch (e) {
+    notice(e.message);
+  }
+};
+search();

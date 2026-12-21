@@ -1,0 +1,290 @@
+"""Local decisions tied to the exact observations a reviewer saw."""
+
+import fcntl
+import hashlib
+import json
+import math
+import secrets
+import sqlite3
+from contextlib import ExitStack, closing, contextmanager
+from pathlib import Path
+
+from . import catalog, media
+
+
+class Stale(ValueError):
+    """The session no longer describes the files or the current decision."""
+
+
+class Decisions:
+    def __init__(self, home):
+        self.path = home / "review.sqlite"
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS marks (
+                segment TEXT NOT NULL, revision INTEGER NOT NULL, choice TEXT,
+                start REAL, end REAL, created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY(segment, revision)) WITHOUT ROWID""")
+            db.execute("""CREATE TABLE IF NOT EXISTS mark_context (
+                segment TEXT PRIMARY KEY, volume TEXT NOT NULL, evidence TEXT NOT NULL
+            ) WITHOUT ROWID""")
+
+    @staticmethod
+    def latest(db, key):
+        row = db.execute(
+            "SELECT revision,choice,start,end FROM marks WHERE segment=? ORDER BY revision DESC LIMIT 1",
+            (key,),
+        ).fetchone()
+        revision, choice, start, end = row or (0, None, None, None)
+        return {
+            "revision": revision,
+            "choice": choice,
+            "trim": [start, end] if choice == "trim" else None,
+        }
+
+    def read(self, keys):
+        with closing(sqlite3.connect(self.path)) as db:
+            return {key: self.latest(db, key) for key in keys}
+
+    def save(self, key, revision, choice, trim, context=None):
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if self.latest(db, key)["revision"] != revision:
+                raise Stale("This decision changed in another tab. Reload to review it.")
+            db.execute(
+                "INSERT INTO marks(segment,revision,choice,start,end) VALUES(?,?,?,?,?)",
+                (key, revision + 1, choice, *(trim or (None, None))),
+            )
+            if context:
+                db.execute(
+                    "INSERT OR REPLACE INTO mark_context VALUES(?,?,?)",
+                    (key, context["root"]["name"], json.dumps(context)),
+                )
+            return self.latest(db, key)
+
+
+class Session:
+    """Freeze the ranked queue. Browser inputs can select only known IDs."""
+
+    def __init__(self, db, home, result):
+        self.home = home
+        root = db.execute("SELECT * FROM roots WHERE name=?", (result["volume"],)).fetchone()
+        if not root:
+            raise Stale("Unknown volume. Check the name and work directory.")
+        self.root = dict(root)
+        self.directory = Path(self.root["path"])
+        self.store = Decisions(home)
+        self.sources = {}
+        self.items = {}
+        self.summary = {
+            k: result[k]
+            for k in ("volume", "analyzed", "potential_bytes", "version_bytes", "complete")
+        }
+        self.summary.update(
+            skipped=len(result["skipped"]),
+            excluded=len(result["excluded"]),
+            errors=len(result["errors"]),
+            warnings=len(result["warnings"]),
+        )
+        for row in result["queue"]:
+            sides = [row]
+            if "reference" in row:
+                sides.append(row["reference"])
+            identity = [self.root[k] for k in ("name", "device", "inode")]
+            identity.append(row["kind"])
+            cards = []
+            for item in sides:
+                clip = db.execute(
+                    "SELECT * FROM clips WHERE root=? AND path=?", (result["volume"], item["path"])
+                ).fetchone()
+                if not clip or clip["failure"] or (item is row and json.loads(clip["protections"])):
+                    raise Stale("Queue changed. Rebuild the ranking.")
+                meta = json.loads(clip["metadata"])
+                video = next(s for s in meta["streams"] if s["codec_type"] == "video")
+                proxy = json.loads(clip["lrf"]) if item["source"] == "lrf" else None
+                tracks = [s for s in meta["streams"] if s["codec_type"] == "audio"]
+                token = secrets.token_urlsafe(24)
+                start, end = item["interval"]
+                identity.append([clip["path"], clip["stamp"], start, end])
+                self.sources[token] = {
+                    "path": clip["path"],
+                    "stamp": clip["stamp"],
+                    "lrf": proxy,
+                    "companion": json.loads(clip["lrf"]) if clip["lrf"] else None,
+                    "interval": item["interval"],
+                    "duration": float(meta["duration"]),
+                    "audio_tracks": len(tracks),
+                }
+                cards.append(
+                    {
+                        "id": token,
+                        "path": item["path"],
+                        "interval": item["interval"],
+                        "preview": bool(proxy),
+                        "size": clip["size"],
+                        "duration": float(meta["duration"]),
+                        "width": video.get("width"),
+                        "height": video.get("height"),
+                        "codec": video.get("codec_name"),
+                        "fps": video.get("avg_frame_rate"),
+                        "tracks": tracks,
+                        "audio": bool(tracks),
+                        "protected": item.get("protected", False),
+                    }
+                )
+            key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+            fields = (
+                "rank",
+                "kind",
+                "score",
+                "action",
+                "reasons",
+                "components",
+                "audio_regions",
+                "audio_seconds",
+                "quiet_ranges",
+                "visual_bytes",
+                "version_bytes",
+                "potential_bytes",
+                "agreement",
+            )
+            self.items[key] = {
+                **{k: row[k] for k in fields if k in row},
+                "cards": cards,
+                "key": key,
+            }
+
+        # Bind legacy decisions only when we can reconstruct their exact evidence key.
+        if self.items:
+            with closing(sqlite3.connect(self.store.path)) as review, review:
+                pending = review.execute("""SELECT DISTINCT segment FROM marks
+                    WHERE segment NOT IN (SELECT segment FROM mark_context)""")
+                for (key,) in pending.fetchall():
+                    if key in self.items:
+                        review.execute(
+                            "INSERT OR IGNORE INTO mark_context VALUES(?,?,?)",
+                            (key, self.root["name"], json.dumps(self.context(key))),
+                        )
+
+    def context(self, key):
+        item = self.items[key]
+        return {
+            "root": {k: self.root[k] for k in ("name", "path", "device", "inode")},
+            "item": item,
+            "sources": {c["id"]: self.sources[c["id"]] for c in item["cards"]},
+        }
+
+    @classmethod
+    def recovery(cls, db, home, volume):
+        return cls(
+            db,
+            home,
+            {
+                "volume": volume,
+                "analyzed": 0,
+                "potential_bytes": 0,
+                "version_bytes": 0,
+                "complete": True,
+                "skipped": [],
+                "excluded": [],
+                "errors": [],
+                "warnings": [],
+                "queue": [],
+            },
+        )
+
+    def check_volume(self):
+        if not catalog.online(self.root):
+            raise Stale("Drive offline or replaced. Reconnect and restart review.")
+        self.check_generation()
+
+    def check_generation(self):
+        with closing(
+            sqlite3.connect((self.home / "catalog.sqlite").as_uri() + "?mode=ro", uri=True)
+        ) as db:
+            row = db.execute(
+                "SELECT generation,complete,device,inode,path FROM roots WHERE name=?",
+                (self.root["name"],),
+            ).fetchone()
+        if row != tuple(
+            self.root[k] for k in ("generation", "complete", "device", "inode", "path")
+        ):
+            raise Stale("The catalog was rescanned. Restart review.")
+
+    def check_target(self, token):
+        """Read the current protection state rather than trusting the displayed row."""
+        source = self.sources[token]
+        with closing(
+            sqlite3.connect((self.home / "catalog.sqlite").as_uri() + "?mode=ro", uri=True)
+        ) as db:
+            row = db.execute(
+                "SELECT generation,stamp,protections,companions,failure FROM clips WHERE root=? AND path=?",
+                (self.root["name"], source["path"]),
+            ).fetchone()
+        if (
+            not row
+            or row[0] != self.root["generation"]
+            or row[1] != source["stamp"]
+            or json.loads(row[2])
+            or json.loads(row[3])
+            or row[4]
+        ):
+            raise Stale("Recording changed or protected. Rescan before cleanup.")
+
+    @contextmanager
+    def opened(self, token, preview=False):
+        source = self.sources[token]
+        self.check_volume()
+        with media.open_checked(self.directory, source["path"], source["stamp"]) as original:
+            if preview:
+                proxy = source["lrf"]
+                if not proxy:
+                    raise KeyError(token)
+                with media.open_checked(self.directory, proxy["path"], proxy["stamp"]) as f:
+                    yield f
+            else:
+                yield original
+
+    def snapshot(self):
+        self.check_volume()
+        states = self.store.read(self.items)
+        return {
+            **self.summary,
+            "items": [dict(item, decision=states[key]) for key, item in self.items.items()],
+        }
+
+    def mark(self, body):
+        if not isinstance(body, dict) or set(body) != {"key", "revision", "choice", "trim"}:
+            raise ValueError("Malformed decision")
+        key, revision, choice, trim = (body[k] for k in ("key", "revision", "choice", "trim"))
+        if not isinstance(key, str) or key not in self.items:
+            raise ValueError("Unknown segment")
+        cards = self.items[key]["cards"]
+        if (
+            type(revision) is not int
+            or revision < 0
+            or choice not in (None, "keep", "trim", "delete")
+        ):
+            raise ValueError("Invalid decision")
+        if choice == "trim":
+            if (
+                not isinstance(trim, list)
+                or len(trim) != 2
+                or not all(
+                    type(t) in (float, int) and abs(t) < 1e10 and math.isfinite(t) for t in trim
+                )
+            ):
+                raise ValueError("Invalid trim times")
+            a, b = cards[0]["interval"]
+            if not a <= trim[0] < trim[1] <= b:
+                raise ValueError("Trim times must lie within this segment")
+        elif trim is not None:
+            raise ValueError("Unexpected trim times")
+        with (self.home / "worker.lock").open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise Stale("Catalog busy. Retry after the current job.") from exc
+            with ExitStack() as stack:
+                for card in cards:
+                    stack.enter_context(self.opened(card["id"], card["preview"]))
+            return self.store.save(key, revision, choice, trim, self.context(key))

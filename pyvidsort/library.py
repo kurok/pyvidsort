@@ -1,0 +1,501 @@
+"""Private creator metadata and whole-clip choices. Media writes are outside this module."""
+
+import copy
+import datetime
+import hashlib
+import json
+import math
+import secrets
+import sqlite3
+import unicodedata
+from contextlib import closing, contextmanager
+from pathlib import Path
+
+from . import catalog, media
+from .resources import Budget
+from .review import Stale
+
+CHOICES = ("undecided", "keep", "protected", "later", "reject")
+FIELDS = ("project", "client", "location", "camera", "subject", "shot_type", "notes", "reason")
+EMPTY = {
+    "choice": "undecided",
+    "keywords": [],
+    "ranges": [],
+    "range_hold": False,
+    "rating": 0,
+    "favorite": False,
+    "project_hold": False,
+    "remind": "",
+    **dict.fromkeys(FIELDS, ""),
+}
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS library (
+  id TEXT PRIMARY KEY, volume TEXT NOT NULL, path TEXT NOT NULL, revision INTEGER NOT NULL,
+  held INTEGER NOT NULL, data TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS held_paths ON library(volume,path,held);
+CREATE TABLE IF NOT EXISTS changes (
+  id TEXT NOT NULL, revision INTEGER NOT NULL, batch TEXT NOT NULL,
+  before_data TEXT NOT NULL, data TEXT NOT NULL, origin TEXT NOT NULL,
+  created TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(id,revision)
+);
+CREATE INDEX IF NOT EXISTS library_batch ON changes(batch);
+CREATE TABLE IF NOT EXISTS labels (
+  label TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY(label, id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS label_clip ON labels(id);
+CREATE TABLE IF NOT EXISTS collections (name TEXT PRIMARY KEY, filters TEXT NOT NULL);
+"""
+
+
+@contextmanager
+def connect(home):
+    with closing(sqlite3.connect(home / "review.sqlite")) as db:
+        db.row_factory = sqlite3.Row
+        db.executescript(SCHEMA)
+        yield db
+
+
+def key(text):
+    return unicodedata.normalize("NFKC", text).casefold().strip()
+
+
+def text(value, limit=250):
+    if not isinstance(value, str) or len(value) > limit or any(ord(c) < 32 for c in value):
+        raise ValueError(f"Expected a single line up to {limit} characters.")
+    return unicodedata.normalize("NFC", value.strip())
+
+
+def keywords(values):
+    if not isinstance(values, list) or len(values) > 256:
+        raise ValueError("Use up to 256 keywords.")
+    unique = {}
+    for raw in values:
+        word = text(raw, 100)
+        if not word:
+            raise ValueError("Empty keyword.")
+        unique.setdefault(key(word), word)
+    return list(unique.values())
+
+
+def keyword_origins(db, item):
+    """Recover whole-clip keyword sources on demand, including across undo."""
+    words = item["data"]["keywords"]
+    if not words:
+        return []
+    sources = {
+        "manual": "manual",
+        "browser": "manual",
+        "xmp": "xmp",
+        "embedded": "embedded",
+        "tags import": "imported",
+        "confirmed suggestion": "confirmed suggestion",
+    }
+    unknown = ("unknown", None)
+    current, previous = {}, {}
+    last = 0
+    for change in db.execute(
+        "SELECT revision,origin,data FROM changes WHERE id=? AND revision<=? ORDER BY revision",
+        (item["id"], item["revision"]),
+    ):
+        number = change["revision"]
+        if number != last + 1:
+            # Missing edits could have introduced or restored any existing label.
+            current, previous = {}, {}
+            added = unknown
+        else:
+            source = sources.get(change["origin"])
+            added = (source, number) if source else unknown
+        # Undo is valid only against the immediately preceding revision.
+        base = previous if change["origin"] == "undo" else current
+        keys = map(key, json.loads(change["data"])["keywords"])
+        previous, current = current, {k: base.get(k, added) for k in keys}
+        last = number
+    if last != item["revision"]:
+        current = {}
+    result = []
+    for word in words:
+        origin, revision = current.get(key(word), unknown)
+        result.append({"keyword": word, "origin": origin, "revision": revision})
+    return result
+
+
+def held(data):
+    return bool(
+        data["choice"] in ("keep", "protected", "later")
+        or data["favorite"]
+        or data["project_hold"]
+        or data["range_hold"]
+    )
+
+
+def held_paths(home, volume, target=None):
+    """Keep paths protected even when an older file version has been replaced."""
+    store = home / "review.sqlite"
+    if not store.exists():
+        return set()
+    with closing(sqlite3.connect(store.as_uri() + "?mode=ro", uri=True)) as db:
+        if not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='library'"
+        ).fetchone():
+            return set()
+        sql = "SELECT path FROM library WHERE volume=? AND held=1"
+        args = (volume,)
+        if target is not None:
+            sql += " AND path=?"
+            args += (str(target),)
+        return {row[0] for row in db.execute(sql, args)}
+
+
+def check_hold(home, volume, path):
+    if held_paths(home, volume, path):
+        raise Stale("A creator decision, favorite, project hold or saved range protects this path.")
+
+
+def clip_id(root, path, stamp):
+    fields = [root[k] for k in ("name", "path", "device", "inode")]
+    return hashlib.sha256(json.dumps([*fields, path, stamp]).encode()).hexdigest()[:32]
+
+
+def clip_info(row, root, online, uid):
+    metadata = json.loads(row["metadata"] or "{}")
+    video = next((s for s in metadata.get("streams", []) if s["codec_type"] == "video"), {})
+    duration = float(metadata.get("duration") or 0)
+    return {
+        "id": uid,
+        "volume": root["name"],
+        "path": row["path"],
+        "bytes": row["size"],
+        "stamp": row["stamp"],
+        "duration": duration if math.isfinite(duration) and duration > 0 else None,
+        "width": video.get("width"),
+        "height": video.get("height"),
+        "fps": video.get("avg_frame_rate"),
+        "created": metadata.get("created"),
+        "creation_source": metadata.get("creation_source"),
+        "protections": json.loads(row["protections"]),
+        "online": bool(online),
+        "complete": bool(root["complete"] and root["generation"] == row["generation"]),
+        "revision": 0,
+        "data": copy.deepcopy(EMPTY),
+    }
+
+
+def tagset(data):
+    return {key(tag) for entry in [data, *data["ranges"]] for tag in entry["keywords"]}
+
+
+def selection_query(item, query):
+    d = item["data"]
+    for field in ("project", "camera", "choice", "client", "subject", "location", "shot_type"):
+        if query.get(field) and key(query[field]) != key(d[field]):
+            return False
+    for field, column in (
+        ("rating_min", "rating"),
+        ("min_duration", "duration"),
+        ("min_width", "width"),
+        ("min_height", "height"),
+    ):
+        if query.get(field) is not None and (d.get(column, item.get(column)) or 0) < query[field]:
+            return False
+    if query.get("favorite") and not d["favorite"]:
+        return False
+    if query.get("max_duration") is not None and (
+        not item["duration"] or item["duration"] > query["max_duration"]
+    ):
+        return False
+    if query.get("offline_only") and item["online"]:
+        return False
+    if query.get("due") and (not d["remind"] or d["remind"] > datetime.date.today().isoformat()):
+        return False
+    date = (item["created"] or "")[:10]
+    if (
+        query.get("since")
+        and date < query["since"]
+        or query.get("until")
+        and (not date or date > query["until"])
+    ):
+        return False
+    if query.get("search"):
+        words = [item["path"], *d["keywords"], *(d[f] for f in FIELDS)]
+        for saved in d["ranges"]:
+            words.extend([saved["name"], saved["notes"], *saved["keywords"]])
+        if key(query["search"]) not in key(" ".join(words)):
+            return False
+    return True
+
+
+def matching_start(ranges, query):
+    """Choose a playback offset without changing which recordings match."""
+    if not ranges:
+        return 0
+    tags = {key(tag) for tag in query.get("tag", [])}
+    search = key(query.get("search") or "")
+    candidates = []
+    for saved in ranges:
+        words = [saved["name"], saved["notes"], *saved["keywords"]]
+        text_match = bool(search and search in key(" ".join(words)))
+        hits = len(tags.intersection(map(key, saved["keywords"])))
+        if tags and not (hits or text_match):
+            continue
+        if query.get("any_tag"):
+            hits = min(1, hits)
+        candidates.append((not text_match, -hits, saved["start"]))
+    return min(candidates)[2] if candidates else 0
+
+
+def records(catalog_db, db, filters=None, ids=None):
+    """Check each root once. Text queries never open a recording."""
+    q = filters or {}
+    for date in ("since", "until"):
+        if q.get(date):
+            datetime.date.fromisoformat(q[date])
+    roots = {r["name"]: dict(r) for r in catalog_db.execute("SELECT * FROM roots")}
+    if q.get("volume") and q["volume"] not in roots:
+        raise ValueError("Unknown volume.")
+    include = set(ids) if ids is not None else None
+    for field in ("tag", "exclude_tag"):
+        sets = [
+            {r[0] for r in db.execute("SELECT id FROM labels WHERE label=?", (key(s),))}
+            for s in q.get(field, [])
+        ]
+        if field == "exclude_tag":
+            exclude = set().union(*sets)
+        elif sets:
+            matches = set.union(*sets) if q.get("any_tag") else set.intersection(*sets)
+            include = matches if include is None else include & matches
+    result = []
+    for volume, root in roots.items():
+        if q.get("volume") and q["volume"] != volume:
+            continue
+        online = catalog.online(root)
+        if not online and not (q.get("include_offline") or q.get("offline_only")):
+            continue
+        state = {r["id"]: r for r in db.execute("SELECT * FROM library WHERE volume=?", (volume,))}
+        if q.get("tag"):
+            candidates = sorted({r["path"] for uid, r in state.items() if uid in include})
+            rows = (
+                catalog_db.execute(
+                    "SELECT * FROM clips WHERE root=? AND path=?", (volume, p)
+                ).fetchone()
+                for p in candidates
+            )
+        else:
+            rows = catalog_db.execute("SELECT * FROM clips WHERE root=? ORDER BY path", (volume,))
+        for row in rows:
+            if row is None:
+                continue
+            if q.get("path") and q["path"] != row["path"]:
+                continue
+            uid = clip_id(root, row["path"], row["stamp"])
+            if (include is not None and uid not in include) or uid in exclude:
+                continue
+            item = clip_info(row, root, online, uid)
+            if uid in state:
+                item["revision"] = state[uid]["revision"]
+                item["data"] = json.loads(state[uid]["data"])
+            if selection_query(item, q):
+                item["seek"] = matching_start(item["data"]["ranges"], q)
+                result.append(item)
+    return result
+
+
+def checked(catalog_db, item):
+    root = catalog_db.execute("SELECT * FROM roots WHERE name=?", (item["volume"],)).fetchone()
+    if not item["complete"] or not root or not root["complete"] or not catalog.online(root):
+        raise Stale("Reconnect the same volume and finish a scan first.")
+    with media.open_checked(Path(root["path"]), item["path"], item["stamp"]):
+        pass
+    return root
+
+
+def validate(d, duration):
+    if not isinstance(d, dict) or set(d) != set(EMPTY) or d["choice"] not in CHOICES:
+        raise ValueError("Unknown clip state.")
+    for field in FIELDS:
+        d[field] = text(d[field], 2000 if field in ("notes", "reason") else 250)
+    if type(d["rating"]) is not int or not 0 <= d["rating"] <= 5:
+        raise ValueError("Rating must be 0–5.")
+    if any(type(d[k]) is not bool for k in ("favorite", "project_hold", "range_hold")):
+        raise ValueError("Expected a boolean.")
+    if d["remind"]:
+        datetime.date.fromisoformat(text(d["remind"], 10))
+    d["keywords"] = keywords(d["keywords"])
+    if not isinstance(d["ranges"], list) or len(d["ranges"]) > 500:
+        raise ValueError("Use up to 500 selects per clip.")
+    for s in d["ranges"]:
+        if not isinstance(s, dict) or set(s) != {
+            "start",
+            "end",
+            "name",
+            "keywords",
+            "notes",
+            "origin",
+        }:
+            raise ValueError("Invalid select.")
+        if (
+            not duration
+            or not all(type(s[f]) in (int, float) and math.isfinite(s[f]) for f in ("start", "end"))
+            or not 0 <= s["start"] < s["end"] <= duration
+        ):
+            raise ValueError("Select must fit within a probed clip. Run a light scan.")
+        s["name"] = text(s["name"])
+        s["keywords"] = keywords(s["keywords"])
+        s["notes"] = text(s["notes"], 2000)
+        s["origin"] = text(s["origin"])
+    if d["choice"] == "reject" and held(d):
+        raise ValueError("Release the favorite, project hold or saved ranges before rejecting.")
+
+
+def edit(
+    item,
+    fields,
+    tags=(),
+    start=None,
+    end=None,
+    name="",
+    rename=None,
+    release=False,
+    origin="manual",
+):
+    if set(fields) - set(EMPTY) or {"ranges", "keywords", "range_hold"}.intersection(fields):
+        raise ValueError("Unknown field.")
+    d = copy.deepcopy(item["data"])
+    if release:
+        d["range_hold"] = False
+    if start is not None or end is not None:
+        d["range_hold"] = True
+        d["ranges"].append(
+            {
+                "start": start,
+                "end": end,
+                "name": name,
+                "keywords": list(tags),
+                "notes": fields.get("notes", ""),
+                "origin": origin,
+            }
+        )
+        fields = {k: v for k, v in fields.items() if k != "notes"}
+    else:
+        d["keywords"].extend(tags)
+    if rename:
+        old, new = rename
+        for target in [d, *d["ranges"]]:
+            target["keywords"] = [new if key(t) == key(old) else t for t in target["keywords"]]
+    d.update(fields)
+    validate(d, item["duration"])
+    return d
+
+
+def guard_rejections(catalog_db, home, db, changes, acknowledge):
+    """Require one independently checked, non-rejected survivor of each exact group."""
+    from .duplicates import Clip, identical
+
+    pending = {i["id"]: d for i, d in changes}
+    for item, d in changes:
+        if d["choice"] != "reject" or item["data"]["choice"] == "reject":
+            continue
+        check_hold(home, item["volume"], item["path"])
+        if item["protections"] or held(item["data"]):
+            raise Stale("A protected or retained recording cannot be rejected.")
+        root = checked(catalog_db, item)
+        directory = Path(root["path"])
+        source = Clip(directory, item["path"], item["stamp"], item["bytes"])
+        matched = False
+        for row in catalog_db.execute(
+            "SELECT * FROM clips WHERE root=? AND generation=? AND size=? AND path!=?",
+            (item["volume"], root["generation"], item["bytes"], item["path"]),
+        ):
+            if "hard link" in json.loads(row["protections"]):
+                continue
+            peer = Clip(directory, row["path"], row["stamp"], row["size"])
+            if not identical(source, peer, Budget(home)):
+                continue
+            matched = True
+            uid = clip_id(root, row["path"], row["stamp"])
+            prior = db.execute("SELECT data FROM library WHERE id=?", (uid,)).fetchone()
+            current = pending.get(uid) or (json.loads(prior[0]) if prior else EMPTY)
+            if current["choice"] != "reject":
+                break
+        else:
+            if matched or not acknowledge:
+                raise Stale(
+                    "Keep an exact survivor. A unique rejection needs explicit acknowledgment."
+                )
+
+
+def save(catalog_db, home, db, changes, origin, *, apply=True, acknowledge=False, on_commit=None):
+    if not changes or len(changes) != len({i["id"] for i, _ in changes}):
+        raise ValueError("Select distinct matching clip IDs.")
+    for item, d in changes:
+        checked(catalog_db, item)
+        validate(d, item["duration"])
+        row = db.execute("SELECT revision FROM library WHERE id=?", (item["id"],)).fetchone()
+        if item["revision"] != (row[0] if row else 0):
+            raise Stale("Metadata changed. Refresh before editing.")
+    guard_rejections(catalog_db, home, db, changes, acknowledge)
+    batch = secrets.token_hex(12)
+    if apply:
+        with db:
+            for item, d in changes:
+                checked(catalog_db, item)
+                uid = item["id"]
+                revision = item["revision"] + 1
+                data = json.dumps(d, ensure_ascii=False)
+                db.execute(
+                    "INSERT INTO changes(id,revision,batch,before_data,data,origin) VALUES(?,?,?,?,?,?)",
+                    (uid, revision, batch, json.dumps(item["data"]), data, origin),
+                )
+                db.execute(
+                    "INSERT OR REPLACE INTO library VALUES(?,?,?,?,?,?)",
+                    (uid, item["volume"], item["path"], revision, int(held(d)), data),
+                )
+                db.execute("DELETE FROM labels WHERE id=?", (uid,))
+                db.executemany("INSERT INTO labels VALUES(?,?)", [(tag, uid) for tag in tagset(d)])
+            if on_commit:
+                on_commit(db, batch)
+    return {
+        "files": len(changes),
+        "batch": batch if apply else None,
+        "applied": apply,
+        "items": [
+            {
+                "id": i["id"],
+                "volume": i["volume"],
+                "path": i["path"],
+                "revision": i["revision"] + int(apply),
+                "data": d,
+            }
+            for i, d in changes
+        ],
+    }
+
+
+def undo(catalog_db, home, db, batch, apply):
+    rows = {r["id"]: r for r in db.execute("SELECT * FROM changes WHERE batch=?", (batch,))}
+    items = records(catalog_db, db, ids=rows)
+    if (
+        not rows
+        or len(rows) != len(items)
+        or any(i["revision"] != rows[i["id"]]["revision"] for i in items)
+    ):
+        raise Stale("Unknown, offline, replaced or superseded batch.")
+
+    def reset(review, _):
+        if review.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='suggestions'"
+        ).fetchone():
+            review.execute(
+                "UPDATE suggestions SET state='pending',resolved=NULL,batch=NULL WHERE batch=?",
+                (batch,),
+            )
+
+    return save(
+        catalog_db,
+        home,
+        db,
+        [(i, json.loads(rows[i["id"]]["before_data"])) for i in items],
+        "undo",
+        apply=apply,
+        on_commit=reset,
+    )

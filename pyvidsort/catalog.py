@@ -1,7 +1,10 @@
 """Local catalog. A scan generation is usable only after successful traversal."""
 
 import json
+import os
+import re
 import sqlite3
+import stat
 from pathlib import Path
 
 SCHEMA = """
@@ -42,7 +45,15 @@ def connect(home):
         PRAGMA user_version=2;
         COMMIT;
         """)
-    elif version != 2:
+        version = 2
+    if version == 2:
+        db.executescript("""
+        BEGIN;
+        ALTER TABLE roots ADD COLUMN refresh INTEGER NOT NULL DEFAULT 0;
+        PRAGMA user_version=3;
+        COMMIT;
+        """)
+    elif version != 3:
         db.close()
         raise ValueError(f"Unsupported catalog version {version}. Use a newer pyvidsort.")
     return db
@@ -62,7 +73,13 @@ def stamp(info):
     )
 
 
-def begin(db, name, path, confirm):
+def coarse_stamp(stamp):
+    # Whole seconds and clocks rounded to 10 ms can hide same-size replacements.
+    mtime, ctime = json.loads(stamp)[3:5]
+    return mtime % 10_000_000 == ctime % 10_000_000 == 0
+
+
+def begin(db, name, path, confirm, *, force=False):
     device, inode = identity(path)
     old = db.execute("SELECT * FROM roots WHERE name=?", (name,)).fetchone()
     same = old and (old["path"], old["device"], int(old["inode"])) == (str(path), device, inode)
@@ -72,12 +89,16 @@ def begin(db, name, path, confirm):
             "then use --confirm-root or choose a new --volume name."
         )
     generation = old["generation"] + 1 if old else 1
+    refresh = old["refresh"] if old else 0
     with db:
-        if old and not same:
-            db.execute("UPDATE clips SET probe_key=NULL WHERE root=?", (name,))
+        if force or (old and not same):
+            refresh += 1
+            # Invalidate the entire volume before traversal, even if the scan is interrupted.
+            db.execute("UPDATE clips SET probe_key=NULL, metadata=NULL WHERE root=?", (name,))
+            db.execute("DELETE FROM signatures WHERE root=?", (name,))
         db.execute(
-            "INSERT OR REPLACE INTO roots VALUES (?,?,?,?,?,0)",
-            (name, str(path), device, str(inode), generation),
+            "INSERT OR REPLACE INTO roots VALUES (?,?,?,?,?,0,?)",
+            (name, str(path), device, str(inode), generation, refresh),
         )
     return generation, device, inode
 
@@ -93,25 +114,42 @@ def online(root):
         return False
 
 
+# Match only the two names produced by references.save, including interrupted writes.
+PREVIEW = re.compile(r"(?:reference-[0-9a-f]{32}|[0-9a-f]{32}\.partial)\.preview")
+
+
+def managed_preview(name, info):
+    return bool(PREVIEW.fullmatch(name) and stat.S_ISREG(info.st_mode) and info.st_nlink == 1)
+
+
 def cache(home, max_bytes=None):
-    # Only this dedicated namespace is disposable. Never follow links or prune the DB.
     folder = home / "previews"
-    entries = []
-    if folder.is_dir() and not folder.is_symlink():
-        for path in folder.glob("*.preview"):
-            if not path.is_symlink() and path.is_file():
-                info = path.stat()
-                entries.append((info.st_atime_ns, path, info.st_size))
-    total = sum(e[2] for e in entries)
-    removed = 0
-    if max_bytes is not None:
-        for _, path, size in sorted(entries):
-            if total <= max_bytes:
-                break
-            path.unlink()
-            total -= size
-            removed += size
-    return {"cache_bytes": total, "pruned_bytes": removed}
+    if not folder.is_dir() or folder.is_symlink():
+        return {"cache_bytes": 0, "pruned_bytes": 0}
+    directory = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        entries = []
+        for name in os.listdir(directory):
+            if not name.endswith(".preview"):
+                continue
+            info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+            if managed_preview(name, info):
+                entries.append((info.st_atime_ns, name, info))
+        total = sum(info.st_size for _, _, info in entries)
+        removed = 0
+        if max_bytes is not None:
+            for accessed, name, info in sorted(entries):
+                if total <= max_bytes:
+                    break
+                current = os.stat(name, dir_fd=directory, follow_symlinks=False)
+                if stamp(current) != stamp(info) or current.st_atime_ns != accessed:
+                    raise OSError("Preview changed during pruning. Retry the operation.")
+                os.unlink(name, dir_fd=directory)
+                total -= info.st_size
+                removed += info.st_size
+        return {"cache_bytes": total, "pruned_bytes": removed}
+    finally:
+        os.close(directory)
 
 
 def stats(db, home):
@@ -137,7 +175,12 @@ def stats(db, home):
     return dict(
         roots=roots,
         database_bytes=size_of("catalog.sqlite"),
-        journal_bytes=size_of("catalog.sqlite-*"),
+        review_bytes=size_of("review.sqlite"),
+        cleanup_bytes=size_of("cleanup.sqlite"),
+        plan_bytes=size_of("plans.sqlite"),
+        batch_bytes=size_of("batches.sqlite"),
+        archive_bytes=size_of("archive.sqlite") + size_of("archive-*.jsonl"),
+        journal_bytes=size_of("*.sqlite-*"),
         temp_bytes=size_of("*.tmp"),
         **cache(home),
     )

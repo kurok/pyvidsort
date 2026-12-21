@@ -1,0 +1,711 @@
+"""Local, single-use plans for reviewed rejects and saved segment decisions."""
+
+import hashlib
+import json
+import os
+import re
+import secrets
+import sqlite3
+import sys
+import time
+from contextlib import closing
+from pathlib import Path
+
+from . import catalog, cleanup, library, media, purge
+from . import quarantine as storage
+from .exchange import MAX_FILE
+from .resources import Budget
+from .review import Session, Stale
+
+TTL = 300
+
+
+def size(value):
+    match = re.fullmatch(r"([0-9]+)([KMGT]iB|B)?", value)
+    if not match:
+        raise ValueError("Use a byte count or an integer followed by KiB, MiB, GiB or TiB.")
+    return int(match[1]) << (10 * ("B", "KiB", "MiB", "GiB", "TiB").index(match[2] or "B"))
+
+
+def commands(plan, parsers, common):
+    plan.add_argument("operation", choices=["show"], nargs="?")
+    plan.add_argument("file", type=Path, nargs="?")
+    plan.add_argument("--out", type=Path, help="freeze reviewed rejects and segment marks")
+    plan.add_argument("--goal", default="0", help="desired bytes reclaimed after purge")
+    plan.add_argument(
+        "--with-lrf",
+        action="store_true",
+        help="also quarantine a verified duplicate LRF for each selected whole recording",
+    )
+    q = parsers.add_parser(
+        "quarantine",
+        parents=[common],
+        allow_abbrev=False,
+        help="verify or apply a locally frozen plan",
+    )
+    q.add_argument("--plan", type=Path, required=True)
+    q.add_argument("--approved-revision", help="apply a previously confirmed local revision once")
+    m = q.add_mutually_exclusive_group()
+    for mode in ("preview", "approve", "apply"):
+        m.add_argument("--" + mode, action="store_true")
+    r = parsers.add_parser(
+        "restore",
+        parents=[common],
+        allow_abbrev=False,
+        help="verify and restore quarantined originals without overwriting",
+    )
+    r.add_argument("ids", metavar="RUN_ID", nargs="*")
+    r.add_argument("--volume", required=True)
+    r.add_argument(
+        "--keep-both",
+        action="store_true",
+        help="restore one colliding file under an unused generated sibling name",
+    )
+    r.add_argument("--batch", help="restore outstanding operations for a plan revision")
+    r.add_argument(
+        "--at-root", type=Path, help="recover at a new mount path for the same root identity"
+    )
+    m = r.add_mutually_exclusive_group()
+    m.add_argument("--preview", action="store_true")
+    m.add_argument(
+        "--history",
+        action="store_true",
+        help="list local operation events, even with the drive offline",
+    )
+    m.add_argument("--apply", action="store_true")
+
+
+def database(home):
+    db = sqlite3.connect(home / "plans.sqlite")
+    db.execute("PRAGMA synchronous=FULL")
+    db.execute("""CREATE TABLE IF NOT EXISTS plans (
+        digest TEXT PRIMARY KEY, revision TEXT UNIQUE, approved REAL, used INTEGER NOT NULL
+    )""")
+    return db
+
+
+def write(index, db, output, plan):
+    target = output.expanduser()
+    parent = target.parent.resolve(strict=True)
+    if any(parent.is_relative_to(Path(row[0])) for row in index.execute("SELECT path FROM roots")):
+        raise Stale("Save the private plan outside source folders.")
+    data = (json.dumps(plan, sort_keys=True, allow_nan=False, indent=2) + "\n").encode()
+    if len(data) > MAX_FILE:
+        raise Stale("Plan exceeds 16 MiB. Reduce the reviewed set.")
+    with os.fdopen(
+        os.open(parent / target.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb"
+    ) as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    with db:
+        db.execute(
+            "INSERT INTO plans VALUES(?,?,NULL,0)",
+            (hashlib.sha256(data).hexdigest(), plan["revision"]),
+        )
+
+
+def load(db, path):
+    if not path.is_file() or path.is_symlink():
+        raise Stale("Choose a local regular plan file.")
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+        raw = f.read(MAX_FILE + 1)
+    row = db.execute(
+        "SELECT revision,approved,used FROM plans WHERE digest=?",
+        (hashlib.sha256(raw).hexdigest(),),
+    ).fetchone()
+    if not row or len(raw) > MAX_FILE:
+        raise Stale("Unknown or modified plan. Generate a fresh plan in this catalog.")
+    if row[2]:
+        raise Stale("Plan consumed. Inspect restore history and rescan.")
+    plan = json.loads(raw)
+    if plan["revision"] != row[0] or plan["schema"] != 1:
+        raise Stale("Unexpected plan version.")
+    return plan, row[1]
+
+
+def bind_marks(index, session, review):
+    """Reopen only saved evidence. Never score new footage into an approval."""
+    rows = review.execute(
+        """SELECT m.segment, c.evidence FROM marks m
+        LEFT JOIN mark_context c ON c.segment=m.segment
+        WHERE m.revision=(SELECT MAX(revision) FROM marks WHERE segment=m.segment)
+        AND m.choice IS NOT NULL AND (c.volume=? OR c.volume IS NULL)""",
+        (session.root["name"],),
+    )
+    for key, raw in rows:
+        if raw is None:
+            raise Stale(
+                "Unmapped older segment decision. Reopen its ranked review before freezing."
+            )
+        data = json.loads(raw)
+        if any(session.root[k] != v for k, v in data["root"].items()):
+            continue
+        item = data["item"]
+        sources = data["sources"]
+        primary = sources[item["cards"][0]["id"]]
+        current = index.execute(
+            "SELECT stamp FROM clips WHERE root=? AND path=?",
+            (session.root["name"], primary["path"]),
+        ).fetchone()
+        if not current or current[0] != primary["stamp"]:
+            continue
+        for source in sources.values():
+            row = index.execute(
+                "SELECT stamp,lrf FROM clips WHERE root=? AND path=?",
+                (session.root["name"], source["path"]),
+            ).fetchone()
+            if (
+                not row
+                or row[0] != source["stamp"]
+                or json.loads(row[1] or "null") != source["companion"]
+            ):
+                raise Stale("Reviewed source, LRF or reference changed. Review again.")
+        session.items[key] = item
+        session.sources.update(sources)
+
+
+def snapshot(index, session, review):
+    digest = hashlib.sha256()
+    volume = session.root["name"]
+    for db, statement in (
+        (index, "SELECT * FROM clips WHERE root=? ORDER BY path"),
+        (review, "SELECT * FROM library WHERE volume=? ORDER BY id"),
+    ):
+        for row in db.execute(statement, (volume,)):
+            digest.update(json.dumps(list(row)).encode())
+    digest.update(json.dumps(session.store.read(session.items), sort_keys=True).encode())
+    return digest.hexdigest()
+
+
+def evidence(session, path, stamp, budget):
+    purge.live_path(path)
+    with media.open_checked(session.directory, path, stamp) as src:
+        info = os.fstat(src.fileno())
+        if info.st_dev != session.root["device"]:
+            raise Stale("Unexpected device.")
+        if budget:
+            budget.check(info.st_size)
+        start = time.monotonic()
+        proof = storage.fingerprint(src)
+        if budget:
+            budget.read_bytes += info.st_size
+            budget.throttle(start)
+    return {
+        "path": path,
+        "stamp": stamp,
+        "sha256": proof[-1],
+        "bytes": proof[2],
+        "allocated_bytes": info.st_blocks * 512,
+    }
+
+
+def inspect_whole(session, item, row, run):
+    source = item["id"]
+    path = purge.live_path(item["path"])
+    proxy = json.loads(row["lrf"] or "null")
+    session.sources[source] = {
+        "path": str(path),
+        "stamp": item["stamp"],
+        "companion": proxy,
+        "lrf": None,
+    }
+    session.check_target(source)
+    cleanup.check_path(session, path, None, proxy["path"] if proxy else None)
+    return {
+        "id": run,
+        "source": source,
+        "path": str(path),
+        "output": None,
+        "archive": f"{storage.VAULT}/{run}/original{path.suffix}",
+        "cuts": [],
+        "retain": [],
+        "lrf": proxy["path"] if proxy else None,
+        "whole": {
+            "id": source,
+            "revision": item["revision"],
+            "choice": "reject",
+            "reason": item["data"]["reason"],
+        },
+        "potential_bytes": item["bytes"],
+        "extra_bytes": 0,
+    }
+
+
+def matching_preview(session, row, companion, budget):
+    other = json.loads(row["lrf"] or "null")
+    if not other or not companion["bytes"]:
+        return None
+    candidate = evidence(session, other["path"], other["stamp"], budget)
+    if (
+        candidate["sha256"] != companion["sha256"]
+        or candidate["bytes"] != companion["bytes"]
+        or json.loads(candidate["stamp"])[:2] == json.loads(companion["stamp"])[:2]
+    ):
+        return None
+    storage.check_pair(row["path"], candidate["path"])
+    return candidate
+
+
+def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None, with_lrf=False):
+    session = Session.recovery(index, home, volume)
+    session.check_volume()
+    root = session.root
+    if (
+        not root["complete"]
+        or index.execute(
+            "SELECT COUNT(*) FROM roots WHERE device=? AND inode=?", (root["device"], root["inode"])
+        ).fetchone()[0]
+        != 1
+    ):
+        raise Stale("Incomplete scan or ambiguous volume identity.")
+    history = storage.Journal(session).records()
+    if any(r["state"] in {"prepared", "restoring", "purging"} for r in history):
+        raise Stale("Recover interrupted operations first.")
+    active = {p for r in history if r["state"] == "applied" for p in (r["path"], r["output"]) if p}
+    with library.connect(home) as review:
+        bind_marks(index, session, review)
+        version = snapshot(index, session, review)
+        items = library.records(index, review, {"volume": volume})
+    selected, keep, _ = cleanup.groups(session)
+    by_path = {i["path"]: i for i in items}
+    whole = {i["path"] for i in items if i["data"]["choice"] == "reject"}
+    reviewed = whole | set(selected)
+    targets = reviewed - active
+    selection = previous["selection"] if previous else sorted(paths or [])
+    if selection:
+        if len(set(selection)) != len(selection) or not set(selection).issubset(targets):
+            raise Stale("Use distinct relative paths with pending reviewed decisions.")
+        targets = set(selection)
+    if not targets:
+        raise Stale("No pending reviewed rejects or segment cuts on this volume.")
+    if (targets & whole).intersection(set(selected) | set(keep)):
+        raise Stale("Whole-clip rejection conflicts with segment choices or a reviewed reference.")
+    if targets.intersection(
+        {
+            side["path"]
+            for i in session.items.values()
+            for side in i["cards"][1:]
+            if side["path"] != i["cards"][0]["path"]
+        }
+    ):
+        raise Stale("A referenced recording must remain available.")
+    if len(targets) > 32:
+        raise Stale("Select up to 32 recordings per confirmation with repeated --clip paths.")
+    revision = previous["revision"] if previous else secrets.token_hex(16)
+    runs = {r["path"]: r["id"] for r in previous["recordings"]} if previous else {}
+    paired = {}
+    if previous:
+        paired = {
+            r["path"]: r["paired_lrf"]["id"] for r in previous["recordings"] if r.get("paired_lrf")
+        }
+        with_lrf = bool(paired)
+    proofs = {}
+
+    def verify(path):
+        if path not in proofs:
+            item = by_path[path]
+            proofs[path] = evidence(session, path, item["stamp"], budget)
+        return proofs[path]
+
+    pending = []
+    with storage.directory(session) as folder:
+        storage.require_moves(folder)
+        free = storage.available(folder)
+        vault = storage.info_at(folder, storage.VAULT)
+        if vault:
+            with storage.directory(session, storage.VAULT):
+                pass
+    for path in sorted(targets):
+        item = by_path[path]
+        run = runs.get(path) or secrets.token_hex(16)
+        if path in whole:
+            row = index.execute(
+                "SELECT lrf FROM clips WHERE root=? AND path=?", (volume, path)
+            ).fetchone()
+            p = inspect_whole(session, item, row, run)
+        else:
+            p = cleanup.recording(session, selected[path], keep[path], run)
+        p["batch"] = revision
+        p["original"] = verify(path)
+        proxy = session.sources[p["source"]]["companion"]
+        p["companion"] = evidence(session, proxy["path"], proxy["stamp"], budget) if proxy else None
+        if with_lrf:
+            if not p.get("whole") or not p["companion"]:
+                raise Stale("Select only rejected whole recordings with one paired LRF.")
+            storage.check_pair(path, p["companion"]["path"])
+            library.check_hold(home, volume, p["companion"]["path"])
+        p["references"] = [
+            verify(ref)
+            for ref in sorted({m["reference"] for m in p.get("marks", []) if m["reference"]})
+        ]
+        p["survivor"] = None
+        if not p["output"]:
+            for row in index.execute(
+                """SELECT path,failure,lrf FROM clips WHERE root=? AND generation=? AND size=? AND path<>? ORDER BY path""",
+                (volume, root["generation"], item["bytes"], path),
+            ):
+                other = row["path"]
+                if (
+                    row["failure"]
+                    or other in reviewed
+                    or other in active
+                    or by_path[other]["data"]["choice"] == "reject"
+                ):
+                    continue
+                candidate = verify(other)
+                if (
+                    candidate["sha256"] == p["original"]["sha256"]
+                    and json.loads(candidate["stamp"])[:2] != json.loads(item["stamp"])[:2]
+                ):
+                    if with_lrf:
+                        keeper = matching_preview(session, row, p["companion"], budget)
+                        if not keeper:
+                            continue
+                        preview_id = paired.get(path) or secrets.token_hex(16)
+                        p["paired_lrf"] = {
+                            "id": preview_id,
+                            "survivor": keeper,
+                            "archive": f"{storage.VAULT}/{preview_id}/original{Path(p['lrf']).suffix}",
+                        }
+                    p["survivor"] = candidate
+                    break
+        if with_lrf and not p.get("paired_lrf"):
+            raise Stale(
+                "No independent exact master and LRF pair was verified. Leave previews in place."
+            )
+        p["last_copy"] = not p["output"] and not p["survivor"]
+        p["projected_bytes"] = (
+            0 if p["last_copy"] else min(p["original"]["allocated_bytes"], p["potential_bytes"])
+        )
+        if with_lrf:
+            p["projected_bytes"] += min(p["companion"]["allocated_bytes"], p["companion"]["bytes"])
+        pending.append(p)
+    # Do not allow an exact group to disappear behind a set of unique acknowledgments.
+    for p in pending:
+        if (
+            p["last_copy"]
+            and sum(r["original"]["sha256"] == p["original"]["sha256"] for r in pending) > 1
+        ):
+            raise Stale("The plan would remove every live copy of an exact group.")
+    projected = sum(p["projected_bytes"] for p in pending)
+    extra = sum(p["extra_bytes"] for p in pending)
+    if free < storage.RESERVE + extra:
+        raise Stale("Insufficient staging space and reserve.")
+    if budget:
+        budget.check()
+    public = [{k: v for k, v in p.items() if k != "source"} for p in pending]
+    plan = {
+        "schema": 1,
+        "revision": revision,
+        "selection": selection,
+        "volume": volume,
+        "root": root,
+        "snapshot": version,
+        "recordings": public,
+        "files": len(public),
+        "free_bytes": free,
+        "immediate_bytes": 0,
+        "guaranteed_bytes": 0,
+        "extra_bytes": extra,
+        "projected_bytes": projected,
+        "goal_bytes": goal,
+        "remaining_bytes": max(0, goal - projected),
+    }
+    if previous and {**plan, "free_bytes": previous["free_bytes"]} != previous:
+        raise Stale("Plan, volume, decisions or survivor changed. Review again.")
+    return plan, session, pending
+
+
+def show(plan):
+    print(
+        f"Revision {plan['revision']} · volume {plan['volume']!r} · {plan['free_bytes']:,} bytes free"
+    )
+    for item in plan["recordings"]:
+        print(item["id"], repr(item["path"]), item["original"]["bytes"], "bytes")
+        print("  Quarantine", repr(item["archive"]))
+        if item.get("whole"):
+            print("  Reject", repr(item["whole"]["reason"]))
+        for mark in item.get("marks", []):
+            print(" ", mark["choice"], mark["range"], repr(mark["reason"]), repr(mark["reference"]))
+        if item.get("paired_lrf"):
+            pair = item["paired_lrf"]
+            print(
+                "  Also quarantine",
+                repr(item["lrf"]),
+                item["companion"]["bytes"],
+                "bytes",
+                pair["id"],
+            )
+            print("  LRF destination", repr(pair["archive"]))
+            print(
+                "  Exact LRF survivor",
+                repr(pair["survivor"]["path"]),
+                "· separate restore and purge ID",
+            )
+        elif item["companion"]:
+            print("  Leave companion in place", repr(item["companion"]["path"]))
+        if item["last_copy"]:
+            print("  LAST COPY · reversible isolation only · no eligible purge")
+        elif item["output"]:
+            print("  Encode", repr(item["output"]), "retaining", item["retain"])
+        else:
+            print("  Verified survivor", repr(item["survivor"]["path"]))
+    print("Quarantine frees 0 bytes. Estimated staging", plan["extra_bytes"], "bytes.")
+    print(
+        "Projected after separate purge",
+        plan["projected_bytes"],
+        "bytes. Unmet goal",
+        plan["remaining_bytes"],
+        "bytes. Guaranteed 0.",
+    )
+
+
+def interactive(args):
+    if args.json or not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise Stale("Approval requires a local interactive terminal.")
+
+
+def confirm(phrase):
+    try:
+        if input(f"Type {phrase} to confirm or press Enter to cancel > ") == phrase:
+            return
+    except EOFError:
+        pass
+    raise Stale("Cancelled.")
+
+
+def apply(index, session, pending, plan, *, stopped=None, progress=None):
+    journal = storage.Journal(session)
+    result = {"revision": plan["revision"], "entries": [], "errors": [], "immediate_bytes": 0}
+    for position, item in enumerate(pending, 1):
+        if stopped and stopped():
+            result["paused"] = True
+            break
+
+        def update(message, position=position):
+            if progress:
+                progress(f"{position} of {len(pending)} · {message}")
+
+        try:
+            update("Rechecking decisions and survivors")
+
+            def recheck(item=item):
+                session.check_volume()
+                session.check_target(item["source"])
+                cleanup.check_path(session, Path(item["path"]), item["output"], item["lrf"])
+                with library.connect(session.home) as db:
+                    if snapshot(index, session, db) != plan["snapshot"]:
+                        raise Stale("Catalog or decisions changed.")
+                proofs = [item["companion"], item["survivor"], *item["references"]]
+                if item.get("paired_lrf"):
+                    library.check_hold(session.home, session.root["name"], item["lrf"])
+                    proofs.append(item["paired_lrf"]["survivor"])
+                for proof in proofs:
+                    if proof and evidence(session, proof["path"], proof["stamp"], None) != proof:
+                        raise Stale("A survivor, reference or companion changed.")
+
+            recheck()
+            with storage.directory(session) as fd:
+                if storage.available(fd) < storage.RESERVE + item["extra_bytes"]:
+                    raise Stale("Insufficient free space.")
+            entry = storage.execute(session, item, journal, recheck, update)
+            result["entries"].append(
+                {"id": entry["id"], "state": entry["state"], "path": entry["path"]}
+            )
+            if item.get("paired_lrf"):
+                result["entries"].append(
+                    {"id": item["paired_lrf"]["id"], "state": entry["state"], "path": item["lrf"]}
+                )
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            result["errors"].append({"id": item["id"], "error": str(exc)})
+            break
+    return result
+
+
+def quarantine(index, db, home, args):
+    if args.approved_revision and not args.apply:
+        raise ValueError("Use --approved-revision with --apply only.")
+    stored, approved = load(db, args.plan)
+    saved = args.approved_revision
+    if saved:
+        if saved != stored["revision"] or approved is None or not 0 <= time.time() - approved < TTL:
+            raise Stale("No matching unexpired approval.")
+        # Consume before touching either drive. An offline attempt needs fresh review.
+        with db:
+            db.execute("UPDATE plans SET used=1 WHERE revision=?", (saved,))
+    plan, session, pending = freeze(
+        index, home, stored["volume"], stored["goal_bytes"], previous=stored
+    )
+    if not (args.approve or args.apply):
+        return plan
+    if not saved:
+        interactive(args)
+        show(plan)
+        started = time.monotonic()
+        for item in pending:
+            if item["last_copy"]:
+                confirm("ISOLATE " + item["id"][:8])
+        confirm("QUARANTINE " + plan["revision"][:8])
+        if time.monotonic() - started >= TTL:
+            raise Stale("Confirmation expired.")
+        if args.approve:
+            with db:
+                db.execute(
+                    "UPDATE plans SET approved=? WHERE revision=?", (time.time(), plan["revision"])
+                )
+            return {
+                "approved_revision": plan["revision"],
+                "expires_in_seconds": TTL,
+                "immediate_bytes": 0,
+            }
+        with db:
+            db.execute("UPDATE plans SET used=1 WHERE revision=?", (plan["revision"],))
+        plan, session, pending = freeze(
+            index, home, stored["volume"], stored["goal_bytes"], previous=stored
+        )
+    if saved and not 0 <= time.time() - approved < TTL:
+        raise Stale("Approval expired while verifying the plan.")
+    return apply(index, session, pending, plan)
+
+
+class RemountedRecovery(Session):
+    """Verify a temporary restore path without rebinding the catalog or journal."""
+
+    def check_volume(self):
+        old = Path(self.root["path"])
+        try:
+            old.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            raise Stale("The old root is still present or has been reused. Inspect both locations.")
+        if not catalog.online({**self.root, "path": str(self.directory)}):
+            raise Stale("Recovery requires the same device and directory identity at a real path.")
+        self.check_generation()
+
+
+def restore(index, home, args):
+    if args.history:
+        if args.keep_both or args.at_root or args.ids or args.batch:
+            raise Stale("Use --history with a volume name only.")
+        session = Session.recovery(index, home, args.volume)
+        journal = storage.Journal(session)
+        events = journal.events()
+        return {
+            "volume": args.volume,
+            "entries": [
+                {
+                    **{k: r.get(k) for k in ("id", "state", "batch", "path", "restore_target")},
+                    "events": events.get(r["id"], []),
+                }
+                for r in journal.records()
+            ],
+        }
+    if args.keep_both and (len(args.ids) != 1 or args.batch):
+        raise Stale("Resolve a conflict for one explicit operation ID at a time.")
+    if args.at_root is not None:
+        session = RemountedRecovery.recovery(index, home, args.volume)
+        session.directory = args.at_root.expanduser().absolute()
+        if session.directory.is_relative_to(home) or home.is_relative_to(session.directory):
+            raise Stale("Recovery and private work directories must be separate.")
+    else:
+        session = Session.recovery(index, home, args.volume)
+    session.check_volume()
+    journal = storage.Journal(session)
+    rows = journal.records()
+    if args.batch and args.ids or len(set(args.ids)) != len(args.ids):
+        raise Stale("Choose distinct operation IDs or one batch revision.")
+
+    def can_restore(row):
+        return row["state"] in {"prepared", "restoring", "applied"} or (
+            row["state"] == "purging" and row["purge"]["prior"] == "applied"
+        )
+
+    selected = [
+        r
+        for r in rows
+        if can_restore(r) and (r["id"] in args.ids or args.batch and r.get("batch") == args.batch)
+    ]
+    if args.ids and len(selected) != len(args.ids) or (args.batch or args.apply) and not selected:
+        raise Stale("Choose outstanding recovery IDs or a pending plan revision.")
+
+    def summary(r):
+        item = {k: r.get(k) for k in ("id", "batch", "state", "path", "output", "archive")}
+        if args.keep_both or r.get("restore_target"):
+            item["restore_target"] = str(storage.restore_path(r, args.keep_both))
+        if r.get("master_id") or r.get("preview_id"):
+            item["related_id"] = r.get("master_id") or r["preview_id"]
+        if args.at_root is not None:
+            item["recovery_root"] = str(session.directory)
+        return item
+
+    if not (args.ids or args.batch):
+        return {"entries": [summary(r) for r in rows if can_restore(r)]}
+    for row in selected:
+        storage.restore(
+            session, row, journal, lambda message: None, preview=True, keep_both=args.keep_both
+        )
+    result = {"entries": [summary(r) for r in selected], "applied": False, "errors": []}
+    if not args.apply:
+        return result
+    interactive(args)
+    if args.at_root is not None:
+        print("Restore at verified alternate root", repr(str(session.directory)))
+    for row in selected:
+        target = str(storage.restore_path(row, args.keep_both))
+        print(row["id"], "Restore", repr(target), "Archive edit", repr(row["output"]))
+        if target != row["path"]:
+            print("  Leave existing path untouched", repr(row["path"]))
+    started = time.monotonic()
+    confirm("RESTORE " + str(len(selected)))
+    if time.monotonic() - started >= TTL:
+        raise Stale("Restore confirmation expired.")
+    result["entries"] = []
+    for row in selected:
+        try:
+            session.check_volume()
+            if row not in journal.records():
+                raise Stale("Recovery record changed.")
+            if row["state"] == "purging":
+                purge.recover_pending(session, row, journal)
+            storage.restore(session, row, journal, lambda message: None, keep_both=args.keep_both)
+            result["entries"].append(summary(row))
+            result["applied"] = True
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            result["errors"].append({"id": row["id"], "error": str(exc)})
+            break
+    return result
+
+
+def execute(index, home, args):
+    if args.redact:
+        raise Stale("Use itemized local review for cleanup plans.")
+    if args.command == "restore":
+        return restore(index, home, args)
+    with closing(database(home)) as db:
+        if args.command == "quarantine":
+            return quarantine(index, db, home, args)
+        budget = Budget(home, args.max_bytes, args.max_seconds, args.min_free_mib << 20, args.duty)
+        if args.operation and args.clip or args.force or args.originals:
+            raise Stale("Use the full volume and saved decisions for a frozen plan.")
+        if args.operation:
+            if not args.file or args.out or args.volume or args.goal != "0" or args.with_lrf:
+                raise Stale("Use plan show FILE.")
+            stored, _ = load(db, args.file)
+            return freeze(
+                index, home, stored["volume"], stored["goal_bytes"], previous=stored, budget=budget
+            )[0]
+        if not args.volume or not args.out or args.file:
+            raise Stale("Use plan --volume NAME --out FILE.")
+        plan, _, _ = freeze(
+            index,
+            home,
+            args.volume,
+            size(args.goal),
+            budget=budget,
+            paths=args.clip,
+            with_lrf=args.with_lrf,
+        )
+        write(index, db, args.out, plan)
+        return plan

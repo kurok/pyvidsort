@@ -1,0 +1,168 @@
+"""Aggregate a private, labeled trial without printing paths, tags or model replies."""
+
+import argparse
+import json
+import math
+import re
+from collections import defaultdict
+from pathlib import Path
+
+from pyvidsort.exchange import read_file
+from pyvidsort.library import key, keywords
+
+
+def require(ok):
+    if not ok:
+        raise ValueError("Incomplete or inconsistent tagging trial.")
+
+
+def measured(value):
+    require(type(value) in (int, float) and math.isfinite(value) and value >= 0)
+    return value
+
+
+def labels(words):
+    return {key(w) for w in keywords(words)}
+
+
+def roster(export, gold):
+    require(export["kind"] == "tags" and type(export["schema"]) is int and export["schema"] == 1)
+    rows = export["rows"]
+    require(isinstance(rows, list) and len(rows) == len(gold))
+    require(len({r["volume"] for r in rows}) == 1)
+    identities = {}
+    actual = {}
+    for row in rows:
+        uid, path = row["id"], row["path"]
+        require(re.fullmatch("[0-9a-f]{32}", uid) and uid not in identities)
+        require(path in gold and path not in actual)
+        require(type(row["bytes"]) is int and row["bytes"] > 0)
+        identities[uid] = (row["volume"], path, row["bytes"])
+        actual[path] = labels(row["keywords"])
+    return identities, actual
+
+
+def checked_proposals(review, run, identities):
+    """Match the exact proposal IDs saved by a single, fresh inference pass."""
+    require(run["command"] == "suggest-tags" and run["status"] == "ok")
+    require(run["applied"] is True and run["fits"] is True and not run.get("skipped"))
+    require(all(type(run[k]) is int for k in ("reused", "selected", "analyzed", "proposed")))
+    require(run["errors"] == [] and run["reused"] == 0)
+    require(run["analyzed"] == run["selected"] == len(identities))
+    require(re.fullmatch(r"(?:sha256:)?[0-9a-f]{64}", run["digest"]))
+    require(all(isinstance(run[k], str) and run[k] for k in ("model", "prompt_version")))
+    analyzed = run["analyzed_clips"]
+    require(isinstance(analyzed, list) and len(analyzed) == len(identities))
+    require({c["id"] for c in analyzed} == identities.keys())
+    expected = {}
+    for clip in analyzed:
+        require(isinstance(clip["proposal_ids"], list))
+        for uid in clip["proposal_ids"]:
+            require(re.fullmatch("[0-9a-f]{24}", uid) and uid not in expected)
+            expected[uid] = clip["id"]
+    require(review["command"] == "suggestions" and review["status"] == "ok")
+    rows = review["proposals"]
+    require(isinstance(rows, list) and len(rows) == run["proposed"] == len(expected))
+    for row in rows:
+        clip = expected.pop(row["id"], None)
+        require(clip is not None and row["clip"] == clip and row["path"] == identities[clip][1])
+        require(row["state"] in ("accepted", "renamed", "dismissed"))
+        require(isinstance(row["label"], str) and key(row["label"]))
+        if row["state"] == "dismissed":
+            require(row["resolved"] is None)
+        else:
+            require(isinstance(row["resolved"], str) and key(row["resolved"]))
+            if row["state"] == "accepted":
+                require(key(row["label"]) == key(row["resolved"]))
+        evidence = row["evidence"]
+        require(evidence["digest"] == run["digest"] and evidence["model"] == run["model"])
+        require(evidence["prompt"] == run["prompt_version"])
+        moments = evidence["moments"]
+        require(isinstance(moments, list) and 1 <= len(moments) <= 3)
+        for moment in moments:
+            require(moment["source"] in ("original", "lrf"))
+            measured(moment["at"])
+    return rows
+
+
+def results(gold, actual, seconds):
+    def by_term(data):
+        index = defaultdict(set)
+        for path, terms in data.items():
+            for term in terms:
+                index[term].add(path)
+        return index
+
+    expected = by_term(gold)
+    observed = by_term(actual)
+    correct = sum(len(paths & observed.get(term, set())) for term, paths in expected.items())
+    return {
+        "elapsed_seconds": measured(seconds),
+        "correct": correct,
+        "wrong": sum(map(len, actual.values())) - correct,
+        "missed": sum(map(len, gold.values())) - correct,
+        "queries": len(expected),
+        "exact_retrievals": sum(observed.get(term) == paths for term, paths in expected.items()),
+    }
+
+
+def score(truth, manual, assisted, review, run, manual_s, assisted_s):
+    if not run.get("analyzed") or run.get("skipped") or run.get("errors"):
+        raise ValueError("No complete local inference trial. Do not infer model performance.")
+    labeled = [clip for clip in truth["clips"].values() if "tags" in clip]
+    gold = {clip["path"]: labels(clip["tags"]) for clip in labeled}
+    require(0 < len(gold) == len(labeled) <= 100)
+    identities, baseline = roster(manual, gold)
+    compared, assisted_labels = roster(assisted, gold)
+    require(identities == compared)
+    rows = checked_proposals(review, run, identities)
+    require(type(run["model_bytes"]) is int and run["model_bytes"] > 0)
+    require(type(run["review_growth_bytes"]) is int)
+    gpu = run.get("gpu_usage")
+    return {
+        "clips": len(gold),
+        "manual": results(gold, baseline, manual_s),
+        "assisted": results(gold, assisted_labels, assisted_s),
+        "accepted": sum(r["state"] == "accepted" for r in rows),
+        "edited": sum(r["state"] == "renamed" for r in rows),
+        "dismissed": sum(r["state"] == "dismissed" for r in rows),
+        "incorrect_proposals": sum(key(r["label"]) not in gold[r["path"]] for r in rows),
+        "cpu_seconds": measured(run["metrics"]["cpu_seconds"]),
+        "peak_rss_bytes": measured(run["metrics"]["peak_rss_bytes"]),
+        "model_bytes": run["model_bytes"],
+        "review_growth_bytes": run["review_growth_bytes"],
+        "gpu_usage": None if gpu is None else measured(gpu),
+    }
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    files = ("truth", "manual", "assisted", "review", "run")
+    for name in files:
+        p.add_argument(name, type=Path)
+    p.add_argument("--manual-seconds", required=True, type=float)
+    p.add_argument("--assisted-seconds", required=True, type=float)
+    args = p.parse_args()
+    try:
+        result = score(
+            *(json.loads(read_file(getattr(args, name))) for name in files),
+            args.manual_seconds,
+            args.assisted_seconds,
+        )
+    except (
+        OSError,
+        ValueError,
+        AttributeError,
+        TypeError,
+        KeyError,
+        OverflowError,
+        RecursionError,
+    ):
+        raise SystemExit(
+            "Trial incomplete or inputs inconsistent. Check local reports privately."
+        ) from None
+    print(json.dumps(result, indent=2, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()

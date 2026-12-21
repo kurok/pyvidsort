@@ -28,7 +28,7 @@ def fingerprint(gray):
     return f"{bits:064x}" if texture >= 20 else None
 
 
-def sample(f, target, budget):
+def sample(f, target, budget, *, accurate=False):
     # A fresh seek per timestamp avoids decoding everything between samples.
     f.seek(0)
     args = [
@@ -43,8 +43,7 @@ def sample(f, target, budget):
         "-ss",
         str(target),
         "-noaccurate_seek",
-        "-skip_frame",
-        "nokey",
+        *([] if accurate else ["-skip_frame", "nokey"]),
         "-threads",
         "1",
         "-protocol_whitelist",
@@ -58,7 +57,8 @@ def sample(f, target, budget):
         "-frames:v",
         "1",
         "-vf",
-        "scale=17:16:flags=area,format=gray,showinfo",
+        (f"select=gte(t\\,{target})," if accurate else "")
+        + "scale=17:16:flags=area,format=gray,showinfo",
         "-threads",
         "1",
         "-f",
@@ -68,7 +68,11 @@ def sample(f, target, budget):
     started = time.monotonic()
     try:
         output = subprocess.run(
-            args, pass_fds=(f.fileno(),), capture_output=True, timeout=budget.timeout(6), check=True
+            args,
+            pass_fds=(f.fileno(),),
+            capture_output=True,
+            timeout=budget.timeout(3 if accurate else 6),
+            check=True,
         )
     except subprocess.SubprocessError as exc:
         raise OSError("Keyframe decode failed or timed out") from exc
@@ -95,19 +99,42 @@ def validate_preview(f, duration, budget):
 def extract(directory, path, stamp, duration, samples, budget, preview):
     size = json.loads(stamp)[2]
     frames = []
+    attempts = []
+    retries = 0
     with media.open_checked(directory, path, stamp) as f:
         if preview:
             validate_preview(f, duration, budget)
         for index in range(samples):
             budget.check(size)
-            pts, code = sample(f, round(duration * (index + 0.5) / samples, 6), budget)
+            target = round(duration * (index + 0.5) / samples, 6)
+            pts, code = sample(f, target, budget)
+            report = {"target": target, "keyframe": pts, "time": pts}
+            attempts.append(report)
+            # Re-seeking to one sync frame says nothing about motion between requests.
             if (
-                0 <= pts <= duration + 0.1
-                and code
-                and all(pts > old[0] and code != old[1] for old in frames)
+                retries < 2
+                and 0 < target - pts <= 4
+                and (not code or any(pts <= old[0] for old in frames))
             ):
+                retries += 1
+                budget.check(size)
+                try:
+                    pts, code = sample(f, target, budget, accurate=True)
+                    report.update(time=pts, accurate=True)
+                except OSError as exc:
+                    report["retry_error"] = str(exc)
+            if not 0 <= pts <= duration + 0.1:
+                report["state"] = "outside duration"
+            elif not code:
+                report["state"] = "low detail"
+            elif any(pts <= old[0] for old in frames):
+                report["state"] = "repeated timestamp"
+            elif any(code == old[1] for old in frames):
+                report["state"] = "repeated fingerprint"
+            else:
+                report["state"] = "used"
                 frames.append([pts, code])
-    return frames
+    return {"usable": frames, "coverage": attempts}
 
 
 def features(
@@ -123,16 +150,41 @@ def features(
     *,
     extractor=extract,
     namespace="",
+    secondary=None,
 ):
+    """Read a feature set or a pair produced by one decoder pass.
+
+    Paired reads must agree on the source. Rebuild both on any miss and
+    store them under their existing independent keys.
+    """
     proxy = json.loads(row["lrf"]) if mode == "auto" and row["lrf"] else None
-    key = json.dumps([version, samples, row["stamp"], proxy, duration])
-    old = db.execute(
-        "SELECT features FROM signatures WHERE root=? AND path=? AND mode=? AND cache_key=?",
-        (row["root"], row["path"], namespace + mode, key),
-    ).fetchone()
+    specs = [(namespace, samples, version)]
+    if secondary:
+        specs.append(secondary)
+    keys = [
+        (
+            row["root"],
+            row["path"],
+            prefix + mode,
+            json.dumps([ver, count, row["stamp"], proxy, duration]),
+        )
+        for prefix, count, ver in specs
+    ]
+    existing = []
+    if not force:
+        for key in keys:
+            old = db.execute(
+                "SELECT features FROM signatures WHERE root=? AND path=? AND mode=? AND cache_key=?",
+                key,
+            ).fetchone()
+            if not old:
+                break
+            existing.append(json.loads(old["features"]))
     with media.open_checked(directory, row["path"], row["stamp"]):
-        if old and not force:
-            cached = json.loads(old["features"])
+        if len(existing) == len(keys) and len({item["source"] for item in existing}) == 1:
+            cached = existing[0]
+            if secondary:
+                cached["frames"] = (cached["frames"], existing[1]["frames"])
             if cached["source"] == "original":
                 return cached, True
             try:
@@ -157,11 +209,14 @@ def features(
                 directory, row["path"], row["stamp"], duration, samples, budget, False
             )
     data = {"source": source, "frames": frames, "fallback": fallback}
-    if not fallback:
-        db.execute(
-            "INSERT OR REPLACE INTO signatures VALUES (?,?,?,?,?)",
-            (row["root"], row["path"], namespace + mode, key, json.dumps(data)),
-        )
+    if not fallback and not (
+        isinstance(frames, dict) and any("retry_error" in a for a in frames.get("coverage", []))
+    ):
+        for key, batch in zip(keys, frames if secondary else (frames,)):
+            db.execute(
+                "INSERT OR REPLACE INTO signatures VALUES (?,?,?,?,?)",
+                (*key, json.dumps({**data, "frames": batch})),
+            )
     return data, False
 
 
@@ -181,6 +236,7 @@ def match_pairs(records, samples):
         for other, label, reference, other_audio, other_source in previous:
             tested += 1
             hits = []
+            aligned = []
             next_index = 0
             for t, code in frames:
                 for index in range(next_index, len(reference)):
@@ -190,15 +246,25 @@ def match_pairs(records, samples):
                     distance = bin(int(code, 16) ^ int(other_code, 16)).count("1")
                     if distance <= 40:
                         hits.append([u, t, round(1 - distance / 256, 3)])
+                        aligned.append((int(other_code, 16), int(code, 16)))
                         next_index = index + 1
                         break
             if len(hits) >= minimum:
+                # Compare locations of changing edges between already aligned frames.
+                changes = []
+                for (a, b), (c, d) in zip(aligned, aligned[1:]):
+                    left, right = a ^ c, b ^ d
+                    if min(bin(left).count("1"), bin(right).count("1")) >= 8:
+                        changes.append(bin(left & right).count("1"))
+                weak = len(changes) >= 2 and not any(changes)
                 pairs.append(
                     {
                         "paths": [label, path],
                         "sources": [other_source, source],
                         "matched": len(hits),
                         "samples": samples,
+                        "disjoint_changes": weak,
+                        "shared_edge_changes": changes,
                         "mean_similarity": round(sum(h[2] for h in hits) / len(hits), 3),
                         "evidence": hits,
                         "audio_streams": [other_audio, audio],
@@ -209,88 +275,217 @@ def match_pairs(records, samples):
     return sorted(pairs, key=lambda p: -p["mean_similarity"]), tested, truncated
 
 
-def similar(
-    db, name, budget, *, samples=3, originals=False, force=False, progress=lambda message: None
+def collect_features(
+    db,
+    name,
+    budget,
+    *,
+    samples,
+    extractor,
+    namespace,
+    version_prefix,
+    secondary=None,
+    originals=False,
+    force=False,
+    clips=(),
+    progress=lambda message: None,
 ):
+    """Collect checked visual observations without retaining decoded media."""
     root = db.execute("SELECT * FROM roots WHERE name=?", (name,)).fetchone()
     if not root or not root["complete"] or not catalog.online(root):
-        raise ValueError("Scan the connected folder with --profile light before visual comparison")
+        raise ValueError("Scan the connected folder with --profile light first")
     version = media.tool("ffmpeg", "-version").partition("\n")[0]
     if not version or "fd" not in media.tool("ffmpeg", "-hide_banner", "-protocols").split():
         raise ValueError("FFmpeg with fd support is required")
     mode = "original" if originals else "auto"
+    if secondary:
+        prefix, count, revision = secondary
+        secondary = (prefix, count, revision + version)
     result = {
         "volume": name,
         "mode": mode,
-        "samples": samples,
         "sources": Counter(),
         "reused": 0,
-        "insufficient": [],
         "skipped": {},
-        "fallbacks": {},
         "errors": [],
         "warnings": [],
-        "preview_bytes_used": 0,
-        "preview_review_bytes": 0,
+        "fallbacks": {},
         "complete": False,
     }
     records = []
-    directory = Path(root["path"])
+    wanted = set(clips)
     try:
-        for index, row in enumerate(
-            db.execute(
-                "SELECT * FROM clips WHERE root=? AND generation=? ORDER BY path",
-                (name, root["generation"]),
-            ),
-            1,
+        for row in db.execute(
+            "SELECT * FROM clips WHERE root=? AND generation=? ORDER BY path",
+            (name, root["generation"]),
         ):
-            budget.check()
             path = row["path"]
+            if clips and path not in wanted:
+                continue
+            wanted.discard(path)
+            budget.check()
             meta = json.loads(row["metadata"] or "{}")
             duration = float(meta.get("duration") or 0)
+            reasons = json.loads(row["protections"])
             reason = row["failure"]
-            if "possible active recording" in json.loads(row["protections"]):
+            if "possible active recording" in reasons:
                 reason = "possible active recording"
             if reason or not math.isfinite(duration) or duration <= 0:
-                result["skipped"][path] = reason or "Missing duration. Scan with --profile light"
+                result["skipped"][path] = reason or "Missing duration. Run scan --profile light"
                 if not reason and not result["warnings"]:
                     result["warnings"].append("Missing metadata or duration for some files")
                 budget.skipped += 1
                 continue
             try:
                 data, reused = features(
-                    db, directory, row, duration, samples, budget, mode, "1:" + version, force
+                    db,
+                    Path(root["path"]),
+                    row,
+                    duration,
+                    samples,
+                    budget,
+                    mode,
+                    version_prefix + version,
+                    force,
+                    extractor=extractor,
+                    namespace=namespace,
+                    secondary=secondary,
                 )
             except (OSError, ValueError) as exc:
                 result["errors"].append({"path": path, "error": str(exc)})
                 continue
             result["sources"][data["source"]] += 1
             result["reused"] += reused
-            if data["source"] == "lrf":
-                lrf = json.loads(row["lrf"])
-                result["preview_bytes_used"] += lrf["size"]
-                # Logical upper bound only. Never count previews with another link.
-                if json.loads(lrf["stamp"])[-1] == 1:
-                    result["preview_review_bytes"] += lrf["size"]
             if data["fallback"]:
                 result["fallbacks"][path] = data["fallback"]
-            if len(data["frames"]) < max(3, math.ceil(samples * 0.8)):
-                result["insufficient"].append(path)
-            else:
-                audio = sum(s["codec_type"] == "audio" for s in meta["streams"])
-                records.append((duration, path, data["frames"], audio, data["source"]))
-            if index % 10 == 0:
+            records.append(
+                {
+                    "path": path,
+                    "source": data["source"],
+                    "duration": duration,
+                    "size": row["size"],
+                    "protected": bool(reasons),
+                    "streams": meta["streams"],
+                    "audio": sum(s.get("codec_type") == "audio" for s in meta["streams"]),
+                    "frames": data["frames"],
+                    "lrf": json.loads(row["lrf"]) if data["source"] == "lrf" else None,
+                }
+            )
+            if len(records) % 10 == 0:
                 db.commit()
-                progress(f"Checked {index} clips")
-        result["complete"] = not result["errors"]
+                progress(f"Analyzed {len(records)} clips")
+        if wanted:
+            raise ValueError("Unknown catalog path. Use --clip with an exact relative path.")
+        result["complete"] = not (result["errors"] or result["warnings"])
     except BudgetReached as exc:
         result["errors"].append({"error": str(exc)})
     finally:
         db.commit()
     if not catalog.online(root):
-        raise ValueError("Drive disconnected during analysis. Reconnect and rescan.")
+        raise ValueError("Drive disconnected. Reconnect and rescan.")
+    return records, result
+
+
+def similar(
+    db,
+    name,
+    budget,
+    *,
+    samples=3,
+    originals=False,
+    force=False,
+    clips=(),
+    compare=True,
+    progress=lambda message: None,
+):
+    observations, result = collect_features(
+        db,
+        name,
+        budget,
+        samples=samples,
+        extractor=extract,
+        namespace="",
+        version_prefix="2:",
+        clips=clips,
+        originals=originals,
+        force=force,
+        progress=progress,
+    )
+    result.update(samples=samples, insufficient=[], preview_bytes_used=0, preview_review_bytes=0)
+    records = []
+    streams = {}
+    result["coverage"] = {}
+    for item in observations:
+        path = item["path"]
+        video = next((s for s in item["streams"] if s.get("codec_type") == "video"), {})
+        streams[path] = {
+            "duration": item["duration"],
+            "video": {
+                k: video.get(k)
+                for k in (
+                    "codec_name",
+                    "width",
+                    "height",
+                    "avg_frame_rate",
+                    "rotation",
+                    "color_transfer",
+                    "color_primaries",
+                )
+            },
+            "audio": [
+                {
+                    "codec": s.get("codec_name"),
+                    "channels": s.get("channels"),
+                    "language": s.get("tags", {}).get("language"),
+                }
+                for s in item["streams"]
+                if s.get("codec_type") == "audio"
+            ],
+        }
+        info = item["frames"]
+        result["coverage"][path] = {
+            "source": item["source"],
+            "rotation": video.get("rotation"),
+            "color_transfer": video.get("color_transfer"),
+            "usable": len(info["usable"]),
+            "samples": info["coverage"],
+        }
+        if any("retry_error" in a for a in info["coverage"]):
+            result["warnings"].append(
+                "Some bounded frame retries failed. Inspect coverage before relying on matches."
+            )
+            result["complete"] = False
+        item["frames"] = info["usable"]
+        lrf = item["lrf"]
+        if lrf:
+            result["preview_bytes_used"] += lrf["size"]
+            # Logical upper bound only. Never count previews with another link.
+            if json.loads(lrf["stamp"])[-1] == 1:
+                result["preview_review_bytes"] += lrf["size"]
+        if len(item["frames"]) < max(3, math.ceil(samples * 0.8)):
+            result["insufficient"].append(item["path"])
+        else:
+            records.append(
+                (item["duration"], item["path"], item["frames"], item["audio"], item["source"])
+            )
     result["eligible"] = len(records)
+    if not compare:
+        return result
     result["pairs"], result["comparisons"], result["truncated"] = match_pairs(records, samples)
+    for pair in result["pairs"]:
+        a, b = [streams[path] for path in pair["paths"]]
+        pair["media"] = [a, b]
+        pair["differences"] = [field for field in ("duration", "audio") if a[field] != b[field]]
+        pair["differences"].extend(k for k, v in a["video"].items() if b["video"][k] != v)
+        pair["uncertainty"] = (
+            "Only sampled pictures matched. Audio, edits between frames and unique endings are unverified."
+        )
+    result["weak_pairs"] = [p for p in result["pairs"] if p["disjoint_changes"]]
+    for pair in result["weak_pairs"]:
+        pair["uncertainty"] = (
+            "Similar backgrounds with changes in different regions. Treat as separate takes."
+        )
+    result["pairs"] = [p for p in result["pairs"] if not p["disjoint_changes"]]
     if result["truncated"]:
         result["warnings"].append("Candidate window exceeded 64. Some pairs were not tested.")
     return result

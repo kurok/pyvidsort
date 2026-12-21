@@ -1,7 +1,7 @@
 import unittest
+from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from datetime import datetime
 
 from pyvidsort import organize
 

@@ -1,8 +1,9 @@
 # How pyvidsort works
 
-The current delivery covers local inventory and parts of M2. It supports
-read-only analysis and a separate opt-in copy command. Browser review, AI
-tagging, project decisions and destructive cleanup remain on the
+The current delivery supports local inventory, read-only analysis, browser
+review of ranked segments, optional reversible cleanup, separately confirmed
+quarantine purge, verified copies and optional local label proposals.
+Model evaluation, broader project workflows and physical drive validation remain on the
 [roadmap](https://github.com/kurok/pyvidsort/issues/1).
 
 ## Data flow
@@ -14,10 +15,42 @@ flowchart LR
   C --> E[Exact byte comparisons]
   C --> V[Visual matches]
   C --> Q[Quality windows or timeline]
+  C --> T[Repeated sequences and holds]
   D --> E
   D --> F[Checked original or LRF descriptor]
   F --> V
   F --> Q
+  F --> T
+  T --> C
+  T --> R
+  T --> A[Optional audio review of holds]
+  D --> O[Checked original soundtrack]
+  O --> A
+  A --> C
+  A --> R
+  Q --> P[Segment review ranking]
+  T --> P
+  A --> P
+  P --> R
+  P --> W[Local review session]
+  F --> W
+  W --> B[Browser queue and synchronized playback]
+  B --> M[Validated segment marks]
+  M --> J[(Separate review SQLite)]
+  J --> W
+  J --> L[Cleanup plan]
+  P --> L
+  L --> R
+  L --> B
+  B --> H[Write-enabled one-recording confirmation]
+  H --> X[Validate and stage edit]
+  X --> Y[(Local recovery journal)]
+  Y --> Z[Exclusive moves and Undo]
+  Y --> AA[Select quarantine operation IDs]
+  AA --> AB[Verify holds and surviving files]
+  AB --> AC[Loss acknowledgment and fresh batch confirmation]
+  AC --> AD[Recheck each file and journal permanent removal]
+  AD --> Y
   V --> C
   Q --> C
   E --> R[Terminal or JSON]
@@ -28,13 +61,32 @@ flowchart LR
 | Component | Responsibility |
 | --- | --- |
 | [cli.py](../pyvidsort/cli.py) | Parse commands, isolate the work directory, lock writers, format reports and exit status. |
-| [scan.py](../pyvidsort/scan.py) and [catalog.py](../pyvidsort/catalog.py) | Walk external volumes, recognize companions, persist scan generations and maintain a versioned SQLite database. |
+| [scan.py](../pyvidsort/scan.py) and [catalog.py](../pyvidsort/catalog.py) | Walk external volumes, recognize companions, persist scan generations and invalidate measurements and batch reuse on forced refresh. |
 | [media.py](../pyvidsort/media.py) | Check file identity and open regular files without following links. Probe selected metadata through inherited descriptors. |
-| [resources.py](../pyvidsort/resources.py) | Apply cooperative work limits and collect CPU and memory counters including children. |
-| [duplicates.py](../pyvidsort/duplicates.py) | Narrow equal-length files by fingerprints and verify whole-file equality. |
-| [visual.py](../pyvidsort/visual.py) | Select and validate previews, cache features and compare ordered visual fingerprints. |
+| [resources.py](../pyvidsort/resources.py) | Coordinate [one media worker across catalogs](decisions/0026-shared-worker.md), apply cooperative limits and collect CPU and memory counters including children. |
+| [duplicates.py](../pyvidsort/duplicates.py) | Narrow equal-length files by fingerprints and verify whole-file equality. For [named keeper reports](decisions/0028-named-keepers.md), count only copies on the target root. |
+| [visual.py](../pyvidsort/visual.py) | Select and validate previews, collect cached observations for both matchers and compare whole clips. |
 | [quality.py](../pyvidsort/quality.py) | Measure luminance, edges and motion using optional NumPy. Score short windows and coordinate per-clip work. |
 | [segments.py](../pyvidsort/segments.py) | Read keyframes across the timeline, merge evidence and estimate bytes for review. |
+| [redundancy.py](../pyvidsort/redundancy.py) | Reuse the segment decoder, align sparse visual fingerprints by time offset and report non-overlapping evidence and separate estimates for long holds. |
+| [audio.py](../pyvidsort/audio.py) | Decode bounded original audio spans, measure levels and spectral cues, run local voice detection and narrow the low-change estimate. |
+| [ranking.py](../pyvidsort/ranking.py) | Select disjoint review targets, combine quality, repetition, sound and size, explain the score and separate estimates by action. |
+| [review.py](../pyvidsort/review.py) | Freeze ranked targets, check volume and file identity, and store local mark revisions. |
+| [embed.py](../pyvidsort/embed.py) | Stage derivative copies, verify tags in two readers and compare encoded packets before publication. |
+| [archive.py](../pyvidsort/archive.py) | Preview keeper copies, validate destinations and companions, resume checked prefixes, verify and publish archived bytes. |
+| [batch.py](../pyvidsort/batch.py) | Validate read-only jobs and checkpoint per-stage reports and input signatures privately. |
+| [exchange.py](../pyvidsort/exchange.py) | Validate metadata interchange, merge attributed labels and export selects without transferring cleanup permissions. |
+| [library.py](../pyvidsort/library.py) | Store creator metadata, normalized keywords and bulk revisions. Enforce whole-clip holds and verify exact survivors before rejection. |
+| [library_cli.py](../pyvidsort/library_cli.py) and [library_web.py](../pyvidsort/library_web.py) | Handle terminal decisions, metadata previews, dynamic collections and offline queries. |
+| [web.py](../pyvidsort/web.py) | Serve private loopback sessions, checked media ranges and temporary previews. |
+| [static/](../pyvidsort/static/) | Render the queue and evidence, align players, collect marks and export JSON in the browser. |
+| [local_model.py](../pyvidsort/local_model.py) | Manage a private, short-lived loopback model process, verify capability and constrain responses. |
+| [suggestions.py](../pyvidsort/suggestions.py) | Decode bounded pictures for eligible Keep clips and review proposals independently of approved labels. |
+| [priority.py](../pyvidsort/priority.py) | Build a storage review with separate exact, visual and technical evidence and consistent JSON and CSV ordering. |
+| [plans.py](../pyvidsort/plans.py) | Rebuild frozen selections, verify exact keeper identity and digest, bind a single approval and restore selected journal entries at a checked root. |
+| [cleanup.py](../pyvidsort/cleanup.py) | Read the latest marks, merge cuts, protect retained ranges, compute estimates and bind confirmations to a snapshot. |
+| [quarantine.py](../pyvidsort/quarantine.py) | Encode from checked originals, journal linked operations, move exclusively and reconcile interrupted restores and alternate names. |
+| [purge.py](../pyvidsort/purge.py) | Resolve selected journal IDs, verify live survivor bytes and current holds, issue single-use confirmations and measure reclaimed space. |
 | [organize.py](../pyvidsort/organize.py) | Preview or explicitly copy by date or format without overwriting. |
 
 ## State and failure boundaries
@@ -44,18 +96,205 @@ the root incomplete. A completed traversal can contain individual protected
 probe failures. An interrupted traversal prevents comparisons until a rescan.
 The CLI serializes work in each catalog with a nonblocking file lock.
 
-Schema 2 stores roots, clips and per-mode signatures. The migration from
+Schema 3 adds a per-root refresh counter to the roots, clips and per-mode
+signatures of schema 2. [ADR 0024](decisions/0024-catalog-refresh.md)
+defines migration, checkpoint reuse and coarse master and preview clock
+handling. An explicit refresh invalidates probes and signatures before
+traversal, including when a scan stops early. The migration from
 schema 1 clears old metadata so attached pictures can be distinguished from
 playable tracks. Back up the local catalog with all jobs stopped before a
-schema upgrade. To roll back, use the previous version with its saved catalog
-or a fresh work directory. The scanner rejects unknown schema versions.
+schema upgrade. Preserve matching media and journals when rolling back.
+The scanner rejects unknown schema versions.
 
-The media tools run locally and use the `fd` protocol. No service, upload,
-model or network connection is required. A source changing during a read
+The `redundancy` pass stores versioned signatures separately from
+quality and whole-clip comparisons. Its candidate buckets exist only during
+a run. Matching, uncovered intervals and estimated bytes are recomputed from
+the selected files. The [decision record](decisions/0005-redundancy.md)
+describes limits on memory, temporal accuracy and sound evidence.
+
+The optional [audio pass](decisions/0006-audio.md) receives the selected
+holds and opens the corresponding originals again. It uses an installed
+voice detector and saves per-region evidence in `audio:holds`. Raw audio,
+spectra and transcripts stay out of SQLite. Protected, missing and unknown
+evidence never increases the estimate. Other analyses can run without the
+audio package.
+
+The [ranking pass](decisions/0007-ranking.md) asks for the existing
+`redundancy` and `segments` features together. A cache miss decodes the
+selected stream once and feeds both measurements. Sound evidence reuses
+`audio:holds` for the same hold set. Additional intervals use `audio:rank`
+so they cannot displace that cache. The ranking and eligibility rules run
+on every ranking run. Ranking itself persists neither scores nor decisions.
+
+The [review session](decisions/0008-web-review.md) snapshots the ranked
+queue under the catalog lock and releases it before serving the browser.
+It rechecks root identity, generation and file stamps on demand. Mark
+requests briefly acquire the lock again. Stale revisions and sessions
+are rejected. Revision history lives in a separate `review.sqlite` file.
+The default server rejects cleanup writes. Only the selected
+players request media ranges. Visible queue rows request small posters.
+The browser uses the audio in the selected source for direct playback.
+Compatibility playback combines the selected picture with original audio.
+
+The media tools run locally and use the `fd` protocol. Core analysis requires
+no network, external service or upload. A source changing during a read
 invalidates that operation. Input identity is an optimization for analysis.
-Future write operations would require fresh checks and explicit authorization.
+The [cleanup workflow](decisions/0009-reversible-cleanup.md) uses the same
+planner for the CLI and browser. The planner reads current marks and
+checks media and reference identity. A write-enabled browser retains
+single-use approvals in memory and holds the catalog worker lock through
+each operation. The work directory owns the authoritative recovery log
+in `cleanup.sqlite`. The scan already excludes `.pyvidsort-quarantine`.
+Only the edited copy is encoded. Original bytes are preserved through
+same-volume moves. Restore can run independently of analysis or an
+up-to-date ranking.
+
+[Frozen terminal plans](decisions/0016-frozen-plans.md) bind a digest to
+the exact local plan document in `plans.sqlite`. Saved segment evidence
+in `review.sqlite` allows revalidation without fresh ranking. Both the
+interactive CLI and an explicitly approved batch use the same quarantine
+journal and non-overwriting moves. A plan cannot grant purge authority.
+
+[Paired recovery](decisions/0025-paired-recovery.md) adds an opt-in
+master and LRF comparison to the same frozen planner. The journal commits
+both prepared rows before the first move. Each member has a separate
+history and a separate purge decision. Restore can resolve one conflict
+under a generated sibling name. The CLI can check a temporary path for
+the same root without changing the original journal or catalog mapping.
+A volume with pending operations cannot be rebound by a scan.
+
+[Permanent purge](decisions/0010-permanent-purge.md) uses a separate
+loopback session or an interactive terminal. Both use the same verifier.
+The work-directory journal binds each new quarantine to its review revisions,
+original identity and any retained edit. A preview reads the selected
+files and survivors sequentially. Only the server or terminal process holds
+the approval and its exact selection in memory. No media index is built.
+
+Each removal reacquires current evidence under the worker lock. The
+journal moves from `applied` or `restored` through `purging` to `purged`.
+The intermediate state records a private staging name so a fresh process
+can locate and verify the file after interruption. A missing file after
+an interrupted unlink requires inspection. Only a completed operation
+contributes to the logical total. Free-space deltas are independent
+measurements on the volume.
+
+[macOS volume checks](decisions/0011-volume-capabilities.md) query the
+kernel through an open directory descriptor. A valid exclusive rename
+capability is required for cleanup plans, purge and recovery moves.
+The check is repeated during confirmation. A recovery entry already
+in its final location can be reconciled without moving a file. Offline
+approval attempts consume the ticket even if volume validation fails.
+
+[Creator metadata](decisions/0012-creator-library.md) lives in
+`review.sqlite` and is independent of segment scoring and cache pruning.
+The library can search recorded metadata across disconnected volumes.
+Only the selected drive can supply checked media to its browser session.
+Whole-clip holds take precedence over pending cleanup and purge.
+
+[Batch jobs and metadata exchange](decisions/0013-batches-and-exchange.md)
+share the scanner, resource controls and library services. Job checkpoints
+live in `batches.sqlite` beside the other private databases. A job can
+read catalog labels. Only a separate explicit import can apply metadata.
+
+[Keeper archives](decisions/0014-verified-archives.md) share the library's
+identity and review checks. The transfer journal and manifests remain
+separate from the quarantine journal. Archive verification never
+approves a source operation.
+
+[Keyword embedding](decisions/0015-copy-only-keywords.md) reads approved
+labels and a pinned recording. Independent readers inspect the temporary
+copy before publication. It enters the catalog only after a separate scan.
+
+[Storage review](decisions/0017-storage-review.md) shares a read budget
+across exact, visual and technical jobs. A checked sample cache serves
+both coverage reports and pair matching. Only the exact column reduces
+the requested gap. No score or suggestion can create an approval.
+
+[Local model suggestions](decisions/0018-local-proposals.md) are optional.
+Only an explicit CLI job can send pictures to its dedicated loopback
+process. The job owns a dedicated process group. Its deadline and
+shutdown logic cover runners even if the server exits first.
+Browser review reads proposals from `review.sqlite`. Only approved
+labels enter the keyword index or exports. Cleanup scoring never consumes
+machine or manual tags. For a private trial, the CLI reports completed
+clip IDs and new proposal IDs after each transaction. The
+[trial scorer](decisions/0030-tag-trials.md) checks those IDs against
+the two keyword exports and review evidence without opening footage.
+
+[Keyword attribution](decisions/0031-keyword-sources.md) replays a
+selected clip's local revisions for `find --origins` and the browser
+library. Ordinary search and tag exports do not replay history.
+
+On rescan, [recorded edit filtering](decisions/0032-generated-edits.md)
+reads the matching volume's local journal. It reuses file statistics
+already collected by the scanner. Restore and purge perform their own
+content verification.
 
 ## Change history
 
 Read the [architecture decision records](decisions/README.md) for alternatives,
 consequences and the tests that validate these boundaries.
+
+## Measurement boundary
+
+`tools/benchmark_readonly.py` restricts private input to the scan, exact
+comparison, visual analysis, ranking and in-memory frame readers. It checks
+source stamps between passes and emits aggregate counters. An opt-in worker
+samples only the current temporary profile. It reads directory entries and
+file sizes without following links. The main thread checks sampler errors
+before publishing the counters. The separate
+`tools/benchmark_walkthrough.py` creates its own fixtures before exercising
+decisions, offline lookup and checked playback. See [measurements](walkthrough.md).
+
+[Creator comparison](creator-trial.md) uses `tools/evaluate_review.py`
+outside the application. The shared decision export reader validates
+format and identity columns. The scorer reads no catalog, drive, plan or
+journal. It counts labeled logical bytes and emits aggregate observations.
+
+## Selected pair inspection
+
+`overlap.py` reads ordered pairs from the same fingerprint store as
+`redundancy.py`. It uses original recordings for bounded edge refinement
+and optional two-second sound checks. It returns evidence and gaps
+directly to the caller. See [ADR 0019](decisions/0019-pair-overlap.md).
+
+## Whole-clip browser review
+
+`inspection.py` joins the ranked queue to current clip revisions and
+serves checked byte comparisons. `library_web.py` runs decisions under
+the shared worker lock. `static/inspect.js` handles full timelines for
+the library and ranked queue. `web.py` cancels preview work on disconnect.
+The cleanup, recovery and purge controllers remain independent.
+For multi-track sources the session binds the track count to the
+playback token. `web.py` checks the ordinal and selects audio from
+the master. The preview cache key includes that choice. See
+[ADR 0020](decisions/0020-browser-inspection.md) and
+[ADR 0027](decisions/0027-original-soundtracks.md).
+
+## Browser batch execution
+
+`web_plans.py` offers reviewed selections by opaque IDs and retains one
+expiring plan per write-enabled server. `plans.py` revalidates the
+selection and journals each operation, with progress and a pause check
+between recordings. `static/basket.js` never submits filesystem paths.
+See [ADR 0021](decisions/0021-browser-batches.md).
+
+## Technical flags
+
+`evidence.py` turns cached quality windows into timestamped observations
+for `inspect` and the library. Optional short audio checks use original
+samples in memory. `priority.py` filters dismissed technical concerns
+from the storage queue. See [ADR 0022](decisions/0022-technical-flags.md).
+
+## Offline visual recall
+
+`references.py` saves an explicitly requested JPEG in the capped
+`previews` directory. `library_web.py` serves it from the cache by
+versioned clip ID. The CLI can include its private path in Find results.
+The catalog and storage monitor share the [managed preview rules](decisions/0029-preview-eviction.md).
+Viewing an image refreshes the access time on the open local descriptor.
+The shared library query sets a playback offset from matching range
+text, matched tags and start time. It reads no media for this step.
+A spelling merge uses the existing revision store. Ambiguous reconnects
+use the content-verified tag importer. See
+[ADR 0023](decisions/0023-offline-reference.md).
