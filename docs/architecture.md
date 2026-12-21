@@ -2,8 +2,8 @@
 
 The current delivery supports local inventory, read-only analysis, browser
 review of ranked segments, optional reversible cleanup, separately confirmed
-quarantine purge and an opt-in copy command. AI tagging, broader project
-workflows and physical drive validation remain on the
+quarantine purge, verified copies and optional local label proposals.
+Model evaluation, broader project workflows and physical drive validation remain on the
 [roadmap](https://github.com/kurok/pyvidsort/issues/1).
 
 ## Data flow
@@ -80,6 +80,8 @@ flowchart LR
 | [library_cli.py](../pyvidsort/library_cli.py) and [library_web.py](../pyvidsort/library_web.py) | Handle terminal decisions, metadata previews, dynamic collections and offline queries. |
 | [web.py](../pyvidsort/web.py) | Serve private loopback sessions, checked media ranges and temporary previews. |
 | [static/](../pyvidsort/static/) | Render the queue and evidence, align players, collect marks and export JSON in the browser. |
+| [local_model.py](../pyvidsort/local_model.py) | Manage a private, short-lived loopback model process, verify capability and constrain responses. |
+| [suggestions.py](../pyvidsort/suggestions.py) | Decode bounded pictures for eligible Keep clips and review proposals independently of approved labels. |
 | [priority.py](../pyvidsort/priority.py) | Build a storage review with separate exact, visual and technical evidence and consistent JSON and CSV ordering. |
 | [plans.py](../pyvidsort/plans.py) | Rebuild frozen selections, verify exact keeper identity and digest, bind a single approval and restore selected journal entries. |
 | [cleanup.py](../pyvidsort/cleanup.py) | Read the latest marks, merge cuts, protect retained ranges, compute estimates and bind confirmations to a snapshot. |
@@ -130,7 +132,7 @@ players request media ranges. Visible queue rows request small posters.
 The browser uses the audio in the selected source for direct playback.
 Compatibility playback combines the selected picture with original audio.
 
-The media tools run locally and use the `fd` protocol. Analysis requires
+The media tools run locally and use the `fd` protocol. Core analysis requires
 no network, external service or upload. A source changing during a read
 invalidates that operation. Input identity is an optimization for analysis.
 The [cleanup workflow](decisions/0009-reversible-cleanup.md) uses the same
@@ -195,6 +197,12 @@ copy before publication. It enters the catalog only after a separate scan.
 across exact, visual and technical jobs. A checked sample cache serves
 both coverage reports and pair matching. Only the exact column reduces
 the requested gap. No score or suggestion can create an approval.
+
+[Local model suggestions](decisions/0018-local-proposals.md) are optional.
+Only an explicit CLI job can send pictures to its dedicated loopback
+process. Browser review reads proposals from `review.sqlite`. Only approved
+labels enter the keyword index or exports. Cleanup scoring never consumes
+machine or manual tags.
 
 ## Change history
 

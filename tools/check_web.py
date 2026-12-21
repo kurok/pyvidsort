@@ -9,6 +9,7 @@ from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
+from pyvidsort import library, suggestions
 from pyvidsort.cleanup import Cleanup
 from pyvidsort.cli import parser, run
 from pyvidsort.web import Server
@@ -174,6 +175,20 @@ def check_library(browser, args):
     dest = Path(args[-1]).parent / "verified"
     dest.mkdir()
     session = run(parser().parse_args(["web", "--library", "--archive-dest", str(dest), *args]))
+    # Seed a synthetic suggestion without accessing a runtime or downloading a model.
+    clip = run(parser().parse_args(["find", *args]))["items"][0]["id"]
+    with library.connect(session.home) as db, db:
+        db.executescript(suggestions.SCHEMA)
+        evidence = {
+            "model": "test double",
+            "prompt": "fixture",
+            "digest": "0" * 64,
+            "moments": [{"at": 2.0, "source": "original"}],
+        }
+        db.execute(
+            "INSERT INTO suggestions(id,clip,label,category,evidence) VALUES(?,?,?,?,?)",
+            ("a" * 24, clip, "boat", "subjects", json.dumps(evidence)),
+        )
     with Server(session, library_only=True) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -186,6 +201,23 @@ def check_library(browser, args):
             page.locator("#status:not([hidden]), .clip").first.wait_for(timeout=5000)
             assert page.locator("#status").is_hidden(), page.locator("#status").inner_text()
             expect(page.locator(".clip")).to_have_count(2)
+            page.wait_for_function("() => document.querySelector('video').readyState >= 1")
+            expect(page.locator("#proposals")).to_contain_text("boat")
+            page.locator("#proposals button").first.click()
+            expect(page.locator("video")).to_have_js_property("currentTime", 2)
+            page.locator("#proposals").get_by_text("Accept", exact=True).click()
+            page.click("#cancel")
+            expect(page.locator("#tags")).to_be_empty()
+            page.locator("#proposals").get_by_text("Accept", exact=True).click()
+            page.click("#apply")
+            expect(page.locator("#tags")).to_contain_text("boat")
+            page.click("#undo")
+            expect(page.locator("#proposals")).to_contain_text("boat")
+            page.locator("#proposals").get_by_text("Dismiss", exact=True).click()
+            page.click("#apply")
+            expect(page.locator("#suggestions")).to_be_hidden()
+            page.click("#undo")
+            expect(page.locator("#proposals")).to_contain_text("boat")
             page.wait_for_function("() => document.querySelector('video').readyState >= 1")
             page.evaluate("document.querySelector('video').currentTime = 1")
             page.keyboard.press("i")

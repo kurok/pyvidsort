@@ -333,12 +333,12 @@ root in the core test still permits disposable writes beneath `/tmp`.
 
 | Test environment | Observed coverage |
 | --- | --- |
-| Docker Desktop Linux ARM64, Python 3.13 | 131 passed and 15 optional audio or metadata cases skipped |
-| Docker Desktop Linux AMD64, Python 3.13 | 142 passed, four optional metadata cases skipped and Chromium workflow passed |
+| Docker Desktop Linux ARM64, Python 3.13 | 142 passed and 15 optional audio or metadata cases skipped |
+| Docker Desktop Linux AMD64, Python 3.13 | 153 passed, four optional metadata cases skipped and Chromium workflow passed |
 
-The native macOS ARM64 suite passed 142 of 146 tests with four optional
-metadata skips after storage-goal review. The Chrome check passed after
-verified archives. The dedicated metadata image covers the four skips.
+The native macOS ARM64 suite passed 153 of 157 tests with four optional
+metadata skips after optional suggestion review. The Chrome check also
+passed with a seeded proposal. The dedicated metadata image covers the four skips.
 These Docker runs include the purge tests. See the native macOS section
 for separate filesystem checks.
 
@@ -493,3 +493,39 @@ exact copies. The review pass reused the visual samples and ran separate
 quality windows. `test_priority.py` covers sparse keyframes, slow seek
 failure, VFR, rotation, HDR markers, a short dark leader, audio conflicts,
 held paths, distinct totals, report order and CSV or JSON export.
+
+## Optional local vision model
+
+Eleven tests in `test_suggestions.py` passed on macOS with Python 3.9
+and 3.14. They use fake runtime responses and generated video. Chrome
+checked timestamp seeks, cancellation, acceptance, dismissal and Undo.
+The actual runtime preflight on this Mac reported no Ollama executable
+or installed store and decoded zero samples. **No live model inference
+or human timing trial was performed.** Keep manual tagging as the
+low-power recommendation until independent results are available.
+
+For a private comparison use an existing local model and the
+[review commands](docs/local-tags.md). Use two separate work directories
+and the same single volume, starting with the same Keep choices and a
+reference manifest like [this example](tools/manifest.example.json).
+Fill the `tags` arrays before the trial. Use opaque filenames and one
+path per labeled clip. Counterbalance the order of the two methods.
+Time each from first inspection to the last confirmed label, including
+inference and corrections in the assisted pass. Export whole-clip tags
+as JSON from both catalogs. Record the assisted `suggest-tags --apply
+--json` result and `suggestions list --state all --json` after review.
+Use a fresh catalog and one model digest per trial.
+
+```sh
+python -m tools.evaluate_tags truth.json manual.json assisted.json review.json run.json \
+  --manual-seconds "$manual_seconds" --assisted-seconds "$assisted_seconds"
+```
+
+The aggregate report counts accepted, corrected, dismissed and inaccurate
+proposals, wrong and missed final labels and exact keyword retrievals.
+A retrieval succeeds only when the matched labeled paths equal the
+expected set for that keyword. CPU includes completed helper processes.
+Peak RSS is the larger process high-water mark, not simultaneous total
+RAM. Review database growth excludes model weights, reported separately.
+GPU readings are unavailable. Keep all input reports private. A simulated
+test of the arithmetic supplies no evidence of actual model accuracy.

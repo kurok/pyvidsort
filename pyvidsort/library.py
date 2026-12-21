@@ -369,7 +369,7 @@ def guard_rejections(catalog_db, home, db, changes, acknowledge):
                 )
 
 
-def save(catalog_db, home, db, changes, origin, *, apply=True, acknowledge=False):
+def save(catalog_db, home, db, changes, origin, *, apply=True, acknowledge=False, on_commit=None):
     if not changes or len(changes) != len({i["id"] for i, _ in changes}):
         raise ValueError("Select distinct matching clip IDs.")
     for item, d in changes:
@@ -397,6 +397,8 @@ def save(catalog_db, home, db, changes, origin, *, apply=True, acknowledge=False
                 )
                 db.execute("DELETE FROM labels WHERE id=?", (uid,))
                 db.executemany("INSERT INTO labels VALUES(?,?)", [(tag, uid) for tag in tagset(d)])
+            if on_commit:
+                on_commit(db, batch)
     return {
         "files": len(changes),
         "batch": batch if apply else None,
@@ -423,6 +425,16 @@ def undo(catalog_db, home, db, batch, apply):
         or any(i["revision"] != rows[i["id"]]["revision"] for i in items)
     ):
         raise Stale("Unknown, offline, replaced or superseded batch.")
+
+    def reset(review, _):
+        if review.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='suggestions'"
+        ).fetchone():
+            review.execute(
+                "UPDATE suggestions SET state='pending',resolved=NULL,batch=NULL WHERE batch=?",
+                (batch,),
+            )
+
     return save(
         catalog_db,
         home,
@@ -430,4 +442,5 @@ def undo(catalog_db, home, db, batch, apply):
         [(i, json.loads(rows[i["id"]]["before_data"])) for i in items],
         "undo",
         apply=apply,
+        on_commit=reset,
     )

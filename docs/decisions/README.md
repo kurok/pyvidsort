@@ -19,6 +19,7 @@
 | [0015](0015-copy-only-keywords.md) | Accepted | Embedded clip keywords, derivative-only output and packet-level verification |
 | [0016](0016-frozen-plans.md) | Accepted | Frozen terminal plans, expiring local batch approval and verified recovery |
 | [0017](0017-storage-review.md) | Accepted | Sample coverage, weak visual matches and a storage-goal queue |
+| [0018](0018-local-proposals.md) | Accepted | Opt-in local vision proposals and explicit human review |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -75,3 +76,6 @@ that leave the design intact. Link superseded records in both directions.
 - Storage review. Record 0017 extends 0002 with coverage and 0007 with
   whole-clip ordering. Decisions in 0012 and approvals in 0016 remain
   independent. See `test_priority.py` and `tools/benchmark_similarity.py`.
+- Local suggestions. Record 0018 uses the library and sample times from
+  0012 and 0017. Approval updates library metadata only. Cleanup and
+  embedded export remain separate. See `test_suggestions.py`.

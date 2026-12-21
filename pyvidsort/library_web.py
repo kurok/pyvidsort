@@ -5,8 +5,9 @@ import json
 import secrets
 import time
 from contextlib import closing
+from types import SimpleNamespace
 
-from . import archive, catalog, exchange, library
+from . import archive, catalog, exchange, library, suggestions
 from .library_cli import collection
 from .review import Stale
 
@@ -17,6 +18,7 @@ class Library:
         self.home = session.home
         self.pending = None
         self.last = None
+        self.dismissed = False
         self.dest = getattr(session, "archive_dest", None)
         self.copy_ticket = None
 
@@ -37,11 +39,29 @@ class Library:
                     return self.handoff(index, db, body)
                 if action == "open":
                     return self.open(index, db, library.text(body["id"], 32))
+                if action == "suggest":
+                    self.pending = None
+                    return self.suggest(index, db, body)
                 if action == "preview":
                     self.pending = None
                     return self.preview(index, db, body)
                 if action == "undo" and self.last and body.get("batch") == self.last:
-                    result = library.undo(index, self.home, db, self.last, True)
+                    if self.dismissed:
+                        result = suggestions.review(
+                            index,
+                            db,
+                            self.home,
+                            SimpleNamespace(
+                                action="undo",
+                                ids=[self.last],
+                                apply=True,
+                                rename=None,
+                                clip=None,
+                                volume=None,
+                            ),
+                        )
+                    else:
+                        result = library.undo(index, self.home, db, self.last, True)
                     self.last = None
                     self.pending = None
                     return result
@@ -53,7 +73,19 @@ class Library:
                         or body.get("ticket") != pending[1]
                     ):
                         raise Stale("Refresh the metadata preview.")
-                    result = library.save(index, self.home, db, pending[2], "browser")
+                    if len(pending) == 4:
+                        args, version = pending[2:]
+                        item = self.selection(index, db, args.clip)[0]
+                        if item["revision"] != version:
+                            raise Stale("The metadata changed. Review this clip again.")
+                        library.checked(index, item)
+                        args.apply = True
+                        result = suggestions.review(index, db, self.home, args)
+                        result["files"] = 1
+                        self.dismissed = args.action == "dismiss"
+                    else:
+                        result = library.save(index, self.home, db, pending[2], "browser")
+                        self.dismissed = False
                     self.last = result["batch"]
                     return result
                 raise ValueError("Unknown action")
@@ -120,7 +152,40 @@ class Library:
             "lrf": None,
             "interval": [0, item["duration"] or 0],
         }
-        return {"media": token}
+        proposals = []
+        if db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='suggestions'"
+        ).fetchone():
+            for row in db.execute(
+                "SELECT id,label,category,evidence FROM suggestions WHERE clip=? AND state='pending' ORDER BY label",
+                (uid,),
+            ):
+                proposals.append({**dict(row), "evidence": json.loads(row["evidence"])})
+        return {"media": token, "proposals": proposals}
+
+    def suggest(self, index, db, body):
+        action = body.get("decision")
+        if action not in ("accept", "dismiss", "rename"):
+            raise ValueError("Unknown suggestion decision.")
+        uid = library.text(body.get("clip"), 32)
+        item = self.selection(index, db, [uid])[0]
+        library.checked(index, item)
+        if item["revision"] != body.get("revision"):
+            raise Stale("Metadata changed. Refresh the library.")
+        args = SimpleNamespace(
+            command="suggestions",
+            action=action,
+            clip=[uid],
+            volume=self.session.root["name"],
+            ids=[library.text(body.get("id"), 24)],
+            state="pending",
+            apply=False,
+            rename=body.get("rename"),
+        )
+        preview = suggestions.review(index, db, self.home, args)
+        ticket = secrets.token_urlsafe(24)
+        self.pending = (time.monotonic() + 300, ticket, args, item["revision"])
+        return {**preview, "ticket": ticket}
 
     def handoff(self, index, db, body):
         action = body["action"]

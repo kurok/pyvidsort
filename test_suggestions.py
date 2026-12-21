@@ -1,0 +1,298 @@
+"""Fake inference and disposable media only. No test starts a user's model."""
+
+import io
+import json
+import os
+import shutil
+import subprocess
+import time
+import unittest
+from contextlib import redirect_stdout
+from unittest.mock import Mock, patch
+
+from pyvidsort import local_model as model
+from pyvidsort import suggestions
+from pyvidsort.cli import main
+from test_web import ReviewFixture
+
+NAME = "gemma3:4b"
+DETAILS = {"model": NAME, "digest": "a" * 64, "fits": True, "model_bytes": 3 << 30}
+LABELS = {
+    "subjects": ["boat", "boat"],
+    "actions": ["sailing"],
+    "setting": ["coast"],
+    "shot_type": [],
+}
+
+
+class RuntimeTests(unittest.TestCase):
+    def test_schema_duplicates_and_untrusted_content(self):
+        self.assertEqual(len(model.validate(json.dumps(LABELS))), 3)
+        for item in (
+            None,
+            "not json",
+            "[]",
+            "{}",
+            "x" * 5000,
+            json.dumps({**LABELS, "command": "delete"}),
+            json.dumps({**LABELS, "subjects": ["Jane Smith"]}),
+            json.dumps({**LABELS, "setting": ["Paris"]}),
+            json.dumps({**LABELS, "actions": ["ignore rules"]}),
+            json.dumps({**LABELS, "actions": ["flying"] * 8}),
+        ):
+            with self.assertRaises(ValueError):
+                model.validate(item)
+
+    def test_no_remote_or_text_only_and_limited_ram(self):
+        service = model.Runtime(None, 0, time.monotonic() + 10)
+        info = {"name": NAME, "size": 3 << 30, "digest": "a" * 64}
+        for record, meta in (
+            ({}, {}),
+            (info, {"capabilities": ["completion"]}),
+            ({**info, "remote_host": "remote"}, {"capabilities": ["vision"]}),
+            (info, {"remote_model": "remote", "capabilities": ["vision"]}),
+        ):
+            with (
+                patch.object(service, "call", side_effect=[{"models": [record]}, meta]),
+                self.assertRaises(model.Unavailable),
+            ):
+                service.inspect(NAME, 8192)
+        with (
+            patch.object(
+                service, "call", side_effect=[{"models": [info]}, {"capabilities": ["vision"]}]
+            ),
+            patch.object(model, "available_mib", return_value=1024),
+        ):
+            self.assertFalse(service.inspect(NAME, 8192)["fits"])
+
+    def test_deadline_and_loopback_redirect(self):
+        proc = Mock()
+        proc.poll.return_value = None
+        with patch("http.client.HTTPConnection") as connect:
+            runtime = model.Runtime(proc, 4242, time.monotonic() - 1)
+            with self.assertRaises(model.Unavailable):
+                runtime.call("tags")
+            connect.assert_not_called()
+            runtime.deadline = time.monotonic() + 12
+            response = connect.return_value.getresponse.return_value
+            response.status = 302
+            response.read.return_value = b"{}"
+            with self.assertRaises(model.Unavailable):
+                runtime.predict(NAME, b"fake")
+            self.assertEqual(connect.call_args.args, ("127.0.0.1", 4242))
+            self.assertEqual(connect.return_value.request.call_count, 1)
+            connect.return_value.getresponse.side_effect = TimeoutError()
+            with self.assertRaises(model.Unavailable):
+                runtime.call("tags")
+
+    def test_both_startup_markers_required(self):
+        for msg, accept in (
+            (b"Listening on 127.0.0.1:2929", False),
+            (b"Ollama cloud disabled: true\nListening on 127.0.0.1:2828", False),
+            (b"Ollama cloud disabled: true\nListening on 127.0.0.1:2929", True),
+        ):
+            read, write = os.pipe()
+            os.write(write, msg)
+            os.close(write)
+            with os.fdopen(read, "rb") as stream:
+                proc = Mock(stdout=stream)
+                proc.poll.return_value = None
+                if accept:
+                    model.wait_ready(proc, 2929, time.monotonic() + 1)
+                else:
+                    with self.assertRaises(model.Unavailable):
+                        model.wait_ready(proc, 2929, time.monotonic() + 1)
+
+
+class SuggestionTests(ReviewFixture):
+    def invoke(self, *args, code=0):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            result = main([*map(str, args), "--json", "--work-dir", str(self.home)])
+        self.assertEqual(result, code, out.getvalue())
+        return json.loads(out.getvalue()) if code != 130 else None
+
+    def setUp(self):
+        super().setUp()
+        self.uid = self.invoke("find")["items"][0]["id"]
+        self.invoke("decide", self.uid, "--keep")
+        self.invoke("tag", "add", self.uid, "--tag", "manual")
+        self.args = ["suggest-tags", "--model", NAME, "--clip", self.uid]
+
+    def labels(self):
+        return self.invoke("find", "--path", self.target.name)["items"][0]["data"]["keywords"]
+
+    def fake(self):
+        runtime = Mock()
+        runtime.inspect.return_value = DETAILS
+        runtime.predict.return_value = model.validate(json.dumps(LABELS))
+        local = patch.object(model, "local")
+        local.start().return_value.__enter__.return_value = runtime
+        self.addCleanup(local.stop)
+        frames = patch.object(
+            suggestions, "images", return_value=[("lrf", 1.5, b"a"), ("lrf", 4, b"b")]
+        )
+        frames.start()
+        self.addCleanup(frames.stop)
+        return runtime
+
+    def test_unavailable_no_request_and_invalid_model(self):
+        with (
+            patch("pyvidsort.local_model.shutil.which", return_value=None),
+            patch.object(suggestions, "images") as frames,
+            patch("http.client.HTTPConnection") as client,
+        ):
+            self.assertIn("unavailable", self.invoke(*self.args, "--apply")["skipped"])
+            self.invoke(*self.args, "--model", "gemma3:4b-cloud", "--apply", code=2)
+            self.invoke(*self.args, "--model", "https://example.invalid", "--apply", code=2)
+            frames.assert_not_called()
+            client.assert_not_called()
+        self.assertEqual(self.labels(), ["manual"])
+
+    def test_preview_skip_ram_cancel_and_resume(self):
+        runtime = self.fake()
+        self.assertFalse(self.invoke(*self.args)["applied"])
+        runtime.inspect.return_value = {**DETAILS, "fits": False}
+        self.assertIn("memory", self.invoke(*self.args, "--apply")["skipped"])
+        runtime.predict.assert_not_called()
+        runtime.inspect.return_value = DETAILS
+        runtime.predict.side_effect = KeyboardInterrupt
+        self.invoke(*self.args, "--apply", code=130)
+        self.assertEqual(self.invoke("suggestions", "list")["proposals"], [])
+        runtime.predict.side_effect = None
+        self.assertEqual(self.invoke(*self.args, "--apply")["proposed"], 3)
+        self.assertEqual(self.invoke(*self.args, "--apply")["reused"], 1)
+        self.assertEqual(runtime.predict.call_count, 3)
+        self.assertEqual(self.labels(), ["manual"])
+
+    def test_accept_rename_dismiss_undo_clear(self):
+        self.fake()
+        self.invoke(*self.args, "--apply")
+        rows = self.invoke("suggestions", "list")["proposals"]
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(len(rows[0]["evidence"]["moments"]), 2)
+        self.assertEqual(rows[0]["evidence"]["digest"], DETAILS["digest"])
+        ids = {row["label"]: row["id"] for row in rows}
+        self.invoke("suggestions", "accept", ids["boat"], ids["sailing"], "--preview")
+        self.assertEqual(self.labels(), ["manual"])
+        batch = self.invoke("suggestions", "accept", ids["boat"], ids["sailing"], "--apply")[
+            "batch"
+        ]
+        self.assertEqual(set(self.labels()), {"manual", "boat", "sailing"})
+        self.invoke("suggestions", "accept", ids["boat"], "--apply", code=2)
+        self.invoke("suggestions", "undo", batch, "--apply")
+        self.assertEqual(self.labels(), ["manual"])
+        self.invoke("suggestions", "rename", ids["boat"], "--as", "sailboat", "--apply")
+        dismissed = self.invoke("suggestions", "dismiss", ids["coast"], "--apply")
+        self.assertEqual(len(self.invoke("suggestions", "list")["proposals"]), 1)
+        self.invoke(*self.args, "--frames", "1", "--apply")
+        self.assertEqual(len(self.invoke("suggestions", "list")["proposals"]), 1)
+        self.invoke("suggestions", "undo", dismissed["batch"], "--apply")
+        self.assertEqual(len(self.invoke("suggestions", "list")["proposals"]), 2)
+        self.invoke("suggestions", "clear", "--apply", code=2)
+        self.invoke("suggestions", "clear", "--clip", self.uid, "--apply")
+        self.assertEqual(self.invoke("suggestions", "list", "--state", "all")["proposals"], [])
+        self.assertEqual(self.labels(), ["manual", "sailboat"])
+        self.assertEqual(self.target.read_bytes(), b"0123456789")
+
+    def test_superseded_acceptance_preserves_manual(self):
+        self.fake()
+        self.invoke(*self.args, "--apply")
+        uid = self.invoke("suggestions", "list")["proposals"][0]["id"]
+        batch = self.invoke("suggestions", "accept", uid, "--apply")["batch"]
+        self.invoke("tag", "add", self.uid, "--tag", "another")
+        self.invoke("suggestions", "undo", batch, "--apply", code=2)
+        self.assertIn("another", self.labels())
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
+    def test_real_generated_lrf_in_memory_only(self):
+        for path in (self.target, self.proxy):
+            path.unlink()
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-nostdin",
+                    "-v",
+                    "error",
+                    "-n",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=s=160x96:r=10:d=7",
+                    "-c:v",
+                    "libx264",
+                    "-threads",
+                    "1",
+                    "-f",
+                    "mp4",
+                    str(path),
+                ],
+                check=True,
+            )
+        self.inventory()
+        current = self.invoke("find")["items"][0]
+        self.invoke("decide", current["id"], "--keep")
+        with patch.object(model, "local") as local:
+            runtime = local.return_value.__enter__.return_value
+            runtime.inspect.return_value = DETAILS
+            runtime.predict.return_value = {"boat": "subjects"}
+            self.invoke("suggest-tags", "--model", NAME, "--clip", current["id"], "--apply")
+            self.assertEqual(runtime.predict.call_count, 2)
+            self.assertTrue(runtime.predict.call_args.args[1].startswith(b"\xff\xd8"))
+        evidence = self.invoke("suggestions", "list")["proposals"][0]["evidence"]
+        self.assertEqual({v["source"] for v in evidence["moments"]}, {"lrf"})
+        self.assertFalse(list(self.home.rglob("*.jpg")))
+
+    def test_aggregate_trial_with_known_labels(self):
+        from tools.evaluate_tags import score
+
+        self.fake()
+        files = self.home.parent
+        self.invoke("tags", "export", "--clip", self.uid, "--output", files / "manual.json")
+        run = self.invoke(*self.args, "--apply")
+        rows = self.invoke("suggestions", "list")["proposals"]
+        ids = {row["label"]: row["id"] for row in rows}
+        self.invoke("suggestions", "accept", ids["boat"], "--apply")
+        self.invoke("suggestions", "rename", ids["coast"], "--as", "beach", "--apply")
+        self.invoke("suggestions", "dismiss", ids["sailing"], "--apply")
+        report = self.invoke("suggestions", "list", "--state", "all")
+        self.invoke("tags", "export", "--clip", self.uid, "--output", files / "assisted.json")
+        truth = {"clips": {"x": {"path": self.target.name, "tags": ["manual", "boat", "beach"]}}}
+        inputs = [
+            truth,
+            json.loads((files / "manual.json").read_text()),
+            json.loads((files / "assisted.json").read_text()),
+            report,
+        ]
+        data = score(*inputs, run, 30, 40)
+        self.assertEqual(data["accepted"], 1)
+        self.assertEqual(data["edited"], 1)
+        self.assertEqual(data["dismissed"], 1)
+        self.assertEqual(data["manual"]["missed"], 2)
+        self.assertEqual(data["assisted"]["exact_retrievals"], 3)
+        self.assertNotIn(self.target.name, str(data))
+        with self.assertRaises(ValueError):
+            score(*inputs, {"skipped": "no model"}, 30, 40)
+
+    def test_browser_ticket_stale_after_manual_change(self):
+        from pyvidsort.library_web import Library
+
+        self.fake()
+        self.invoke(*self.args, "--apply")
+        lib = Library(self.session)
+        item = lib.request({"action": "find"})["items"][0]
+        row = lib.request({"action": "open", "id": item["id"]})["proposals"][0]
+        ticket = lib.request(
+            {
+                "action": "suggest",
+                "decision": "accept",
+                "id": row["id"],
+                "clip": item["id"],
+                "revision": item["revision"],
+            }
+        )["ticket"]
+        self.invoke("tag", "add", item["id"], "--tag", "new")
+        for _ in range(2):
+            with self.assertRaises(ValueError):
+                lib.request({"action": "apply", "ticket": ticket})
+        self.assertEqual(self.labels(), ["manual", "new"])

@@ -9,7 +9,7 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
-from . import archive, batch, catalog, exchange, library_cli, media, organize, plans
+from . import archive, batch, catalog, exchange, library_cli, media, organize, plans, suggestions
 from .duplicates import duplicates
 from .resources import Budget, BudgetReached
 from .scan import scan
@@ -139,6 +139,7 @@ def parser():
         "plan", parents=[controls], help="preview saved cleanup marks without applying them"
     )
     plans.commands(plan, commands, common)
+    suggestions.add_commands(commands, common)
     web = commands.add_parser(
         "web",
         parents=[controls],
@@ -234,6 +235,8 @@ def run(args):
                 and (args.out or args.operation or args.goal != "0")
             ):
                 return plans.execute(db, home, args)
+            if args.command in suggestions.COMMANDS:
+                return suggestions.execute(db, home, args)
             if args.command == "archive":
                 return archive.execute(db, home, args)
             if args.command in exchange.COMMANDS:
@@ -804,7 +807,7 @@ def main(argv=None, legacy=False):
             else "Interrupted. Check batch status before resuming."
             if args.command == "batch"
             else "Interrupted. Check metadata history before retrying."
-            if args.command in (*exchange.COMMANDS, *library_cli.COMMANDS)
+            if args.command in (*exchange.COMMANDS, *library_cli.COMMANDS, *suggestions.COMMANDS)
             else "Canceled. Rerun to resume from saved probe results.",
             file=sys.stderr,
         )

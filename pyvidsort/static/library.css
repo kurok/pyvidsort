@@ -367,3 +367,25 @@ dialog::backdrop {
   padding: 8px 0;
   border-bottom: 1px solid var(--edge);
 }
+
+#suggestions {
+  padding: 12px 0;
+  margin-top: 16px;
+  border-block: 1px solid var(--edge);
+}
+#suggestions p,
+.proposal small {
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+.proposal {
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+.proposal small {
+  display: block;
+  margin: 4px 0 8px;
+}
+.proposal .line {
+  flex-wrap: wrap;
+}

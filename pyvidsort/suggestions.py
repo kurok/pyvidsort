@@ -1,0 +1,385 @@
+"""Private optional proposals with explicit human acceptance and independent undo."""
+
+import hashlib
+import json
+import math
+import re
+import secrets
+import subprocess
+from pathlib import Path
+
+from . import library, media, visual
+from . import local_model as model
+from .resources import Budget
+from .review import Stale
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS suggestions (
+    id TEXT PRIMARY KEY, clip TEXT NOT NULL, label TEXT NOT NULL, category TEXT NOT NULL,
+    evidence TEXT NOT NULL, state TEXT DEFAULT 'pending', resolved TEXT, batch TEXT,
+    UNIQUE(clip,label)
+);
+CREATE TABLE IF NOT EXISTS model_runs (clip TEXT, signature TEXT, PRIMARY KEY(clip,signature));
+"""
+COMMANDS = ("suggest-tags", "suggestions")
+
+
+def add_commands(commands, common):
+    suggest = commands.add_parser(
+        "suggest-tags",
+        parents=[common],
+        allow_abbrev=False,
+        help="optional offline suggestions for reviewed Keep clips",
+    )
+    suggest.add_argument(
+        "--model", required=True, help="local installed vision model such as gemma3:4b"
+    )
+    suggest.add_argument("--limit", type=int, default=10)
+    suggest.add_argument("--frames", type=int, default=2, choices=[1, 2, 3])
+    suggest.add_argument("--max-seconds", type=int, default=120)
+    suggest.add_argument("--max-mib", type=int, default=6144)
+    suggest.add_argument("--max-bytes", type=int)
+    review = commands.add_parser(
+        "suggestions",
+        parents=[common],
+        allow_abbrev=False,
+        help="review pending labels independently of manual tags",
+    )
+    review.add_argument("action", choices=["list", "accept", "rename", "dismiss", "undo", "clear"])
+    review.add_argument("ids", nargs="*")
+    review.add_argument(
+        "--state", choices=["pending", "accepted", "renamed", "dismissed", "all"], default="pending"
+    )
+    review.add_argument("--as", dest="rename")
+    for p in (suggest, review):
+        p.add_argument("--volume")
+        p.add_argument("--clip", action="append")
+        m = p.add_mutually_exclusive_group()
+        m.add_argument("--preview", action="store_true")
+        m.add_argument("--apply", action="store_true")
+
+
+def candidates(index, db, args):
+    q = {"volume": args.volume}
+    if args.command == "suggest-tags":
+        q["choice"] = "keep"
+    else:
+        q["include_offline"] = True
+    items = library.records(index, db, q, args.clip)
+    if args.clip and len(items) != len(args.clip):
+        raise Stale(
+            "Unknown, repeated or ineligible clip. Inference requires online Keep decisions."
+        )
+    return items
+
+
+def timestamps(index, item, source, frames, proxy):
+    # Reuse the checked visual seek points. Decode a bounded color image only on request.
+    cached = index.execute(
+        "SELECT cache_key,features FROM signatures WHERE root=? AND path=? AND mode='auto'",
+        (item["volume"], item["path"]),
+    ).fetchone()
+    if cached:
+        version, _, stamp, preview, duration = json.loads(cached["cache_key"])
+        data = json.loads(cached["features"])
+        if (
+            version.startswith("2:")
+            and stamp == item["stamp"]
+            and duration == item["duration"]
+            and proxy == preview
+            and source == data["source"]
+        ):
+            points = [row[0] for row in data["frames"]["usable"]]
+            if len(points) >= frames:
+                return [points[int((i + 0.5) * len(points) / frames)] for i in range(frames)]
+    return [round((i + 0.5) * item["duration"] / frames, 6) for i in range(frames)]
+
+
+def picture(f, target, budget):
+    budget.check(f.seek(0, 2))
+    f.seek(0)
+    command = [
+        "ffmpeg",
+        "-nostdin",
+        "-hide_banner",
+        "-nostats",
+        "-threads",
+        "1",
+        "-filter_threads",
+        "1",
+        "-copyts",
+        "-start_at_zero",
+        "-ss",
+        str(target),
+        "-noaccurate_seek",
+        "-protocol_whitelist",
+        "fd",
+        "-fd",
+        str(f.fileno()),
+        "-i",
+        "fd:",
+        "-map",
+        "0:V:0",
+        "-an",
+        "-map_metadata",
+        "-1",
+        "-map_chapters",
+        "-1",
+        "-frames:v",
+        "1",
+        "-vf",
+        f"select=gte(t\\,{target}),scale=320:320:force_original_aspect_ratio=decrease,showinfo",
+        "-threads",
+        "1",
+        "-q:v",
+        "5",
+        "-c:v",
+        "mjpeg",
+        "-f",
+        "image2pipe",
+        "pipe:1",
+    ]
+    try:
+        p = subprocess.run(
+            command,
+            capture_output=True,
+            pass_fds=(f.fileno(),),
+            timeout=budget.timeout(6),
+            check=True,
+        )
+    except subprocess.SubprocessError:
+        raise Stale("Could not decode the sampled picture within the time budget.") from None
+    match = re.search(rb"Parsed_showinfo[^\n]+?\bpts_time:([0-9.eE+-]+)", p.stderr)
+    if not match or not p.stdout.startswith(b"\xff\xd8") or len(p.stdout) > 512 * 1024:
+        raise Stale("Missing timestamp or invalid image.")
+    budget.sampled += 1
+    return float(match[1]), p.stdout
+
+
+def images(index, item, proxy, count, budget):
+    root = library.checked(index, item)
+    with media.open_checked(Path(root["path"]), item["path"], item["stamp"]) as original:
+
+        def extract(f, source):
+            seen = set()
+            result = []
+            for point in timestamps(index, item, source, count, proxy):
+                at, image = picture(f, point, budget)
+                if not math.isfinite(at) or not 0 <= at <= item["duration"] + 0.1:
+                    raise Stale("Invalid image time.")
+                if at not in seen:
+                    result.append((source, at, image))
+                    seen.add(at)
+            return result
+
+        if proxy:
+            try:
+                with media.open_checked(Path(root["path"]), proxy["path"], proxy["stamp"]) as f:
+                    visual.validate_preview(f, item["duration"], budget)
+                    return extract(f, "lrf")
+            except (ValueError, OSError):
+                pass
+        return extract(original, "original")
+
+
+def infer(index, db, home, args, review_before):
+    if (
+        not re.fullmatch(r"gemma[0-9]+(?:\.[0-9]+)?:[a-zA-Z0-9_.-]+", args.model)
+        or "cloud" in args.model.lower()
+        or not 1 <= args.limit <= 100
+        or not 1 <= args.max_seconds <= 3600
+        or args.max_mib < 1
+        or args.max_bytes is not None
+        and args.max_bytes < 0
+    ):
+        raise ValueError("Specify a local Gemma tag, 1–100 clips and positive resource limits.")
+    budget = Budget(home, args.max_bytes, args.max_seconds)
+    report = {
+        "selected": 0,
+        "analyzed": 0,
+        "reused": 0,
+        "proposed": 0,
+        "prompt_version": model.PROMPT_VERSION,
+        "applied": False,
+        "errors": [],
+    }
+    items = [
+        i
+        for i in candidates(index, db, args)
+        if i["duration"] and i["complete"] and not i["protections"]
+    ]
+    report["selected"] = min(len(items), args.limit)
+    if not items:
+        return {
+            **report,
+            "skipped": "No eligible online Keep clips with duration. Run a light scan.",
+        }
+    try:
+        with model.local(home, budget.start + args.max_seconds) as runtime:
+            info = runtime.inspect(args.model, args.max_mib)
+            report.update(info)
+            if not info["fits"]:
+                report["skipped"] = "Model and estimated working memory exceed the admission limit."
+            elif args.apply:
+                report["applied"] = True
+                for item in items:
+                    if report["analyzed"] + len(report["errors"]) >= args.limit:
+                        break
+                    budget.check()
+                    raw = index.execute(
+                        "SELECT lrf FROM clips WHERE root=? AND path=?",
+                        (item["volume"], item["path"]),
+                    ).fetchone()[0]
+                    proxy = json.loads(raw or "null")
+                    key = hashlib.sha256(
+                        json.dumps(
+                            [args.model, info["digest"], model.PROMPT_VERSION, args.frames, proxy]
+                        ).encode()
+                    ).hexdigest()
+                    uid = item["id"]
+                    if db.execute(
+                        "SELECT 1 FROM model_runs WHERE clip=? AND signature=?", (uid, key)
+                    ).fetchone():
+                        report["reused"] += 1
+                        continue
+                    try:
+                        found = {}
+                        for source, at, image in images(index, item, proxy, args.frames, budget):
+                            budget.check()
+                            for label, category in runtime.predict(args.model, image).items():
+                                found.setdefault((label, category), []).append(
+                                    {"source": source, "at": at}
+                                )
+                        library.checked(index, item)
+                        budget.check()
+                    except model.Unavailable:
+                        raise
+                    except (ValueError, OSError) as exc:
+                        report["errors"].append({"clip": uid, "error": str(exc)})
+                        continue
+                    with db:
+                        for (label, category), moments in found.items():
+                            if library.key(label) in {
+                                library.key(w) for w in item["data"]["keywords"]
+                            }:
+                                continue
+                            evidence = {
+                                "model": args.model,
+                                "digest": info["digest"],
+                                "prompt": model.PROMPT_VERSION,
+                                "moments": moments,
+                            }
+                            report["proposed"] += db.execute(
+                                """INSERT OR IGNORE INTO suggestions
+                                (id,clip,label,category,evidence) VALUES(?,?,?,?,?)""",
+                                (secrets.token_hex(12), uid, label, category, json.dumps(evidence)),
+                            ).rowcount
+                        db.execute("INSERT INTO model_runs VALUES(?,?)", (uid, key))
+                    report["analyzed"] += 1
+    except (model.Unavailable, OSError) as exc:
+        report["skipped"] = str(exc)
+    report["metrics"] = budget.metrics()
+    report["review_growth_bytes"] = (home / "review.sqlite").stat().st_size - review_before
+    report["gpu_usage"] = None
+    return report
+
+
+def review(index, db, home, args):
+    action = args.action
+    if (action == "rename") != (args.rename is not None) or (
+        action == "rename" and not library.text(args.rename, 100)
+    ):
+        raise ValueError("Use --as LABEL only with rename.")
+    if action == "undo":
+        if len(args.ids) != 1 or args.clip or args.volume:
+            raise ValueError("Specify one suggestion review batch.")
+        batch = args.ids[0]
+        rows = db.execute("SELECT * FROM suggestions WHERE batch=?", (batch,)).fetchall()
+        if not rows:
+            raise Stale("No current review batch.")
+        if any(r["state"] != "dismissed" for r in rows):
+            return library.undo(index, home, db, batch, args.apply)
+        if args.apply:
+            with db:
+                db.execute(
+                    "UPDATE suggestions SET state='pending',batch=NULL WHERE batch=?", (batch,)
+                )
+        return {"restored": len(rows), "applied": args.apply}
+    items = {i["id"]: i for i in candidates(index, db, args)}
+    if action == "clear":
+        if args.ids or not (args.volume or args.clip):
+            raise ValueError("Scope clear with --clip or --volume. Manual tags will remain.")
+        count = 0
+        with db:
+            for uid in items:
+                count += db.execute(
+                    "SELECT COUNT(*) FROM suggestions WHERE clip=?", (uid,)
+                ).fetchone()[0]
+                if args.apply:
+                    db.execute("DELETE FROM suggestions WHERE clip=?", (uid,))
+                    db.execute("DELETE FROM model_runs WHERE clip=?", (uid,))
+        return {"proposals": count, "applied": args.apply}
+    ids = set(args.ids)
+    rows = []
+    for row in db.execute("SELECT * FROM suggestions ORDER BY clip,label"):
+        if row["clip"] not in items or ids and row["id"] not in ids:
+            continue
+        if args.state != "all" and row["state"] != args.state:
+            continue
+        rows.append(
+            {
+                **dict(row),
+                "path": items[row["clip"]]["path"],
+                "evidence": json.loads(row["evidence"]),
+            }
+        )
+    if args.ids and len(rows) != len(args.ids):
+        raise ValueError("Unknown, repeated or already reviewed suggestion.")
+    result = {"proposals": rows, "applied": False}
+    if action == "list":
+        if args.apply:
+            raise ValueError("List is read-only.")
+        return result
+    if not ids or args.state != "pending":
+        raise ValueError("Select specific pending suggestion IDs.")
+    state = {"accept": "accepted", "rename": "renamed", "dismiss": "dismissed"}[action]
+    updates = {}
+    for row in rows:
+        row["resolution"] = (
+            None if action == "dismiss" else library.keywords([args.rename or row["label"]])[0]
+        )
+        if action != "dismiss":
+            updates.setdefault(row["clip"], []).append(row["resolution"])
+
+    def mark(store, batch):
+        store.executemany(
+            "UPDATE suggestions SET state=?,resolved=?,batch=? WHERE id=?",
+            [(state, r["resolution"], batch, r["id"]) for r in rows],
+        )
+
+    if updates:
+        changes = [
+            (items[uid], library.edit(items[uid], {}, words)) for uid, words in updates.items()
+        ]
+        saved = library.save(
+            index, home, db, changes, "confirmed suggestion", apply=args.apply, on_commit=mark
+        )
+        result["batch"] = saved["batch"]
+    elif args.apply:
+        result["batch"] = secrets.token_hex(12)
+        with db:
+            mark(db, result["batch"])
+    result["applied"] = args.apply
+    return result
+
+
+def execute(index, home, args):
+    if args.redact:
+        raise ValueError("Suggestion evidence needs a private local review.")
+    store = home / "review.sqlite"
+    before = store.stat().st_size if store.exists() else 0
+    with library.connect(home) as db:
+        db.executescript(SCHEMA)
+        if args.command == "suggest-tags":
+            return infer(index, db, home, args, before)
+        return review(index, db, home, args)

@@ -9,7 +9,7 @@ RUN python -m pip install --no-cache-dir 'numpy>=1.24'
 FROM base AS core
 COPY pyvidsort ./pyvidsort
 COPY pyvidsort.py test_*.py ./
-COPY tools/fixtures.py tools/benchmark_purge.py ./tools/
+COPY tools/fixtures.py tools/evaluate_tags.py tools/benchmark_purge.py ./tools/
 USER reviewer
 CMD ["python", "-m", "unittest", "-q"]
 
@@ -18,7 +18,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends libimage-exifto
     && rm -rf /var/lib/apt/lists/*
 COPY pyvidsort ./pyvidsort
 COPY pyvidsort.py test_*.py ./
-COPY tools/fixtures.py ./tools/
+COPY tools/fixtures.py tools/evaluate_tags.py ./tools/
 USER reviewer
 CMD ["python", "-m", "unittest", "-q", "test_embed"]
 
@@ -30,6 +30,6 @@ COPY pyproject.toml README.md ./
 COPY pyvidsort ./pyvidsort
 RUN python -m pip install --no-cache-dir '.[audio]'
 COPY pyvidsort.py test_*.py ./
-COPY tools/check_web.py tools/fixtures.py tools/benchmark_purge.py ./tools/
+COPY tools/check_web.py tools/fixtures.py tools/evaluate_tags.py tools/benchmark_purge.py ./tools/
 USER reviewer
 CMD ["sh", "-ec", "python -m unittest -q && python -m tools.check_web"]

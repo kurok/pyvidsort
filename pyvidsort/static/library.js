@@ -122,6 +122,64 @@ document.addEventListener("keydown", (e) => {
     return;
   if (["i", "o"].includes(e.key.toLowerCase())) mark(e.key.toLowerCase() === "i" ? "start" : "end");
 });
+function showProposals(item, proposals) {
+  $("suggestions").hidden = !proposals?.length;
+  for (const p of proposals || []) {
+    const line = node("div", "");
+    line.className = "proposal";
+    const { model, prompt, digest, moments } = p.evidence;
+    const heading = node("strong", p.label);
+    line.append(heading, node("small", [p.category, model, prompt, digest.slice(0, 12)].join(" · ")));
+    const controls = node("div", "");
+    controls.className = "line";
+    for (const moment of moments) {
+      const jump = node("button", moment.source.toUpperCase() + " · " + moment.at.toFixed(2) + " s");
+      jump.onclick = () => {
+        video.pause();
+        video.currentTime = moment.at;
+      };
+      controls.append(jump);
+    }
+    for (const decision of ["accept", "rename", "dismiss"]) {
+      const button = node("button", decision[0].toUpperCase() + decision.slice(1));
+      button.onclick = async () => {
+        const rename = decision === "rename" ? promptLabel(p.label) : null;
+        if (decision === "rename" && !rename) return;
+        try {
+          const plan = await request("suggest", {
+            clip: item.id,
+            revision: item.revision,
+            id: p.id,
+            decision,
+            rename,
+          });
+          if (active?.id !== item.id) return;
+          ticket = plan.ticket;
+          const suggestion = plan.proposals[0];
+          $("summary").replaceChildren(
+            node(
+              "div",
+              item.path +
+                "\\n" +
+                (decision === "dismiss"
+                  ? "Dismiss " + suggestion.label
+                  : "Add keyword " + suggestion.resolution),
+            ),
+          );
+          $("confirm").showModal();
+        } catch (e) {
+          notice(e.message);
+        }
+      };
+      controls.append(button);
+    }
+    line.append(controls);
+    $("proposals").append(line);
+  }
+}
+function promptLabel(word) {
+  return window.prompt("Keyword to add instead", word)?.trim();
+}
 async function choose(item) {
   const id = ++opening;
   active = item;
@@ -133,6 +191,8 @@ async function choose(item) {
   list();
   $("tags").replaceChildren();
   $("selects").replaceChildren();
+  $("suggestions").hidden = true;
+  $("proposals").replaceChildren();
   $("facts").textContent = "";
   $("title").textContent = item?.path || "No matching clips";
   $("drive").textContent = item?.volume || "";
@@ -179,6 +239,7 @@ async function choose(item) {
     video.onerror = () =>
       notice("Direct playback unavailable. Open this source in a compatible player.");
     video.src = "/media/" + r.media + "/original";
+    showProposals(item, r.proposals);
   } catch (e) {
     if (id === opening) notice(e.message);
   }
