@@ -561,6 +561,10 @@ def display(args, data, status):
             print(entry.get("status", entry["action"]), repr(entry["output"]))
         if data.get("manifest"):
             print("Private manifest", repr(data["manifest"]))
+    elif args.command == "tags" and args.operation == "embed":
+        print("Verified copy" if data["applied"] else "Preview only", repr(data["output"]))
+        print("Required free bytes", data["required_bytes"], "Streams", ", ".join(data["streams"]))
+        print("Keywords", repr(data["keywords"]), "Omitted ranges", data["ranges_omitted"])
     elif args.command in exchange.COMMANDS and "output" in data:
         print(data["files"], "rows saved to", repr(data["output"]))
         if data["limitations"]:

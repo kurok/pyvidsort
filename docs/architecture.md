@@ -72,6 +72,7 @@ flowchart LR
 | [audio.py](../pyvidsort/audio.py) | Decode bounded original audio spans, measure levels and spectral cues, run local voice detection and narrow the low-change estimate. |
 | [ranking.py](../pyvidsort/ranking.py) | Select disjoint review targets, combine quality, repetition, sound and size, explain the score and separate estimates by action. |
 | [review.py](../pyvidsort/review.py) | Freeze ranked targets, check volume and file identity, and store local mark revisions. |
+| [embed.py](../pyvidsort/embed.py) | Stage derivative copies, verify tags in two readers and compare encoded packets before publication. |
 | [archive.py](../pyvidsort/archive.py) | Preview keeper copies, validate destinations and companions, resume checked prefixes, verify and publish archived bytes. |
 | [batch.py](../pyvidsort/batch.py) | Validate read-only jobs and checkpoint per-stage reports and input signatures privately. |
 | [exchange.py](../pyvidsort/exchange.py) | Validate metadata interchange, merge attributed labels and export selects without transferring cleanup permissions. |
@@ -177,6 +178,10 @@ read catalog labels. Only a separate explicit import can apply metadata.
 identity and review checks. The transfer journal and manifests remain
 separate from the quarantine journal. Archive verification never
 approves a source operation.
+
+[Keyword embedding](decisions/0015-copy-only-keywords.md) reads approved
+labels and a pinned recording. Independent readers inspect the temporary
+copy before publication. It enters the catalog only after a separate scan.
 
 ## Change history
 

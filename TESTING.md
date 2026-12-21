@@ -426,3 +426,20 @@ an interrupted purge before and after unlink, a changed survivor during
 staging, ticket replay, missing decision history and unrelated neighbors.
 See [ADR 0010](docs/decisions/0010-permanent-purge.md) for the recovery
 boundary.
+
+## Embedded keyword compatibility
+
+The optional metadata target includes ExifTool, MKVToolNix and MediaInfo.
+It runs six generated-media tests with no network or mounted host files.
+
+```sh
+docker build --target metadata -f Dockerfile.test -t pyvidsort:metadata .
+docker run --rm --network none --read-only --cpus=2 --memory=1g \
+  --tmpfs /tmp:rw,nosuid,size=256m pyvidsort:metadata
+```
+
+All six passed in Docker Desktop on Linux ARM64. The [matrix](docs/embedded-keywords.md)
+records versions and fields. Check cancellation, a changed title, a simulated
+packet mismatch, a publication race, space loss during staging, single and
+multiple keywords, conflicting tags, timecode, HDR rejection and separate
+rescan identities. Four tests skip where optional writers are absent.

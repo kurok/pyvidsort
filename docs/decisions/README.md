@@ -16,6 +16,7 @@
 | [0012](0012-creator-library.md) | Accepted | Whole-clip review, versioned selects, cleanup holds and offline search |
 | [0013](0013-batches-and-exchange.md) | Accepted | Resumable analysis, decision exchange and portable metadata |
 | [0014](0014-verified-archives.md) | Accepted | Reviewed full-file archives, destination checks, resumable verification and handoff |
+| [0015](0015-copy-only-keywords.md) | Accepted | Embedded clip keywords, derivative-only output and packet-level verification |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -63,3 +64,6 @@ that leave the design intact. Link superseded records in both directions.
 - Archive. Record 0014 combines the move checks in 0011 with library
   choices in 0012 and select exports in 0013. Source recovery and purge
   remain independent. See `test_archive.py` and `tools/check_web.py`.
+- Embedded keyword export. Record 0015 adds derivative-copy validation to
+  0013 and reuses 0011 and 0014. It has no authority over the original or
+  its cleanup status. See `test_embed.py`.

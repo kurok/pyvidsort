@@ -43,12 +43,12 @@ def add_commands(commands, common):
         p.add_argument(
             "operation",
             choices={
-                "tags": ("export", "import", "inspect"),
+                "tags": ("export", "import", "inspect", "embed"),
                 "decisions": ("export", "import"),
                 "export": ("selects",),
             }[name],
         )
-        p.add_argument("input", nargs="?", help="import file, or clip ID for inspect")
+        p.add_argument("input", nargs="?", help="import file, or clip ID for inspect or embed")
         p.add_argument("--volume")
         p.add_argument("--clip", action="append")
         p.add_argument("--collection")
@@ -268,7 +268,7 @@ def embedded(index, item):
                     "-analyzeduration",
                     "500000",
                     "-show_entries",
-                    "format_tags=keywords:stream_tags=keywords",
+                    "format_tags=keywords,com.apple.quicktime.keywords:stream_tags=keywords",
                     "-of",
                     "json",
                     "-protocol_whitelist",
@@ -288,7 +288,7 @@ def embedded(index, item):
     values = []
     for part in [data.get("format", {}), *data.get("streams", [])]:
         for name, v in part.get("tags", {}).items():
-            if name.lower() == "keywords":
+            if name.lower() in ("keywords", "com.apple.quicktime.keywords"):
                 values.extend(word.strip() for word in re.split("[;,]", v) if word.strip())
     return lib.keywords(values), 0
 
@@ -388,6 +388,10 @@ def incoming(index, db, home, args, items):
 
 def execute(index, home, args):
     with lib.connect(home) as db:
+        if args.operation == "embed":
+            from . import embed
+
+            return embed.execute(index, db, home, args)
         filters = collection(db, args.collection) if args.collection else {}
         if args.volume:
             filters["volume"] = args.volume

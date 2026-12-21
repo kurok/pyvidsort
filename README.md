@@ -10,6 +10,8 @@ search disconnected drives.
 [Run resumable jobs or exchange decisions, tags and editor ranges](docs/batch-and-exchange.md).
 [Archive reviewed keepers](docs/batch-and-exchange.md#verified-keeper-archives)
 to a separate location with resume and readback verification.
+[Write keywords to verified derivative copies](docs/embedded-keywords.md)
+or use sidecars for camera originals.
 Scanning, reports and ordinary review leave originals in place.
 [Reversible cleanup](#preview-cleanup-and-undo-an-edit) requires a separate
 write-enabled session and confirmation for each recording.
