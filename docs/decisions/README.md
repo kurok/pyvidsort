@@ -79,3 +79,7 @@ that leave the design intact. Link superseded records in both directions.
 - Local suggestions. Record 0018 uses the library and sample times from
   0012 and 0017. Approval updates library metadata only. Cleanup and
   embedded export remain separate. See `test_suggestions.py`.
+- Private walkthrough. Records 0001, 0002, 0007, 0012 and 0017 still
+  govern read-only measurements, path identity and storage accounting.
+  The new benchmarks use isolated catalogs. Only generated media enters
+  decision and reconnect tests. See [results](../walkthrough.md).

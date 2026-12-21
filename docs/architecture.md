@@ -208,3 +208,11 @@ machine or manual tags.
 
 Read the [architecture decision records](decisions/README.md) for alternatives,
 consequences and the tests that validate these boundaries.
+
+## Measurement boundary
+
+`tools/benchmark_readonly.py` restricts private input to the scan, exact
+comparison, visual analysis, ranking and in-memory frame readers. It checks
+source stamps between passes and emits aggregate counters. The separate
+`tools/benchmark_walkthrough.py` creates its own fixtures before exercising
+decisions, offline lookup and checked playback. See [measurements](walkthrough.md).

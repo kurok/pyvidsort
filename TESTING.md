@@ -529,3 +529,22 @@ Peak RSS is the larger process high-water mark, not simultaneous total
 RAM. Review database growth excludes model weights, reported separately.
 GPU readings are unavailable. Keep all input reports private. A simulated
 test of the arithmetic supplies no evidence of actual model accuracy.
+
+## Private review measurements
+
+Install the audio extra for ranking and use FFmpeg with fd support.
+The generated rehearsal accepts no media paths. The optional second
+command uses a private source folder and deletes its separate temporary
+catalog when it exits normally.
+
+```sh
+python -m tools.benchmark_walkthrough
+python -m tools.benchmark_readonly "$HOME/Movies/pyvidsort-test/input" --limit 16 --rank
+```
+
+Select 1–20 evenly spaced nonempty clips. The 90 second limit applies to
+each stage separately. Inspect completion, errors, source mix, budget and
+reuse counters before comparing results. Omit `--rank` for a lighter run.
+The source snapshot covers entries in visible directories on the same
+device and checks catalog stamps, without hashing the media. Inspect any
+report for privacy before sharing. See the [measured walkthrough](docs/walkthrough.md).

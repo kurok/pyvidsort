@@ -28,6 +28,7 @@ quarantine, restore moves and purge. The app checks this before staging.
 APFS passed the disposable image checks. See the
 [macOS measurements and recovery runbook](docs/macos-validation.md).
 Physical USB disconnect and power-loss tests remain open.
+See [scan, ranking and offline search results](docs/walkthrough.md).
 
 [Contribute](CONTRIBUTING.md) · [Architecture](docs/architecture.md) ·
 [Decision records](docs/decisions/README.md) · [Testing](TESTING.md)
