@@ -488,6 +488,7 @@ def run(args):
                     prefer=args.prefer,
                     backups=args.backup,
                     keeper_volumes=args.keeper_volume,
+                    include_ids=args.json,
                     progress=progress,
                 )
             data.update(cache, metrics=budget.metrics())

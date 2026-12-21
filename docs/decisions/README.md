@@ -139,11 +139,12 @@ that leave the design intact. Link superseded records in both directions.
   exposed a same-background false positive and extra proxy blur warnings.
   Keep visual matches advisory and inspect the master. This trial changes
   no threshold, storage estimate or permission.
-- Matched creator review. Records 0012, 0013, 0016 and 0017 still apply.
-  The [private study](../creator-trial.md) reads existing exports and
-  externally supplied labels. A reviewed byte count remains separate
-  from authorization and physical free space. No media or catalog
-  access is needed for scoring.
+- Matched creator review. The [private study](../creator-trial.md)
+  connects the full byte comparisons in 0002 to clip IDs and decision
+  exports under 0012 and 0013. The scorer withholds the time difference
+  for mismatched workloads. It uses local reports without reading a catalog
+  or footage. Records 0016 and 0017 keep reviewed logical bytes separate
+  from authorization and physical free space.
 - Worker coordination. Record 0026 extends the per-catalog lock in 0001
   and limits outstanding decodes under 0008. Existing identity, journal
   and approval checks in 0009–0011, 0016, 0021 and 0025 remain separate.

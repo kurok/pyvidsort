@@ -730,10 +730,29 @@ propagation using only generated fixtures.
 
 Follow the [private protocol](docs/creator-trial.md) for the two real
 review sessions. Run `python -m unittest -v test_review_trial` for the
-generated checks. They use real decision exports and fictional timings
+seven generated checks. They use real CLI reports and fictional timings
 to test goal accounting, unconfirmed keepers, overlapping groups, held or
 unmarked moments, incomplete answers, an exclusive range end and private
 errors. Never treat fixture times as creator results.
+
+One regression paired 200 eligible bytes with two billion. Another gave
+both sides 200 eligible bytes, split 150 + 50 versus 100 + 100 for a
+150-byte target. Both previously reported a six-second advantage. The
+scorer now withholds the time difference for either mismatch. It also
+rejects partial exact reports, wrong membership and same-length replacements
+whose clip versions differ from the decision export. Check that neither
+the aggregate comparison nor `duplicates --redact` includes member IDs.
+
+A separate macOS rehearsal used `tools.fixtures.generate_pairs` to make
+two sets of three six-second H.264 files. Each set used one of the two
+moving-subject takes, its byte copy and a third recording with a saved
+1–3 s range. For a 50,000-byte goal, one copy on each side qualified.
+The two copies measured 69,970 and 69,408 bytes. A declared 4,096-byte
+tolerance allowed the comparison. The zero default withheld it. Exact
+verification read 271,012 and 269,888 bytes through the file API and
+used 0.0005 CPU seconds per set. Both saved moments remained covered.
+All six file contents and modification times stayed unchanged. The trial
+used scripted choices and measured no physical USB reads or human time.
 
 ## Ordered pair review
 

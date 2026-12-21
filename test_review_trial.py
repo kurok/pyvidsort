@@ -8,6 +8,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+from pyvidsort.cli import main as cli_main
 from pyvidsort.cli import parser, run
 from pyvidsort.exchange import load
 from tools import evaluate_review as trial
@@ -72,6 +73,51 @@ class TrialTests(unittest.TestCase):
         self.assertFalse(result["manual"]["retrieval"]["replayed_in_range"])
         self.assertNotIn(".mp4", json.dumps(result))
 
+    def test_comparison_requires_matched_duplicate_opportunities(self):
+        self.truth["assisted"]["expected_exact"][0]["bytes"] = 2_000_000_000
+        result = self.result()
+        self.assertEqual(result["assisted"]["seconds_to_goal"], 16)
+        self.assertIsNone(result["seconds_saved"])
+        self.assertEqual(result["mismatches"], ["eligible_logical_bytes"])
+        self.truth["assisted"]["expected_exact"][0]["bytes"] = 205
+        self.truth["max_byte_difference"] = 5
+        self.assertEqual(self.result()["seconds_saved"], 6)
+        self.truth["max_byte_difference"] = 4
+        self.assertIsNone(self.result()["seconds_saved"])
+        self.truth["max_byte_difference"] = True
+        with self.assertRaises(ValueError):
+            self.result()
+
+    def test_same_total_but_more_copies_needed_to_reach_goal(self):
+        for mode in ("manual", "assisted"):
+            self.truth[mode]["clips"]["d"] = {"path": "second.mp4", "protected": False}
+            self.truth[mode]["clips"]["e"] = {"path": "third.mp4", "protected": True}
+            rows = getattr(self, mode)
+            for n, path, choice in (("d", "second", "reject"), ("e", "third", "keep")):
+                rows.append(
+                    {
+                        "id": (n + rows[0]["id"][0]) * 16,
+                        "volume": mode,
+                        "path": path + ".mp4",
+                        "choice": choice,
+                        "evidence": [],
+                    }
+                )
+            groups = self.truth[mode]["expected_exact"]
+            groups[0]["bytes"] = 150 if mode == "manual" else 100
+            groups.append(
+                {"members": ["d", "e"], "preferred": "e", "bytes": 200 - groups[0]["bytes"]}
+            )
+        result = self.result()
+        self.assertEqual(result["manual"]["eligible_logical_bytes"], 200)
+        self.assertEqual(result["assisted"]["eligible_logical_bytes"], 200)
+        self.assertEqual(result["mismatches"], ["minimum_copies_to_goal"])
+        self.assertIsNone(result["seconds_saved"])
+        self.truth["assisted"]["expected_exact"] = [
+            {"members": ["a", "b", "d"], "preferred": "a", "bytes": 100}
+        ]
+        self.assertIn("exact_groups", self.result()["mismatches"])
+
     def test_shortfall_or_unsafe_decision_never_claims_a_speedup(self):
         self.manual[0]["choice"] = "later"
         result = self.result()
@@ -102,12 +148,80 @@ class TrialTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.result()
 
+    def test_exact_reports_must_match_the_worksheet_and_reviewed_versions(self):
+        def exact(mode, rows):
+            ids = {r["path"]: r["id"] for r in rows[:2]}
+            return {
+                "schema": 1,
+                "command": "duplicates",
+                "status": "ok",
+                "complete": True,
+                "errors": [],
+                "volume": mode,
+                "logical_potential_bytes": 200,
+                "metrics": {"cpu_seconds": 0.01, "measured_read_bytes": 800},
+                "groups": [
+                    {
+                        "keeper": "copy.mp4",
+                        "copies": ["original.mp4"],
+                        "member_ids": ids,
+                        "verification": "full byte comparison",
+                        "size": 200,
+                        "logical_potential_bytes": 200,
+                    }
+                ],
+            }
+
+        m = exact("manual", self.manual)
+        a = exact("assisted", self.assisted)
+
+        def compare(report):
+            return trial.score(
+                self.truth, self.notes, self.manual, self.assisted, exact=[m, report]
+            )
+
+        self.assertEqual(compare(a)["seconds_saved"], 6)
+        self.assertTrue(compare(a)["exact_reports_checked"])
+        self.assertFalse(self.result()["exact_reports_checked"])
+        for edit in (
+            {"schema": True},
+            {"command": "analyze"},
+            {"status": "partial"},
+            {"complete": False},
+            {"errors": ["private"]},
+            {"volume": "wrong"},
+            {"keeper_volumes": ["peer"]},
+            {"logical_potential_bytes": 201},
+            {"groups": []},
+            {"groups": a["groups"] * 2},
+            {"metrics": {**a["metrics"], "cpu_seconds": float("inf")}},
+        ):
+            with self.subTest(edit=edit), self.assertRaises(ValueError):
+                compare({**a, **edit})
+        group = a["groups"][0]
+        for edit in (
+            {"verification": "fingerprint"},
+            {"size": 201},
+            {"logical_potential_bytes": 0},
+            {"copies": ["moment.mp4"]},
+            {"copies": ["copy.mp4"]},
+            {"member_ids": {}},
+            {"member_ids": {**group["member_ids"], "copy.mp4": "a" * 32}},
+            {"member_ids": dict.fromkeys(group["member_ids"], "a" * 32)},
+        ):
+            with self.subTest(edit=edit), self.assertRaises(ValueError):
+                compare({**a, "groups": [{**group, **edit}]})
+        self.truth["manual"]["expected_exact"][0]["bytes"] = 201
+        with self.assertRaises(ValueError):
+            trial.score(self.truth, exact=[m, a])
+
     def test_export_integration_and_sanitized_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             args = ["evaluate_review", str(root / "truth.json"), str(root / "obs.json")]
             (root / "truth.json").write_text(json.dumps(self.truth))
             (root / "obs.json").write_text(json.dumps(self.notes))
+            exact = ["--exact"]
             for volume in ("manual", "assisted"):
                 media = root / volume
                 media.mkdir()
@@ -118,7 +232,26 @@ class TrialTests(unittest.TestCase):
                     return run(parser().parse_args([*map(str, args), "--work-dir", str(base)]))
 
                 invoke("scan", media, "--volume", volume)
-                for item in invoke("find")["items"]:
+                command = [
+                    "duplicates",
+                    "--exact",
+                    "--volume",
+                    volume,
+                    "--work-dir",
+                    str(root / ("work-" + volume)),
+                ]
+                report = root / (volume + "-exact.json")
+                with redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(cli_main([*command, "--json"]), 0)
+                    report.write_text(output.getvalue())
+                exact.append(str(report))
+                items = invoke("find")["items"]
+                with redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(cli_main([*command, "--redact"]), 0)
+                    self.assertNotIn("member_ids", output.getvalue())
+                    for item in items:
+                        self.assertNotIn(item["id"], output.getvalue())
+                for item in items:
                     invoke(
                         "decide", item["id"], "--reject" if item["path"] == "copy.mp4" else "--keep"
                     )
@@ -126,6 +259,34 @@ class TrialTests(unittest.TestCase):
                 invoke("decisions", "export", "--format", "json", "--output", export)
                 self.assertEqual(len(load(export, "decisions", "json")), 3)
                 args.append(str(export))
+            with patch("sys.argv", [*args[:2], *exact]), redirect_stdout(io.StringIO()) as stdout:
+                trial.main()
+                data = json.loads(stdout.getvalue())
+                self.assertNotIn("seconds_saved", data)
+                self.assertEqual(data["mismatches"], [])
+                self.assertEqual(data["manual"]["exact_check"]["measured_read_bytes"], 1000)
+                self.assertNotIn(".mp4", stdout.getvalue())
+            with patch("sys.argv", [*args, *exact]), redirect_stdout(io.StringIO()) as stdout:
+                trial.main()
+                self.assertEqual(json.loads(stdout.getvalue())["seconds_saved"], 6)
+                self.assertNotIn(".mp4", stdout.getvalue())
+                self.assertNotIn(items[0]["id"], stdout.getvalue())
+                # A rescan of replacement files can preserve names and sizes.
+                for name in ("original", "copy"):
+                    path = media / (name + ".mp4")
+                    replacement = media / "replacement.tmp"
+                    replacement.write_bytes(b"x" * 200)
+                    replacement.replace(path)
+                command[-1] = str(root / "recheck")
+                run(parser().parse_args(["scan", str(media), *command[2:]]))
+                with redirect_stdout(io.StringIO()) as updated:
+                    self.assertEqual(cli_main([*command, "--json"]), 0)
+                    self.assertEqual(json.loads(updated.getvalue())["logical_potential_bytes"], 200)
+                    report.write_text(updated.getvalue())
+                with self.assertRaises(SystemExit) as raised:
+                    trial.main()
+                self.assertNotIn(str(root), str(raised.exception))
+                self.assertNotIn(".mp4", str(raised.exception))
             with patch("sys.argv", args), redirect_stdout(io.StringIO()) as stdout:
                 trial.main()
                 self.assertEqual(json.loads(stdout.getvalue())["seconds_saved"], 6)

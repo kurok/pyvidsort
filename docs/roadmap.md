@@ -11,13 +11,20 @@ alone never permits a move or purge.
 
 | Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
-| [#2](https://github.com/kurok/pyvidsort/issues/2) | Creator research and [walkthrough](walkthrough.md) | The [private scoring tool](creator-trial.md) checks matched exports. Observations from real creators remain open. |
+| [#2](https://github.com/kurok/pyvidsort/issues/2) | Creator research and [walkthrough](walkthrough.md) | The [private scorer](creator-trial.md#check-both-sets-before-timing) checks matched workloads, exact group sizes and reviewed clip versions. Real creator timing and offline retrieval observations remain open. |
 | [#3](https://github.com/kurok/pyvidsort/issues/3) | [18 generated examples](../TESTING.md#labeled-review-examples), private labels and redaction | Exact group, ranges and unchanged bytes checked. |
 | [#4](https://github.com/kurok/pyvidsort/issues/4) | [CLI installation and diagnostics](../README.md#quick-start), shared services and legacy copy preview | macOS and Linux tests. Native Windows unsupported. |
 | [#5](https://github.com/kurok/pyvidsort/issues/5) | [Named volumes](../README.md#scan-a-usb-drive), repeated paths, RAW, card, companion and LRF handling | [Recorded edit exclusions](../README.md#scan-after-a-trim), read-only images, interrupted traversal and changed roots tested. Physical removal open. |
 | [#6](https://github.com/kurok/pyvidsort/issues/6) | [Local catalog and refresh](decisions/0024-catalog-refresh.md), [bounded preview cache](decisions/0029-preview-eviction.md) | 1,708 bytes per basic entry in the [10k trial](../TESTING.md#inventory-and-comparison-at-scale). Detailed timelines cost more. |
 | [#7](https://github.com/kurok/pyvidsort/issues/7) | [Shared worker](decisions/0026-shared-worker.md), pause, limits and resume | [Read-only rerun](walkthrough.md#shared-worker-recheck) and two-process contention passed. Physical USB throughput remains unknown. |
 | [#8](https://github.com/kurok/pyvidsort/issues/8) | [Full byte comparison](decisions/0002-comparison.md), [named keeper roots](../README.md#prefer-a-keeper-on-another-volume) and backup exclusions | Three 2 GiB copies yielded 4 GiB logical potential together or 2 GiB for one target. [Unmounting the keeper](macos-validation.md#read-only-keeper-images) invalidated the report. |
+
+For #2 and #31, the [matched review checks](../TESTING.md#matched-creator-review)
+added three regression cases to the #32 baseline. Across 225 tests the
+trial branch passed 221 on macOS Python 3.14 and Linux AMD64, 210 on
+Linux ARM64 and 184 on macOS Python 3.9. The remaining cases skipped
+optional dependencies. Both browser checks passed. The six-clip
+rehearsal used scripted decisions. It cannot establish a time saving.
 
 ## M2 · Similarity and quality
 

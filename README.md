@@ -113,6 +113,10 @@ pyvidsort duplicates --volume Travel --prefer 'Originals/*' --backup 'Backup/*'
   Both accept repeatable globs. Otherwise the first path alphabetically wins.
   Logical potential excludes the keeper. Clones and compression may yield
   less physical space. No space is freed by running these commands.
+- Single-volume `duplicates --exact --json` includes a private `member_ids`
+  map for each group. The [creator study](docs/creator-trial.md#check-both-sets-before-timing)
+  uses those IDs to check the reviewed versions. Use `--redact` for totals
+  without paths or clip IDs.
 
 ### Scan after a trim
 
