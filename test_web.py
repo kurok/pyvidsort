@@ -1,9 +1,11 @@
 """Local HTTP and decision boundary tests using a disposable library."""
 
+import array
 import http.client
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -224,7 +226,17 @@ class ReviewTests(ReviewFixture):
                 "-f",
                 "lavfi",
                 "-i",
-                "sine=duration=4",
+                "sine=frequency=440:duration=4",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=880:duration=4",
+                "-map",
+                "0:v",
+                "-map",
+                "1:a",
+                "-map",
+                "2:a",
                 "-threads",
                 "1",
                 "-c:v",
@@ -253,6 +265,14 @@ class ReviewTests(ReviewFixture):
             check=True,
         )
         self.inventory()
+        meta = {
+            "duration": "4",
+            "streams": [{"codec_type": "video"}, {"codec_type": "audio"}, {"codec_type": "audio"}],
+        }
+        with self.db:
+            self.db.execute(
+                "UPDATE clips SET metadata=? WHERE path=?", (json.dumps(meta), self.target.name)
+            )
         self.session = Session(self.db, self.home, self.result)
         self.launch()
         url = "/media/" + next(iter(self.session.sources)) + "/"
@@ -278,6 +298,58 @@ class ReviewTests(ReviewFixture):
         self.assertEqual([s["codec_name"] for s in info["streams"]], ["h264", "aac"])
         self.assertAlmostEqual(float(info["format"]["duration"]), 2.5, delta=0.1)
         self.assertEqual(self.request(url + "clip/1")[0], 404)
+
+        def frequency(suffix):
+            status, _, video = self.request(url + suffix)
+            self.assertEqual(status, 200)
+            audio = subprocess.check_output(
+                [
+                    "ffmpeg",
+                    "-v",
+                    "error",
+                    "-i",
+                    "pipe:0",
+                    "-map",
+                    "0:a:0",
+                    "-ac",
+                    "1",
+                    "-ar",
+                    "8000",
+                    "-f",
+                    "s16le",
+                    "pipe:1",
+                ],
+                input=video,
+                timeout=10,
+            )
+            samples = array.array("h", audio)
+            if sys.byteorder != "little":
+                samples.byteswap()
+            # Count upward zero crossings in one second, away from codec priming.
+            self.assertGreaterEqual(len(samples), 12001)
+            return sum(x <= 0 < y for x, y in zip(samples[4000:12000], samples[4001:12001]))
+
+        self.assertAlmostEqual(frequency("clip/0/track/2"), 880, delta=2)
+        self.assertAlmostEqual(frequency("clip/0/track/1"), 440, delta=2)
+        self.assertAlmostEqual(frequency("clip/0/track/2"), 880, delta=2)
+        self.assertAlmostEqual(frequency("context/0/track/2"), 880, delta=2)
+        for bad in (
+            "clip/0/track/0",
+            "clip/0/track/3",
+            "clip/0/track/-1",
+            "original/track/1",
+            "poster/track/1",
+        ):
+            self.assertEqual(self.request(url + bad, self.auth)[0], 404, bad)
+        moved = self.root.rename(self.home.parent / "disconnected")
+        try:
+            self.assertEqual(self.request(url + "context/0/track/2")[0], 409)
+            self.assertEqual(self.request(url + "original")[0], 409)
+            self.assertEqual(self.request("/api/queue", self.auth)[0], 409)
+        finally:
+            moved.rename(self.root)
+        self.assertAlmostEqual(frequency("context/0/track/2"), 880, delta=2)
         self.target.write_bytes(b"changed")
         self.assertEqual(self.request(url + "clip/0")[0], 409)
+        self.assertEqual(self.request(url + "context/0/track/2")[0], 409)
         self.assertEqual(self.request(url + "poster")[0], 409)

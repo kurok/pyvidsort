@@ -113,12 +113,7 @@ class Library:
                     if any(not item["duration"] for item in items):
                         raise Stale("A recording has no duration. Check the source and light scan.")
                     items.sort(key=lambda item: ids.index(item["id"]))
-                    return {
-                        "cards": [
-                            inspection.card(index, item, self.open(index, db, item["id"])["media"])
-                            for item in items
-                        ]
-                    }
+                    return {"cards": [self.open(index, db, item["id"])["card"] for item in items]}
                 if action in ("archive", "copy", "selects"):
                     return self.handoff(index, db, body)
                 if action == "open":
@@ -244,6 +239,7 @@ class Library:
         item = self.selection(index, db, [uid])[0]
         library.checked(index, item)
         token = secrets.token_urlsafe(24)
+        card = inspection.card(index, item, token)
         sources = self.session.sources
         if len(sources) >= 32:
             sources.pop(next(iter(sources)))
@@ -252,6 +248,8 @@ class Library:
             "stamp": item["stamp"],
             "lrf": None,
             "interval": [0, item["duration"] or 0],
+            "duration": item["duration"] or 0,
+            "audio_tracks": len(card["tracks"]),
         }
         proposals = []
         if db.execute(
@@ -262,7 +260,7 @@ class Library:
                 (uid,),
             ):
                 proposals.append({**dict(row), "evidence": json.loads(row["evidence"])})
-        return {"media": token, "proposals": proposals}
+        return {"media": token, "proposals": proposals, "card": card}
 
     def suggest(self, index, db, body):
         action = body.get("decision")

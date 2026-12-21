@@ -143,7 +143,7 @@ class Server(ThreadingHTTPServer):
                     child.kill()
                     child.wait()
 
-    def _render(self, token, chunk, context=False):
+    def _render(self, token, chunk, context=False, track=None):
         source = self.session.sources[token]
         start, end = source["interval"]
         if context:
@@ -203,7 +203,7 @@ class Server(ThreadingHTTPServer):
             else:
                 args += [
                     "-map",
-                    f"{len(inputs) - 1}:a:0?",
+                    f"{len(inputs) - 1}:a:{track - 1}" if track else f"{len(inputs) - 1}:a:0?",
                     "-t",
                     str(min(end - seek, PREVIEW_SECONDS)),
                     "-vf",
@@ -292,9 +292,13 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(part)
             length -= len(part)
 
-    def serve_media(self, token, kind, chunk):
+    def serve_media(self, token, kind, chunk, track):
         srv = self.server
         source = srv.session.sources[token]
+        if track is not None:
+            track = int(track)
+            if not 1 <= track <= source.get("audio_tracks", 0):
+                raise KeyError(token)
         if kind in ("original", "lrf"):
             mime = (
                 "video/mp4"
@@ -313,7 +317,7 @@ class Handler(BaseHTTPRequestHandler):
             data = (
                 srv.poster(token, None)
                 if kind == "poster"
-                else srv.clip(token, int(chunk), context)
+                else srv.clip(token, int(chunk), context, track)
             )
         if kind == "poster":
             self.respond(200, data, "image/jpeg")
@@ -337,7 +341,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
             return self.respond(403, {"error": "Cross-origin request refused"})
         route = re.fullmatch(
-            r"/media/([A-Za-z0-9_-]{32})/(original|lrf|poster|(?:clip|context)/(\d{1,6}))",
+            r"/media/([A-Za-z0-9_-]{32})/(original|lrf|poster|(?:clip|context)/(\d{1,6})(?:/track/([1-9]\d{0,3}))?)",
             self.path,
         )
         if route and self.command != "POST":

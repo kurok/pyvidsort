@@ -251,7 +251,11 @@ serves checked byte comparisons. `library_web.py` runs decisions under
 the shared worker lock. `static/inspect.js` handles full timelines for
 the library and ranked queue. `web.py` cancels preview work on disconnect.
 The cleanup, recovery and purge controllers remain independent.
-See [ADR 0020](decisions/0020-browser-inspection.md).
+For multi-track sources the session binds the track count to the
+playback token. `web.py` checks the ordinal and selects audio from
+the master. The preview cache key includes that choice. See
+[ADR 0020](decisions/0020-browser-inspection.md) and
+[ADR 0027](decisions/0027-original-soundtracks.md).
 
 ## Browser batch execution
 

@@ -477,8 +477,10 @@ grants access to the recordings in the queue, including full source files.
    and green near-silence. Use **L** to loop and **?** for shortcuts.
 3. Matches open side by side. A is the reference. B is the review target.
    Playback follows the detected offset. **C** toggles the reference.
-   Switch the audio selector to listen to each track separately if both
-   have sound. The visual match percentage says nothing about audio.
+   Switch **Audio source** to listen to either recording. For multiple
+   soundtracks use the numbered selector below the corresponding player.
+   This pauses playback and prepares a short preview with that original
+   track. The visual match percentage says nothing about audio.
 4. **Auto** prefers the selected LRF preview. Its sound and picture can
    differ from the original. Choose **Original files** to check the camera
    tracks. **Compatible preview** uses FFmpeg to create short H.264/AAC
@@ -492,6 +494,11 @@ grants access to the recordings in the queue, including full source files.
    in absolute seconds from the review file's start. Use the playhead or
    type the boundaries. Confirm the range before saving. A mark never
    changes the reference or any media file.
+
+[Track selection](docs/decisions/0027-original-soundtracks.md) affects listening only.
+It never changes the score, identifies a keeper or selects an edit soundtrack.
+The audio detector requires a single supported track. Use **Inspect recording**
+in the library to audition other tracks even when a clip is absent from the queue.
 
 Press **I** on a match to [inspect the full pair](docs/library.md#inspect-two-recordings).
 **P** protects the entire review clip, **H** sets Later, and **R** opens a

@@ -101,6 +101,7 @@ class Session:
                 meta = json.loads(clip["metadata"])
                 video = next(s for s in meta["streams"] if s["codec_type"] == "video")
                 proxy = json.loads(clip["lrf"]) if item["source"] == "lrf" else None
+                tracks = [s for s in meta["streams"] if s["codec_type"] == "audio"]
                 token = secrets.token_urlsafe(24)
                 start, end = item["interval"]
                 identity.append([clip["path"], clip["stamp"], start, end])
@@ -111,6 +112,7 @@ class Session:
                     "companion": json.loads(clip["lrf"]) if clip["lrf"] else None,
                     "interval": item["interval"],
                     "duration": float(meta["duration"]),
+                    "audio_tracks": len(tracks),
                 }
                 cards.append(
                     {
@@ -124,8 +126,8 @@ class Session:
                         "height": video.get("height"),
                         "codec": video.get("codec_name"),
                         "fps": video.get("avg_frame_rate"),
-                        "tracks": [s for s in meta["streams"] if s["codec_type"] == "audio"],
-                        "audio": any(s["codec_type"] == "audio" for s in meta["streams"]),
+                        "tracks": tracks,
+                        "audio": bool(tracks),
                         "protected": item.get("protected", False),
                     }
                 )

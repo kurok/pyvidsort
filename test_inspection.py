@@ -126,6 +126,23 @@ class InspectionTests(ReviewFixture):
                 "pools=none:frame-threads=1:log-level=error",
                 "-c:a",
                 "aac",
+                self.home / "landscape.mp4",
+            ],
+            check=True,
+        )
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-nostdin",
+                "-y",
+                "-display_rotation:v:0",
+                "90",
+                "-i",
+                self.home / "landscape.mp4",
+                "-c",
+                "copy",
                 self.target,
             ],
             check=True,
@@ -134,7 +151,10 @@ class InspectionTests(ReviewFixture):
         with self.db:
             meta = {
                 "duration": "14",
-                "streams": [{"codec_type": "video", "codec_name": "hevc"}, {"codec_type": "audio"}],
+                "streams": [
+                    {"codec_type": "video", "codec_name": "hevc", "rotation": 90},
+                    {"codec_type": "audio"},
+                ],
             }
             self.db.execute(
                 "UPDATE clips SET metadata=? WHERE path=?", (json.dumps(meta), self.target.name)
@@ -152,7 +172,7 @@ class InspectionTests(ReviewFixture):
                     "-v",
                     "error",
                     "-show_entries",
-                    "stream=codec_name:format=duration",
+                    "stream=codec_name,width,height:stream_side_data=rotation:format=duration",
                     "-of",
                     "json",
                     "pipe:0",
@@ -163,6 +183,9 @@ class InspectionTests(ReviewFixture):
             )
             result = json.loads(decoded.stdout)
             self.assertEqual([s["codec_name"] for s in result["streams"]], ["h264", "aac"])
+            video = result["streams"][0]
+            self.assertGreater(video["height"], video["width"])
+            self.assertFalse(any(s.get("rotation") for s in video.get("side_data_list", [])))
             self.assertAlmostEqual(float(result["format"]["duration"]), length, delta=0.11)
         self.assertEqual(self.request(url + "2")[0], 404)
         self.target.write_bytes(b"changed")

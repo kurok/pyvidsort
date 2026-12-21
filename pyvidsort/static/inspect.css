@@ -155,3 +155,26 @@ dialog.pairReview {
     height: 25vh;
   }
 }
+
+.pairReview.solo {
+  width: min(810px, 96vw);
+}
+.pairReview.solo .pairPanes {
+  grid-template-columns: minmax(0, 1fr);
+}
+.trackPicker {
+  max-width: 100%;
+  min-width: 0;
+  font: inherit;
+  color: #e5eef8;
+  background: #252c35;
+  border: 1px solid #414b57;
+  border-radius: 7px;
+  padding: 5px 8px;
+}
+.pane .trackPicker {
+  display: block;
+  width: calc(100% - 24px);
+  font-size: 12px;
+  margin: 0 12px 8px;
+}

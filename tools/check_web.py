@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -43,6 +44,26 @@ def fixture(root):
                 "lavfi",
                 "-i",
                 f"sine=frequency={tone}:duration={len(pictures)}",
+                *(
+                    [
+                        "-f",
+                        "lavfi",
+                        "-i",
+                        "sine=frequency=880:duration=24",
+                        "-map",
+                        "0:v",
+                        "-map",
+                        "1:a",
+                        "-map",
+                        "2:a",
+                        "-metadata:s:a:0",
+                        "language=eng",
+                        "-metadata:s:a:1",
+                        "language=fra",
+                    ]
+                    if name == "master.mp4"
+                    else []
+                ),
                 "-vf",
                 "fps=12",
                 "-c:v",
@@ -83,6 +104,13 @@ def check(page, server):
     page.select_option("#audio", index=1)
     assert videos.evaluate_all("vs => vs.map(v => v.muted)") == [False, True]
     page.click("#play")
+    soundtrack = page.get_by_label("Reference soundtrack")
+    expect(soundtrack).to_contain_text("Track 2 · fra")
+    soundtrack.select_option("2")
+    page.wait_for_function(
+        "() => [...document.querySelectorAll('video')].some(v=>v.src.endsWith('/clip/0/track/2') && v.readyState>=2 && !v.muted)"
+    )
+    soundtrack.select_option("0")
     page.click("#inspect")
     expect(page.locator(".pairPane video")).to_have_count(2)
     page.wait_for_function(
@@ -109,11 +137,33 @@ def check(page, server):
     page.wait_for_function(
         "() => document.querySelector('.pairPane video').src.includes('/context/') && document.querySelector('.pairPane video').readyState>=2"
     )
+    page.get_by_label("A soundtrack").select_option("2")
+    page.wait_for_function(
+        "() => [...document.querySelectorAll('.pairPane video')].some(v=>v.src.endsWith('/context/0/track/2') && v.readyState>=2)"
+    )
+    expect(page.get_by_label("Pair audio")).to_have_value("A")
     page.keyboard.press("Escape")
     expect(page.locator(".pairReview")).to_have_count(0)
     page.click("#laterClip")
     page.click("#clipConfirm")
     expect(page.locator("#wholeState")).to_contain_text("later")
+    output = server.session.home / "after-choice.json"
+    run(
+        parser().parse_args(
+            [
+                "decisions",
+                "export",
+                "--volume",
+                "Demo",
+                "--work-dir",
+                str(server.session.home),
+                "--output",
+                str(output),
+            ]
+        )
+    )
+    rows = json.loads(output.read_text())["rows"]
+    assert [row["path"] for row in rows if row["choice"] == "later"] == ["edit.mp4"]
     expect(page.locator("#rejectClip")).to_be_disabled()
     page.click("#moreFilters summary")
     page.fill("#minimum", "100")
@@ -435,6 +485,17 @@ def check_library(browser, args):
             expect(page.get_by_label("Playback link")).to_have_value("separate")
             page.keyboard.press("Escape")
             page.uncheck("#checkPage")
+            page.locator(".clip button").filter(has_text="master.mp4").click()
+            expect(page.locator("#openPlayer")).to_be_visible()
+            page.locator("#openPlayer").press("Enter")
+            expect(page.locator(".pairPane video")).to_have_count(1)
+            expect(page.get_by_role("button", name="Verify bytes")).to_have_count(0)
+            page.get_by_label("Recording soundtrack").select_option("2")
+            page.wait_for_function(
+                "() => document.querySelector('.pairPane video').src.endsWith('/context/0/track/2') && document.querySelector('.pairPane video').readyState>=2"
+            )
+            page.keyboard.press("Escape")
+            page.locator(".clip button").filter(has_text="edit.mp4").click()
             page.wait_for_function("() => document.querySelector('video').readyState >= 1")
             page.click("#storeStill")
             expect(page.locator("#referenceState")).to_contain_text("Saved at")
@@ -526,6 +587,159 @@ def check_library(browser, args):
             thread.join()
 
 
+def check_takes(browser, original):
+    """Two-at-a-time review of three related takes, damaged media and intentional darkness."""
+    with tempfile.TemporaryDirectory() as folder:
+        base = Path(folder)
+        root = base / "examples"
+        root.mkdir()
+        for name, effect in [
+            ("left", "drawbox=x=10:y=40:w=60:h=60:color=white:t=fill:enable='gte(t,3)'"),
+            ("right", "drawbox=x=230:y=40:w=60:h=60:color=black:t=fill:enable='gte(t,3)'"),
+            ("crop", "crop=256:144"),
+        ]:
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-hide_banner",
+                    "-v",
+                    "error",
+                    "-n",
+                    "-threads",
+                    "1",
+                    "-i",
+                    original,
+                    "-t",
+                    "6",
+                    "-map",
+                    "0:v:0",
+                    "-map",
+                    "0:a:1" if name == "crop" else "0:a:0",
+                    "-vf",
+                    effect,
+                    "-c:v",
+                    "libx264",
+                    "-threads",
+                    "1",
+                    "-c:a",
+                    "copy",
+                    root / (name + ".mp4"),
+                ],
+                check=True,
+                timeout=30,
+            )
+        message = "Keep this recording for the interview and listen to the closing line"
+        filters = subprocess.check_output(["ffmpeg", "-hide_banner", "-filters"], timeout=10)
+        if b" flite " in filters:
+            sound = ["-f", "lavfi", "-i", "flite=text=" + message]
+            print("Synthetic dialogue via FFmpeg flite", flush=True)
+        elif shutil.which("say"):
+            voice = base / "line.aiff"
+            subprocess.run(["say", "-o", voice, message], check=True, timeout=30)
+            sound = ["-i", voice]
+            print("Synthetic dialogue via local speech synthesis", flush=True)
+        else:
+            print("Speech synthesis unavailable. Tone-only rehearsal.", flush=True)
+            sound = ["-f", "lavfi", "-i", "sine=frequency=440:duration=5"]
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-hide_banner",
+                "-v",
+                "error",
+                "-n",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=black:s=320x180:r=12:d=6",
+                *sound,
+                "-t",
+                "6",
+                "-af",
+                "apad",
+                "-threads",
+                "1",
+                "-c:v",
+                "libx264",
+                "-c:a",
+                "aac",
+                root / "dark.mp4",
+            ],
+            check=True,
+            timeout=30,
+        )
+        (root / "damaged.mp4").write_bytes(b"truncated")
+        before = {p: p.read_bytes() for p in root.iterdir()}
+
+        def invoke(*cmd):
+            return run(parser().parse_args([*cmd, "--work-dir", str(base / "work")]))
+
+        scan = invoke("scan", str(root), "--profile", "light", "--volume", "Takes")
+        assert scan["complete"] and set(scan["recording_issues"]) == {"damaged.mp4"}
+        ids = {item["path"]: item["id"] for item in invoke("find")["items"]}
+        invoke("decide", ids["left.mp4"], "--protect")
+        with Server(invoke("web", "--library", "--volume", "Takes"), library_only=True) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                page = browser.new_page()
+                errors = []
+                page.on("pageerror", lambda exc: errors.append(str(exc)))
+                page.goto(f"{server.origin}/#{server.token}")
+                expect(page.locator(".clip")).to_have_count(5)
+                page.locator(".clip button").filter(has_text="damaged.mp4").click()
+                expect(page.locator("#facts")).to_contain_text("damaged, unsupported or changed")
+                expect(page.locator("#openPlayer")).to_be_hidden()
+                page.locator(".clip button").filter(has_text="dark.mp4").click()
+                expect(page.locator("#openPlayer")).to_be_visible()
+                page.click("#technical summary")
+                page.click("#checkSound")
+                expect(page.locator("#findings")).to_contain_text("underexposure", timeout=20000)
+                expect(page.locator("#findings")).to_contain_text("sound present")
+                page.locator("#findings button").filter(has_text="sound present").first.press(
+                    "Enter"
+                )
+                page.wait_for_function("() => !document.querySelector('video').paused")
+
+                def select(name):
+                    return page.get_by_label("Select " + name + ".mp4", exact=True)
+
+                for name in ("left", "right", "crop"):
+                    select(name).check()
+                expect(page.locator("#pair")).to_be_disabled()
+                select("crop").uncheck()
+                page.locator("#pair").press("Enter")
+                expect(page.locator(".pairPane").first).to_contain_text("protected")
+                expect(page.get_by_label("Playback link")).to_have_value("separate")
+                expect(page.locator(".pairGaps").first).to_contain_text("unchecked")
+                page.get_by_label("Position A").press("End")
+                page.get_by_label("Position B").press("End")
+                page.once("dialog", lambda dialog: dialog.accept())
+                page.get_by_role("button", name="Verify bytes").press("Enter")
+                expect(page.locator(".pairFeedback")).to_contain_text("differ")
+                page.keyboard.press("Escape")
+                select("right").uncheck()
+                select("crop").check()
+                page.locator("#pair").press("Enter")
+                expect(page.locator(".pairPane").last).to_contain_text("256×144")
+                page.get_by_role("button", name="Keep B").press("Enter")
+                expect(page.locator(".pairFeedback")).to_contain_text("protected")
+                page.keyboard.press("Escape")
+                page.reload()
+                expect(page.locator(".clip button").filter(has_text="crop.mp4")).to_contain_text(
+                    "keep"
+                )
+                assert not errors, errors
+                page.close()
+            finally:
+                server.shutdown()
+                thread.join()
+        assert {p: p.read_bytes() for p in root.iterdir()} == before
+        results = {r["path"]: r["data"]["choice"] for r in invoke("find")["items"]}
+        assert results["left.mp4"] == "protected" and results["crop.mp4"] == "keep"
+        assert results["right.mp4"] == "undecided"
+
+
 def main():
     with tempfile.TemporaryDirectory() as folder, sync_playwright() as playwright:
         root = Path(folder) / "media"
@@ -542,6 +756,7 @@ def main():
                 browser = playwright.chromium.launch(executable_path=os.getenv("CHROME_PATH"))
                 check_batch(browser, root / "master.mp4")
                 check_batch(browser, root / "master.mp4", refresh=True)
+                check_takes(browser, root / "master.mp4")
                 check_library(browser, args)
                 check(browser.new_page(), server)
             finally:

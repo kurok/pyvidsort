@@ -73,8 +73,12 @@ Choose **All drives** to include other cataloged volumes. Playback and
 edits require a complete scan and the named online drive. Reconnect it at
 the original path and start a fresh session. Stale media fail identity
 checks. Select a matching recording to seek to its first matching range.
-The library player uses the original browser-compatible source. Use a
-local player for other codecs. Mark in and out with I and O. Add keywords,
+The main library player opens the original. For other codecs, open
+**Inspect recording** and use **Compatible**. When several tracks exist,
+select a numbered soundtrack to hear it in a short preview. The chooser
+shows language, codec and channel information when available. The
+inspector starts at the library player's position. Return to the main
+player to mark in and out with I and O. Add keywords,
 preview the selection and save. Check multiple rows to preview a batch of
 whole-clip edits. Use **Undo last edit** before leaving the session.
 
@@ -154,8 +158,12 @@ independent because the two clips may be unrelated.
   seek by the average frame interval. Variable rates and player rounding
   make this approximate. **Compatible** decodes the requested section
   of the original in chunks of up to 12 seconds at 24 fps and uses its
-  first audio track. The format line shows what is actually playing.
-- Compare the relative paths, project, tags, size, dimensions, codec,
+  first audio track by default. Select a numbered soundtrack to hear
+  another track from the master. This pauses the players, selects the
+  corresponding side for listening and retains the playhead position.
+  The format line shows what is actually playing. **Use original**
+  returns to native playback and the browser's default track.
+- Compare the relative paths, project, location, tags, size, dimensions, codec,
   frame rate, duration and audio tracks. **Verify bytes** requests a full
   comparison for equal lengths, capped at 16 GiB total and 60 seconds.
   A timeout leaves equality unresolved. Verification grants no authority
@@ -164,7 +172,8 @@ independent because the two clips may be unrelated.
   both can be kept. Keeping one never rejects the other. Close the dialog
   to refresh the queue. Rejecting a clip still requires explicit review.
 
-See [ADR 0020](decisions/0020-browser-inspection.md).
+See [ADR 0020](decisions/0020-browser-inspection.md) and
+[ADR 0027](decisions/0027-original-soundtracks.md).
 
 ## Save a private reference frame
 

@@ -225,7 +225,12 @@ function syncTarget(p) {
 }
 function label(p) {
   const v = p.v;
-  const mode = p.mode === "lrf" ? "LRF" : p.mode === "clip" ? "Preview" : "Original";
+  const mode =
+    p.mode === "lrf"
+      ? "LRF"
+      : p.mode === "clip"
+        ? (p.card.preview ? "LRF preview" : "Preview") + (p.track ? " · Track " + p.track : "")
+        : "Original";
   const format = v.videoWidth ? v.videoWidth + "×" + v.videoHeight : "Loading…";
   p.meta.textContent =
     (p.role === "Reference" ? time(p.card.interval[0]) + " · " : "") + mode + " · " + format;
@@ -286,7 +291,8 @@ function load(p, mode) {
     if (mode === "clip" && (p.chunk + 1) * data.chunk < limit) seek((p.chunk + 1) * data.chunk);
     else finish();
   };
-  v.src = url(p.card, mode === "clip" ? "clip/" + p.chunk : mode);
+  const suffix = p.track ? "/track/" + p.track : "";
+  v.src = url(p.card, mode === "clip" ? "clip/" + p.chunk + suffix : mode);
   v.load();
 }
 function mount(initial = 0) {
@@ -327,14 +333,25 @@ function mount(initial = 0) {
     pic.onclick = toggle;
     pane.append(pic, caption);
     $("players").append(pane);
-    const p = { card, role, v, meta };
+    const p = { card, role, v, meta, track: 0 };
+    const picker = window.trackSelector(card, role, (number) => {
+      stop();
+      p.track = number;
+      $("audio").value = card.id;
+      muted = false;
+      audioSettings();
+      load(p, number ? "clip" : preferredSource(p));
+    });
+    if (picker) pane.append(picker);
     players.push(p);
   }
   players.reverse();
   audioSettings();
   position();
-  for (const p of players)
-    load(p, $("source").value === "auto" ? (p.card.preview ? "lrf" : "original") : $("source").value);
+  for (const p of players) load(p, preferredSource(p));
+}
+function preferredSource(p) {
+  return $("source").value === "auto" ? (p.card.preview ? "lrf" : "original") : $("source").value;
 }
 function seek(t) {
   if (!active) return;

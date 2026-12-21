@@ -102,6 +102,7 @@ function list() {
           item.volume,
           item.online ? "Online" : "Offline",
           item.data.choice,
+          item.protections.length ? "Protected" : "",
           item.data.rating ? "★ " + item.data.rating : "",
           item.data.ranges.length ? item.data.ranges.length + " selects" : "",
         ]
@@ -315,6 +316,8 @@ async function choose(item) {
   $("findings").replaceChildren();
   $("technical").hidden = !item?.editable;
   $("technical").open = false;
+  $("openPlayer").hidden = true;
+  $("openPlayer").onclick = null;
   $("storeStill").hidden = !item?.editable;
   $("storeStill").disabled = true;
   $("readStill").hidden = !item;
@@ -348,6 +351,10 @@ async function choose(item) {
     item.created ? item.created + " · " + (item.creation_source || "recorded date") : "",
     item.width ? item.width + " × " + item.height : "",
     (item.bytes / 1e6).toFixed(2) + " MB",
+    item.protections.includes("probe failed or changed")
+      ? "Video unavailable · damaged, unsupported or changed since scan"
+      : "",
+    item.protections.length ? "Protected · " + item.protections.join(", ") : "",
     d.favorite ? "Favorite" : "",
     d.rating ? "★ " + d.rating : "",
     d.project_hold ? "Project hold" : "",
@@ -374,6 +381,14 @@ async function choose(item) {
   try {
     const r = await request("open", { id: item.id });
     if (id !== opening) return;
+    if (r.card.duration) {
+      $("openPlayer").hidden = false;
+      $("openPlayer").onclick = () => {
+        video.pause();
+        const startAt = video.readyState ? video.currentTime : item.seek;
+        window.inspectPair([{ ...r.card, startAt }], request, () => search(), item.volume);
+      };
+    }
     video.onloadedmetadata = () => {
       if (id === opening) {
         video.currentTime = item.seek;
@@ -381,7 +396,11 @@ async function choose(item) {
       }
     };
     video.onerror = () =>
-      notice("Direct playback unavailable. Open this source in a compatible player.");
+      notice(
+        r.card.duration
+          ? "Direct playback unavailable. Try Inspect recording for a compatible preview."
+          : "Unable to play. Check the source and run a light scan.",
+      );
     video.src = "/media/" + r.media + "/original";
     showProposals(item, r.proposals);
   } catch (e) {

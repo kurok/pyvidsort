@@ -698,6 +698,38 @@ excerpt in a 120 s timeline. Tests also verify redaction, changed sources,
 exhausted budgets and reference ordering. These cases do not establish
 accuracy for arbitrary codecs or variable frame rates.
 
+## Soundtrack and three-take checks
+
+Run `python -m unittest test_web test_inspection test_workers` and
+`python -m tools.check_web` in the browser environment. These use
+synthesized audio and generated pictures. [ADR 0027](docs/decisions/0027-original-soundtracks.md)
+describes the playback boundary.
+
+- A silent LRF accompanies an original with 440 Hz and 880 Hz tracks.
+  The test decodes each returned MP4, then counts positive zero crossings
+  in one second of PCM. The sequence 2, 1, 2 must yield 880, 440, 880 Hz
+  within two cycles per second. Invalid ordinals cannot select a stream.
+  A cached context chunk must be unavailable while the source is offline,
+  play again after reconnect and fail after replacement.
+- The browser checks both language choices in the generated master,
+  selects the second track in the queue, full pair and single player,
+  and confirms the whole-clip decision appears in a CLI export.
+- Three related recordings include two that share an opening and end
+  with different action, plus a cropped version with alternate audio.
+  Checking all three disables pair actions. Comparing two at a time and
+  keeping the crop must leave the protected take and undecided take
+  unchanged after reload.
+- An unreadable file remains visible with an explanation. A black
+  recording with a spoken line shows underexposure and audible content.
+  The test selects playback from a measured sound window. It uses FFmpeg
+  Flite where installed or local macOS speech synthesis. Without either,
+  it reports a tone-only run. Neither test establishes speech recognition
+  accuracy or verifies the computer's speakers.
+
+macOS Chrome and AMD64 Docker Chromium completed the checks with
+synthesized speech. All five generated media files in the additional
+library retained their original bytes.
+
 ## Whole-clip browser checks
 
 Run `python -m unittest test_inspection test_web test_library` and
@@ -708,8 +740,9 @@ the pair at 1360 × 850 and 390 × 840 with no horizontal overflow.
 
 The tests seek past 6 GiB in a sparse file and cancel a running child
 after the peer socket closes. When libx265 is available a cropped
-14-second HEVC source with an unusable LRF produces 12 s and 2 s
-H.264/AAC context chunks. Changing the source invalidates cached
+14-second HEVC source rotated by 90 degrees with an unusable LRF
+produces 12 s and 2 s H.264/AAC context chunks. The portrait frames
+must have height greater than width and no remaining rotation metadata. Changing the source invalidates cached
 playback. Browser checks cover a different soundtrack, unchecked head,
 a 1/12 s seek step, manual alignment, one moving side, byte comparison,
 clip holds, filtering, undo, ordinary marks, recovery and separate purge.

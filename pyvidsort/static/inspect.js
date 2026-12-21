@@ -1,5 +1,28 @@
 "use strict";
 
+// Numbered tracks are one-based audio ordinals in the checked original.
+window.trackSelector = function (card, side, change) {
+  if (card.tracks.length < 2) return null;
+  const select = document.createElement("select");
+  select.className = "trackPicker";
+  select.setAttribute("aria-label", side + " soundtrack");
+  select.add(new Option("Default audio", "0"));
+  card.tracks.forEach((t, index) => {
+    const language = t.tags?.language;
+    const label = [
+      "Track " + (index + 1),
+      language === "und" ? "" : language,
+      t.channels && t.channels + " ch",
+      t.codec_name,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    select.add(new Option(label, String(index + 1)));
+  });
+  select.onchange = () => change(Number(select.value));
+  return select;
+};
+
 // Both the ranked queue and library supply checked media IDs. No filesystem paths are sent.
 window.inspectPair = function (cards, request, onClose, volume, chunk = 12) {
   const make = (name, text, cls) => {
@@ -14,14 +37,17 @@ window.inspectPair = function (cards, request, onClose, volume, chunk = 12) {
     return b;
   }
   const modal = make("dialog", undefined, "pairReview");
-  modal.setAttribute("aria-label", "Inspect full recordings");
+  const solo = cards.length === 1;
+  const heading = solo ? "Inspect recording" : "Inspect full recordings";
+  modal.setAttribute("aria-label", heading);
+  modal.classList.toggle("solo", solo);
   const bar = make("div", undefined, "pairBar"),
     panes = make("div", undefined, "pairPanes"),
     feedback = make("p", "", "pairFeedback"),
     offset = make("input"),
     mode = make("select"),
     sound = make("select"),
-    sync = cards.every((c) => c.interval),
+    sync = !solo && cards.every((c) => c.interval),
     initial = sync ? cards[1].interval[0] - cards[0].interval[0] : 0;
   feedback.setAttribute("role", "status");
   mode.setAttribute("aria-label", "Playback link");
@@ -29,23 +55,28 @@ window.inspectPair = function (cards, request, onClose, volume, chunk = 12) {
   mode.add(new Option("Independent", "separate"));
   mode.add(new Option("Play A · hold B", "A"));
   mode.add(new Option("Play B · hold A", "B"));
-  mode.value = sync ? "linked" : "separate";
+  mode.value = solo ? "A" : sync ? "linked" : "separate";
   sound.setAttribute("aria-label", "Pair audio");
-  for (const ch of ["A", "B", "Mute"]) sound.add(new Option(ch === "Mute" ? ch : ch + " audio", ch));
+  for (const ch of solo ? ["A", "Mute"] : ["A", "B", "Mute"])
+    sound.add(new Option(ch === "Mute" ? ch : ch + " audio", ch));
   offset.type = "number";
   offset.step = "0.01";
   offset.value = initial.toFixed(3);
   offset.setAttribute("aria-label", "B minus A in seconds");
   const title = make("div", undefined, "pairBar");
   title.append(
-    make("h2", "Inspect full recordings"),
+    make("h2", heading),
     button("Close", () => modal.close()),
   );
   const note = make(
     "p",
-    sync
-      ? "A is the reference. Protection, sound and duration guide the order. Review both endings and listen before choosing a keeper."
-      : "Manual comparison. No alignment assumed. Seek both recordings, then select Align here.",
+    solo
+      ? cards[0].tracks.length > 1
+        ? "Select a soundtrack to hear that original track in short compatible previews."
+        : "Use Compatible for short previews if the original will not play."
+      : sync
+        ? "A is the reference. Protection, sound and duration guide the order. Review both endings and listen before choosing a keeper."
+        : "Manual comparison. No alignment assumed. Seek both recordings, then select Align here.",
   );
   let started = false,
     frame,
@@ -156,6 +187,7 @@ window.inspectPair = function (cards, request, onClose, volume, chunk = 12) {
     }),
     verify,
   );
+  if (solo) bar.replaceChildren(play, sound);
   function view(card, i) {
     const letter = i ? "B" : "A",
       box = make("div", undefined, "pairPane"),
@@ -165,8 +197,9 @@ window.inspectPair = function (cards, request, onClose, volume, chunk = 12) {
       source = make("span"),
       status = make("small"),
       controls = make("div", undefined, "pairBar");
-    const start = card.interval?.[0] || 0;
-    let preview = false,
+    const start = card.startAt ?? card.interval?.[0] ?? 0;
+    let track = 0,
+      preview = false,
       base = 0,
       target = start,
       waiting = true;
@@ -192,7 +225,8 @@ window.inspectPair = function (cards, request, onClose, volume, chunk = 12) {
         ? Math.floor(Math.min(target, Math.max(0, card.duration - 0.001)) / chunk) * chunk
         : 0;
       source.textContent = preview ? "Loading compatible preview…" : "Loading original…";
-      video.src = path + (preview ? "context/" + Math.round(base / chunk) : "original");
+      const suffix = track ? "/track/" + track : "";
+      video.src = path + (preview ? "context/" + Math.round(base / chunk) + suffix : "original");
       video.load();
       show();
     }
@@ -207,7 +241,11 @@ window.inspectPair = function (cards, request, onClose, volume, chunk = 12) {
       waiting = false;
       video.currentTime = Math.max(0, target - base);
       source.textContent =
-        (preview ? "Compatible · " : "Original · ") + video.videoWidth + "×" + video.videoHeight;
+        (preview ? "Compatible · " : "Original · ") +
+        video.videoWidth +
+        "×" +
+        video.videoHeight +
+        (track ? " · Original track " + track : "");
       show();
     };
     video.ontimeupdate = show;
@@ -248,10 +286,24 @@ window.inspectPair = function (cards, request, onClose, volume, chunk = 12) {
       pause();
       target = now();
       preview = !preview;
+      track = 0;
+      if (picker) picker.value = "0";
       compatible.textContent = preview ? "Use original" : "Compatible";
       load();
     });
+    const picker = window.trackSelector(card, solo ? "Recording" : letter, (number) => {
+      pause();
+      target = now();
+      track = number;
+      preview = track > 0;
+      compatible.textContent = preview ? "Use original" : "Compatible";
+      sound.value = letter;
+      if (mode.value.length === 1) mode.value = letter;
+      audio();
+      load();
+    });
     controls.append(...steps, compatible);
+    if (picker) controls.append(picker);
     const gaps = make("div", undefined, "pairGaps");
     if (card.interval) {
       const [l, r] = card.interval;
@@ -268,7 +320,7 @@ window.inspectPair = function (cards, request, onClose, volume, chunk = 12) {
         go.className = a === l ? "observed" : "unchecked";
         gaps.append(go);
       }
-    } else gaps.append(make("small", "Whole timeline unchecked"));
+    } else if (!solo) gaps.append(make("small", "Whole timeline unchecked"));
     const tracks = card.tracks
       .map((t) =>
         [
@@ -285,6 +337,7 @@ window.inspectPair = function (cards, request, onClose, volume, chunk = 12) {
       [
         volume,
         card.project,
+        card.location,
         card.width + "×" + card.height,
         card.codec,
         Number.isFinite(rate) ? rate.toFixed(2) + " fps" : "fps unknown",
@@ -297,7 +350,7 @@ window.inspectPair = function (cards, request, onClose, volume, chunk = 12) {
         .join(" · "),
     );
     status.textContent = card.choice + (card.held ? " · held" : "");
-    const keeper = button("Keep " + letter, async () => {
+    const keeper = button(solo ? "Keep recording" : "Keep " + letter, async () => {
       if (busy) return;
       pause();
       busy = true;
@@ -316,7 +369,7 @@ window.inspectPair = function (cards, request, onClose, volume, chunk = 12) {
     });
     keeper.disabled = ["keep", "protected"].includes(card.choice);
     box.append(
-      make("h3", letter + " · " + card.path),
+      make("h3", solo ? card.path : letter + " · " + card.path),
       video,
       source,
       readout,

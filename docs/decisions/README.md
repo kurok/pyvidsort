@@ -28,6 +28,7 @@
 | [0024](0024-catalog-refresh.md) | Accepted | Forced rechecks, coarse clocks and invalidating batch reports |
 | [0025](0025-paired-recovery.md) | Accepted | Explicit paired LRF moves, separate purge approvals, remounted recovery and collisions |
 | [0026](0026-shared-worker.md) | Accepted | One media job across catalogs, bounded browser requests and process-exit recovery |
+| [0027](0027-original-soundtracks.md) | Accepted | Audition a checked original track with the selected picture in a bounded preview |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -138,3 +139,6 @@ that leave the design intact. Link superseded records in both directions.
 - Worker coordination. Record 0026 extends the per-catalog lock in 0001
   and limits outstanding decodes under 0008. Existing identity, journal
   and approval checks in 0009–0011, 0016, 0021 and 0025 remain separate.
+- Soundtrack review. Record 0027 extends 0020 and uses the shared slot
+  from 0026. Playback changes leave signal scoring in 0006–0007 and the
+  edit and purge contracts in 0009–0010 unchanged.

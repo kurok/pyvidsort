@@ -15,6 +15,7 @@ def details(item):
         "revision": item["revision"],
         "choice": data["choice"],
         "project": data["project"],
+        "location": data["location"],
         "tags": data["keywords"],
         "held": library.held(data) or bool(item["protections"]),
     }
