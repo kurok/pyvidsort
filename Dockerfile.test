@@ -30,6 +30,7 @@ COPY pyproject.toml README.md ./
 COPY pyvidsort ./pyvidsort
 RUN python -m pip install --no-cache-dir '.[audio]'
 COPY pyvidsort.py test_*.py ./
+COPY tools/benchmark_signals.py tools/benchmark_similarity.py ./tools/
 COPY tools/check_web.py tools/fixtures.py tools/evaluate_tags.py tools/benchmark_readonly.py tools/benchmark_purge.py tools/manifest.example.json ./tools/
 USER reviewer
 CMD ["sh", "-ec", "python -m unittest -q && python -m tools.check_web"]

@@ -24,9 +24,9 @@ alone never permits a move or purge.
 | Issue | Available in the branch | Evidence or remaining check |
 | --- | --- | --- |
 | [#9](https://github.com/kurok/pyvidsort/issues/9) | [Sample coverage](decisions/0017-storage-review.md), timestamped features, checked LRF fallback | Tests include variable rate, orientation, HDR markers, missing samples and reuse. |
-| [#10](https://github.com/kurok/pyvidsort/issues/10) | [Likely versions](../TESTING.md#labeled-visual-and-storage-review), sound differences and weak matches | Development set includes a same-background false positive. Independent labels still needed. |
+| [#10](https://github.com/kurok/pyvidsort/issues/10) | [Likely versions](../TESTING.md#labeled-visual-and-storage-review), sound differences and weak matches | [Separate generated trial](walkthrough.md#generated-signal-trial) found five true visual pairs and one same-background false positive. |
 | [#11](https://github.com/kurok/pyvidsort/issues/11) | [Ordered overlap](../TESTING.md#ordered-pair-review), unchecked ranges and audio audition | Tested offsets and conflicting audio. Short or ambiguous matches remain inconclusive. |
-| [#12](https://github.com/kurok/pyvidsort/issues/12) | [Quality evidence](../README.md#inspect-and-dismiss-a-technical-flag), timestamped reasons and dismissals | A dark clip with useful sound illustrates why technical flags need review. |
+| [#12](https://github.com/kurok/pyvidsort/issues/12) | [Quality evidence](../README.md#inspect-and-dismiss-a-technical-flag), timestamped reasons and dismissals | [Generated signals](walkthrough.md#generated-signal-trial) show two additional blur warnings with LRFs. Verify focus on the master. |
 | [#13](https://github.com/kurok/pyvidsort/issues/13) | [Storage queue](library.md#rank-a-storage-review) with exact and speculative totals, preferences and CSV or JSON | Conflicting holds, differing audio, ranking and shortfalls tested. |
 
 ## M3 · Terminal review and recovery
@@ -65,7 +65,7 @@ alone never permits a move or purge.
 | --- | --- | --- |
 | [#29](https://github.com/kurok/pyvidsort/issues/29) | [Local-only suggestions](local-tags.md), opt-in model checks and budgets | Simulated service and generated frames tested. No installed Ollama runtime or Gemma weights in this trial. |
 | [#30](https://github.com/kurok/pyvidsort/issues/30) | [Proposal review](local-tags.md#review-before-adding-keywords), edits, dismissals, undo and private evaluation | Live model accuracy, manual comparison and low-power recommendation remain unverified. |
-| [#31](https://github.com/kurok/pyvidsort/issues/31) | [Private footage measurements and reproducible generated walkthrough](walkthrough.md) | 16 private clips analyzed read-only. Peak observed work files totaled 442,936 bytes. Human review time, real USB traffic and independent accuracy remain open. |
+| [#31](https://github.com/kurok/pyvidsort/issues/31) | [Private footage measurements and reproducible generated walkthrough](walkthrough.md) | 16 private clips analyzed read-only. Peak observed work files totaled 442,936 bytes. Real USB traffic, creator review time and accuracy on independently labeled camera footage remain open. |
 
 ## Verification snapshot
 

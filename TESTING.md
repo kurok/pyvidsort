@@ -550,6 +550,37 @@ quality windows. `test_priority.py` covers sparse keyframes, slow seek
 failure, VFR, rotation, HDR markers, a short dark leader, audio conflicts,
 held paths, distinct totals, report order and CSV or JSON export.
 
+## Independent generated signals
+
+Use the audio extra, FFmpeg with libx264, MPEG-4, AAC and the fd protocol,
+and ffprobe. Run the following from the checkout.
+
+```sh
+python -m tools.benchmark_signals
+```
+
+Alternatively, build the full test image and use only its disposable
+temporary filesystem.
+
+```sh
+docker build --platform linux/amd64 -f Dockerfile.test --target full -t pyvidsort:signals .
+docker run --rm --platform linux/amd64 --network none --read-only --tmpfs /tmp:rw,nosuid,size=512m pyvidsort:signals python -m tools.benchmark_signals
+```
+
+The [script](tools/benchmark_signals.py) accepts no input directories.
+It generates sixteen 8 s clips and four LRFs, then checks the byte hashes
+and modification times again after both modes and audio ranking. It fails
+on a wrong exact group, an incorrect preview source, incomplete results
+or changed inputs. Visual candidates, missing evidence, per-signal errors
+and conditional estimates on retained ranges remain visible in the report.
+A visual false positive is a measured outcome. Keep it in the record even
+when exact comparison succeeds.
+
+The fixtures use seeded colored tiles and a moving foreground. Their
+labels were set before comparing the two modes. This set is separate
+from the seven examples used to develop the changing-edge rule. See the
+[results and limitations](docs/walkthrough.md#generated-signal-trial).
+
 ## Optional local vision model
 
 Eleven tests in `test_suggestions.py` passed on macOS with Python 3.9

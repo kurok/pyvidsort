@@ -95,6 +95,77 @@ measures near matches separately. The [native recovery trials](macos-validation.
 measure actual free space after restore and purge. Use only disposable copies
 for that workflow.
 
+## Generated signal trial
+
+This [second test set](../TESTING.md#independent-generated-signals)
+checks 16 generated clips with known transformations. Four have silent
+192 × 108 LRFs. The first pass used these and 12 masters. The second
+read all 16 masters. The clip names below are generated labels. Thresholds
+were unchanged throughout the comparison.
+
+**Exact copies.** One copied file matched its master. There were zero
+incorrect or missed exact pairs. Comparing all four versions yields
+six pairs. Removing the exact pair leaves five expected visual pairs
+among the original, its copy, a re-encode and a stereo dub.
+
+**Visual matches.** Both modes made 55 comparisons across 11 eligible
+clips. Both recovered all five expected visual pairs and added one
+false positive, for 83.3% precision and 100% recall. The two takes
+called `upper` and `lower` move the subject through different parts
+of the same background. Both still reached the main list. Five clips
+were inconclusive because of flat or repeated frames. These were
+`covered`, `white`, `freeze`, `tripod` and `late`. All soundtracks
+remained unverified by visual matching.
+
+**Technical signals.** A clip contributes at most once per signal across
+its three sampled windows. A label records an intended physical condition,
+including intentional darkness and tripod stillness. Other detections
+count as extra flags against the generator recipe. Check optics and
+creative intent on the original before deciding.
+
+| Signal | Labeled clips | Missed in either mode | Extra with LRFs enabled | Extra on masters |
+| --- | ---: | ---: | ---: | ---: |
+| Underexposure | 3 | 0 | 0 | 0 |
+| Overexposure | 1 | 0 | 0 | 0 |
+| Near blank | 3 | 0 | 0 | 0 |
+| Low contrast or detail | 3 | 0 | 1 | 1 |
+| Possible blur | 1 | 0 | 5 | 3 |
+| Possible shake | 1 | 0 | 0 | 0 |
+| Static or frozen | 5 | 0 | 0 | 0 |
+
+The night shot drew the extra contrast flag. Both modes flagged blur
+on the moving camera, smooth pan and lower-resolution re-encode. LRF
+analysis added blur on `upper` and `late`. Only `smear` had intentionally
+blurred pixels. For the separate editorial question, six clips had a
+deliberate fault. Treating any warning as a call for intervention found
+all six but would also flag five other clips in automatic mode and four
+with masters. That includes the desired night and tripod shots.
+
+**Timestamps and sound.** The late-start clip's worst window began at
+1.083 s. Its subject appears at 3 s and remains until 8 s. The covered
+lens example has useful sound throughout. The only ranked interval was
+4.0–7.5 s on `freeze`. It had 3.5 s of sound and was marked for listening.
+Quiet-range and version estimates were both zero. All 20 generated files
+retained their bytes and modification times.
+
+| macOS pass | Wall s | CPU s | Decoded frames |
+| --- | ---: | ---: | ---: |
+| Visual with LRFs enabled | 1.3077 | 1.2895 | 53 |
+| Visual on masters | 1.2402 | 1.2241 | 53 |
+| Quality with LRFs enabled | 1.4483 | 1.4725 | 384 |
+| Quality on masters | 1.3752 | 1.4037 | 384 |
+| Combined ranking | 0.8045 | 0.8283 | 256 |
+
+These are the second macOS run's stage measurements, excluding generation.
+The catalog ended at 172,032 bytes. The previews added probe overhead
+on these small 384 × 216 or smaller masters. The results provide no
+speed estimate for 4K camera footage. Conditions are artificial and
+sample sizes are small. The AMD64 Docker trial reproduced the match counts,
+per-signal errors, listening interval and unchanged source checks. The
+worst jitter window shifted from 1.083 s to 6.417 s in automatic mode.
+Keep the original for inspection and treat
+visual matches and blur warnings as review prompts only.
+
 ## Remaining validation
 
 The scripted decision time excludes human review. For an independent trial,

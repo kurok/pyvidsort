@@ -124,3 +124,8 @@ that leave the design intact. Link superseded records in both directions.
   confined to the temporary work profile. It observes SQLite journals
   without changing commit policy or keeping frames. No catalog fields,
   cleanup rights or runtime workers are added to the application.
+- Generated signal validation. Records 0003, 0007, 0017 and 0022 still
+  apply. A [separate generated set](../walkthrough.md#generated-signal-trial)
+  exposed a same-background false positive and extra proxy blur warnings.
+  Keep visual matches advisory and inspect the master. This trial changes
+  no threshold, storage estimate or permission.
