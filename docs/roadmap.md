@@ -35,10 +35,10 @@ alone never permits a move or purge.
 | --- | --- | --- |
 | [#14](https://github.com/kurok/pyvidsort/issues/14) | [Interactive review](library.md#terminal-review), project holds, history and undo | Decisions are separate from cleanup authorization. |
 | [#15](https://github.com/kurok/pyvidsort/issues/15) | [Resumable jobs](batch-and-exchange.md) and decision exchange | Tests cover invalid jobs, stale reports, interruption and offline volumes. |
-| [#16](https://github.com/kurok/pyvidsort/issues/16) | [Frozen plans](cleanup-cli.md), target gaps and separate last-copy warnings | Tampering and changes invalidate approval. A unique reject can only be isolated. |
+| [#16](https://github.com/kurok/pyvidsort/issues/16) | [Frozen plans](cleanup-cli.md), target gaps and separate last-copy warnings | Tampering, changed marks and [overlapping named roots](../TESTING.md#saved-marks-across-queues) invalidate approval. A unique reject can only be isolated. |
 | [#17](https://github.com/kurok/pyvidsort/issues/17) | [Quarantine and restore](cleanup-cli.md#quarantine-and-restore) with a durable journal | [Paired moves](cleanup-cli.md#quarantine-a-duplicate-and-its-lrf), interrupted recovery, alternate mount and keep-both collisions tested. Other companion groups remain protected. |
-| [#18](https://github.com/kurok/pyvidsort/issues/18) | [Separate purge approval](../README.md#permanently-remove-selected-quarantine-files) and survivor verification | Changed and missing survivors, interrupted staging and separately confirmed LRF removal tested. |
-| [#19](https://github.com/kurok/pyvidsort/issues/19) | [macOS validation and recovery](macos-validation.md#paired-lrf-recovery) and [Docker trials](../TESTING.md#measuring-recovery-and-purge) | APFS [recovered a pair](macos-validation.md#journal-reader-recheck) after remount at a new path. Both [keeper disconnects](macos-validation.md#read-only-keeper-images) passed. Tested exFAT driver supports review only. Physical low-space USB, cable pull and power loss remain open. |
+| [#18](https://github.com/kurok/pyvidsort/issues/18) | [Separate purge approval](../README.md#permanently-remove-selected-quarantine-files) and survivor verification | Changed and missing survivors, [saved Keeps outside the current queue](../TESTING.md#saved-marks-across-queues), interrupted staging and separately confirmed LRF removal tested. |
+| [#19](https://github.com/kurok/pyvidsort/issues/19) | [macOS validation and recovery](macos-validation.md#paired-lrf-recovery) and [Docker trials](../TESTING.md#measuring-recovery-and-purge) | APFS [recovered a pair](macos-validation.md#journal-reader-recheck) after remount at a new path. Both [keeper disconnects](macos-validation.md#read-only-keeper-images) passed. [A late Keep](macos-validation.md#saved-marks-across-queues) blocked quarantine before staging on APFS and Docker. Tested exFAT driver supports review only. Physical low-space USB, cable pull and power loss remain open. |
 
 ## M4 · Local browser
 
@@ -75,3 +75,10 @@ Docker with four optional skips in each. ARM64 Docker passed 207 with
 The separate Docker metadata suite passed six tests. Chrome on macOS
 and Chromium in Docker completed the review and recovery checks.
 Use [TESTING.md](../TESTING.md) to reproduce each environment.
+
+The [saved mark regression run](../TESTING.md#saved-marks-across-queues)
+on the merged #32 baseline plus 12 cases covered 234 tests on each
+platform. macOS Python 3.14 and AMD64 Docker each passed 230 with
+4 skips. macOS Python 3.9 passed 193 with 41 skips. ARM64 Docker
+passed 219 with 15 skips. Chrome and Chromium completed the separate
+review, Undo and purge checks. Physical USB validation remains open.

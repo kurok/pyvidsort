@@ -15,7 +15,7 @@ from . import catalog, cleanup, library, media, purge
 from . import quarantine as storage
 from .exchange import MAX_FILE
 from .resources import Budget
-from .review import Session, Stale
+from .review import CleanupGuards, Session, Stale, active_marks
 
 TTL = 300
 
@@ -126,19 +126,7 @@ def load(db, path):
 
 def bind_marks(index, session, review):
     """Reopen only saved evidence. Never score new footage into an approval."""
-    rows = review.execute(
-        """SELECT m.segment, c.evidence FROM marks m
-        LEFT JOIN mark_context c ON c.segment=m.segment
-        WHERE m.revision=(SELECT MAX(revision) FROM marks WHERE segment=m.segment)
-        AND m.choice IS NOT NULL AND (c.volume=? OR c.volume IS NULL)""",
-        (session.root["name"],),
-    )
-    for key, raw in rows:
-        if raw is None:
-            raise Stale(
-                "Unmapped older segment decision. Reopen its ranked review before freezing."
-            )
-        data = json.loads(raw)
+    for key, _, data in active_marks(review, session.root["name"]):
         if any(session.root[k] != v for k, v in data["root"].items()):
             continue
         item = data["item"]
@@ -251,14 +239,8 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
     session = Session.recovery(index, home, volume)
     session.check_volume()
     root = session.root
-    if (
-        not root["complete"]
-        or index.execute(
-            "SELECT COUNT(*) FROM roots WHERE device=? AND inode=?", (root["device"], root["inode"])
-        ).fetchone()[0]
-        != 1
-    ):
-        raise Stale("Incomplete scan or ambiguous volume identity.")
+    if not root["complete"]:
+        raise Stale("Incomplete scan. Finish scanning before cleanup.")
     history = storage.Journal(session).records()
     if any(r["state"] in {"prepared", "restoring", "purging"} for r in history):
         raise Stale("Recover interrupted operations first.")
@@ -316,6 +298,7 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
         if vault:
             with storage.directory(session, storage.VAULT):
                 pass
+    guards = CleanupGuards(session)
     for path in sorted(targets):
         item = by_path[path]
         run = runs.get(path) or secrets.token_hex(16)
@@ -323,9 +306,10 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
             row = index.execute(
                 "SELECT lrf FROM clips WHERE root=? AND path=?", (volume, path)
             ).fetchone()
+            guards.check(path, json.loads(item["stamp"]), [])
             p = inspect_whole(session, item, row, run)
         else:
-            p = cleanup.recording(session, selected[path], keep[path], run)
+            p = cleanup.recording(session, selected[path], keep[path], run, guards=guards)
         p["batch"] = revision
         p["original"] = verify(path)
         proxy = session.sources[p["source"]]["companion"]
@@ -493,6 +477,9 @@ def apply(index, session, pending, plan, *, stopped=None, progress=None):
             def recheck(item=item):
                 session.check_volume()
                 session.check_target(item["source"])
+                CleanupGuards(session).check(
+                    item["path"], json.loads(item["original"]["stamp"]), item["cuts"]
+                )
                 cleanup.check_path(session, Path(item["path"]), item["output"], item["lrf"])
                 with library.connect(session.home) as db:
                     if snapshot(index, session, db) != plan["snapshot"]:

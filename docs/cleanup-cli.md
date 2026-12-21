@@ -34,6 +34,19 @@ All Keep and reference holds still apply. Reopen the original ranked
 review to associate older segment IDs before freezing. A mixed rejection
 and segment decision on the same recording needs resolution first.
 
+A single-recording preview checks saved Keep and reference intervals
+from other queues without adding their Trim or Delete decisions. A
+different queue cannot override a Keep. A disjoint cut can be previewed,
+but a saved Keep still protects the original from purge. After an
+interrupted operation or a conflict with an older journal, use Restore
+and inspect the recovered recording. Do not discard review history to
+clear a hold.
+
+Use distinct source trees. Another name for the same folder, or an
+overlapping registered folder covering the selected file on the same
+device, blocks quarantine and purge. A sibling folder outside the target
+path is fine. Restore stays available under the original operation ID.
+
 The private JSON file contains relative paths, root location and identity,
 generation, revision, decisions, reasons, source and reference checks,
 LRF details, estimated staging, present free space and projected gain.

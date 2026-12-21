@@ -339,6 +339,25 @@ Compare the input file roster, size, inode, modification and change times
 before and after. Separate process startup and ranking from in-session
 preview time. Do not include playback CPU in planning measurements.
 
+## Saved marks across queues
+
+Run `python -m unittest -v test_saved_holds test_cleanup test_plans test_purge test_web_plans`.
+The regression suite uses disposable files. It marks 1–3.5 s Keep in
+one queue and requests deletion of 0–7 s in another. Both an initial
+conflict and a Keep added after preview must block the move. The
+control allows a disjoint cut without importing another queue's Delete.
+Further cases cover a saved comparison reference, a changed file at
+the same path, unresolved legacy marks and ambiguous volume roots.
+
+The purge checks reconstruct an older journal that omitted a Keep.
+They test refusal before approval and immediately before unlink. Verify
+zero credited bytes and byte-identical Undo, even for an interrupted
+staged operation. The [Docker benchmark](#measuring-recovery-and-purge)
+also adds a Keep after preview on real generated H.264/AAC video. It
+checks both copies and requires zero journal entries and no quarantine
+folder before clearing the test mark and starting a fresh preview.
+See the [native and Docker results](docs/macos-validation.md#saved-marks-across-queues).
+
 ## Batch and metadata exchange
 
 Run `python -m unittest -v test_batch test_exchange` with FFmpeg and

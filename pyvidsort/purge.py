@@ -15,7 +15,7 @@ from . import catalog, media
 from . import quarantine as storage
 from .cleanup import exclusive
 from .library import check_hold
-from .review import Stale
+from .review import CleanupGuards, Stale
 from .scan import COMPANIONS, IGNORE
 
 TTL = 300
@@ -140,11 +140,11 @@ def verify_pair(session, record, db):
 
 def check_holds(session, record, prior, db):
     session.check_volume()
-    check_hold(
-        session.home,
-        session.root["name"],
-        record["path"] if prior == "applied" else record["output"],
-    )
+    target = record["path"] if prior == "applied" else record["output"]
+    check_hold(session.home, session.root["name"], target)
+    identity = record["original"] if prior == "applied" else record["edited"]
+    cuts = record["cuts"] if prior == "applied" and record["output"] else []
+    CleanupGuards(session).check(target, identity, cuts, purge=True)
     if not session.root["complete"]:
         raise Stale("Complete the scan before purging.")
     if prior == "applied":

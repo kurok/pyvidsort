@@ -1,6 +1,7 @@
 """Plan from reviewed decisions only. Bind each single-use approval to one recording."""
 
 import fcntl
+import json
 import math
 import os
 import secrets
@@ -15,7 +16,7 @@ from . import media
 from . import quarantine as storage
 from .library import check_hold
 from .resources import media_job
-from .review import Stale
+from .review import CleanupGuards, Stale
 
 
 @contextmanager
@@ -67,7 +68,7 @@ def check_path(session, path, output, lrf):
         storage.check_neighbors(parent, path, lrf)
 
 
-def recording(session, items, keep, operation):
+def recording(session, items, keep, operation, *, guards=None):
     card = items[0]["cards"][0]
     session.check_target(card["id"])
     path = Path(card["path"])
@@ -96,10 +97,12 @@ def recording(session, items, keep, operation):
                 pass
     marks.sort(key=lambda mark: mark["range"])
     removed, retained = intervals([m["range"] for m in marks], card["duration"], keep)
+    source = session.sources[card["id"]]
+    (guards or CleanupGuards(session)).check(path, json.loads(source["stamp"]), removed)
     if retained and any(b - a < 0.1 for a, b in retained):
         raise Stale("A retained fragment is shorter than 0.1 seconds. Adjust the cut.")
     output = str(path.with_name(f"{path.stem}.review-{operation[:8]}.mp4")) if retained else None
-    proxy = session.sources[card["id"]]["companion"]
+    proxy = source["companion"]
     if proxy and not card["preview"]:
         with media.open_checked(session.directory, proxy["path"], proxy["stamp"]):
             pass
@@ -202,13 +205,14 @@ class Cleanup:
                 if self.enabled or self.restore_only:
                     entry["ticket"] = self.issue("RESTORE", record)
             history.append(entry)
+        guards = CleanupGuards(session)
         for path, items in selected.items():
             if path in active:
                 continue
             try:
                 if not session.summary["complete"] or not session.root["complete"]:
                     raise Stale("Incomplete ranking or inventory. Rescan before cleanup.")
-                plan = recording(session, items, keep[path], secrets.token_hex(16))
+                plan = recording(session, items, keep[path], secrets.token_hex(16), guards=guards)
                 if free < plan["extra_bytes"] + storage.RESERVE:
                     raise Stale("Insufficient free space for this edit and safety reserve.")
                 row = {k: v for k, v in plan.items() if k != "source"}

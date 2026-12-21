@@ -6,7 +6,9 @@ import json
 import math
 import secrets
 import sqlite3
+from collections import defaultdict
 from contextlib import ExitStack, closing, contextmanager
+from functools import cached_property
 from pathlib import Path
 
 from . import catalog, media
@@ -14,6 +16,73 @@ from . import catalog, media
 
 class Stale(ValueError):
     """The session no longer describes the files or the current decision."""
+
+
+def active_marks(db, volume):
+    """Latest non-cleared marks, including evidence saved by other queues."""
+    rows = db.execute(
+        """SELECT m.segment, m.choice, c.evidence FROM marks m
+        LEFT JOIN mark_context c ON c.segment=m.segment
+        WHERE m.revision=(SELECT MAX(revision) FROM marks WHERE segment=m.segment)
+        AND m.choice IS NOT NULL AND (c.volume=? OR c.volume IS NULL)""",
+        (volume,),
+    )
+    for key, choice, raw in rows:
+        if raw is None:
+            raise Stale("Unmapped older segment decision. Reopen its ranked review before cleanup.")
+        yield key, choice, json.loads(raw)
+
+
+class CleanupGuards:
+    """Check ambiguous roots and saved protections without adding any cuts."""
+
+    def __init__(self, session):
+        self.session = session
+
+    @cached_property
+    def other_roots(self):
+        root = self.session.root
+        path = self.session.home / "catalog.sqlite"
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+            return db.execute(
+                "SELECT path,inode FROM roots WHERE device=? AND name<>?",
+                (root["device"], root["name"]),
+            ).fetchall()
+
+    @cached_property
+    def intervals(self):
+        # Scope the index to a single locked preview. Undo never needs this index.
+        root = self.session.root
+        holds = defaultdict(list)
+        with closing(
+            sqlite3.connect(self.session.store.path.as_uri() + "?mode=ro", uri=True)
+        ) as db:
+            for _, choice, data in active_marks(db, root["name"]):
+                if any(data["root"][k] != root[k] for k in ("name", "device", "inode")):
+                    continue
+                for i, card in enumerate(data["item"]["cards"]):
+                    if i == 0 and choice != "keep":
+                        continue
+                    source = data["sources"][card["id"]]
+                    # Moving to quarantine and Undo can change ctime. Use the same
+                    # stable fields as recovery. This match can only block an action.
+                    identity = (source["path"], *json.loads(source["stamp"])[:4])
+                    holds[identity].append(("reference" if i else "Keep", *card["interval"]))
+        return holds
+
+    def check(self, path, identity, cuts, *, purge=False):
+        """Whole removals have no retained interval. A Keep also vetoes original purge."""
+        target = self.session.directory / path
+        for other, inode in self.other_roots:
+            if inode == self.session.root["inode"] or target.is_relative_to(other):
+                raise Stale("Recording belongs to ambiguous volume roots. Check the named folders.")
+        for role, start, end in self.intervals.get((str(path), *identity[:4]), ()):
+            if (
+                not cuts
+                or (purge and role == "Keep")
+                or any(a < end and b > start for a, b in cuts)
+            ):
+                raise Stale(f"A saved {role} range protects this recording. Review its marks.")
 
 
 class Decisions:

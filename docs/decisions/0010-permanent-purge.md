@@ -96,3 +96,11 @@ the post-unlink gap. The [Chromium check](../../tools/check_web.py)
 exercises cancellation, both trim outcomes and explicit acknowledgment.
 Repeat the [Docker benchmark](../../TESTING.md#measuring-recovery-and-purge)
 to measure interrupted recovery, space and CPU on disposable media.
+
+[Cross-queue checks](../../test_saved_holds.py) supplement the journal
+snapshot with the latest saved intervals. An older journal may omit marks
+from another ranking. Reject a purge when a Keep protects the target,
+a removed range overlaps a saved reference, or the registered roots
+are ambiguous. Recheck after staging and before unlink. When purging
+an archived edit after Undo, evaluate the edit's own identity.
+If a saved hold blocks removal of an original, Undo can still recover it.

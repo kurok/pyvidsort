@@ -71,7 +71,7 @@ flowchart LR
 | [redundancy.py](../pyvidsort/redundancy.py) | Reuse the segment decoder, align sparse visual fingerprints by time offset and report non-overlapping evidence and separate estimates for long holds. |
 | [audio.py](../pyvidsort/audio.py) | Decode bounded original audio spans, measure levels and spectral cues, run local voice detection and narrow the low-change estimate. |
 | [ranking.py](../pyvidsort/ranking.py) | Select disjoint review targets, combine quality, repetition, sound and size, explain the score and separate estimates by action. |
-| [review.py](../pyvidsort/review.py) | Freeze ranked targets, check volume and file identity, and store local mark revisions. |
+| [review.py](../pyvidsort/review.py) | Freeze ranked targets, check volume and file identity, store local mark revisions and resolve saved interval protections across queues. |
 | [embed.py](../pyvidsort/embed.py) | Stage derivative copies, verify tags in two readers and compare encoded packets before publication. |
 | [archive.py](../pyvidsort/archive.py) | Preview keeper copies, validate destinations and companions, resume checked prefixes, verify and publish archived bytes. |
 | [batch.py](../pyvidsort/batch.py) | Validate read-only jobs and checkpoint per-stage reports and input signatures privately. |
@@ -141,7 +141,11 @@ no network, external service or upload. A source changing during a read
 invalidates that operation. Input identity is an optimization for analysis.
 The [cleanup workflow](decisions/0009-reversible-cleanup.md) uses the same
 planner for the CLI and browser. The planner reads current marks and
-checks media and reference identity. A write-enabled browser retains
+checks media and reference identity. For each preview, `CleanupGuards`
+looks up overlapping registered roots and saved Keep and reference
+intervals. These checks can block a cut. Only the displayed selection
+can supply cuts to a single-recording approval. Apply and purge load
+the protections again under the worker lock. A write-enabled browser retains
 single-use approvals in memory and holds the catalog worker lock through
 each operation. The work directory owns the authoritative recovery log
 in `cleanup.sqlite`. The scan already excludes `.pyvidsort-quarantine`.

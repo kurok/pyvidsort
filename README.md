@@ -615,6 +615,15 @@ for important audio, color or timing before approving.
 | Trim | Remove only the chosen subrange, measured in seconds from the original start. |
 | Delete | Remove the marked interval. A whole recording is quarantined without a replacement only when cuts cover its entire duration. |
 
+A saved **Keep** or comparison reference can block an overlapping cut
+even when that range is missing from the current queue. For example, a
+Keep at 1–3.5 s blocks a later request to remove 0–7 s. Check the earlier
+review before changing a mark. If the original is already in quarantine,
+[restore it](docs/cleanup-cli.md#quarantine-and-restore) before reviewing
+a conflict. A Keep anywhere on an original blocks its permanent purge.
+Use one volume name for each recording tree. Cleanup stops if the same
+target falls under multiple registered roots on the device.
+
 Overlapping cuts are counted once. For example, removing 10–30 s and
 25–40 s from a 100 MB, 100 s clip gives 30 MB potential savings and
 roughly 70 MB for the new edit. **Quarantine frees 0 bytes.** While the
