@@ -6,7 +6,7 @@ import secrets
 import time
 from contextlib import closing
 
-from . import catalog, library
+from . import archive, catalog, exchange, library
 from .library_cli import collection
 from .review import Stale
 
@@ -17,6 +17,8 @@ class Library:
         self.home = session.home
         self.pending = None
         self.last = None
+        self.dest = getattr(session, "archive_dest", None)
+        self.copy_ticket = None
 
     def request(self, body):
         if not isinstance(body, dict) or "action" not in body:
@@ -31,6 +33,8 @@ class Library:
                 if action == "find":
                     return self.find(index, db, body)
                 self.session.check_volume()
+                if action in ("archive", "copy", "selects"):
+                    return self.handoff(index, db, body)
                 if action == "open":
                     return self.open(index, db, library.text(body["id"], 32))
                 if action == "preview":
@@ -91,6 +95,7 @@ class Library:
             )
         return {
             "items": page,
+            "archive": bool(self.dest),
             "files": len(items),
             "volume": self.session.root["name"],
             "collections": [r[0] for r in db.execute("SELECT name FROM collections ORDER BY name")],
@@ -117,6 +122,42 @@ class Library:
         }
         return {"media": token}
 
+    def handoff(self, index, db, body):
+        action = body["action"]
+        if action == "copy":
+            pending, self.copy_ticket = self.copy_ticket, None
+            if (
+                not pending
+                or pending[0] < time.monotonic()
+                or body != {"action": "copy", "ticket": pending[1], "confirm": "COPY"}
+            ):
+                raise Stale("Archive confirmation invalid. Preview again.")
+            plan, ids = pending[2:]
+        else:
+            ids = body.get("ids")
+        if (
+            not isinstance(ids, dict)
+            or not 1 <= len(ids) <= 100
+            or not all(type(v) is int for v in ids.values())
+        ):
+            raise ValueError("Choose up to 100 items.")
+        items = self.selection(index, db, ids)
+        if any(i["revision"] != ids[i["id"]] for i in items):
+            raise Stale("Selection changed. Refresh before handoff.")
+        if action == "selects":
+            return {"csv": exchange.dump("selects", list(exchange.selects(items, 0)), "csv")}
+        if not self.dest:
+            raise Stale("Archive disabled. Set --archive-dest when opening the library.")
+        if action == "copy":
+            return archive.apply(index, self.home, items, self.dest, True, plan)
+        self.copy_ticket = None
+        plan = archive.prepare(index, self.home, items, self.dest, True)
+        if plan["errors"]:
+            return plan
+        ticket = secrets.token_urlsafe(24)
+        self.copy_ticket = (time.monotonic() + 300, ticket, plan, ids)
+        return {**plan, "ticket": ticket}
+
     def preview(self, index, db, body):
         ids = body.get("ids")
         if (
@@ -132,6 +173,8 @@ class Library:
             "project_hold",
         }:
             raise ValueError("Unknown field")
+        if body.get("keep") is True:
+            fields = {**fields, "choice": "keep"}
         tags = library.keywords(body.get("tags", []))
         start, end = body.get("start"), body.get("end")
         if not tags and not fields and start is None:
@@ -142,6 +185,8 @@ class Library:
         for item in self.selection(index, db, ids):
             if ids[item["id"]] != item["revision"]:
                 raise Stale("Metadata changed. Refresh the library.")
+            if "choice" in fields and item["data"]["choice"] == "protected":
+                raise Stale("A protected decision cannot be replaced here.")
             changes.append(
                 (item, library.edit(item, fields, tags, start, end, body.get("name", "")))
             )

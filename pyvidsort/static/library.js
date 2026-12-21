@@ -59,6 +59,7 @@ function updateSelection() {
     ? "Edit " + selected.size + " checked clips"
     : "Edit this clip";
   $("editor").hidden = !selected.size && !active?.editable;
+  $("handoff").hidden = $("editor").hidden;
   $("checkPage").checked = selected.size > 0 && selected.size === items.filter((i) => i.editable).length;
   $("checkPage").indeterminate = !!selected.size && !$("checkPage").checked;
   $("range").hidden = !!selected.size;
@@ -199,6 +200,7 @@ async function search(save) {
     });
     if (seq !== id) return;
     $("volume").textContent = r.volume;
+    $("archive").hidden = !r.archive;
     const collection = $("collection").value;
     $("collection").replaceChildren(
       new Option("All collections", ""),
@@ -244,6 +246,7 @@ $("editor").onsubmit = async (e) => {
   const payload = {
     ids: Object.fromEntries(choices.map((i) => [i.id, i.revision])),
     fields: {},
+    keep: $("keeper").checked,
     tags: words("keywords"),
   };
   for (const k of [...Object.keys(fields), "notes"])
@@ -265,6 +268,7 @@ $("editor").onsubmit = async (e) => {
         i.path,
         ...Object.entries(payload.fields).map(([k, v]) => (fields[k] || k) + " · " + v),
       ];
+      if (payload.keep) lines.push("Mark the entire recording Keep");
       if (payload.tags.length) lines.push("Keywords · " + payload.tags.join(", "));
       if (payload.start !== undefined)
         lines.push("Protected select · " + payload.start + "–" + payload.end + " s · " + payload.name);
@@ -294,6 +298,67 @@ $("undo").onclick = async () => {
     $("undo").disabled = true;
     await search();
     notice("Last change undone.");
+  } catch (e) {
+    notice(e.message);
+  }
+};
+function handoffSelection() {
+  const choices = selected.size ? items.filter((i) => selected.has(i.id)) : [active];
+  return { ids: Object.fromEntries(choices.map((i) => [i.id, i.revision])) };
+}
+$("exportSelects").onclick = async () => {
+  try {
+    const { csv } = await request("selects", handoffSelection());
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "selects.csv";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch {
+    notice("No exportable ranges. Check this selection and refresh the library.");
+  }
+};
+let copyTicket;
+$("archive").onclick = async () => {
+  try {
+    const plan = await request("archive", handoffSelection());
+    if (plan.errors.length) return notice(plan.errors.map((e) => e.error).join(" · "));
+    copyTicket = plan.ticket;
+    $("archiveStats").textContent = [
+      plan.destination,
+      plan.required_bytes.toLocaleString() + " bytes to copy",
+      plan.free_bytes.toLocaleString() + " bytes free",
+    ].join(" · ");
+    $("archiveList").replaceChildren(
+      ...plan.members.map((m) => node("div", m.action + " · " + m.output)),
+    );
+    $("doCopy").disabled = true;
+    $("archiveText").value = "";
+    $("archiveDialog").showModal();
+  } catch (e) {
+    notice(e.message);
+  }
+};
+$("archiveText").oninput = () => {
+  $("doCopy").disabled = $("archiveText").value !== "COPY";
+};
+$("dismissArchive").onclick = () => $("archiveDialog").close();
+$("doCopy").onclick = async () => {
+  $("doCopy").disabled = true;
+  $("archiveDialog").close();
+  notice("Copying and verifying keepers. Keep both drives connected.");
+  try {
+    const r = await request("copy", { ticket: copyTicket, confirm: $("archiveText").value });
+    notice(
+      r.verified +
+        " of " +
+        r.files +
+        " files verified · " +
+        (r.errors.length ? r.errors[0].error + " · " : "") +
+        "Manifest " +
+        r.manifest,
+    );
   } catch (e) {
     notice(e.message);
   }

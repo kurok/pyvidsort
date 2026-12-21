@@ -8,6 +8,8 @@ compare recordings and mark what to keep, trim or delete.
 to record whole-clip decisions or `pyvidsort find --include-offline` to
 search disconnected drives.
 [Run resumable jobs or exchange decisions, tags and editor ranges](docs/batch-and-exchange.md).
+[Archive reviewed keepers](docs/batch-and-exchange.md#verified-keeper-archives)
+to a separate location with resume and readback verification.
 Scanning, reports and ordinary review leave originals in place.
 [Reversible cleanup](#preview-cleanup-and-undo-an-edit) requires a separate
 write-enabled session and confirmation for each recording.

@@ -1,0 +1,132 @@
+import io
+import json
+import os
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+from pyvidsort import archive
+from pyvidsort.cli import main
+from test_inventory import snapshot
+from test_web import ReviewFixture
+
+
+class ArchiveTests(ReviewFixture):
+    def invoke(self, *args, code=0):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            rc = main([*map(str, args), "--work-dir", str(self.home), "--json"])
+        self.assertEqual(rc, code, out.getvalue())
+        return json.loads(out.getvalue())
+
+    def setUp(self):
+        super().setUp()
+        self.dest = self.home.parent / "archive"
+        self.dest.mkdir()
+        self.uid = self.invoke("find")["items"][0]["id"]
+        self.args = ["archive", "--clip", self.uid, "--dest", self.dest]
+        self.output = self.dest / "Test" / self.target.name
+
+    def keep(self):
+        self.invoke("decide", self.uid, "--keep", "--favorite")
+
+    def test_preflight_excludes_unreviewed_and_blocked_paths(self):
+        before = snapshot(self.root)
+        self.invoke(*self.args, "--apply", code=1)
+        self.keep()
+        self.invoke(*self.args[:-1], self.root, code=2)
+        with patch("pyvidsort.quarantine.available", return_value=100):
+            self.invoke(*self.args, "--apply", code=1)
+        self.assertEqual(before, snapshot(self.root))
+        self.assertEqual(list(self.dest.iterdir()), [])
+        self.target.with_suffix(".lock").touch()
+        self.invoke(*self.args, "--apply", code=1)
+        self.assertFalse(self.output.exists())
+
+    def test_copy_keep_companion_and_reverify(self):
+        self.keep()
+        before = snapshot(self.root)
+        data = self.invoke(*self.args)
+        self.assertEqual(data["required_bytes"], 17)
+        self.assertFalse(self.output.exists())
+        data = self.invoke("archive", "--dest", self.dest, "--collection", "favorites", "--apply")
+        self.assertEqual(data["verified"], 2)
+        self.assertEqual(len(Path(data["manifest"]).read_text().splitlines()), 2)
+        self.assertEqual(self.output.read_bytes(), self.target.read_bytes())
+        self.assertEqual(
+            (self.output.parent / self.proxy.name).read_bytes(), self.proxy.read_bytes()
+        )
+        self.invoke(*self.args, "--apply", code=1)
+        result = self.invoke(*self.args, "--resume", "--apply")
+        self.assertEqual(result["required_bytes"], 0)
+        self.assertEqual(result["verified"], 2)
+        self.assertEqual(before, snapshot(self.root))
+
+    def test_interruption_resume_and_tamper(self):
+        self.keep()
+
+        def disconnect(src, out, already):
+            out.write(src.read(4))
+            raise OSError("simulated disconnect")
+
+        with patch.object(archive, "copy_stream", disconnect):
+            self.invoke(*self.args, "--apply", code=1)
+        self.assertFalse(self.output.exists())
+        part = next(self.dest.rglob("*.part"))
+        self.assertEqual(part.read_bytes(), self.target.read_bytes()[:4])
+        part.write_bytes(b"oops")
+        self.invoke(*self.args, "--resume", "--apply", code=1)
+        self.assertFalse(self.output.exists())
+        part.write_bytes(self.target.read_bytes()[:4])
+        result = self.invoke(*self.args, "--resume", "--apply")
+        self.assertEqual(result["verified"], 2)
+        self.assertEqual(result["required_bytes"], 13)
+        self.assertEqual(self.output.read_bytes(), self.target.read_bytes())
+
+    def test_corrupt_destination_or_link(self):
+        self.keep()
+        self.output.parent.mkdir()
+        self.output.write_bytes(b"foreign")
+        self.invoke(*self.args, "--resume", "--apply", code=1)
+        self.assertEqual(self.output.read_bytes(), b"foreign")
+        self.output.unlink()
+        self.output.symlink_to(self.reference)
+        self.invoke(*self.args, "--apply", code=1)
+        self.assertTrue(self.output.is_symlink())
+        self.output.unlink()
+        self.invoke(*self.args, "--apply")
+        self.output.write_bytes(b"tampered!!")
+        self.invoke(*self.args, "--resume", "--apply", code=1)
+        self.assertEqual(self.output.read_bytes(), b"tampered!!")
+        self.assertEqual(self.target.read_bytes(), b"0123456789")
+
+    def test_failed_verify_never_publishes(self):
+        self.keep()
+        proof = archive.storage.fingerprint
+
+        def corrupt(f):
+            result = proof(f)
+            result[-1] = "0" * 64
+            return result
+
+        with patch.object(archive.storage, "fingerprint", corrupt):
+            self.invoke(*self.args, "--apply", code=1)
+        self.assertFalse(self.output.exists())
+        self.assertEqual(self.target.read_bytes(), b"0123456789")
+
+    def test_two_roots_same_name_and_symlink_parent(self):
+        self.keep()
+        other = self.home.parent / "Other"
+        other.mkdir()
+        (other / self.target.name).write_bytes(b"second")
+        self.invoke("scan", other, "--volume", "Card2")
+        other_id = self.invoke("find", "--volume", "Card2")["items"][0]["id"]
+        self.invoke("decide", other_id, "--keep")
+        self.output.parent.symlink_to(other, target_is_directory=True)
+        args = [*self.args, "--clip", other_id, "--apply"]
+        self.invoke(*args, code=1)
+        self.assertFalse((self.dest / "Card2").exists())
+        os.unlink(self.output.parent)
+        self.invoke(*args)
+        self.assertEqual((self.dest / "Card2" / self.target.name).read_bytes(), b"second")
+        self.assertEqual(self.output.read_bytes(), self.target.read_bytes())

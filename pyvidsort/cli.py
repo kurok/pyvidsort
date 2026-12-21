@@ -9,7 +9,7 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
-from . import batch, catalog, exchange, library_cli, media, organize
+from . import archive, batch, catalog, exchange, library_cli, media, organize
 from .duplicates import duplicates
 from .resources import Budget, BudgetReached
 from .scan import scan
@@ -38,6 +38,7 @@ def parser():
     library_cli.add_commands(commands, common)
     exchange.add_commands(commands, common)
     batch.add_command(commands, common)
+    archive.add_command(commands, common)
     controls = argparse.ArgumentParser(add_help=False, parents=[common])
     controls.add_argument("--max-bytes", type=number, help="input byte budget for media reads")
     controls.add_argument("--max-seconds", type=number)
@@ -134,6 +135,11 @@ def parser():
     web.add_argument(
         "--port", type=number, default=0, help="loopback port, default selects a free port"
     )
+    web.add_argument(
+        "--archive-dest",
+        type=Path,
+        help="allow reviewed Keep copies to this directory in library mode",
+    )
     access = web.add_mutually_exclusive_group()
     access.add_argument(
         "--library",
@@ -179,6 +185,8 @@ def run(args):
         return batch.execute(args, home, parser, run)
     if args.command == "web" and (args.json or args.redact or args.port > 65535):
         raise ValueError("Use web with a valid port and without report flags. Use rank for JSON.")
+    if args.command == "web" and args.archive_dest and not args.library:
+        raise ValueError("Use --archive-dest with --library only.")
     if args.command == "web" and args.library and args.clip:
         raise ValueError("Library sessions use a named volume, without --clip.")
     if args.command == "web" and args.allow_cleanup and args.clip:
@@ -205,6 +213,8 @@ def run(args):
         if args.command == "cache":
             return catalog.cache(home, args.max_mib << 20)
         with closing(catalog.connect(home)) as db:
+            if args.command == "archive":
+                return archive.execute(db, home, args)
             if args.command in exchange.COMMANDS:
                 return exchange.execute(db, home, args)
             if args.command in library_cli.COMMANDS:
@@ -214,7 +224,10 @@ def run(args):
             ):
                 from .review import Session
 
-                return Session.recovery(db, home, args.volume)
+                session = Session.recovery(db, home, args.volume)
+                if args.command == "web" and args.archive_dest:
+                    session.archive_dest = archive.destination(db, home, args.archive_dest)
+                return session
             if args.command == "catalog":
                 return catalog.stats(db, home)
             budget = Budget(
@@ -473,6 +486,7 @@ def display(args, data, status):
                 "review_bytes",
                 "cleanup_bytes",
                 "batch_bytes",
+                "archive_bytes",
                 "journal_bytes",
                 "temp_bytes",
                 "cache_bytes",
@@ -534,7 +548,20 @@ def display(args, data, status):
     if args.json or args.redact:
         print(json.dumps(dict(schema=1, command=args.command, status=status, **data)))
         return
-    if args.command in exchange.COMMANDS and "output" in data:
+    if args.command == "archive":
+        print(
+            "Archive",
+            repr(data["destination"]),
+            data["required_bytes"],
+            "bytes to copy",
+            data["free_bytes"],
+            "available",
+        )
+        for entry in data["members"]:
+            print(entry.get("status", entry["action"]), repr(entry["output"]))
+        if data.get("manifest"):
+            print("Private manifest", repr(data["manifest"]))
+    elif args.command in exchange.COMMANDS and "output" in data:
         print(data["files"], "rows saved to", repr(data["output"]))
         if data["limitations"]:
             print(data["limitations"])
@@ -711,6 +738,8 @@ def main(argv=None, legacy=False):
         print(
             "Interrupted. Check quarantine history before retrying."
             if args.command == "purge"
+            else "Archive interrupted. Inspect the manifest before using --resume."
+            if args.command == "archive"
             else "Interrupted. Check batch status before resuming."
             if args.command == "batch"
             else "Interrupted. Check metadata history before retrying."

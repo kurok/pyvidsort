@@ -99,6 +99,7 @@
             >
           </div>
           <div class="line">
+            <label><input type="checkbox" id="keeper" /> Mark Keep</label>
             <label><input type="checkbox" id="favorite" /> Add to favorites</label>
             <label><input type="checkbox" id="project_hold" /> Protect for project</label>
           </div>
@@ -136,8 +137,22 @@
           <label>Notes<input id="notes" maxlength="2000" placeholder="Add a note for the edit" /></label>
           <button class="primary" id="preview">Preview changes</button>
         </form>
+        <div class="line" id="handoff">
+          <button id="exportSelects">Export selects CSV</button>
+          <button id="archive" hidden>Preview archive</button>
+        </div>
       </section>
     </main>
+    <dialog id="archiveDialog">
+      <h2>Copy reviewed keepers</h2>
+      <p id="archiveStats"></p>
+      <div id="archiveList"></div>
+      <label>Type COPY to confirm<input id="archiveText" autocomplete="off" /></label>
+      <div class="line">
+        <button id="dismissArchive">Cancel</button><span class="spacer"></span
+        ><button class="primary" id="doCopy" disabled>Copy and verify</button>
+      </div>
+    </dialog>
     <dialog id="confirm">
       <h2>Review changes</h2>
       <p>Only the local library will change. Source media stays in place.</p>

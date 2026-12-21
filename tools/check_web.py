@@ -171,7 +171,9 @@ def check_purge(browser, args, root, retained):
 
 
 def check_library(browser, args):
-    session = run(parser().parse_args(["web", "--library", *args]))
+    dest = Path(args[-1]).parent / "verified"
+    dest.mkdir()
+    session = run(parser().parse_args(["web", "--library", "--archive-dest", str(dest), *args]))
     with Server(session, library_only=True) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -189,6 +191,7 @@ def check_library(browser, args):
             page.keyboard.press("i")
             page.evaluate("document.querySelector('video').currentTime = 3")
             page.keyboard.press("o")
+            page.check("#keeper")
             page.fill("#name", "Golden hour")
             page.fill("#keywords", "sunset, café")
             page.click("#preview")
@@ -201,6 +204,20 @@ def check_library(browser, args):
             page.locator("#searchForm .primary").click()
             expect(page.locator(".clip")).to_have_count(1)
             expect(page.locator("video")).to_have_js_property("currentTime", 1)
+            with page.expect_download() as download:
+                page.click("#exportSelects")
+            assert "Golden hour" in download.value.path().read_text()
+            page.click("#archive")
+            expect(page.locator("#doCopy")).to_be_disabled()
+            page.click("#dismissArchive")
+            assert not list(dest.iterdir())
+            page.click("#archive")
+            page.fill("#archiveText", "COPY")
+            page.click("#doCopy")
+            expect(page.locator("#status")).to_contain_text("1 of 1 files verified")
+            assert (dest / "Demo" / "edit.mp4").read_bytes() == (
+                dest.parent / "media" / "edit.mp4"
+            ).read_bytes()
             page.click("#undo")
             expect(page.locator("#count")).to_have_text("0")
             page.fill("#filterTags", "")

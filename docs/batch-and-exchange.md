@@ -120,3 +120,48 @@ modified. Selects export uses source-relative seconds with exclusive end
 times, optional handles clamped to duration, frame rate, rating and keywords.
 This interchange list requires mapping in the receiving editor. It does
 not provide frame-accurate EDL or timecode conversion.
+
+## Verified keeper archives
+
+Choose a separate existing destination with support for exclusive rename.
+Keep the work directory and all source roots outside it. An archive includes
+whole clips explicitly marked Keep, even if you also marked ranges. Mark
+a clip Keep in the library or use the CLI.
+
+```sh
+pyvidsort decide CLIP --keep --favorite
+pyvidsort archive --collection favorites --dest "$archive" --preview
+pyvidsort archive --collection favorites --dest "$archive" --apply
+pyvidsort archive --collection favorites --dest "$archive" --resume --apply
+```
+
+Use the last command only to resume or reverify. For a smaller selection
+use repeated `--clip CLIP` instead of `--collection`. The built-in favorites
+collection still requires a Keep decision on every selected file. Any
+ineligible member blocks the initial batch. Names are relative to
+`DEST/VOLUME`. Known LRF, XMP, XML, SRT, JSON, WAV, AAC and THM companions
+are included. Check those companions for private data. New locks,
+unsupported companions, structured cards, conflicting names and linked
+files require separate investigation. The destination needs room for
+pending bytes plus a 64 MiB reserve.
+
+For browser handoff, open a new session with a fixed destination.
+
+```sh
+pyvidsort web --volume Trial --library --archive-dest "$archive"
+```
+
+Check the desired rows or use the active recording. Export selects as CSV,
+or choose **Preview archive**, inspect the file list and destination and
+type `COPY`. The web flow recognizes previously tracked transfers.
+The browser cannot select a different output folder. Closing the tab
+does not cancel an active copy.
+
+Keep `archive.sqlite` and the private `archive-*.jsonl` manifests in
+the work directory. An interrupted run may leave a hidden part file on the
+destination. Reconnect both drives and preview with `--resume`. A missing,
+changed or untracked destination must be inspected manually. Rechecking
+the prefix and completed copies requires source reads. Each published
+file has passed a SHA-256 readback. The archive never moves or deletes
+the sources. The tested macOS exFAT driver is unsuitable as an archive
+destination because it cannot publish files with exclusive rename.

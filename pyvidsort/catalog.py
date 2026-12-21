@@ -140,6 +140,7 @@ def stats(db, home):
         review_bytes=size_of("review.sqlite"),
         cleanup_bytes=size_of("cleanup.sqlite"),
         batch_bytes=size_of("batches.sqlite"),
+        archive_bytes=size_of("archive.sqlite") + size_of("archive-*.jsonl"),
         journal_bytes=size_of("*.sqlite-*"),
         temp_bytes=size_of("*.tmp"),
         **cache(home),

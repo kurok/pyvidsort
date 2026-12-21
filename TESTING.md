@@ -276,6 +276,15 @@ replayed revision is refused, a renamed duplicate remains ambiguous and
 XMP never replaces an existing file. See the
 [example job](docs/batch-and-exchange.md).
 
+## Verified archive copies
+
+Use `python -m unittest -v test_archive` with the generated sources and
+temporary destinations. Check same-name clips, a linked parent, foreign
+output, failed readback, interrupted append, modified prefix, LRF copying,
+insufficient space, zero source changes and repeat verification. The
+browser workflow also downloads a CSV and verifies a confirmed copy.
+See [the archive guide](docs/batch-and-exchange.md#verified-keeper-archives).
+
 ## Creator library
 
 Run `python -m unittest -v test_library` and `python -m tools.benchmark_library`.
@@ -324,10 +333,10 @@ root in the core test still permits disposable writes beneath `/tmp`.
 
 | Test environment | Observed coverage |
 | --- | --- |
-| Docker Desktop Linux ARM64, Python 3.13 | 89 passed and 11 audio-dependent cases skipped |
-| Docker Desktop Linux AMD64, Python 3.13 | 100 passed and Chromium workflow passed |
+| Docker Desktop Linux ARM64, Python 3.13 | 108 passed and 11 audio-dependent cases skipped |
+| Docker Desktop Linux AMD64, Python 3.13 | 119 passed and Chromium workflow passed |
 
-The native macOS ARM64 suite passed 113 tests after batch and metadata exchange. The library increment also passed the Chrome check.
+The native macOS ARM64 suite passed 119 tests and the Chrome check after verified archives.
 These Docker runs include the purge tests. See the native macOS section
 for separate filesystem checks.
 

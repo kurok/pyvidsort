@@ -352,3 +352,18 @@ dialog::backdrop {
     display: none;
   }
 }
+#handoff,
+#archiveDialog .line {
+  margin-top: 18px;
+}
+#archiveList,
+#archiveStats {
+  margin: 12px 0;
+  max-height: 42vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+#archiveList div {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--edge);
+}
