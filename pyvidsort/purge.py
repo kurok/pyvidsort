@@ -16,22 +16,11 @@ from . import quarantine as storage
 from .cleanup import exclusive
 from .library import check_hold
 from .review import CleanupGuards, Stale
-from .scan import COMPANIONS, IGNORE
+from .scan import COMPANIONS
+from .survivors import live_path
 
 TTL = 300
 MAX_BATCH = 32
-
-
-def live_path(value):
-    path = Path(value)
-    if (
-        not path.name
-        or path.is_absolute()
-        or ".." in path.parts
-        or any(p.casefold() in IGNORE for p in path.parts)
-    ):
-        raise Stale("Invalid live path in recovery journal.")
-    return path
 
 
 def describe(record):
@@ -285,11 +274,15 @@ def recover_pending(session, record, journal):
 def inspect(session, record):
     prior, name, target = describe(record)
     risk = prior == "applied" and bool(record["output"])
+    exact_original = None
     with closing(
         sqlite3.connect((session.home / "catalog.sqlite").as_uri() + "?mode=ro", uri=True)
     ) as db:
         check_holds(session, record, prior, db)
         if risk:
+            if record.get("survivor"):
+                # The retained edit and the independent original must both survive.
+                exact_original, _, _ = exact_survivor(session, record, db)
             kind = "retained edit"
             survivor, expected = record["output"], record["edited"]
         elif prior == "restored":
@@ -325,6 +318,7 @@ def inspect(session, record):
         "survivor": survivor,
         "kind": kind,
         "survivor_bytes": expected[2],
+        "exact_original": exact_original,
         "logical_bytes": target[2],
         "allocated_bytes": allocated,
         "cuts": record["cuts"] if risk else [],
@@ -377,6 +371,10 @@ def remove(session, journal, record, item):
             if not os.path.samestat(os.fstat(vault), os.fstat(current)):
                 raise Stale("Quarantine directory changed.")
             check_holds(session, record, prior, db)
+            if item["kind"] == "retained edit" and record.get("survivor"):
+                keeper = record["survivor"]
+                with media.open_checked(session.directory, keeper["path"], keeper["stamp"]):
+                    pass
             check_stamp(parent, live.name, item["keeper_stamp"])
             check_stamp(current, staged, stamp)
             os.unlink(staged, dir_fd=current)
@@ -546,6 +544,8 @@ def terminal(session, args):
         print(
             f"  Verified {item['kind']} · {item['survivor']!r} · {item['survivor_bytes']:,} bytes"
         )
+        if item["exact_original"]:
+            print("  Also verified an exact original", repr(item["exact_original"]))
         if item["ack"]:
             print("  Original quality, metadata and these cuts may be lost forever", item["cuts"])
     for item in preview["blocked"]:

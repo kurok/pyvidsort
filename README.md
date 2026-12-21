@@ -624,6 +624,12 @@ a conflict. A Keep anywhere on an original blocks its permanent purge.
 Use one volume name for each recording tree. Cleanup stops if the same
 target falls under multiple registered roots on the device.
 
+If a previous quarantine still depends on this recording, the next
+preview can show **survivor** as the reason for a block. Open Recovery
+history and restore the earlier original if you need to change keepers.
+Two open tabs can each show a valid preview. Applying the first can
+invalidate the second. [How survivor checks work](docs/cleanup-cli.md#keep-a-live-original).
+
 Overlapping cuts are counted once. For example, removing 10–30 s and
 25–40 s from a 100 MB, 100 s clip gives 30 MB potential savings and
 roughly 70 MB for the new edit. **Quarantine frees 0 bytes.** While the

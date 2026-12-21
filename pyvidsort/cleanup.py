@@ -17,6 +17,7 @@ from . import quarantine as storage
 from .library import check_hold
 from .resources import media_job
 from .review import CleanupGuards, Stale
+from .survivors import Survivors
 
 
 @contextmanager
@@ -168,7 +169,7 @@ class Cleanup:
         finally:
             self.lock.release()
 
-    def preview_locked(self):
+    def preview_locked(self, *, budget=None):
         """Build a plan while the caller holds the shared catalog worker lock."""
         session = self.session
         session.check_volume()
@@ -180,7 +181,9 @@ class Cleanup:
         files, blocked, history = [], [], []
         active = set()
         events = self.journal.events()
-        for record in self.journal.records():
+        records = self.journal.records()
+        survivors = Survivors(session, records, budget)
+        for record in records:
             entry = {k: record[k] for k in ("id", "path", "output", "state", "archive")}
             entry["events"] = events.get(record["id"], [])
             entry["edited_bytes"] = record.get("edited", [0, 0, 0])[2]
@@ -213,9 +216,12 @@ class Cleanup:
                 if not session.summary["complete"] or not session.root["complete"]:
                     raise Stale("Incomplete ranking or inventory. Rescan before cleanup.")
                 plan = recording(session, items, keep[path], secrets.token_hex(16), guards=guards)
+                survivors.protect_single(plan, session.sources[plan["source"]]["stamp"], selected)
                 if free < plan["extra_bytes"] + storage.RESERVE:
                     raise Stale("Insufficient free space for this edit and safety reserve.")
-                row = {k: v for k, v in plan.items() if k != "source"}
+                row = {k: v for k, v in plan.items() if k not in ("source", "original", "survivor")}
+                if plan.get("survivor"):
+                    row["survivor"] = plan["survivor"]["path"]
                 if self.enabled and not self.restore_only:
                     row["ticket"] = self.issue("APPLY", plan, revisions)
                 files.append(row)
@@ -282,7 +288,12 @@ class Cleanup:
                         if current != revisions:
                             raise Stale("Marks changed in another tab. Refresh the plan.")
                         path = plan["path"]
-                        if recording(self.session, selected[path], keep[path], plan["id"]) != plan:
+                        rebuilt = recording(self.session, selected[path], keep[path], plan["id"])
+                        survivors = Survivors(self.session, self.journal.records())
+                        survivors.protect_single(
+                            rebuilt, self.session.sources[rebuilt["source"]]["stamp"], selected
+                        )
+                        if rebuilt != plan:
                             raise Stale("Preview changed. Refresh before applying.")
 
                     recheck()

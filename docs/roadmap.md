@@ -42,7 +42,10 @@ alone never permits a move or purge.
 
 For [#16](https://github.com/kurok/pyvidsort/issues/16), another registered
 root covering the selected recording [blocks cleanup](../TESTING.md#saved-marks-across-queues).
-Review and recovery remain available.
+Review and recovery remain available. For #17–#19 and #23,
+[overlapping approvals](macos-validation.md#two-previews-for-the-last-live-copy)
+left the last exact copy available on macOS and Docker. Frozen plans
+also check duplicate originals selected for multiple trims.
 
 ## M4 · Local browser
 
@@ -80,9 +83,10 @@ The separate Docker metadata suite passed six tests. Chrome on macOS
 and Chromium in Docker completed the review and recovery checks.
 Use [TESTING.md](../TESTING.md) to reproduce each environment.
 
-The [saved mark regression run](../TESTING.md#saved-marks-across-queues)
-on the merged #32 baseline plus 12 cases covered 234 tests on each
-platform. macOS Python 3.14 and AMD64 Docker each passed 230 with
-4 skips. macOS Python 3.9 passed 193 with 41 skips. ARM64 Docker
-passed 219 with 15 skips. Chrome and Chromium completed the separate
-review, Undo and purge checks. Physical USB validation remains open.
+The [saved mark](../TESTING.md#saved-marks-across-queues) and
+[live survivor](../TESTING.md#two-previews-for-the-last-live-copy)
+checks added 23 cases to the merged #32 baseline. Of 245 tests,
+macOS Python 3.14 and AMD64 Docker each passed 241 with 4 skips.
+macOS Python 3.9 passed 204 with 41 skips. ARM64 Docker passed 230
+with 15 skips. Chrome and Chromium completed the separate review,
+Undo and purge checks. Physical USB validation remains open.

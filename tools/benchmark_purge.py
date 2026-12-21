@@ -210,6 +210,36 @@ def saved_keep(working, keeper, home, cleanup, plan):
     return cleanup.preview()["files"][0]
 
 
+def overlapping_cleanup(working, keeper, home, cleanup, plan):
+    """Issue two single-file tickets, then commit them in separate operations."""
+    other = queue(keeper, home, 2, [0, 16])
+    mark = {"key": next(iter(other.items)), "choice": "delete", "trim": None, "revision": 0}
+    other.mark(mark)
+    second = Cleanup(other, True)
+    ticket = second.preview()["files"][0]
+    root = working.parent
+    keeper_stamp = catalog.stamp(keeper.stat())
+    measure(root, "quarantine duplicate", lambda: apply(cleanup, plan))
+    before = cleanup.journal.records()
+
+    def attempt():
+        try:
+            apply(second, ticket)
+        except Stale as exc:
+            if "survivor" not in str(exc):
+                raise
+            return
+        raise AssertionError("The second operation moved the last live original.")
+
+    measure(root, "block second quarantine", attempt)
+    assert not second.preview()["files"]
+    assert cleanup.journal.records() == before
+    assert not (root / quarantine.VAULT / ticket["id"]).exists()
+    assert catalog.stamp(keeper.stat()) == keeper_stamp
+    assert keeper.read_bytes() == (root / plan["archive"]).read_bytes()
+    other.mark(dict(mark, revision=1, choice=None))
+
+
 def benchmark(root, home):
     working = root / "working.mp4"
     keeper = root / "keeper.mp4"
@@ -243,7 +273,7 @@ def benchmark(root, home):
     )
     assert working.read_bytes() == keeper.read_bytes()
     session, cleanup, plan = marked(working, home)
-    measure(root, "quarantine duplicate", lambda: apply(cleanup, plan))
+    overlapping_cleanup(working, keeper, home, cleanup, plan)
     approve_synthetic(root, session, plan, "duplicate")
     session, cleanup, plan = marked(keeper, home, True)
     print(json.dumps({"predicted_trim_bytes": plan["potential_bytes"]}))

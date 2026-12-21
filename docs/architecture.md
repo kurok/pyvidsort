@@ -84,6 +84,7 @@ flowchart LR
 | [suggestions.py](../pyvidsort/suggestions.py) | Decode bounded pictures for eligible Keep clips and review proposals independently of approved labels. |
 | [priority.py](../pyvidsort/priority.py) | Build a storage review with separate exact, visual and technical evidence and consistent JSON and CSV ordering. |
 | [plans.py](../pyvidsort/plans.py) | Rebuild frozen selections, verify exact keeper identity and digest, bind a single approval and restore selected journal entries at a checked root. |
+| [survivors.py](../pyvidsort/survivors.py) | Read outstanding dependencies from the recovery journal, resolve current exact keepers and reuse checked file digests within one planning pass. |
 | [cleanup.py](../pyvidsort/cleanup.py) | Read the latest marks, merge cuts, protect retained ranges, compute estimates and bind confirmations to a snapshot. |
 | [quarantine.py](../pyvidsort/quarantine.py) | Encode from checked originals, journal linked operations, move exclusively and reconcile interrupted restores and alternate names. |
 | [purge.py](../pyvidsort/purge.py) | Resolve selected journal IDs, verify live survivor bytes and current holds, issue single-use confirmations and measure reclaimed space. |
@@ -158,6 +159,14 @@ the exact local plan document in `plans.sqlite`. Saved segment evidence
 in `review.sqlite` allows revalidation without fresh ranking. Both the
 interactive CLI and an explicitly approved batch use the same quarantine
 journal and non-overwriting moves. A plan cannot grant purge authority.
+
+[Survivor checks](decisions/0016-frozen-plans.md#survivors-across-operations)
+span separate cleanup sessions in the same catalog. The verifier
+reconstructs active dependencies from local recovery records. It can
+reject a pinned path without reading its payload. For an original of a
+matching size, the single-file planner checks the full digest and, if
+needed, looks for an eligible independent live original. The CLI charges
+these reads to its current budget. Proofs expire with the planning pass.
 
 [Paired recovery](decisions/0025-paired-recovery.md) adds an opt-in
 master and LRF comparison to the same frozen planner. The journal commits

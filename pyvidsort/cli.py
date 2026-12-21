@@ -441,7 +441,7 @@ def run(args):
                     session = Session(db, home, data)
                     if args.command == "web":
                         return session
-                    preview = Cleanup(session).preview_locked()
+                    preview = Cleanup(session).preview_locked(budget=budget)
                     preview["recordings"] = preview.pop("files")
                     preview["files"] = len(preview["recordings"])
                     preview.update(
@@ -738,6 +738,8 @@ def display(args, data, status):
                 start, end = mark["range"]
                 print(f"  {mark['choice']} {start:.3f}–{end:.3f}s")
             print("  Retain", item["retain"])
+            if item.get("survivor"):
+                print("  Verified survivor", repr(item["survivor"]))
         for item in data["blocked"]:
             print("Blocked", item["path"], item["reason"])
         print(

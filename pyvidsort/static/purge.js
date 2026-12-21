@@ -156,6 +156,8 @@ async function initPurge() {
           "Verified " + row.kind + " · " + row.survivor + " · " + countBytes(row.survivor_bytes),
         ),
       );
+      if (row.exact_original)
+        card.append(el("div", "keepPath", "Verified exact original · " + row.exact_original));
       if (row.ack) {
         const loss = el("div", "modeNote");
         loss.append(

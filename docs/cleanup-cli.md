@@ -61,6 +61,29 @@ Keep an independent backup. A unique rejection requires
 projected bytes and cannot be purged under this decision. The selected
 members of an exact group cannot all be isolated as unique.
 
+## Keep a live original
+
+Suppose A and B are exact copies. You quarantine A with B as the
+verified survivor. A later cleanup cannot trim B or move it to another
+quarantine while the earlier operation needs it. A third copy does
+not silently replace your chosen survivor. Use Recovery history to
+restore A if you want to make a different choice. Rescan, review the
+copies and generate a fresh preview. A separate LRF still awaiting
+recovery or purge can continue to protect its master keeper.
+
+Single-recording moves can leave an earlier quarantine without a named
+survivor. When a new target has the same size, the planner compares
+its full digest with the recorded original. Matching content requires
+a separate verified live copy outside the selection. A different video
+of the same size remains eligible for its own review. If the new target
+is a trim, review both the retained edit and the verified exact original
+before considering purge. An edit, preview or similar shot cannot serve
+as the exact copy.
+
+The checks use the journal in the current work directory. Keep one
+catalog per drive, avoid concurrent external edits and make independent
+backups. A separate catalog cannot see the first catalog's journal.
+
 ## Quarantine and restore
 
 ```sh
