@@ -158,3 +158,31 @@ with total command CPU, wall time, peak RSS and database growth. Avoid
 Review the original around quiet boundaries and listen for soft speech,
 distant wildlife, alerts and changes in background sound. Never publish
 private recordings, extracted sound, local reports or identifying paths.
+
+## Combined ranking
+
+Install the audio extra and run `python -m unittest test_ranking -v`.
+The synthetic integration test uses two 15-second static videos, one with
+a tone and one silent. Both previews are silent. Expect only 30 visual
+samples for both analyses together and a higher priority for the silent
+clip. Its quiet range is 3–11 s. The tone must survive the review. Verify
+that the standalone timeline and redundancy commands can reuse the same
+cache without media reads. Unit tests check ties, overlap, missing audio,
+protected targets, versions and score arithmetic.
+
+For timing, use a completed light scan and keep the selected volume and
+flags fixed. The first command refreshes visual and audio evidence. The
+second permits no additional media reads.
+
+```sh
+pyvidsort rank --volume Trial --force --redact
+pyvidsort rank --volume Trial --max-bytes 0 --redact
+pyvidsort rank --volume Trial --limit 5
+```
+
+Compare CPU time, elapsed time, peak RSS, decoded frames and cache reuse.
+A fallback from an invalid preview can require new reads. Keep a private
+JSON pair for comparison of queue order, score components, regions and
+byte estimates. Check that protected files, stale sources and budget stops
+cannot create eligible quiet edits. Do not compare entire JSON files for
+equality because timing and cache counters vary.

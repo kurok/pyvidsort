@@ -204,9 +204,9 @@ def inspect(f, interval, detectors, size, budget):
     return classify(start, blocks)
 
 
-def observations(db, directory, row, intervals, channels, tools, budget, force):
+def observations(db, directory, row, intervals, channels, tools, budget, force, mode=MODE):
     key = json.dumps(["a3", tools, row["stamp"], channels, intervals])
-    params = (row["root"], row["path"], MODE)
+    params = (row["root"], row["path"], mode)
     with media.open_checked(directory, row["path"], row["stamp"]) as f:
         if not force:
             cached = db.execute(
@@ -225,7 +225,7 @@ def observations(db, directory, row, intervals, channels, tools, budget, force):
     return evidence, False
 
 
-def apply_evidence(item, regions, byte_rate):
+def apply_evidence(item, regions, byte_rate, margin=3):
     """Keep visual handles plus half a second beside audible material."""
     item["audio_state"] = "analyzed"
     item["audio_regions"] = regions
@@ -236,8 +236,8 @@ def apply_evidence(item, regions, byte_rate):
     for region in regions:
         if region["kind"] != "silence":
             continue
-        a = round(max(left + 3, region["start"] + 0.5), 4)
-        b = round(min(right - 3, region["end"] - 0.5), 4)
+        a = round(max(left + margin, region["start"] + 0.5), 4)
+        b = round(min(right - margin, region["end"] - 0.5), 4)
         seconds = round(b - a, 4)
         if seconds >= 2:
             item["quiet_ranges"].append([a, b])
@@ -249,27 +249,29 @@ def apply_evidence(item, regions, byte_rate):
         item["excluded_reason"] = "no sustained near-silence after handles"
 
 
-def review(db, name, result, budget, force=False):
+def review(db, name, result, budget, force=False, extra=()):
     """Require positive evidence of quiet before reporting any hold savings."""
     started = time.monotonic()
     initial = budget.metrics()["cpu_seconds"]
     grouped = defaultdict(list)
     result["visual_holds_bytes"] = result["holds_bytes"]
     result["visual_holds_seconds"] = result["holds_seconds"]
-    for item in result["holds"]:
+    items = result["holds"] + list(extra)
+    for index, item in enumerate(items):
+        mode = MODE if index < len(result["holds"]) else "audio:rank"
         item.pop("trim_range", None)
         item.update(potential_bytes=0, potential_seconds=0, audio_state="unknown")
         if not item["audio"]:
             item["audio_state"] = "no_track"
         else:
-            grouped[item["path"]].append(item)
+            grouped[(mode, item["path"])].append(item)
         item.setdefault(
             "excluded_reason", "audio unverified" if item["audio"] else "no audio track"
         )
     root = db.execute("SELECT * FROM roots WHERE name=?", (name,)).fetchone()
     tools = (version("silero-vad-lite"), media.tool("ffmpeg", "-version").partition("\n")[0])
     reused = 0
-    for path, holds in grouped.items():
+    for (mode, path), holds in grouped.items():
         try:
             budget.check()
             row = db.execute("SELECT * FROM clips WHERE root=? AND path=?", (name, path)).fetchone()
@@ -279,11 +281,28 @@ def review(db, name, result, budget, force=False):
                 raise ValueError("Audio review requires one mono or stereo track")
             intervals = [item["interval"] for item in holds]
             evidence, cached = observations(
-                db, Path(root["path"]), row, intervals, tracks[0]["channels"], tools, budget, force
+                db,
+                Path(root["path"]),
+                row,
+                intervals,
+                tracks[0]["channels"],
+                tools,
+                budget,
+                force,
+                mode,
             )
             reused += cached * len(holds)
             for item, regions in zip(holds, evidence):
-                apply_evidence(item, regions, row["size"] / float(meta["duration"]))
+                if item.get("kind") == "repeat":
+                    # Evidence on one side cannot establish soundtrack equality.
+                    item.update(audio_state="analyzed", audio_regions=regions, quiet_ranges=[])
+                else:
+                    apply_evidence(
+                        item,
+                        regions,
+                        row["size"] / float(meta["duration"]),
+                        margin=3 if mode == MODE else 0.5,
+                    )
         except BudgetReached as exc:
             result["errors"].append({"error": str(exc)})
             break
@@ -295,14 +314,14 @@ def review(db, name, result, budget, force=False):
         result["complete"] = False
     holds = result["holds"]
     seconds = Counter()
-    for item in holds:
+    for item in items:
         for region in item.get("audio_regions", []):
             seconds[region["kind"]] += region["end"] - region["start"]
     result["audio_summary"] = {
-        "states": dict(Counter(item["audio_state"] for item in holds)),
+        "states": dict(Counter(item["audio_state"] for item in items)),
         "reused": reused,
         "seconds": {k: round(v, 4) for k, v in seconds.items()},
-        "quiet_ranges": sum(len(item.get("quiet_ranges", [])) for item in holds),
+        "quiet_ranges": sum(len(item.get("quiet_ranges", [])) for item in items),
         "elapsed_seconds": round(time.monotonic() - started, 4),
         "cpu_seconds": round(budget.metrics()["cpu_seconds"] - initial, 4),
     }

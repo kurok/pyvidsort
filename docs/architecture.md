@@ -27,6 +27,10 @@ flowchart LR
   O --> A
   A --> C
   A --> R
+  Q --> P[Segment review ranking]
+  T --> P
+  A --> P
+  P --> R
   V --> C
   Q --> C
   E --> R[Terminal or JSON]
@@ -46,6 +50,7 @@ flowchart LR
 | [segments.py](../pyvidsort/segments.py) | Read keyframes across the timeline, merge evidence and estimate bytes for review. |
 | [redundancy.py](../pyvidsort/redundancy.py) | Reuse the segment decoder, align sparse visual fingerprints by time offset and report non-overlapping evidence and separate estimates for long holds. |
 | [audio.py](../pyvidsort/audio.py) | Decode bounded original audio spans, measure levels and spectral cues, run local voice detection and narrow the low-change estimate. |
+| [ranking.py](../pyvidsort/ranking.py) | Select disjoint review targets, combine quality, repetition, sound and size, explain the score and separate estimates by action. |
 | [organize.py](../pyvidsort/organize.py) | Preview or explicitly copy by date or format without overwriting. |
 
 ## State and failure boundaries
@@ -73,6 +78,13 @@ voice detector and saves per-region evidence in `audio:holds`. Raw audio,
 spectra and transcripts stay out of SQLite. Protected, missing and unknown
 evidence never increases the estimate. Other analyses can run without the
 audio package.
+
+The [ranking pass](decisions/0007-ranking.md) asks for the existing
+`redundancy` and `segments` features together. A cache miss decodes the
+selected stream once and feeds both measurements. Sound evidence reuses
+`audio:holds` for the same hold set. Additional intervals use `audio:rank`
+so they cannot displace that cache. The ranking and eligibility rules run
+on every request. No scores or user decisions are persisted.
 
 The media tools run locally and use the `fd` protocol. Analysis requires
 no network, external service or upload. A source changing during a read

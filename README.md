@@ -291,6 +291,53 @@ Repeat runs reuse local summaries. `--force` refreshes both visual and
 audio features. For cache keys, thresholds and trade-offs see
 [ADR 0006](docs/decisions/0006-audio.md).
 
+### Rank segments for cleanup review
+
+Use the audio extra and a completed light scan. A single command combines
+visual repeats, long holds and technically poor sections with the original
+soundtrack. The default terminal view shows the first ten candidates.
+
+```sh
+python -m pip install -e '.[audio]'
+pyvidsort rank --volume Trial --limit 5
+pyvidsort rank --volume Trial --clip 'day1/shot.MP4' --limit 0
+pyvidsort rank --volume Trial --json
+pyvidsort rank --volume Trial --duty 50 --redact
+```
+
+Higher scores mean **inspect sooner**. A score of 80 is a review priority,
+not an 80% chance that a cut is safe. Each row gives the original time range,
+reasons, signed points and an action. A comparison also names its reference.
+Repeated `--clip` options restrict the comparison set. Include both sides
+of a suspected match. `--limit 0` shows all rows. JSON always includes the
+entire ordered `queue`, audio regions, exclusions and totals.
+
+| Action | Interpretation |
+| --- | --- |
+| `compare` | Compare two versions. Only pairs with no track on either side contribute to `version_bytes`. An export can contain a unique grade or edit. |
+| `quiet` | Listen around each `quiet_ranges` boundary. Only these intervals count toward `potential_bytes`. |
+| `listen` | Review the original sound and picture. The interval contributes zero estimated quiet bytes. |
+
+The default score weighs visual evidence up to 60 points, quiet or ambient
+sound up to 30 and size up to 10. Likely speech subtracts 25. Tones,
+transients or uncertain voice activity subtract another 8 once. For example,
+a dark shot may have a high visual priority and still rank below a quiet
+hold because someone is speaking. The [scoring decision](docs/decisions/0007-ranking.md)
+gives the complete formula and tie-breakers.
+
+Protected targets and incomplete audio checks are excluded. Missing tracks
+do not establish silence. Both sides of a repeat and every accepted hold
+are reserved before considering standalone visual defects. Overlapping
+technical problems can raise a hold's score without adding a second estimate.
+`visual_bytes` measures the size under review after visual margins, before
+audio checks. Do not add it to the two conditional estimates. Neither an
+estimated edit nor an alternate version is verified free space.
+
+A fresh rank run shares one sparse frame pass between the quality and
+repetition detectors. Existing compatible results are reused. `--force`
+refreshes both visual measurements and candidate audio. The command only
+reports evidence. It cannot edit, quarantine or delete media.
+
 ### Resource limits and recovery
 
 | Profile | Work per clip |

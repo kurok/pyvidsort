@@ -8,6 +8,7 @@
 | [0004](0004-segments.md) | Accepted | Timeline boundaries and reviewed storage estimates |
 | [0005](0005-redundancy.md) | Accepted | Partial visual overlap, low-change holds and conservative review estimates |
 | [0006](0006-audio.md) | Accepted | Original audio checks for low-change intervals and revised space estimates |
+| [0007](0007-ranking.md) | Accepted | Combined review priority, overlap handling and separate space estimates |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -27,3 +28,6 @@ that leave the design intact. Link superseded records in both directions.
 - Audio review. Records 0001–0005 continue to govern the catalog, visual
   selection and unmodified sources. Record 0006 narrows only the optional
   audio-aware estimate for low-change holds. See `test_audio.py`.
+- Segment ranking. Records 0001–0006 still govern media identity, sparse
+  sampling, original audio and the standalone commands. Record 0007 defines
+  the joint cache read and ranking policy. See `test_ranking.py`.

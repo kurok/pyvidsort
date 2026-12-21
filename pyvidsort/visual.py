@@ -123,16 +123,41 @@ def features(
     *,
     extractor=extract,
     namespace="",
+    secondary=None,
 ):
+    """Read a feature set or a pair produced by one decoder pass.
+
+    Paired reads must agree on the source. Rebuild both on any miss and
+    store them under their existing independent keys.
+    """
     proxy = json.loads(row["lrf"]) if mode == "auto" and row["lrf"] else None
-    key = json.dumps([version, samples, row["stamp"], proxy, duration])
-    old = db.execute(
-        "SELECT features FROM signatures WHERE root=? AND path=? AND mode=? AND cache_key=?",
-        (row["root"], row["path"], namespace + mode, key),
-    ).fetchone()
+    specs = [(namespace, samples, version)]
+    if secondary:
+        specs.append(secondary)
+    keys = [
+        (
+            row["root"],
+            row["path"],
+            prefix + mode,
+            json.dumps([ver, count, row["stamp"], proxy, duration]),
+        )
+        for prefix, count, ver in specs
+    ]
+    existing = []
+    if not force:
+        for key in keys:
+            old = db.execute(
+                "SELECT features FROM signatures WHERE root=? AND path=? AND mode=? AND cache_key=?",
+                key,
+            ).fetchone()
+            if not old:
+                break
+            existing.append(json.loads(old["features"]))
     with media.open_checked(directory, row["path"], row["stamp"]):
-        if old and not force:
-            cached = json.loads(old["features"])
+        if len(existing) == len(keys) and len({item["source"] for item in existing}) == 1:
+            cached = existing[0]
+            if secondary:
+                cached["frames"] = (cached["frames"], existing[1]["frames"])
             if cached["source"] == "original":
                 return cached, True
             try:
@@ -158,10 +183,11 @@ def features(
             )
     data = {"source": source, "frames": frames, "fallback": fallback}
     if not fallback:
-        db.execute(
-            "INSERT OR REPLACE INTO signatures VALUES (?,?,?,?,?)",
-            (row["root"], row["path"], namespace + mode, key, json.dumps(data)),
-        )
+        for key, batch in zip(keys, frames if secondary else (frames,)):
+            db.execute(
+                "INSERT OR REPLACE INTO signatures VALUES (?,?,?,?,?)",
+                (*key, json.dumps({**data, "frames": batch})),
+            )
     return data, False
 
 
@@ -218,6 +244,7 @@ def collect_features(
     extractor,
     namespace,
     version_prefix,
+    secondary=None,
     originals=False,
     force=False,
     clips=(),
@@ -231,6 +258,9 @@ def collect_features(
     if not version or "fd" not in media.tool("ffmpeg", "-hide_banner", "-protocols").split():
         raise ValueError("FFmpeg with fd support is required")
     mode = "original" if originals else "auto"
+    if secondary:
+        prefix, count, revision = secondary
+        secondary = (prefix, count, revision + version)
     result = {
         "volume": name,
         "mode": mode,
@@ -279,6 +309,7 @@ def collect_features(
                     force,
                     extractor=extractor,
                     namespace=namespace,
+                    secondary=secondary,
                 )
             except (OSError, ValueError) as exc:
                 result["errors"].append({"path": path, "error": str(exc)})

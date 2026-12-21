@@ -97,8 +97,10 @@ def decode_chunk(f, offset, budget):
     return np.frombuffer(out.stdout, np.uint8).reshape(count, HEIGHT, WIDTH), times
 
 
-def extract(directory, path, stamp, duration, samples, budget, preview):
+def extract(directory, path, stamp, duration, samples, budget, preview, *, fingerprint=None):
+    """Optionally fingerprint the same decoded frames for the combined ranking pass."""
     windows = []
+    observations = []
     with media.open_checked(directory, path, stamp) as f:
         if preview:
             visual.validate_preview(f, duration, budget)
@@ -110,13 +112,17 @@ def extract(directory, path, stamp, duration, samples, budget, preview):
             frames, times = frames[valid], times[valid]
             if not len(times):
                 continue
+            if fingerprint is not None:
+                observations.extend(
+                    [round(float(pts), 4), fingerprint(frame)] for frame, pts in zip(frames, times)
+                )
             cuts = np.flatnonzero((np.diff(times // BIN) != 0) | (np.diff(times) > MAX_GAP)) + 1
             for idx in np.split(np.arange(len(times)), cuts):
                 w = measure(frames[idx], times[idx], max_interval=MAX_GAP)
                 windows.append([w[k] for k in FIELDS])
     if not windows:
         raise OSError("No timed segment samples")
-    return windows
+    return windows if fingerprint is None else (observations, windows)
 
 
 def summarize(windows, duration, size, handles=0.5):

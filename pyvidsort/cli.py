@@ -94,7 +94,18 @@ def parser():
     mode.add_argument(
         "--samples", type=int, choices=range(1, 6), default=3, help="maximum short windows per clip"
     )
-    for command in (quality, redundancy):
+    rank = commands.add_parser(
+        "rank",
+        parents=[controls],
+        help="rank segments for cleanup review using visual and audio evidence",
+    )
+    rank.add_argument(
+        "--limit",
+        type=number,
+        default=10,
+        help="terminal rows, 0 for all (JSON always includes the full queue)",
+    )
+    for command in (quality, redundancy, rank):
         command.add_argument("--volume", required=True)
         command.add_argument("--originals", action="store_true", help="bypass LRF previews")
         command.add_argument(
@@ -163,12 +174,16 @@ def run(args):
                     details=args.details,
                     progress=progress,
                 )
-            elif args.command in ("quality", "redundancy"):
+            elif args.command in ("quality", "redundancy", "rank"):
                 try:
                     if args.command == "quality":
                         from .quality import quality as analyze
 
                         options = {"samples": args.samples, "timeline": args.segments}
+                    elif args.command == "rank":
+                        from .ranking import analyze
+
+                        options = {}
                     else:
                         from .redundancy import analyze
 
@@ -177,7 +192,8 @@ def run(args):
                             from .audio import review as review_audio
                 except ModuleNotFoundError as exc:
                     if exc.name == "silero_vad_lite" or (
-                        exc.name == "numpy" and getattr(args, "audio", False)
+                        exc.name == "numpy"
+                        and (args.command == "rank" or getattr(args, "audio", False))
                     ):
                         raise ValueError(
                             "Install the audio extra with pip install -e '.[audio]'"
@@ -301,6 +317,49 @@ def display_redundancy(data):
                 print(f"    {item['potential_bytes']:,} potential bytes")
 
 
+def display_rank(data, limit):
+    print(
+        f"{data['ranked']} ranked, {len(data['excluded'])} excluded. Higher scores mean review first."
+    )
+    print(
+        f"Quiet edits · {data['potential_bytes']:,} potential bytes. "
+        f"Separate version comparisons · {data['version_bytes']:,} conditional bytes."
+    )
+    print("Check the originals. Neither figure is verified free space.")
+    m = data["metrics"]
+    print(
+        f"{m['cpu_seconds']:.3f} CPU seconds in {m['elapsed_seconds']:.3f}s · {data['reused']} cached visuals"
+    )
+    for item in data["queue"][: limit or None]:
+        a, b = item["interval"]
+        print(
+            f"#{item['rank']}  {item['score']}/100 · {item['action']} · {item['path']} [{item['source']}] {a:.3f}–{b:.3f}s"
+        )
+        if "reference" in item:
+            ref = item["reference"]
+            c, d = ref["interval"]
+            print(f"  Compare with {ref['path']} {c:.3f}–{d:.3f}s")
+        print("  " + " ".join(item["reasons"]))
+        print("  " + " · ".join(f"{k} {v:+d}" for k, v in item["components"].items() if v))
+        if item.get("audio_regions"):
+            regions = item["audio_regions"]
+            key = max(
+                regions,
+                key=lambda r: (
+                    r["kind"] == "speech",
+                    r.get("cue") in ("tone", "transient"),
+                    r["end"] - r["start"],
+                ),
+            )
+            label = key.get("cue", key["kind"])
+            print(f"  Listen at {key['start']:.3f}–{key['end']:.3f}s · {label}")
+        for c, d in item["quiet_ranges"]:
+            print(f"  Check quiet range {c:.3f}–{d:.3f}s")
+        print(
+            f"  Quiet edits {item['potential_bytes']:,} bytes · versions {item['version_bytes']:,} bytes"
+        )
+
+
 def display(args, data, status):
     if args.redact:
         # Allow-list only aggregate values. Never include arbitrary filenames or errors.
@@ -317,6 +376,10 @@ def display(args, data, status):
                 "sources",
                 "reused",
                 "analyzed",
+                "ranked",
+                "actions",
+                "visual_bytes",
+                "version_bytes",
                 "matches_bytes",
                 "matches_seconds",
                 "audio_summary",
@@ -381,6 +444,8 @@ def display(args, data, status):
             print(f"  Protected {path}: {', '.join(reasons)}")
         for clip in data.get("clips", []):
             print(json.dumps(clip, ensure_ascii=False))
+    elif args.command == "rank":
+        display_rank(data, args.limit)
     elif args.command == "redundancy":
         display_redundancy(data)
     elif args.command == "quality":

@@ -22,8 +22,8 @@ source .venv/bin/activate
 python -m pip install -e '.[audio]' ruff
 pyvidsort doctor
 python -m unittest -v
-ruff check pyvidsort tools test_inventory.py test_quality.py test_segments.py test_redundancy.py test_audio.py
-ruff format --check pyvidsort tools test_inventory.py test_quality.py test_segments.py test_redundancy.py test_audio.py
+ruff check pyvidsort tools test_inventory.py test_quality.py test_segments.py test_redundancy.py test_audio.py test_ranking.py
+ruff format --check pyvidsort tools test_inventory.py test_quality.py test_segments.py test_redundancy.py test_audio.py test_ranking.py
 ```
 
 The core should import without NumPy. Run the suite in a clean, minimal
@@ -44,6 +44,8 @@ decoder test gives no evidence about media behavior.
   include an intentional counterexample such as a static shot or bright surf.
   For audio changes cover low-level sounds, stereo cancellation and unknown
   tracks. Keep recorded voices and private listening examples off GitHub.
+  For ranking changes, test a picture and soundtrack that disagree, include
+  a tie and check that overlapping evidence cannot increase byte totals twice.
 - For performance changes compare the same inputs, flags and hardware. Report
   elapsed and CPU seconds, peak RSS, catalog growth and both fresh and cached
   runs. Separate user-generated reports from catalog size.
