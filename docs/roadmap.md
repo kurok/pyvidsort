@@ -47,7 +47,7 @@ alone never permits a move or purge.
 | [#20](https://github.com/kurok/pyvidsort/issues/20) | [Loopback playback](decisions/0008-web-review.md), checked media ranges and short fallback chunks | Large seeks, HEVC fallback, cancellation and cross-origin refusal tested. |
 | [#21](https://github.com/kurok/pyvidsort/issues/21) | [Keyboard review](../README.md#review-the-ranked-queue-in-a-browser), filtering, reasons, range marks and clip choices | Chrome and Chromium tests include decisions and reload. |
 | [#22](https://github.com/kurok/pyvidsort/issues/22) | [Pair inspection](library.md#inspect-two-recordings), independent and linked playback, step and offset controls | Compare original audio and unchecked intervals before deciding. |
-| [#23](https://github.com/kurok/pyvidsort/issues/23) | [Browser batch review](cleanup-cli.md#review-a-batch-in-the-browser), pause, recovery and separate purge | Generated batches cover cancellation, stale requests, refresh, UTC history, four individual restores and changed keepers. |
+| [#23](https://github.com/kurok/pyvidsort/issues/23) | [Browser batch review](cleanup-cli.md#review-a-batch-in-the-browser), pause, recovery and separate purge | [Browser fault checks](../TESTING.md#browser-batch-rehearsal) cover refresh between moves and a keeper withdrawn between preview and confirmation. All four files remained recoverable. |
 
 ## M5 · Search and export
 

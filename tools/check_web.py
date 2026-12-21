@@ -6,10 +6,11 @@ import subprocess
 import tempfile
 import threading
 from pathlib import Path
+from unittest.mock import patch
 
 from playwright.sync_api import expect, sync_playwright
 
-from pyvidsort import library, suggestions
+from pyvidsort import library, quarantine, suggestions
 from pyvidsort.cleanup import Cleanup
 from pyvidsort.cli import parser, run
 from pyvidsort.web import Server
@@ -176,7 +177,79 @@ def check(page, server):
     assert not errors, errors
 
 
-def check_batch(browser, source):
+def reload_between_moves(page, prompt, media):
+    """Hold the worker after its first real rename while the reviewer reloads."""
+    reached, release = threading.Event(), threading.Event()
+    move = quarantine.move
+
+    def wait_after_master(*args):
+        move(*args)
+        if not reached.is_set():
+            reached.set()
+            if not release.wait(45):
+                raise OSError("Browser refresh timed out")
+
+    with patch.object(quarantine, "move", wait_after_master):
+        try:
+            prompt.press("Enter")
+            assert reached.wait(20), "The first move never occurred"
+            assert not (media / "a.mp4").exists()
+            assert (media / "a.LRF").is_file()
+            assert (media / "b.mp4").is_file()
+            page.reload()
+            cleanup_button = page.get_by_role("button", name="Cleanup", exact=True)
+            expect(cleanup_button).to_be_enabled()
+            cleanup_button.press("Enter")
+            expect(page.get_by_role("button", name="Pause after current recording")).to_be_visible()
+            expect(page.get_by_role("button", name="Undo cleanup", exact=True)).to_have_count(0)
+        finally:
+            release.set()
+        expect(page.get_by_role("button", name="Undo cleanup", exact=True)).to_have_count(
+            4, timeout=20000
+        )
+
+
+def check_missing_keeper(browser, trial, media):
+    """Withdraw the generated keeper after preview, before a real browser confirmation."""
+    vault = media / quarantine.VAULT
+    before = {p: p.read_bytes() for p in vault.glob("*/original.*")}
+    assert len(before) == 4
+    keeper = media / "keeper.mp4"
+    offline = media.parent / "withheld.mp4"
+    session = run(parser().parse_args(["web", "--allow-purge", *trial]))
+    with Server(session, allow_purge=True) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            page = browser.new_page()
+            page.goto(f"{server.origin}/#{server.token}")
+            choices = page.locator(".purgeRow input:enabled")
+            expect(choices).to_have_count(2)
+            expect(page.locator(".purgeRow input:disabled")).to_have_count(2)
+            expect(page.locator(".purgeRow input:checked")).to_have_count(0)
+            choices.first.press("Space")
+            page.locator(".verifySelection").press("Enter")
+            expect(page.locator(".keepPath")).to_contain_text("keeper.mp4")
+            prompt = page.locator("#purgeConfirmation")
+            prompt.fill(page.locator("#purgePhrase").inner_text())
+            keeper.rename(offline)
+            try:
+                prompt.press("Enter")
+                expect(page.locator(".purgePanel")).to_contain_text("0 permanently removed")
+                expect(page.locator(".purgePanel")).to_contain_text("Stopped")
+                expect(page.locator(".purgePanel")).to_contain_text("Logical bytes removed · 0 B")
+                assert before == {p: p.read_bytes() for p in vault.glob("*/original.*")}
+                assert not list(vault.rglob(".purge-*"))
+                assert not keeper.exists()
+            finally:
+                offline.rename(keeper)
+            page.close()
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def check_batch(browser, source, *, refresh=False):
     with tempfile.TemporaryDirectory() as td:
         base = Path(td)
         media = base / "media"
@@ -255,8 +328,14 @@ def check_batch(browser, source):
                         assert (media / "a.mp4").read_bytes() == raw
                 prompt = page.locator(".batchPrompt input")
                 prompt.fill(page.locator(".batchPrompt code").inner_text())
-                prompt.press("Enter")
-                expect(page.locator("#planNotice")).to_contain_text("4 quarantined", timeout=20000)
+                if refresh:
+                    reload_between_moves(page, prompt, media)
+                    check_missing_keeper(browser, trial, media)
+                else:
+                    prompt.press("Enter")
+                    expect(page.locator("#planNotice")).to_contain_text(
+                        "4 quarantined", timeout=20000
+                    )
                 assert (media / "keeper.mp4").read_bytes() == raw
                 assert not (media / "a.mp4").exists() and not (media / "b.mp4").exists()
                 assert not (media / "a.LRF").exists() and not (media / "b.LRF").exists()
@@ -462,6 +541,7 @@ def main():
             try:
                 browser = playwright.chromium.launch(executable_path=os.getenv("CHROME_PATH"))
                 check_batch(browser, root / "master.mp4")
+                check_batch(browser, root / "master.mp4", refresh=True)
                 check_library(browser, args)
                 check(browser.new_page(), server)
             finally:

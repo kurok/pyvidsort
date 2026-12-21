@@ -645,8 +645,20 @@ Run `python -m unittest test_web_plans test_plans test_cleanup test_purge`
 and `python -m tools.check_web`. The browser uses generated identical
 recordings. First cancel a verified plan, then select and confirm two
 copies by keyboard, refresh and restore each. Assert the keeper and
-both restored recordings match the original bytes. A separate HTTP test
-holds the first move open, refreshes progress and requests a pause.
+both restored recordings and previews match the original bytes.
+
+A second browser pass stops the worker between the actual first master
+rename and the LRF move. Reload the page while the worker is still busy.
+Cleanup must offer a pause and withhold Undo. Release the worker and
+wait for four individual recovery entries. In a separate purge session
+the two LRF choices must be disabled. Select one master by keyboard and
+verify its survivor, then temporarily move the generated keeper out of
+the test root. Submit the displayed phrase. Require zero removals, zero
+logical bytes removed, four unchanged quarantined files and no staged
+purge name. Return the keeper and verify recovery of both pairs.
+The macOS Chrome and AMD64 Docker Chromium runs exercised this sequence.
+
+A separate HTTP test holds the first move open, refreshes progress and requests a pause.
 The first move completes. The second never starts. Other cases cover
 stale decisions, unknown IDs, expiry, replay, a missing survivor, offline
 approval consumption, last-copy isolation and a second-item failure.
