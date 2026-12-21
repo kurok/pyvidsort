@@ -1,6 +1,7 @@
 # 0008 · Keep ranked playback and decision history local
 
-Status — Accepted
+Status — Accepted for standard review. [ADR 0009](0009-reversible-cleanup.md)
+extends this model with separately enabled cleanup and recovery.
 
 ## Context
 

@@ -1,8 +1,9 @@
 # How pyvidsort works
 
 The current delivery supports local inventory, read-only analysis, browser
-review of ranked segments and a separate opt-in copy command. AI tagging,
-broader project workflows and destructive cleanup remain on the
+review of ranked segments, optional reversible cleanup and a separate
+opt-in copy command. AI tagging, broader project workflows and irreversible
+purge remain on the
 [roadmap](https://github.com/kurok/pyvidsort/issues/1).
 
 ## Data flow
@@ -37,6 +38,14 @@ flowchart LR
   B --> M[Validated segment marks]
   M --> J[(Separate review SQLite)]
   J --> W
+  J --> L[Cleanup plan]
+  P --> L
+  L --> R
+  L --> B
+  B --> H[Write-enabled one-recording confirmation]
+  H --> X[Validate and stage edit]
+  X --> Y[(Local recovery journal)]
+  Y --> Z[Exclusive moves and Undo]
   V --> C
   Q --> C
   E --> R[Terminal or JSON]
@@ -60,6 +69,8 @@ flowchart LR
 | [review.py](../pyvidsort/review.py) | Freeze ranked targets, check volume and file identity, and store local mark revisions. |
 | [web.py](../pyvidsort/web.py) | Serve private loopback sessions, checked media ranges and temporary previews. |
 | [static/](../pyvidsort/static/) | Render the queue and evidence, align players, collect marks and export JSON in the browser. |
+| [cleanup.py](../pyvidsort/cleanup.py) | Read the latest marks, merge cuts, protect retained ranges, compute estimates and bind confirmations to a snapshot. |
+| [quarantine.py](../pyvidsort/quarantine.py) | Encode from checked originals, journal transitions, move exclusively and reconcile interrupted restores. |
 | [organize.py](../pyvidsort/organize.py) | Preview or explicitly copy by date or format without overwriting. |
 
 ## State and failure boundaries
@@ -100,7 +111,7 @@ queue under the catalog lock and releases it before serving the browser.
 It rechecks root identity, generation and file stamps on demand. Mark
 requests briefly acquire the lock again. Stale revisions and sessions
 are rejected. Revision history lives in a separate `review.sqlite` file.
-The server has no route to apply a mark to a recording. Only the selected
+The default server rejects cleanup writes. Only the selected
 players request media ranges. Visible queue rows request small posters.
 The browser uses the audio in the selected source for direct playback.
 Compatibility playback combines the selected picture with original audio.
@@ -108,7 +119,15 @@ Compatibility playback combines the selected picture with original audio.
 The media tools run locally and use the `fd` protocol. Analysis requires
 no network, external service or upload. A source changing during a read
 invalidates that operation. Input identity is an optimization for analysis.
-Future write operations would require fresh checks and explicit authorization.
+The [cleanup workflow](decisions/0009-reversible-cleanup.md) uses the same
+planner for the CLI and browser. The planner reads current marks and
+checks media and reference identity. A write-enabled browser retains
+single-use approvals in memory and holds the catalog worker lock through
+each operation. The work directory owns the authoritative recovery log
+in `cleanup.sqlite`. The scan already excludes `.pyvidsort-quarantine`.
+Only the edited copy is encoded. Original bytes are preserved through
+same-volume moves. Restore can run independently of analysis or an
+up-to-date ranking.
 
 ## Change history
 

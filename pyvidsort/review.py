@@ -59,9 +59,10 @@ class Session:
 
     def __init__(self, db, home, result):
         self.home = home
-        self.root = dict(
-            db.execute("SELECT * FROM roots WHERE name=?", (result["volume"],)).fetchone()
-        )
+        root = db.execute("SELECT * FROM roots WHERE name=?", (result["volume"],)).fetchone()
+        if not root:
+            raise Stale("Unknown volume. Check the name and work directory.")
+        self.root = dict(root)
         self.directory = Path(self.root["path"])
         self.store = Decisions(home)
         self.sources = {}
@@ -99,6 +100,7 @@ class Session:
                     "path": clip["path"],
                     "stamp": clip["stamp"],
                     "lrf": proxy,
+                    "companion": json.loads(clip["lrf"]) if clip["lrf"] else None,
                     "interval": item["interval"],
                 }
                 cards.append(
@@ -139,6 +141,25 @@ class Session:
                 "key": key,
             }
 
+    @classmethod
+    def recovery(cls, db, home, volume):
+        return cls(
+            db,
+            home,
+            {
+                "volume": volume,
+                "analyzed": 0,
+                "potential_bytes": 0,
+                "version_bytes": 0,
+                "complete": True,
+                "skipped": [],
+                "excluded": [],
+                "errors": [],
+                "warnings": [],
+                "queue": [],
+            },
+        )
+
     def check_volume(self):
         if not catalog.online(self.root):
             raise Stale("Drive offline or replaced. Reconnect and restart review.")
@@ -153,6 +174,26 @@ class Session:
             self.root[k] for k in ("generation", "complete", "device", "inode", "path")
         ):
             raise Stale("The catalog was rescanned. Restart review.")
+
+    def check_target(self, token):
+        """Read the current protection state rather than trusting the displayed row."""
+        source = self.sources[token]
+        with closing(
+            sqlite3.connect((self.home / "catalog.sqlite").as_uri() + "?mode=ro", uri=True)
+        ) as db:
+            row = db.execute(
+                "SELECT generation,stamp,protections,companions,failure FROM clips WHERE root=? AND path=?",
+                (self.root["name"], source["path"]),
+            ).fetchone()
+        if (
+            not row
+            or row[0] != self.root["generation"]
+            or row[1] != source["stamp"]
+            or json.loads(row[2])
+            or json.loads(row[3])
+            or row[4]
+        ):
+            raise Stale("Recording changed or protected. Rescan before cleanup.")
 
     @contextmanager
     def opened(self, token, preview=False):

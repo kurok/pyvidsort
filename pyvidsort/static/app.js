@@ -462,6 +462,7 @@ function choose(item, scroll = false) {
 }
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && running) stop();
+  if (document.hidden) audition?.video.pause();
 });
 function change(step) {
   const x = visible[visible.indexOf(active) + step];
@@ -483,6 +484,7 @@ async function save(item, choice, trim = null, undoing = false) {
   stop();
   const prior = item.decision;
   pending = true;
+  $("cleanup").disabled = true;
   decision();
   message("notice", "");
   try {
@@ -511,6 +513,7 @@ async function save(item, choice, trim = null, undoing = false) {
     message("notice", e.message);
   } finally {
     pending = false;
+    $("cleanup").disabled = false;
     if (active) decision();
   }
 }
@@ -709,6 +712,13 @@ async function init() {
         data.warnings +
         " warnings. Check the source and rerun rank.",
     );
+  $("cleanup").disabled = false;
+  if (data.restore_only) {
+    $("empty").textContent = "Recovery session. Open Cleanup to restore a recording.";
+    $("scope").textContent = "Restore only";
+    $("cleanup").click();
+    return;
+  }
   $("export").disabled = false;
   list();
   const key = sessionStorage.getItem("cursor");
@@ -718,3 +728,316 @@ init().catch((e) => {
   $("empty").textContent = e.message;
   message("notice", "Review unavailable. Open the current link from the terminal.");
 });
+
+// Cleanup is a separate, server-authorized operation. Marks alone never apply a cut.
+let proposed,
+  applying = false,
+  refreshTimer,
+  planRequest = 0;
+// Audition the edit in the original timeline without writing even a temporary output.
+let audition;
+function endAudition() {
+  if (!audition) return;
+  const { panel, video, trigger } = audition;
+  audition = null;
+  video.pause();
+  video.removeAttribute("src");
+  video.load();
+  panel.remove();
+  trigger.textContent = "Play retained ranges";
+}
+function previewEdit(row, trigger) {
+  const closing = audition?.trigger === trigger;
+  endAudition();
+  if (closing) return;
+  const source = data.items.find((item) => item.rank === row.marks[0].rank).cards[0];
+  const panel = el("div", "audition"),
+    video = el("video"),
+    status = el("div", "muted");
+  audition = { panel, video, trigger };
+  trigger.textContent = "Close playback";
+  trigger.before(panel);
+  panel.append(video, status);
+  video.controls = true;
+  video.playsInline = true;
+  video.disableRemotePlayback = true;
+  const proxy = source.preview && !source.audio;
+  status.textContent = "Loading retained ranges…";
+  video.onloadedmetadata = () => {
+    if (audition?.video !== video) return;
+    status.textContent =
+      (proxy ? "LRF" : "Original") + " · Approximate playback. The player skips the marked cuts.";
+    video.currentTime = row.retain[0][0];
+    video.play().catch(() => {});
+  };
+  video.onerror = () => {
+    if (audition?.video === video)
+      status.textContent =
+        "Source format unavailable in this browser. Use the Review links to inspect individual cuts.";
+  };
+  function align() {
+    if (audition?.video !== video || video.seeking) return;
+    const t = video.currentTime;
+    const span = row.retain.find(([, end]) => t < end);
+    if (!span) {
+      video.pause();
+      video.currentTime = row.retain[0][0];
+    } else if (t < span[0]) video.currentTime = span[0];
+  }
+  video.onseeked = align;
+  video.ontimeupdate = align;
+  video.onended = () => {
+    video.currentTime = row.retain[0][0];
+  };
+  video.src = url(source, proxy ? "lrf" : "original");
+}
+function planButton(label, row, action) {
+  const button = el("button", "outline", label);
+  button.type = "button";
+  button.onclick = () => {
+    endAudition();
+    const applyingEdit = action === "APPLY";
+    proposed = { ticket: row.ticket, confirm: action };
+    $("authorizeTitle").textContent = applyingEdit ? "Apply to this recording?" : "Restore this recording?";
+    $("authorizePath").textContent = row.path;
+    $("authorizeInfo").textContent = applyingEdit
+      ? (row.output
+          ? "Create an edited MP4 and move the original into quarantine. "
+          : "Move this entire recording into quarantine. ") +
+        "The original may be your only copy. This frees no space. Keep the drive connected until the operation finishes."
+      : "Return the original to its previous path without overwriting other files. Any generated edit moves to quarantine and still uses space.";
+    $("confirmLabel").textContent = "Type " + action + " to confirm";
+    $("confirmation").value = "";
+    $("confirmAction").textContent = label;
+    $("confirmAction").disabled = true;
+    $("authorize").showModal();
+    $("confirmation").focus();
+  };
+  return button;
+}
+const spanLabel = ([a, b]) => time(a, true) + " – " + time(b, true);
+function filePanel(row) {
+  const card = el("article", "planCard");
+  const top = el("div", "line");
+  top.append(
+    el("h3", null, row.path),
+    el("span", "spacer"),
+    el("strong", "amount", bytes(row.potential_bytes)),
+  );
+  card.append(top);
+  const bar = el("div", "cutBar");
+  bar.setAttribute("aria-label", "Retained and removed ranges");
+  for (const [a, b] of row.cuts) {
+    const cut = el("span");
+    cut.style.left = (100 * a) / row.duration + "%";
+    cut.style.width = (100 * (b - a)) / row.duration + "%";
+    cut.title = "Remove " + spanLabel([a, b]);
+    bar.append(cut);
+  }
+  card.append(bar);
+  for (const mark of row.marks) {
+    const line = el("div", "line plannedCut");
+    const jump = el("button", "jump", "Review #" + mark.rank);
+    jump.onclick = () => {
+      const item = data.items.find((x) => x.rank === mark.rank);
+      $("basket").close();
+      $("kind").value = "";
+      $("state").value = "";
+      $("search").value = "";
+      list();
+      choose(item, true);
+      seek(mark.range[0] - item.cards[0].interval[0]);
+    };
+    line.append(
+      el("b", null, labels[mark.choice]),
+      el("span", "mono", spanLabel(mark.range)),
+      el("span", "spacer"),
+      jump,
+    );
+    card.append(line);
+    if (mark.reference) card.append(el("div", "muted", "Reference · " + mark.reference));
+  }
+  card.append(
+    el(
+      "div",
+      "retained",
+      row.retain.length
+        ? "Keep · " + row.retain.map(spanLabel).join("  /  ")
+        : "Entire recording goes to quarantine",
+    ),
+  );
+  if (row.lrf) card.append(el("div", "muted", "LRF stays in place · " + row.lrf));
+  const detail = el("details");
+  detail.append(el("summary", null, "Paths and review evidence"));
+  if (row.output)
+    detail.append(el("p", null, "Edited copy · " + row.output + " (about " + bytes(row.extra_bytes) + ")"));
+  detail.append(el("p", null, "Quarantine · " + row.archive));
+  for (const mark of row.marks) detail.append(el("p", null, "#" + mark.rank + " · " + mark.reason));
+  card.append(detail);
+  if (row.output) {
+    const play = el("button", "outline", "Play retained ranges");
+    play.onclick = () => previewEdit(row, play);
+    card.append(play);
+  }
+  if (row.ticket) card.append(planButton(row.output ? "Apply cuts" : "Quarantine recording", row, "APPLY"));
+  return card;
+}
+function displayPlan(plan) {
+  const area = $("basketBody");
+  area.replaceChildren();
+  $("access").textContent =
+    plan.volume + " / " + (plan.restore_only ? "Restore only" : plan.enabled ? "Writes enabled" : "Dry run");
+  if (!plan.restore_only) {
+    const totals = el("div", "planMetrics");
+    for (const [label, value] of [
+      ["Potential savings", bytes(plan.potential_bytes)],
+      ["Extra for edits", bytes(plan.extra_bytes)],
+      ["Freed now", bytes(plan.immediate_bytes)],
+    ]) {
+      const cell = el("div");
+      cell.append(el("span", "muted", label), el("strong", null, value));
+      totals.append(cell);
+    }
+    area.append(totals);
+    area.append(
+      el(
+        "p",
+        "planCopy",
+        "Originals stay in quarantine for Undo. Savings assume their eventual removal and are estimated from duration. Edited copies use the first original video and audio tracks, re-encoded as H.264/AAC. Color and metadata may change.",
+      ),
+    );
+    if (!plan.enabled)
+      area.append(
+        el("p", "modeNote", "Preview only. Start web with --allow-cleanup to apply one recording at a time."),
+      );
+    const overview = el("div", "line overview");
+    overview.append(
+      el(
+        "h3",
+        null,
+        plan.files.length + " pending · " + time(plan.removed_seconds, true) + " of proposed cuts",
+      ),
+      el("span", "spacer"),
+      el("span", "muted", bytes(plan.free_bytes) + " free"),
+    );
+    area.append(overview);
+    if (!plan.files.length && !plan.blocked.length)
+      area.append(
+        el(
+          "p",
+          "muted",
+          "No pending cuts. Mark a segment Trim or Delete to preview it here. Keep marks never schedule a change.",
+        ),
+      );
+    for (const row of plan.files) area.append(filePanel(row));
+    for (const blocked of plan.blocked)
+      area.append(el("p", "modeNote", blocked.path + " · " + blocked.reason));
+    area.append(
+      el(
+        "p",
+        "muted",
+        plan.excluded + " ranges excluded by ranking · " + plan.skipped + " skipped recordings",
+      ),
+    );
+  }
+  if (plan.history.length || plan.restore_only) {
+    area.append(el("h3", null, "Recovery history"));
+    if (!plan.history.length) area.append(el("p", "muted", "No cleanup operations on this volume."));
+    if (!plan.enabled && !plan.restore_only)
+      area.append(el("p", "modeNote", "Start web with --restore-only to undo a cleanup."));
+    for (const entry of plan.history) {
+      const card = el("article", "planCard");
+      card.append(
+        el("span", "eyebrow", entry.state),
+        el("h3", null, entry.path),
+        el("div", "muted", entry.archive),
+      );
+      if (entry.output)
+        card.append(
+          el(
+            "div",
+            "muted",
+            "Edit · " +
+              bytes(entry.edited_bytes) +
+              " · " +
+              (entry.state === "restored" ? "retained in quarantine" : entry.output),
+          ),
+        );
+      if (entry.ticket) card.append(planButton("Undo cleanup", entry, "RESTORE"));
+      area.append(card);
+    }
+  }
+}
+async function previewPlan(notice = "") {
+  endAudition();
+  const request = ++planRequest;
+  clearTimeout(refreshTimer);
+  $("basketBody").replaceChildren();
+  message("planNotice", notice || "Checking your marks and source files…");
+  try {
+    const plan = await api("cleanup");
+    if (request !== planRequest || !$("basket").open) return;
+    if (plan.busy) {
+      message("planNotice", plan.busy + "…");
+      refreshTimer = setTimeout(() => previewPlan(), 1000);
+      return;
+    }
+    message("planNotice", notice);
+    displayPlan(plan);
+  } catch (e) {
+    message("planNotice", e.message);
+  }
+}
+$("cleanup").onclick = () => {
+  if (active) stop();
+  $("basket").showModal();
+  previewPlan();
+};
+$("basket").onclose = () => {
+  endAudition();
+  clearTimeout(refreshTimer);
+  planRequest++;
+};
+$("basket").oncancel = (e) => {
+  if (applying) e.preventDefault();
+};
+$("closePlan").onclick = () => $("basket").close();
+$("refreshPlan").onclick = () => previewPlan();
+$("cancelAction").onclick = () => $("authorize").close();
+$("confirmation").oninput = () => {
+  $("confirmAction").disabled = $("confirmation").value !== proposed.confirm;
+};
+$("authorizeForm").onsubmit = async (e) => {
+  e.preventDefault();
+  if (applying || $("confirmation").value !== proposed.confirm) return;
+  applying = true;
+  $("authorize").close();
+  $("closePlan").disabled = $("refreshPlan").disabled = true;
+  $("basketBody").replaceChildren();
+  message("planNotice", "Checking the confirmed plan…");
+  const timer = setInterval(async () => {
+    try {
+      const status = await api("progress");
+      if (applying && status.busy) message("planNotice", status.busy + "…");
+    } catch {}
+  }, 900);
+  let notice;
+  try {
+    const result = await api("cleanup", proposed);
+    notice =
+      (result.state === "applied" ? "Applied. Original in quarantine." : "Original restored.") +
+      " " +
+      bytes(result.free_bytes) +
+      " free. Rescan and restart review before using changed files.";
+    message("notice", notice);
+    undo = [];
+    if (active) decision();
+  } catch (error) {
+    notice = error.message + " Refresh recovery history before retrying.";
+  } finally {
+    clearInterval(timer);
+    applying = false;
+    $("closePlan").disabled = $("refreshPlan").disabled = false;
+    await previewPlan(notice);
+  }
+};

@@ -238,3 +238,87 @@ for percentage of one core. Finish pending conversions before sampling.
 Measure browser and helper processes separately. GPU load and hardware
 video decoding are outside these CPU counters. Keep screenshots, exports,
 catalogs and measurements outside the repository.
+
+## Reversible cleanup
+
+Use disposable media for every write. `python -m unittest -v test_cleanup`
+exercises a local server, a synthetic volume and fresh journals. The real
+encoder case combines one Delete and one Trim in a seven-second recording
+with audio. Verify a four-second H.264/AAC edit, then Undo and compare
+the complete source bytes. A second test interrupts the operation after
+a move and reopens the journal in a new service. Also run `test_ranking`
+to exercise `plan --json`, a cached run, CLI output and redaction.
+
+The browser test now opens a write-enabled server **only on its generated
+temporary folder**. It checks playback of the retained portion, cancellation,
+keyboard-only typed approval, a page reload and Undo. Expect the original
+media files back byte for byte, with a separate excluded quarantine folder.
+A retained edit in that folder still consumes space.
+
+For private measurements, make a consistent SQLite backup of the work
+databases into a disposable work directory. Keep the same scanned root.
+Use a standard preview session without write flags. Measure an empty or
+existing plan first. Save hypothetical marks only into the disposable copy.
+Run `pyvidsort plan --volume Trial --max-bytes 0 --json` against that copy.
+Check for a complete cached analysis before interpreting the totals.
+Compare the input file roster, size, inode, modification and change times
+before and after. Separate process startup and ranking from in-session
+preview time. Do not include playback CPU in planning measurements.
+
+## Docker Desktop
+
+Build from the repository root. The image build needs network access.
+Runtime tests execute as an unprivileged user with no external network,
+published ports, host directories or Docker socket. All test inputs are
+synthetic. No personal videos or work databases are needed. The image is
+a test environment only. Keep the live review server on the host.
+
+```sh
+docker build --target core -f Dockerfile.test -t pyvidsort:review-core .
+docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,size=512m \
+  --cpus=2 --memory=3g --shm-size=512m pyvidsort:review-core
+
+docker build --platform linux/amd64 --target full -f Dockerfile.test -t pyvidsort:review-tests .
+docker run --rm --platform linux/amd64 --network none --cpus=2 --memory=3g \
+  --shm-size=512m pyvidsort:review-tests
+```
+
+On Apple silicon the second command pair uses AMD64 emulation. In this
+test environment the ARM64 speech package needed a source build. The
+native core target omits that optional dependency. The AMD64 full target
+installs the audio wheel and runs Chromium with Playwright. The read-only
+root in the core test still permits disposable writes beneath `/tmp`.
+
+| Test environment | Observed coverage |
+| --- | --- |
+| macOS ARM64, Python 3.14 | 70 tests passed and Chrome workflow passed |
+| macOS minimal Python 3.9 | 43 passed and 27 optional cases skipped |
+| Docker Desktop Linux ARM64, Python 3.13 | 59 passed and 11 audio-dependent cases skipped |
+| Docker Desktop Linux AMD64, Python 3.13 | 70 passed and Chromium workflow passed |
+
+A separate 32 MiB temporary filesystem check rejected the cut before creating
+quarantine. To repeat it, use the same core image with no host mounts.
+
+```sh
+docker run --rm -i --network none --read-only --tmpfs /tmp:rw,nosuid,size=32m \
+  pyvidsort:review-core python - <<'PY'
+from test_cleanup import CleanupTests
+from pyvidsort.cleanup import Cleanup
+from pyvidsort.quarantine import VAULT
+
+case = CleanupTests()
+case.setUp()
+try:
+    case.session.mark(dict(case.body, choice="delete"))
+    plan = Cleanup(case.session, True).preview()
+    assert not plan["files"] and "Insufficient free space" in plan["blocked"][0]["reason"]
+    assert not (case.root / VAULT).exists()
+finally:
+    case.doCleanups()
+PY
+```
+
+Physical USB removal, power loss, exFAT and non-Chromium playback remain
+untested. Simulated interruption and mount replacement cover software
+recovery paths. Keep [the USB release gate](https://github.com/kurok/pyvidsort/issues/19)
+open until validation on disposable hardware is complete.

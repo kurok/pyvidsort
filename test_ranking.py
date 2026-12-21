@@ -10,7 +10,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from pyvidsort.cli import main
+from pyvidsort.cli import main, parser, run
 
 if importlib.util.find_spec("numpy") and importlib.util.find_spec("silero_vad_lite"):
     from pyvidsort import ranking
@@ -187,6 +187,24 @@ class RankingTests(unittest.TestCase):
             self.assertGreater(first["score"], second["score"])
             self.assertEqual(second["potential_bytes"], 0)
             self.assertEqual(cli("rank", "--max-bytes", "0")["queue"], fresh["queue"])
+            self.assertEqual(cli("plan")["files"], 0)
+            review = run(
+                parser().parse_args(
+                    ["web", "--volume", "Secret", "--work-dir", str(Path(tmp) / "work")]
+                )
+            )
+            review.mark(
+                {"key": next(iter(review.items)), "choice": "trim", "trim": [3, 11], "revision": 0}
+            )
+            preview = cli("plan", "--max-bytes", "0")
+            self.assertEqual(preview["recordings"][0]["cuts"], [[3, 11]])
+            self.assertEqual(preview["immediate_bytes"], 0)
+            self.assertNotIn("ticket", json.dumps(preview))
+            aggregate = cli("plan", output="--redact")
+            self.assertEqual(aggregate["files"], 1)
+            self.assertNotIn("Secret", json.dumps(aggregate))
+            self.assertNotIn(".mp4", json.dumps(aggregate))
+            self.assertIn("0 freed now", cli("plan", output=None))
             self.assertEqual(cli("quality", "--segments", "--max-bytes", "0")["reused"], 2)
             self.assertEqual(
                 cli("redundancy", "--audio", "--max-bytes", "0")["audio_summary"]["reused"], 2

@@ -18,6 +18,7 @@ from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from .cleanup import Cleanup
 from .resources import usage
 from .review import Stale
 
@@ -49,10 +50,11 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 32
 
-    def __init__(self, session, port=0):
+    def __init__(self, session, port=0, allow_cleanup=False, restore_only=False):
         if not 0 <= port <= 65535:
             raise ValueError("Port must be between 0 and 65535")
         self.session = session
+        self.cleanup = Cleanup(session, allow_cleanup, restore_only)
         self.token = secrets.token_urlsafe(32)
         self.expires = time.monotonic() + 8 * 3600
         self.decoder = threading.Lock()
@@ -261,14 +263,31 @@ class Handler(BaseHTTPRequestHandler):
             cpu, rss = usage()
             return self.respond(200, {"cpu_seconds": cpu, "peak_rss_bytes": rss})
         if self.command == "GET" and self.path == "/api/queue":
-            return self.respond(200, {**srv.session.snapshot(), "chunk": PREVIEW_SECONDS})
-        if self.command == "POST" and self.path == "/api/mark":
+            return self.respond(
+                200,
+                {
+                    **srv.session.snapshot(),
+                    "chunk": PREVIEW_SECONDS,
+                    "restore_only": srv.cleanup.restore_only,
+                },
+            )
+        if self.command == "GET" and self.path == "/api/cleanup":
+            return self.respond(200, srv.cleanup.preview())
+        if self.command == "GET" and self.path == "/api/progress":
+            return self.respond(200, {"busy": srv.cleanup.progress})
+        if self.command == "POST" and self.path in ("/api/mark", "/api/cleanup"):
+            if self.path == "/api/cleanup" and not (
+                srv.cleanup.enabled or srv.cleanup.restore_only
+            ):
+                return self.respond(403, {"error": "Cleanup is in preview mode."})
             if origin != srv.origin or self.headers.get_content_type() != "application/json":
                 return self.respond(403, {"error": "Local JSON requests only"})
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 < length <= 2048 or self.headers.get("Transfer-Encoding"):
                 return self.respond(413, {"error": "Invalid request size"})
             body = json.loads(self.rfile.read(length))
+            if self.path == "/api/cleanup":
+                return self.respond(200, srv.cleanup.commit(body))
             return self.respond(200, srv.session.mark(body))
         raise KeyError(self.path)
 
@@ -302,8 +321,15 @@ class Handler(BaseHTTPRequestHandler):
     do_POST = do_GET
 
 
-def serve(session, port):
-    with Server(session, port) as server:
+def serve(session, port, allow_cleanup=False, restore_only=False):
+    with Server(session, port, allow_cleanup, restore_only) as server:
+        print(
+            "Restore only."
+            if restore_only
+            else "Cleanup enabled. Confirm each action in the browser."
+            if allow_cleanup
+            else "Cleanup preview only."
+        )
         print(
             f"Review {len(session.items)} segments at {server.origin}/#{server.token}", flush=True
         )

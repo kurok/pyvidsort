@@ -51,6 +51,13 @@ decoder test gives no evidence about media behavior.
   verify that neither the comparison reference nor the review file changes.
   Never post session links, exported decisions, browser logs or private
   screenshots. Keep static assets local and runnable without a build step.
+- For cleanup or recovery changes, run [the Docker Desktop checks](TESTING.md#docker-desktop)
+  and `python -m unittest -v test_cleanup`. Use only generated or explicitly
+  disposable inputs for writes. Keep the default preview free of source
+  writes. Test stale decisions, changed sources, movement interruption,
+  recovery after restart and refusal to overwrite. Verify restored bytes,
+  unchanged references and the actual effect on free space. Keep recovery
+  manifests and journals private.
 - For performance changes compare the same inputs, flags and hardware. Report
   elapsed and CPU seconds, peak RSS, catalog growth and both fresh and cached
   runs. Separate user-generated reports from catalog size.

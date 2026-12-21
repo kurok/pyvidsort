@@ -105,13 +105,25 @@ def parser():
         default=10,
         help="terminal rows, 0 for all (JSON always includes the full queue)",
     )
+    plan = commands.add_parser(
+        "plan", parents=[controls], help="preview saved cleanup marks without applying them"
+    )
     web = commands.add_parser(
         "web", parents=[controls], help="local browser review with saved segment marks"
     )
     web.add_argument(
         "--port", type=number, default=0, help="loopback port, default selects a free port"
     )
-    for command in (quality, redundancy, rank, web):
+    access = web.add_mutually_exclusive_group()
+    access.add_argument(
+        "--allow-cleanup", action="store_true", help="permit individually confirmed edits and Undo"
+    )
+    access.add_argument(
+        "--restore-only",
+        action="store_true",
+        help="recover quarantined originals without ranking or applying edits",
+    )
+    for command in (quality, redundancy, rank, web, plan):
         command.add_argument("--volume", required=True)
         command.add_argument("--originals", action="store_true", help="bypass LRF previews")
         command.add_argument(
@@ -135,6 +147,8 @@ def run(args):
     home = args.work_dir.expanduser().resolve()
     if args.command == "web" and (args.json or args.redact or args.port > 65535):
         raise ValueError("Use web with a valid port and without report flags. Use rank for JSON.")
+    if args.command == "web" and args.allow_cleanup and args.clip:
+        raise ValueError("Use the full volume to check Keep marks before applying cleanup.")
     if args.command == "duplicates":
         if args.similar and (args.prefer or args.backup):
             raise ValueError("--prefer and --backup apply only to exact copies")
@@ -157,6 +171,10 @@ def run(args):
         if args.command == "cache":
             return catalog.cache(home, args.max_mib << 20)
         with closing(catalog.connect(home)) as db:
+            if args.command == "web" and args.restore_only:
+                from .review import Session
+
+                return Session.recovery(db, home, args.volume)
             if args.command == "catalog":
                 return catalog.stats(db, home)
             budget = Budget(
@@ -182,13 +200,13 @@ def run(args):
                     details=args.details,
                     progress=progress,
                 )
-            elif args.command in ("quality", "redundancy", "rank", "web"):
+            elif args.command in ("quality", "redundancy", "rank", "web", "plan"):
                 try:
                     if args.command == "quality":
                         from .quality import quality as analyze
 
                         options = {"samples": args.samples, "timeline": args.segments}
-                    elif args.command in ("rank", "web"):
+                    elif args.command in ("rank", "web", "plan"):
                         from .ranking import analyze
 
                         options = {}
@@ -201,7 +219,9 @@ def run(args):
                 except ModuleNotFoundError as exc:
                     if exc.name == "silero_vad_lite" or (
                         exc.name == "numpy"
-                        and (args.command in ("rank", "web") or getattr(args, "audio", False))
+                        and (
+                            args.command in ("rank", "web", "plan") or getattr(args, "audio", False)
+                        )
                     ):
                         raise ValueError(
                             "Install the audio extra with pip install -e '.[audio]'"
@@ -221,10 +241,38 @@ def run(args):
                     clips=args.clip,
                     progress=progress,
                 )
-                if args.command == "web":
+                if args.command in ("web", "plan"):
+                    from .cleanup import Cleanup
                     from .review import Session
 
-                    return Session(db, home, data)
+                    session = Session(db, home, data)
+                    if args.command == "web":
+                        return session
+                    preview = Cleanup(session).preview_locked()
+                    preview["recordings"] = preview.pop("files")
+                    preview["files"] = len(preview["recordings"])
+                    preview.update(
+                        {
+                            key: data[key]
+                            for key in (
+                                "analyzed",
+                                "reused",
+                                "ranked",
+                                "errors",
+                                "warnings",
+                                "complete",
+                                "skipped",
+                                "excluded",
+                            )
+                        }
+                    )
+                    if preview["blocked"]:
+                        preview["warnings"] = [
+                            *preview["warnings"],
+                            "Some recordings were blocked. Review the plan.",
+                        ]
+                    preview["metrics"] = budget.metrics()
+                    return preview
                 if args.command == "redundancy" and args.audio:
                     review_audio(db, args.volume, data, budget, force=args.force)
             elif args.similar:
@@ -405,6 +453,9 @@ def display(args, data, status):
                 "scored",
                 "potential_bytes",
                 "potential_seconds",
+                "immediate_bytes",
+                "extra_bytes",
+                "removed_seconds",
                 "segment_states",
                 "flagged",
                 "sampled_seconds",
@@ -419,6 +470,7 @@ def display(args, data, status):
         }
         for key in (
             "protected",
+            "blocked",
             "excluded",
             "groups",
             "pairs",
@@ -437,7 +489,26 @@ def display(args, data, status):
     if args.json or args.redact:
         print(json.dumps(dict(schema=1, command=args.command, status=status, **data)))
         return
-    if args.command == "scan":
+    if args.command == "plan":
+        print(
+            f"Dry run · {data['files']} pending recordings · {data['removed_seconds']:.3f}s of cuts"
+        )
+        print(
+            f"Potential savings {data['potential_bytes']:,} bytes · estimated extra space {data['extra_bytes']:,} bytes · 0 freed now"
+        )
+        print("Quarantine retains originals. Actual edit sizes may differ.")
+        for item in data["recordings"]:
+            print(item["path"], "→", item["output"] or "quarantine only")
+            for mark in item["marks"]:
+                start, end = mark["range"]
+                print(f"  {mark['choice']} {start:.3f}–{end:.3f}s")
+            print("  Retain", item["retain"])
+        for item in data["blocked"]:
+            print("Blocked", item["path"], item["reason"])
+        print(
+            f"{data['metrics']['cpu_seconds']:.4f} CPU seconds in {data['metrics']['elapsed_seconds']:.4f}s"
+        )
+    elif args.command == "scan":
         print(
             f"{data['volume']}: {data['files']} videos, {data['logical_bytes']:,} bytes, "
             f"{len(data['protected'])} protected, {data['reused_probes']} reused probes"
@@ -554,7 +625,7 @@ def main(argv=None, legacy=False):
         if args.command == "web":
             from .web import serve
 
-            return serve(data, args.port)
+            return serve(data, args.port, args.allow_cleanup, args.restore_only)
         partial = bool(data.get("errors") or data.get("warnings"))
         display(args, data, "partial" if partial else "ok")
         return 1 if partial else 0

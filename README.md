@@ -3,8 +3,9 @@
 Inspect unedited videos on a local or removable drive and find byte-identical
 copies. [Review ranked segments in your browser](#review-the-ranked-queue-in-a-browser),
 compare recordings and mark what to keep, trim or delete.
-Scanning, reports and review leave originals in place. They never
-move, rewrite or delete videos. Visual matching, redundancy detection and quality scoring are experimental.
+Scanning, reports and ordinary review leave originals in place.
+[Reversible cleanup](#preview-cleanup-and-undo-an-edit) requires a separate
+write-enabled session and confirmation for each recording. Visual matching, redundancy detection and quality scoring are experimental.
 See the [roadmap](https://github.com/kurok/pyvidsort/issues/1).
 
 [Contribute](CONTRIBUTING.md) · [Architecture](docs/architecture.md) ·
@@ -386,7 +387,7 @@ grants access to the recordings in the queue, including full source files.
    type the boundaries. Confirm the range before saving. A mark never
    changes the reference or any media file.
 
-**Marks are decisions only.** Nothing is cut, moved or deleted. The local
+**Saving a mark leaves your footage untouched.** The local
 `review.sqlite` file in the work directory keeps revisions separately from
 the analysis cache. **Clear** removes the current mark and **Undo** restores
 the previous mark from this tab's history. **Export marks** saves a private
@@ -400,6 +401,91 @@ recording and generating thumbnails or compatibility chunks require
 additional reads. The browser may buffer beyond the visible interval.
 See [local review design](docs/decisions/0008-web-review.md) and the
 [synthetic browser check](TESTING.md#local-browser-review).
+
+### Preview cleanup and undo an edit
+
+**Start in preview mode.** Use the same volume and work directory as the
+light scan. The audio extra is required to rebuild the queue. The server
+and CLI plan from the latest saved marks, including marks hidden by browser
+filters. An empty plan means there are no eligible marked cuts in that queue.
+
+```sh
+pyvidsort web --volume Trial
+pyvidsort plan --volume Trial
+pyvidsort plan --volume Trial --json
+pyvidsort plan --volume Trial --redact --max-bytes 0
+```
+
+Open **Cleanup** to see one row per recording. Green ranges survive. Pink
+ranges would be removed. **Review** returns to a marked segment. **Play
+retained ranges** skips cuts in the browser without rendering an edit.
+Playback boundaries are approximate and require a browser-compatible
+source. This preview prefers the original for sound. Check the original
+for important audio, color or timing before approving.
+
+| Saved choice | Proposed operation |
+| --- | --- |
+| Keep | Block any intersecting cut. Reference intervals get the same protection. |
+| Trim | Remove only the chosen subrange, measured in seconds from the original start. |
+| Delete | Remove the marked interval. A whole recording is quarantined without a replacement only when cuts cover its entire duration. |
+
+Overlapping cuts are counted once. For example, removing 10–30 s and
+25–40 s from a 100 MB, 100 s clip gives 30 MB potential savings and
+roughly 70 MB for the new edit. **Quarantine frees 0 bytes.** While the
+original is retained, the edit takes additional space. These figures use
+the original average byte rate. The new file may be larger. Permanent
+purge is outside this workflow.
+
+**Apply on disposable copies first.** Keep a separate backup. Quarantine
+lives on the same drive and cannot protect against drive failure. The
+write-enabled mode is experimental. It requires a full-volume session,
+a complete ranking, a supported exclusive rename and a writable source
+drive. Keep the work directory private and use only one catalog per drive.
+
+```sh
+pyvidsort web --volume Trial --allow-cleanup
+```
+
+1. Open the newly printed private link. Check the volume, paths, retained
+   ranges and available space. The review queue still starts without any
+   automatic approvals. Refresh a plan older than ten minutes.
+2. Choose **Apply cuts** or **Quarantine recording** for one recording.
+   Type `APPLY` to confirm. Wait for completion before disconnecting the
+   drive. Closing the tab does not cancel an ongoing job.
+3. For a partial cut, FFmpeg writes and checks a new
+   `<stem>.review-<id>.mp4` from the original's first video and optional
+   first audio track. It uses 8-bit H.264 and AAC. Additional streams,
+   camera metadata, subtitles, HDR and exact color can be lost in this
+   derivative. Allow time for a full decode, re-encode and content checks.
+   LRF files stay in place. Only the original recording moves to
+   `.pyvidsort-quarantine/<operation>/original.<extension>`.
+4. Under **Recovery history** choose **Undo cleanup** and type `RESTORE`
+   to return the original to its prior path. Undo moves the generated edit
+   into the operation folder where it still uses disk space. The ordinary
+   segment **Undo** button only changes marks.
+5. Rescan the same source with the original scan settings after applying
+   or restoring, then restart review. File timestamps and identities can
+   change during a move. Old marks can therefore become inactive.
+
+**Recovery after interruption.** Reconnect the same volume in the same
+location. Use the same work directory and volume name. This command opens
+the recovery history without ranking, encoding or enabling new edits.
+
+```sh
+pyvidsort web --volume Trial --restore-only
+```
+
+Inspect `prepared`, `applied` or `restoring` entries and use Undo. A
+collision, missing file or identity mismatch stops recovery. Preserve
+both locations and resolve conflicts separately. Never overwrite an
+unfamiliar file. Keep `catalog.sqlite`, `review.sqlite`, `cleanup.sqlite`
+and the quarantine tree together when backing up. If the journal is
+lost, the private `recovery.json` beside each quarantined original records
+the prior path and checksums for manual verification. The application
+does not import that file. An interrupted encode may leave staging files
+before a journal entry is written. At that stage the source is still in
+place. See [ADR 0009](docs/decisions/0009-reversible-cleanup.md) and
+[Docker Desktop tests](TESTING.md#docker-desktop).
 
 ### Resource limits and recovery
 

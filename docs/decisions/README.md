@@ -10,6 +10,7 @@
 | [0006](0006-audio.md) | Accepted | Original audio checks for low-change intervals and revised space estimates |
 | [0007](0007-ranking.md) | Accepted | Combined review priority, overlap handling and separate space estimates |
 | [0008](0008-web-review.md) | Accepted | Private browser review, synchronized playback and reversible segment marks |
+| [0009](0009-reversible-cleanup.md) | Accepted | Shared dry runs, per-recording confirmation, quarantined originals and crash recovery |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -35,3 +36,8 @@ that leave the design intact. Link superseded records in both directions.
 - Local review. Records 0001–0007 continue to govern checked media, analysis
   and queue selection. Record 0008 separates mutable review decisions from
   those caches. See `test_web.py` and `tools/check_web.py`.
+
+- Reversible cleanup. Records 0001–0007 govern read-only evidence and
+  selection. Record 0009 extends the default review mode in 0008 with an
+  explicit write capability and an independent recovery journal. See
+  `test_cleanup.py`, `test_ranking.py` and the Docker Desktop checks.

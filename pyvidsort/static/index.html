@@ -26,6 +26,7 @@
       <button id="export" class="outline" title="Download decisions as JSON" disabled>
         <i data-icon="download"></i>Export<span>marks</span>
       </button>
+      <button id="cleanup" disabled><i data-icon="layers"></i>Cleanup</button>
     </header>
     <div id="notice" role="alert" hidden></div>
     <div class="workspace">
@@ -176,6 +177,33 @@
         </section>
       </main>
     </div>
+    <dialog id="basket" aria-labelledby="basketTitle">
+      <div class="line basketHead">
+        <div>
+          <span class="eyebrow" id="access">Preview</span>
+          <h2 id="basketTitle">Cleanup plan</h2>
+        </div>
+        <span class="spacer"></span>
+        <button id="refreshPlan" class="outline">Refresh</button>
+        <button id="closePlan" class="outline">Close</button>
+      </div>
+      <p id="planNotice" role="status" hidden></p>
+      <div id="basketBody"></div>
+    </dialog>
+    <dialog id="authorize" aria-labelledby="authorizeTitle">
+      <form id="authorizeForm">
+        <h2 id="authorizeTitle"></h2>
+        <p id="authorizePath"></p>
+        <p id="authorizeInfo"></p>
+        <label id="confirmLabel" for="confirmation"></label>
+        <input id="confirmation" required autocomplete="off" spellcheck="false" />
+        <div class="line">
+          <span class="spacer"></span>
+          <button id="cancelAction" type="button" class="outline">Cancel</button>
+          <button id="confirmAction" type="submit" disabled></button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="confirm">
       <form id="confirmForm">
         <h2 id="confirmTitle"></h2>

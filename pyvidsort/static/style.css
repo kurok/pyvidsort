@@ -990,3 +990,190 @@ dialog .line {
     padding: 9px;
   }
 }
+#cleanup,
+#confirmAction {
+  background: var(--accent);
+  color: #0a3224;
+  padding: 7px 12px;
+  font-weight: 650;
+}
+#basket {
+  width: min(760px, 95vw);
+  max-height: 92dvh;
+  padding: 0;
+  overflow: auto;
+}
+.basketHead {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #191d22;
+  border-bottom: 1px solid var(--border);
+  padding: 18px 22px;
+}
+.basketHead h2 {
+  margin-top: 4px;
+}
+#basketBody {
+  padding: 18px 22px;
+}
+#planNotice,
+.modeNote {
+  background: #342c1e;
+  color: #ffce85;
+  border-radius: 6px;
+  padding: 11px 14px;
+  font-size: 13px;
+}
+#planNotice {
+  margin: 15px 22px 0;
+}
+.planMetrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  background: #101316;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 15px 0;
+}
+.planMetrics div {
+  padding: 0 18px;
+  border-left: 1px solid var(--border);
+}
+.planMetrics div:first-child {
+  border: 0;
+  color: var(--accent);
+}
+.planMetrics strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+.planCopy {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #c6cdd4;
+}
+.overview {
+  margin: 20px 0 10px;
+}
+.planCard {
+  border: 1px solid #363d46;
+  background: #14171b;
+  padding: 15px 17px;
+  border-radius: 10px;
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+.planCard .line {
+  margin: 0;
+  align-items: center;
+}
+.planCard .amount {
+  white-space: nowrap;
+  color: var(--accent);
+}
+.planCard .muted,
+.planCard details,
+.retained {
+  font-size: 12px;
+  margin-top: 6px;
+}
+.cutBar {
+  position: relative;
+  height: 7px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: #61c39f;
+  margin: 15px 0 10px;
+}
+.cutBar span {
+  position: absolute;
+  background: var(--danger);
+  height: 100%;
+  min-width: 2px;
+}
+.plannedCut b {
+  color: #ffaba9;
+  min-width: 47px;
+}
+.plannedCut {
+  font-size: 13px;
+}
+.jump {
+  color: var(--blue);
+  padding: 3px 0;
+}
+.retained {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.planCard details {
+  color: var(--muted);
+  margin-top: 10px;
+}
+.planCard summary {
+  cursor: pointer;
+}
+.planCard > button {
+  margin-top: 13px;
+}
+#confirmation {
+  width: 100%;
+  padding: 9px;
+  border: 1px solid var(--border);
+  background: #0d1014;
+  border-radius: 5px;
+  margin-top: 6px;
+}
+#authorizePath {
+  font-weight: 600;
+  color: var(--accent);
+}
+@media (max-width: 650px) {
+  .volume {
+    display: none;
+  }
+  #cleanup {
+    padding: 7px;
+  }
+  #cleanup i,
+  #export i {
+    display: none;
+  }
+  .basketHead,
+  #basketBody {
+    padding: 12px;
+  }
+  .planMetrics div {
+    padding: 0 7px;
+  }
+  .planMetrics strong {
+    font-size: 16px;
+  }
+  .planMetrics .muted {
+    font-size: 11px;
+  }
+  .planCard {
+    padding: 11px;
+  }
+  .plannedCut {
+    font-size: 11px;
+    gap: 5px;
+  }
+  .jump {
+    font-size: 11px;
+  }
+}
+.planCard > button {
+  margin-right: 8px;
+}
+.audition video {
+  display: block;
+  max-height: 34vh;
+  width: 100%;
+  background: #080a0c;
+  margin-top: 14px;
+  border-radius: 7px;
+}

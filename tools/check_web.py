@@ -109,6 +109,26 @@ def check(page, server):
     assert len(marks) == 1 and marks[0]["trim"] == [1.125, 3.25], marks
     page.click("#clear")
     expect(page.locator("#mark")).to_have_text("Unmarked")
+    page.click("#delete")
+    page.click("#saveMark")
+    expect(page.locator("#mark")).to_have_text("Delete")
+    page.click("#cleanup")
+    apply = page.get_by_role("button", name="Apply cuts", exact=True)
+    page.get_by_role("button", name="Play retained ranges", exact=True).click()
+    page.wait_for_function("() => document.querySelector('.audition video')?.currentTime >= 15")
+    apply.click()
+    expect(page.locator("#confirmAction")).to_be_disabled()
+    page.click("#cancelAction")
+    apply.click()
+    page.fill("#confirmation", "APPLY")
+    page.press("#confirmation", "Enter")
+    expect(page.locator("#planNotice")).to_contain_text("Applied.", timeout=30000)
+    page.reload()
+    page.click("#cleanup")
+    page.get_by_role("button", name="Undo cleanup", exact=True).click()
+    page.fill("#confirmation", "RESTORE")
+    page.press("#confirmation", "Enter")
+    expect(page.locator("#planNotice")).to_contain_text("Original restored.", timeout=30000)
     assert not errors, errors
 
 
@@ -121,7 +141,7 @@ def main():
         args = ["--volume", "Demo", "--work-dir", str(root.parent / "work")]
         run(parser().parse_args(["scan", str(root), "--profile", "light", *args]))
         session = run(parser().parse_args(["web", *args]))
-        with Server(session) as server:
+        with Server(session, allow_cleanup=True) as server:
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
@@ -131,7 +151,7 @@ def main():
             finally:
                 server.shutdown()
                 thread.join()
-        assert before == {p: p.read_bytes() for p in root.iterdir()}
+        assert before == {p: p.read_bytes() for p in root.iterdir() if p.is_file()}
     print("Browser review checks passed.")
 
 

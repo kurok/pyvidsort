@@ -14,7 +14,7 @@ from pyvidsort.review import Session, Stale
 from pyvidsort.web import Server, byte_range
 
 
-class ReviewTests(unittest.TestCase):
+class ReviewFixture(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -81,8 +81,8 @@ class ReviewTests(unittest.TestCase):
                     ),
                 )
 
-    def launch(self):
-        self.server = Server(self.session)
+    def launch(self, **options):
+        self.server = Server(self.session, **options)
         self.addCleanup(self.server.server_close)
         t = threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True)
         t.start()
@@ -99,6 +99,8 @@ class ReviewTests(unittest.TestCase):
         finally:
             conn.close()
 
+
+class ReviewTests(ReviewFixture):
     def test_local_origin_and_private_queue(self):
         self.launch()
         self.assertEqual(self.server.server_address[0], "127.0.0.1")
