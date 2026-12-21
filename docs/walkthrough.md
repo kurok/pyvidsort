@@ -168,7 +168,8 @@ visual matches and blur warnings as review prompts only.
 
 ## Remaining validation
 
-The scripted decision time excludes human review. For an independent trial,
+The scripted decision time excludes human review. Use the
+[private creator protocol](creator-trial.md) for an independent trial. First,
 label equal-sized sets for manual scrubbing and assisted review before the
 first scan. Counterbalance the order. Record time to the same reviewed byte
 goal, rescued ranges, missed unique moments and technical false alarms

@@ -11,7 +11,7 @@ alone never permits a move or purge.
 
 | Issue | Available in the branch | Evidence or remaining check |
 | --- | --- | --- |
-| [#2](https://github.com/kurok/pyvidsort/issues/2) | Creator research and [walkthrough](walkthrough.md) | A creator still needs to compare manual and assisted review on labeled footage. |
+| [#2](https://github.com/kurok/pyvidsort/issues/2) | Creator research and [walkthrough](walkthrough.md) | The [private scoring tool](creator-trial.md) checks matched exports. Observations from real creators remain open. |
 | [#3](https://github.com/kurok/pyvidsort/issues/3) | [18 generated examples](../TESTING.md#labeled-review-examples), private labels and redaction | Exact group, ranges and unchanged bytes checked. |
 | [#4](https://github.com/kurok/pyvidsort/issues/4) | [CLI installation and diagnostics](../README.md#quick-start), shared services and legacy copy preview | macOS and Linux tests. Native Windows unsupported. |
 | [#5](https://github.com/kurok/pyvidsort/issues/5) | [Named volumes](../README.md#scan-a-usb-drive), repeated paths, RAW, card, companion and LRF handling | Read-only images, interrupted traversal and changed roots tested. Physical removal open. |
@@ -69,9 +69,9 @@ alone never permits a move or purge.
 
 ## Verification snapshot
 
-The 201-test suite passed 197 tests on macOS Python 3.14 and AMD64
-Docker with four optional skips in each. ARM64 Docker passed 186 with
-15 skips. System Python 3.9 on macOS passed 160 with 41 skips.
+The 205-test suite passed 201 tests on macOS Python 3.14 and AMD64
+Docker with four optional skips in each. ARM64 Docker passed 190 with
+15 skips. System Python 3.9 on macOS passed 164 with 41 skips.
 The separate Docker metadata suite passed six tests. Chrome on macOS
 and Chromium in Docker completed the review and recovery checks.
 Use [TESTING.md](../TESTING.md) to reproduce each environment.

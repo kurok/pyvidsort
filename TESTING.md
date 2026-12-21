@@ -654,6 +654,15 @@ budget. A missing image gives `null`. No frame is saved. Run
 a proxy, transient journal and cache sizes, symlink exclusion and error
 propagation using only generated fixtures.
 
+## Matched creator review
+
+Follow the [private protocol](docs/creator-trial.md) for the two real
+review sessions. Run `python -m unittest -v test_review_trial` for the
+generated checks. They use real decision exports and fictional timings
+to test goal accounting, unconfirmed keepers, overlapping groups, held or
+unmarked moments, incomplete answers, an exclusive range end and private
+errors. Never treat fixture times as creator results.
+
 ## Ordered pair review
 
 Run `python -m unittest -v test_overlap test_redundancy`. The generated

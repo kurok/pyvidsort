@@ -35,6 +35,8 @@ APFS passed the disposable image checks. See the
 [macOS measurements and recovery runbook](docs/macos-validation.md).
 Physical USB disconnect and power-loss tests remain open.
 See [scan, ranking and offline search results](docs/walkthrough.md).
+Use the [private creator trial](docs/creator-trial.md) to compare manual
+and assisted review against the same logical byte goal.
 
 [Contribute](CONTRIBUTING.md) · [Architecture](docs/architecture.md) ·
 [Decision records](docs/decisions/README.md) · [Testing](TESTING.md)

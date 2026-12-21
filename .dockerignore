@@ -16,6 +16,7 @@ tools/**
 !tools/fixtures.py
 !tools/manifest.example.json
 !tools/evaluate_tags.py
+!tools/evaluate_review.py
 !tools/check_web.py
 !tools/benchmark_purge.py
 !tools/benchmark_readonly.py

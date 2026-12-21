@@ -232,6 +232,11 @@ before publishing the counters. The separate
 `tools/benchmark_walkthrough.py` creates its own fixtures before exercising
 decisions, offline lookup and checked playback. See [measurements](walkthrough.md).
 
+[Creator comparison](creator-trial.md) uses `tools/evaluate_review.py`
+outside the application. The shared decision export reader validates
+format and identity columns. The scorer reads no catalog, drive, plan or
+journal. It counts labeled logical bytes and emits aggregate observations.
+
 ## Selected pair inspection
 
 `overlap.py` reads ordered pairs from the same fingerprint store as
