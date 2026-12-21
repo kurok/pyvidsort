@@ -72,6 +72,8 @@ flowchart LR
 | [audio.py](../pyvidsort/audio.py) | Decode bounded original audio spans, measure levels and spectral cues, run local voice detection and narrow the low-change estimate. |
 | [ranking.py](../pyvidsort/ranking.py) | Select disjoint review targets, combine quality, repetition, sound and size, explain the score and separate estimates by action. |
 | [review.py](../pyvidsort/review.py) | Freeze ranked targets, check volume and file identity, and store local mark revisions. |
+| [library.py](../pyvidsort/library.py) | Store creator metadata, normalized keywords and bulk revisions. Enforce whole-clip holds and verify exact survivors before rejection. |
+| [library_cli.py](../pyvidsort/library_cli.py) and [library_web.py](../pyvidsort/library_web.py) | Handle terminal decisions, metadata previews, dynamic collections and offline queries. |
 | [web.py](../pyvidsort/web.py) | Serve private loopback sessions, checked media ranges and temporary previews. |
 | [static/](../pyvidsort/static/) | Render the queue and evidence, align players, collect marks and export JSON in the browser. |
 | [cleanup.py](../pyvidsort/cleanup.py) | Read the latest marks, merge cuts, protect retained ranges, compute estimates and bind confirmations to a snapshot. |
@@ -156,6 +158,12 @@ capability is required for cleanup plans, purge and recovery moves.
 The check is repeated during confirmation. A recovery entry already
 in its final location can be reconciled without moving a file. Offline
 approval attempts consume the ticket even if volume validation fails.
+
+[Creator metadata](decisions/0012-creator-library.md) lives in
+`review.sqlite` and is independent of segment scoring and cache pruning.
+The library can search recorded metadata across disconnected volumes.
+Only the selected drive can supply checked media to its browser session.
+Whole-clip holds take precedence over pending cleanup and purge.
 
 ## Change history
 

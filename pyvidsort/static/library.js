@@ -1,0 +1,301 @@
+"use strict";
+const $ = (id) => document.getElementById(id);
+const video = document.querySelector("video");
+const token = location.hash.slice(1) || sessionStorage.getItem("token");
+if (location.hash) {
+  sessionStorage.setItem("token", token);
+  history.replaceState(null, "", location.pathname);
+}
+let active,
+  items = [],
+  offset = 0,
+  lastBatch,
+  ticket,
+  seq = 0,
+  opening = 0;
+const selected = new Set();
+const fields = {
+  project: "Project",
+  client: "Client",
+  location: "Location",
+  camera: "Camera",
+  subject: "Subject",
+  shot_type: "Shot type",
+};
+function node(tag, text) {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  return e;
+}
+for (const [name, label] of Object.entries(fields)) {
+  const l = node("label", label),
+    input = document.createElement("input");
+  input.id = name;
+  input.maxLength = 250;
+  l.append(input);
+  $("fields").append(l);
+}
+function notice(text = "") {
+  $("status").hidden = !text;
+  $("status").textContent = text;
+}
+async function request(action, body = {}) {
+  const r = await fetch("/api/library", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Review-Token": token },
+    body: JSON.stringify({ action, ...body }),
+  });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error);
+  return data;
+}
+const words = (id) =>
+  $(id)
+    .value.split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
+function updateSelection() {
+  $("editHeading").textContent = selected.size
+    ? "Edit " + selected.size + " checked clips"
+    : "Edit this clip";
+  $("editor").hidden = !selected.size && !active?.editable;
+  $("checkPage").checked = selected.size > 0 && selected.size === items.filter((i) => i.editable).length;
+  $("checkPage").indeterminate = !!selected.size && !$("checkPage").checked;
+  $("range").hidden = !!selected.size;
+  if (selected.size) for (const k of ["start", "end", "name"]) $(k).value = "";
+}
+function list() {
+  const entries = $("clips");
+  entries.replaceChildren();
+  if (!items.length) entries.append(node("p", "No matches. Try fewer filters."));
+  for (const item of items) {
+    const card = node("div", ""),
+      check = document.createElement("input"),
+      b = node("button", item.path);
+    card.className = "clip";
+    card.dataset.active = item.id === active?.id;
+    check.type = "checkbox";
+    check.disabled = !item.editable;
+    check.checked = selected.has(item.id);
+    check.setAttribute("aria-label", "Select " + item.path);
+    check.onchange = () => {
+      if (check.checked) selected.add(item.id);
+      else selected.delete(item.id);
+      updateSelection();
+    };
+    b.append(
+      node(
+        "small",
+        [
+          item.volume,
+          item.online ? "Online" : "Offline",
+          item.data.choice,
+          item.data.rating ? "★ " + item.data.rating : "",
+          item.data.ranges.length ? item.data.ranges.length + " selects" : "",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      ),
+    );
+    b.onclick = () => choose(item);
+    card.append(check, b);
+    entries.append(card);
+  }
+  updateSelection();
+}
+function mark(which) {
+  if (!active?.editable || selected.size || !Number.isFinite(video.duration)) return;
+  $("range").open = true;
+  $(which).value = Number(video.currentTime.toFixed(3));
+}
+$("markIn").onclick = () => mark("start");
+$("markOut").onclick = () => mark("end");
+document.addEventListener("keydown", (e) => {
+  if (
+    e.ctrlKey ||
+    e.altKey ||
+    e.metaKey ||
+    e.target.matches("input,select,textarea") ||
+    $("confirm").open
+  )
+    return;
+  if (["i", "o"].includes(e.key.toLowerCase())) mark(e.key.toLowerCase() === "i" ? "start" : "end");
+});
+async function choose(item) {
+  const id = ++opening;
+  active = item;
+  video.pause();
+  video.removeAttribute("src");
+  video.load();
+  $("editor").reset();
+  $("range").open = false;
+  list();
+  $("tags").replaceChildren();
+  $("selects").replaceChildren();
+  $("facts").textContent = "";
+  $("title").textContent = item?.path || "No matching clips";
+  $("drive").textContent = item?.volume || "";
+  $("state").textContent = item?.data.choice || "";
+  $("offline").hidden = !!item?.editable;
+  $("offline").textContent = item
+    ? "Connect " + item.volume + " and start its library session to play or edit this recording."
+    : "Change your search to see more clips.";
+  if (!item) return;
+  const d = item.data;
+  $("facts").textContent = [
+    item.duration ? item.duration.toFixed(2) + " s" : "",
+    item.width ? item.width + " × " + item.height : "",
+    (item.bytes / 1e6).toFixed(2) + " MB",
+    d.favorite ? "Favorite" : "",
+    d.rating ? "★ " + d.rating : "",
+    d.project_hold ? "Project hold" : "",
+    d.range_hold ? "Select protected" : "",
+    ...Object.keys(fields).map((k) => d[k]),
+    d.notes,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  for (const tag of d.keywords) $("tags").append(node("span", tag));
+  for (const s of d.ranges) {
+    const b = node(
+      "button",
+      [s.start + "–" + s.end + " s", s.name, ...s.keywords, s.notes].filter(Boolean).join(" · "),
+    );
+    b.disabled = !item.editable;
+    b.onclick = () => {
+      video.currentTime = s.start;
+      video.play().catch((e) => notice(e.message));
+    };
+    $("selects").append(b);
+  }
+  if (!item.editable) return;
+  try {
+    const r = await request("open", { id: item.id });
+    if (id !== opening) return;
+    video.onloadedmetadata = () => {
+      if (id === opening) video.currentTime = item.seek;
+    };
+    video.onerror = () =>
+      notice("Direct playback unavailable. Open this source in a compatible player.");
+    video.src = "/media/" + r.media + "/original";
+  } catch (e) {
+    if (id === opening) notice(e.message);
+  }
+}
+async function search(save) {
+  const id = ++seq;
+  notice();
+  try {
+    const r = await request("find", {
+      search: $("search").value,
+      tags: words("filterTags"),
+      any: $("match").value === "Any",
+      favorite: $("fav").checked,
+      rating: Number($("stars").value),
+      all: $("all").checked,
+      offset,
+      collection: $("collection").value,
+      save,
+    });
+    if (seq !== id) return;
+    $("volume").textContent = r.volume;
+    const collection = $("collection").value;
+    $("collection").replaceChildren(
+      new Option("All collections", ""),
+      ...r.collections.map((n) => new Option(n, n)),
+    );
+    $("collection").value = collection;
+    $("count").textContent = r.files;
+    $("prev").disabled = offset === 0;
+    $("next").disabled = offset + 100 >= r.files;
+    selected.clear();
+    items = r.items;
+    await choose(items.find((i) => i.id === active?.id) || items[0]);
+    if (save) notice("Collection saved.");
+  } catch (e) {
+    notice(e.message);
+  }
+}
+$("checkPage").onchange = () => {
+  selected.clear();
+  if ($("checkPage").checked) for (const i of items) if (i.editable) selected.add(i.id);
+  list();
+};
+$("save").onclick = () => {
+  const name = prompt("Name this dynamic collection");
+  if (name) search(name);
+};
+$("searchForm").onsubmit = (e) => {
+  e.preventDefault();
+  offset = 0;
+  search();
+};
+$("prev").onclick = () => {
+  offset = Math.max(0, offset - 100);
+  search();
+};
+$("next").onclick = () => {
+  offset += 100;
+  search();
+};
+$("editor").onsubmit = async (e) => {
+  e.preventDefault();
+  const choices = selected.size ? items.filter((i) => selected.has(i.id)) : [active];
+  const payload = {
+    ids: Object.fromEntries(choices.map((i) => [i.id, i.revision])),
+    fields: {},
+    tags: words("keywords"),
+  };
+  for (const k of [...Object.keys(fields), "notes"])
+    if ($(k).value.trim()) payload.fields[k] = $(k).value.trim();
+  if ($("rating").value !== "") payload.fields.rating = Number($("rating").value);
+  for (const k of ["favorite", "project_hold"]) if ($(k).checked) payload.fields[k] = true;
+  if ($("start").value !== "" || $("end").value !== "" || $("name").value) {
+    if (!$("start").value || !$("end").value) return notice("Set both an in point and an out point.");
+    payload.start = Number($("start").value);
+    payload.end = Number($("end").value);
+    payload.name = $("name").value;
+  }
+  try {
+    const plan = await request("preview", payload);
+    ticket = plan.ticket;
+    $("summary").replaceChildren();
+    for (const i of plan.items) {
+      const lines = [
+        i.path,
+        ...Object.entries(payload.fields).map(([k, v]) => (fields[k] || k) + " · " + v),
+      ];
+      if (payload.tags.length) lines.push("Keywords · " + payload.tags.join(", "));
+      if (payload.start !== undefined)
+        lines.push("Protected select · " + payload.start + "–" + payload.end + " s · " + payload.name);
+      $("summary").append(node("div", lines.join("\n")));
+    }
+    $("confirm").showModal();
+  } catch (e) {
+    notice(e.message);
+  }
+};
+$("cancel").onclick = () => $("confirm").close();
+$("apply").onclick = async () => {
+  $("confirm").close();
+  try {
+    const data = await request("apply", { ticket });
+    lastBatch = data.batch;
+    $("undo").disabled = false;
+    await search();
+    notice("Saved changes to " + data.files + " clips.");
+  } catch (e) {
+    notice(e.message);
+  }
+};
+$("undo").onclick = async () => {
+  try {
+    await request("undo", { batch: lastBatch });
+    $("undo").disabled = true;
+    await search();
+    notice("Last change undone.");
+  } catch (e) {
+    notice(e.message);
+  }
+};
+search();

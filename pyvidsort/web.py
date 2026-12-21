@@ -19,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .cleanup import Cleanup
+from .library_web import Library
 from .purge import Purge
 from .resources import usage
 from .review import Stale
@@ -26,6 +27,8 @@ from .review import Stale
 STATIC = Path(__file__).with_name("static")
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
+    "/library.js": ("library.js", "text/javascript"),
+    "/library.css": ("library.css", "text/css"),
     "/purge.js": ("purge.js", "text/javascript"),
     "/app.js": ("app.js", "text/javascript"),
     "/style.css": ("style.css", "text/css"),
@@ -52,12 +55,23 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 32
 
-    def __init__(self, session, port=0, allow_cleanup=False, restore_only=False, allow_purge=False):
+    def __init__(
+        self,
+        session,
+        port=0,
+        allow_cleanup=False,
+        restore_only=False,
+        allow_purge=False,
+        library_only=False,
+    ):
         if not 0 <= port <= 65535:
             raise ValueError("Port must be between 0 and 65535")
         self.session = session
         if allow_purge and (allow_cleanup or restore_only):
             raise ValueError("Purge requires its own session.")
+        if library_only and (allow_cleanup or restore_only or allow_purge):
+            raise ValueError("Library requires its own session.")
+        self.library = Library(session) if library_only else None
         self.purge = Purge(session) if allow_purge else None
         self.cleanup = Cleanup(session, allow_cleanup, restore_only)
         self.token = secrets.token_urlsafe(32)
@@ -252,6 +266,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(204, b"")
         if self.command != "POST" and self.path in ASSETS:
             filename, kind = ASSETS[self.path]
+            if self.path == "/" and srv.library:
+                filename = "library.html"
             return self.respond(200, (STATIC / filename).read_bytes(), kind)
         if self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
             return self.respond(403, {"error": "Cross-origin request refused"})
@@ -267,6 +283,15 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "GET" and self.path == "/api/metrics":
             cpu, rss = usage()
             return self.respond(200, {"cpu_seconds": cpu, "peak_rss_bytes": rss})
+        if srv.library:
+            if self.command != "POST" or self.path != "/api/library":
+                return self.respond(403, {"error": "Library session only."})
+            if origin != srv.origin or self.headers.get_content_type() != "application/json":
+                return self.respond(403, {"error": "Local JSON requests only"})
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 32768 or self.headers.get("Transfer-Encoding"):
+                return self.respond(413, {"error": "Invalid request size"})
+            return self.respond(200, srv.library.request(json.loads(self.rfile.read(length))))
         if self.command == "GET" and self.path == "/api/queue":
             return self.respond(
                 200,
@@ -337,10 +362,14 @@ class Handler(BaseHTTPRequestHandler):
     do_POST = do_GET
 
 
-def serve(session, port, allow_cleanup=False, restore_only=False, allow_purge=False):
-    with Server(session, port, allow_cleanup, restore_only, allow_purge) as server:
+def serve(
+    session, port, allow_cleanup=False, restore_only=False, allow_purge=False, library_only=False
+):
+    with Server(session, port, allow_cleanup, restore_only, allow_purge, library_only) as server:
         print(
-            "Permanent purge session. Each removal needs fresh confirmation."
+            "Library session. Changes affect local metadata only."
+            if library_only
+            else "Permanent purge session. Each removal needs fresh confirmation."
             if allow_purge
             else "Restore only."
             if restore_only
@@ -349,7 +378,13 @@ def serve(session, port, allow_cleanup=False, restore_only=False, allow_purge=Fa
             else "Cleanup preview only."
         )
         print(
-            ("Purge" if allow_purge else f"Review {len(session.items)} segments")
+            (
+                "Library"
+                if library_only
+                else "Purge"
+                if allow_purge
+                else f"Review {len(session.items)} segments"
+            )
             + f" at {server.origin}/#{server.token}",
             flush=True,
         )

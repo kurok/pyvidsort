@@ -1,0 +1,326 @@
+"""Terminal adapters for local creator review, language-independent IDs and selects."""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from . import library as lib
+
+COMMANDS = ("find", "review", "decide", "tag", "history")
+FILTERS = (
+    "volume",
+    "path",
+    "include_offline",
+    "offline_only",
+    "due",
+    "tag",
+    "exclude_tag",
+    "any_tag",
+    "rating_min",
+    "min_width",
+    "min_height",
+    "min_duration",
+    "max_duration",
+    "since",
+    "until",
+    "favorite",
+    "choice",
+    "search",
+    "camera",
+    "project",
+    "client",
+    "subject",
+    "location",
+    "shot_type",
+)
+
+
+def add_commands(commands, common):
+    def sub(name, help):
+        return commands.add_parser(name, parents=[common], help=help, allow_abbrev=False)
+
+    for name in ("find", "review"):
+        p = sub(name, "search clip metadata or review whole recordings")
+        p.add_argument("--volume")
+        p.add_argument("--path", help="exact relative path")
+        p.add_argument("--include-offline", action="store_true")
+        p.add_argument("--offline-only", action="store_true")
+        p.add_argument("--tag", action="append")
+        p.add_argument("--any-tag", action="store_true")
+        p.add_argument("--exclude-tag", action="append")
+        p.add_argument("--favorite", action="store_true")
+        p.add_argument("--rating-min", type=int, choices=range(6))
+        for arg in ("min-width", "min-height"):
+            p.add_argument("--" + arg, type=int)
+        for arg in ("min-duration", "max-duration"):
+            p.add_argument("--" + arg, type=float)
+        for arg in (
+            "camera",
+            "project",
+            "client",
+            "subject",
+            "location",
+            "shot-type",
+            "since",
+            "until",
+            "search",
+        ):
+            p.add_argument("--" + arg)
+        p.add_argument("--due", action="store_true")
+        p.add_argument("--choice", choices=lib.CHOICES)
+        p.add_argument("--save-as", metavar="NAME")
+        p.add_argument("--collection", metavar="NAME")
+        p.add_argument("--limit", type=int, default=0, help="maximum results, 0 for all")
+        if name == "review":
+            p.add_argument("--interactive", action="store_true")
+            p.add_argument("--resume", action="store_true", help="show undecided clips only")
+    p = sub("history", "list revisions of one clip")
+    p.add_argument("id")
+    decide = sub("decide", "record a whole-clip choice without moving media")
+    choices = decide.add_mutually_exclusive_group(required=True)
+    for c in lib.CHOICES:
+        choices.add_argument("--" + c, action="store_const", dest="choice", const=c)
+    choices.add_argument("--protect", action="store_const", dest="choice", const="protected")
+    decide.add_argument("--acknowledge-unique", action="store_true")
+    decide.add_argument("--reason")
+    decide.add_argument("--remind", metavar="YYYY-MM-DD")
+    tag = sub("tag", "edit local labels, mark reusable ranges or undo a batch")
+    tag.add_argument("action", choices=("add", "merge", "release", "undo"))
+    tag.add_argument("--tag", action="append", default=[])
+    tag.add_argument("--rename", nargs=2, metavar=("OLD", "NEW"))
+    tag.add_argument("--in", dest="start", type=float)
+    tag.add_argument("--out", dest="end", type=float)
+    tag.add_argument("--name", default="")
+    tag.add_argument("--rating", type=int, choices=range(6))
+    for p in (decide, tag):
+        p.add_argument("ids", nargs="*", metavar="CLIP")
+        p.add_argument("--volume")
+        p.add_argument("--paths-from", type=Path, help="UTF-8 editor paths, one per line")
+        p.add_argument("--collection")
+        for f in lib.FIELDS:
+            if f != "reason":
+                p.add_argument("--" + f.replace("_", "-"))
+        p.add_argument("--favorite", action=argparse.BooleanOptionalAction, default=None)
+        p.add_argument("--project-hold", action=argparse.BooleanOptionalAction, default=None)
+        p.add_argument("--revision", type=int)
+        mode = p.add_mutually_exclusive_group()
+        mode.add_argument("--preview", action="store_true")
+        mode.add_argument("--apply", action="store_true", help="required for bulk, release or undo")
+
+
+def query(args, db):
+    if args.limit < 0:
+        raise ValueError("Limit must be nonnegative.")
+    filters = {
+        k: getattr(args, k)
+        for k in FILTERS
+        if getattr(args, k) is not None and getattr(args, k) is not False
+    }
+    if args.collection:
+        filters = {**collection(db, args.collection), **filters}
+    if getattr(args, "resume", False):
+        filters["choice"] = "undecided"
+    return filters
+
+
+def collection(db, name):
+    row = db.execute("SELECT filters FROM collections WHERE name=?", (lib.key(name),)).fetchone()
+    if not row:
+        raise ValueError("Unknown collection.")
+    return json.loads(row[0])
+
+
+def by_paths(catalog, db, args):
+    root = catalog.execute("SELECT path FROM roots WHERE name=?", (args.volume,)).fetchone()
+    if not root:
+        raise ValueError("Choose a known --volume for editor paths.")
+    items = lib.records(catalog, db, {"volume": args.volume})
+    if not args.paths_from.is_file() or args.paths_from.stat().st_size > 4 * 1024 * 1024:
+        raise ValueError("Expected a small text file with one editor path per line.")
+    selected = {}
+    errors = []
+    for raw in args.paths_from.read_text(encoding="utf-8-sig").splitlines():
+        if not raw.strip():
+            continue
+        path = Path(raw)
+        if path.is_absolute() and path.is_relative_to(root[0]):
+            path = path.relative_to(root[0])
+        matches = [
+            i
+            for i in items
+            if i["path"] == str(path)
+            or (len(path.parts) == 1 and Path(i["path"]).name == str(path))
+        ]
+        if len(matches) != 1:
+            errors.append({"path": raw, "error": "ambiguous" if matches else "unmatched"})
+        else:
+            selected[matches[0]["id"]] = matches[0]
+    return list(selected.values()), errors
+
+
+def execute(catalog, home, args):
+    with lib.connect(home) as db:
+        if args.command in ("find", "review"):
+            filters = query(args, db)
+            result = lib.records(catalog, db, filters)
+            if args.save_as is not None:
+                name = lib.key(lib.text(args.save_as))
+                if not name:
+                    raise ValueError("Collection needs a name.")
+                with db:
+                    db.execute("INSERT INTO collections VALUES(?,?)", (name, json.dumps(filters)))
+            for item in result:
+                item.pop("stamp")
+            return {"files": len(result), "items": result[: args.limit or None]}
+        if args.command == "history":
+            rows = [
+                dict(r)
+                for r in db.execute(
+                    "SELECT revision,batch,origin,data,created FROM changes WHERE id=? ORDER BY revision DESC",
+                    (args.id,),
+                )
+            ]
+            for row in rows:
+                row["data"] = json.loads(row["data"])
+            return {"files": len(rows), "history": rows}
+        action = getattr(args, "action", None)
+        if action == "undo":
+            if len(args.ids) != 1 or args.collection or args.paths_from:
+                raise ValueError("Provide a single change batch ID.")
+            return lib.undo(catalog, home, db, args.ids[0], args.apply)
+        if sum(map(bool, (args.ids, args.paths_from, args.collection))) != 1:
+            raise ValueError("Select clip IDs, a collection or an editor path list.")
+        if args.paths_from:
+            items, errors = by_paths(catalog, db, args)
+            if errors:
+                return {"files": 0, "errors": errors, "applied": False}
+        elif args.collection:
+            filters = collection(db, args.collection)
+            if args.volume:
+                filters["volume"] = args.volume
+            items = lib.records(catalog, db, filters)
+        else:
+            items = lib.records(catalog, db, {"volume": args.volume}, args.ids)
+            if len(items) != len(args.ids):
+                raise ValueError("Unknown, repeated, changed or offline clip. Search again.")
+        if args.revision is not None and (len(items) != 1 or args.revision != items[0]["revision"]):
+            raise ValueError("Refresh the stale revision.")
+        fields = {
+            f: getattr(args, f)
+            for f in (*lib.FIELDS, "choice", "remind", "rating", "favorite", "project_hold")
+            if getattr(args, f, None) is not None
+        }
+        opts = {}
+        if action:
+            if bool(args.rename) != (action == "merge"):
+                raise ValueError("Use tag merge with --rename OLD NEW.")
+            if action != "add" and (
+                args.tag or fields or args.start is not None or args.end is not None or args.name
+            ):
+                raise ValueError("Use tag add to set fields or create a range.")
+            if action == "add" and not (fields or args.tag or args.start is not None):
+                raise ValueError("Specify metadata, a tag or a range.")
+            opts = {
+                "tags": args.tag,
+                "start": args.start,
+                "end": args.end,
+                "name": args.name,
+                "rename": args.rename,
+                "release": action == "release",
+            }
+        bulk = bool(args.collection or args.paths_from or len(items) > 1 or action == "release")
+        apply = args.apply or (not args.preview and not bulk)
+        changes = [(i, lib.edit(i, fields, **opts)) for i in items]
+        return lib.save(
+            catalog,
+            home,
+            db,
+            changes,
+            "manual",
+            apply=apply,
+            acknowledge=getattr(args, "acknowledge_unique", False),
+        )
+
+
+def display(data):
+    if "applied" in data:
+        print(
+            "Saved batch " + data["batch"] if data["applied"] else "Preview only · no changes saved"
+        )
+    print(data.get("files", 0), "matches")
+    for i in data.get("items", []):
+        d = i["data"]
+        print(
+            i["id"],
+            repr(i["volume"]),
+            repr(i["path"]),
+            "offline" if i.get("online") is False else "",
+            "revision",
+            i["revision"],
+            "seek",
+            i.get("seek", 0),
+            "s",
+        )
+        print(
+            " ",
+            d["choice"],
+            d["rating"],
+            "stars",
+            repr(d["project"]),
+            repr(d["keywords"]),
+            repr(d["reason"]),
+        )
+        for r in d["ranges"]:
+            print(" ", r["start"], "–", r["end"], repr(r["name"]), repr(r["keywords"]))
+    for row in data.get("history", []):
+        print(json.dumps(row, ensure_ascii=False))
+
+
+def interactive(args, parser, run):
+    if (
+        args.json
+        or args.redact
+        or args.include_offline
+        or args.offline_only
+        or not sys.stdin.isatty()
+    ):
+        raise ValueError("Interactive review requires an online terminal session.")
+    result = run(args)
+    for i in result["items"]:
+        if not i["online"] or not i["complete"]:
+            continue
+        display({"files": 1, "items": [i]})
+        while True:
+            try:
+                cmd = (
+                    input("Keep [k], protect [p], later [l], reject [r], skip [Enter], quit [q] > ")
+                    .strip()
+                    .lower()
+                )
+            except EOFError:
+                return 0
+            if cmd == "q":
+                return 0
+            if not cmd:
+                break
+            if cmd not in ("k", "p", "l", "r"):
+                continue
+            flag = {"k": "--keep", "p": "--protect", "l": "--later", "r": "--reject"}[cmd]
+            options = [
+                "decide",
+                i["id"],
+                flag,
+                "--work-dir",
+                str(args.work_dir),
+                "--revision",
+                str(i["revision"]),
+            ]
+            if cmd == "r":
+                if input("This may be unique. Type REJECT to record the choice > ") != "REJECT":
+                    continue
+                options.append("--acknowledge-unique")
+            options.extend(["--reason", input("Reason (optional) > ")])
+            run(parser().parse_args(options))
+            break
+    return 0

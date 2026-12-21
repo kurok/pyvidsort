@@ -13,6 +13,7 @@
 | [0009](0009-reversible-cleanup.md) | Accepted | Shared dry runs, per-recording confirmation, quarantined originals and crash recovery |
 | [0010](0010-permanent-purge.md) | Accepted | Separate purge approval, survivor verification, interruption handling and measured space |
 | [0011](0011-volume-capabilities.md) | Accepted | Verify macOS rename capability before preparing writes and preserve safe recovery |
+| [0012](0012-creator-library.md) | Accepted | Whole-clip review, versioned selects, cleanup holds and offline search |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -51,3 +52,6 @@ that leave the design intact. Link superseded records in both directions.
   a preflight check and consumption of approvals on offline attempts.
   Read-only evidence under 0001–0008 is unchanged. See `test_cleanup.py`,
   `test_purge.py` and `tools/benchmark_macos.py`.
+- Creator library. Record 0012 extends 0008 with searchable metadata and
+  adds holds to 0009–0011. The media inspection boundary remains intact.
+  See `test_library.py` and `tools/check_web.py`.

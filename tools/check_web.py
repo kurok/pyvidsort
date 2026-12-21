@@ -170,6 +170,58 @@ def check_purge(browser, args, root, retained):
             thread.join()
 
 
+def check_library(browser, args):
+    session = run(parser().parse_args(["web", "--library", *args]))
+    with Server(session, library_only=True) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            page = browser.new_page()
+            page.on(
+                "pageerror", lambda error: print("Library page error", error.message, flush=True)
+            )
+            page.goto(f"{server.origin}/#{server.token}")
+            page.locator("#status:not([hidden]), .clip").first.wait_for(timeout=5000)
+            assert page.locator("#status").is_hidden(), page.locator("#status").inner_text()
+            expect(page.locator(".clip")).to_have_count(2)
+            page.wait_for_function("() => document.querySelector('video').readyState >= 1")
+            page.evaluate("document.querySelector('video').currentTime = 1")
+            page.keyboard.press("i")
+            page.evaluate("document.querySelector('video').currentTime = 3")
+            page.keyboard.press("o")
+            page.fill("#name", "Golden hour")
+            page.fill("#keywords", "sunset, café")
+            page.click("#preview")
+            expect(page.locator("#summary")).to_contain_text("Golden hour")
+            page.click("#cancel")
+            page.click("#preview")
+            page.click("#apply")
+            expect(page.locator("#selects")).to_contain_text("Golden hour")
+            page.fill("#filterTags", "CAFÉ")
+            page.locator("#searchForm .primary").click()
+            expect(page.locator(".clip")).to_have_count(1)
+            expect(page.locator("video")).to_have_js_property("currentTime", 1)
+            page.click("#undo")
+            expect(page.locator("#count")).to_have_text("0")
+            page.fill("#filterTags", "")
+            page.locator("#searchForm .primary").click()
+            expect(page.locator(".clip")).to_have_count(2)
+            page.check("#checkPage")
+            page.fill("#keywords", "bulk")
+            page.click("#preview")
+            expect(page.locator("#summary div")).to_have_count(2)
+            page.click("#apply")
+            expect(page.locator("#tags")).to_contain_text("bulk")
+            page.click("#undo")
+            expect(page.locator("#tags")).to_be_empty()
+            page.set_viewport_size({"width": 390, "height": 844})
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            page.close()
+        finally:
+            server.shutdown()
+            thread.join()
+
+
 def main():
     with tempfile.TemporaryDirectory() as folder, sync_playwright() as playwright:
         root = Path(folder) / "media"
@@ -184,6 +236,7 @@ def main():
             thread.start()
             try:
                 browser = playwright.chromium.launch(executable_path=os.getenv("CHROME_PATH"))
+                check_library(browser, args)
                 check(browser.new_page(), server)
             finally:
                 server.shutdown()

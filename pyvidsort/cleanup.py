@@ -13,6 +13,7 @@ from pathlib import Path
 
 from . import media
 from . import quarantine as storage
+from .library import check_hold
 from .review import Stale
 from .scan import COMPANIONS
 
@@ -53,6 +54,7 @@ def intervals(cuts, duration, keep):
 
 
 def check_path(session, path, output, lrf):
+    check_hold(session.home, session.root["name"], path)
     with storage.directory(session, path.parent) as parent:
         storage.require_moves(parent)
         if not os.access(".", os.W_OK, dir_fd=parent) or not os.access(session.directory, os.W_OK):

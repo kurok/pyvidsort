@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Library · pyvidsort</title>
+    <link rel="stylesheet" href="/library.css" />
+    <script src="/library.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 36 34" width="30" height="30" aria-hidden="true">
+          <path d="M2 6 19 17 2 28Z" fill="#398975" />
+          <path d="M10 4 30 17 10 30Z" fill="#5ad6ad" />
+          <path d="M18 9 31 17 18 25Z" fill="#c7ffe9" /></svg
+        >pyvidsort
+      </div>
+      <span class="divider"></span>Library <span id="volume"></span><span class="spacer"></span>
+      <button id="undo" disabled>Undo last edit</button>
+    </header>
+    <div id="status" role="status" hidden></div>
+    <main>
+      <aside>
+        <form id="searchForm">
+          <div class="line">
+            <h1>Browse clips</h1>
+            <span id="count"></span>
+          </div>
+          <input
+            id="search"
+            type="search"
+            aria-label="Search library"
+            placeholder="Search paths, projects and notes"
+          />
+          <div class="line">
+            <input
+              id="filterTags"
+              placeholder="Keywords, comma separated"
+              aria-label="Filter keywords"
+            /><select id="match" aria-label="Match keywords">
+              <option>All</option>
+              <option>Any</option>
+            </select>
+          </div>
+          <div class="line">
+            <select id="stars" aria-label="Minimum rating">
+              <option value="0">Any rating</option>
+              <option value="5">5 stars</option>
+              <option value="4">4+ stars</option>
+              <option value="3">3+ stars</option>
+              <option value="2">2+ stars</option>
+              <option value="1">1+ star</option>
+            </select>
+            <label><input type="checkbox" id="fav" /> Favorites</label>
+            <label><input type="checkbox" id="all" /> All drives</label>
+          </div>
+          <div class="line">
+            <select id="collection" aria-label="Saved collection">
+              <option value="">All collections</option></select
+            ><button type="button" id="save">Save search</button><button class="primary">Find</button>
+          </div>
+        </form>
+        <div id="clips"></div>
+        <footer class="line">
+          <label><input type="checkbox" id="checkPage" /> Select page</label><span class="spacer"></span
+          ><button id="prev">Previous</button><button id="next">Next</button>
+        </footer>
+      </aside>
+      <section id="detail">
+        <div class="line">
+          <span class="kicker" id="drive"></span><span class="spacer"></span><span id="state"></span>
+        </div>
+        <h2 id="title">Select a recording</h2>
+        <div id="player">
+          <video controls preload="metadata" playsinline></video>
+          <div id="offline" hidden></div>
+        </div>
+        <div class="line" id="facts"></div>
+        <div id="tags" class="line"></div>
+        <div id="selects"></div>
+        <form id="editor">
+          <div class="line">
+            <h3 id="editHeading">Edit metadata</h3>
+            <span class="spacer"></span><button id="clearFields" type="reset">Clear form</button>
+          </div>
+          <div class="grid">
+            <label>Keywords<input id="keywords" placeholder="sunset, wide, handheld" /></label>
+            <label
+              >Rating<select id="rating">
+                <option value="">Unchanged</option>
+                <option value="5">★★★★★</option>
+                <option value="4">★★★★</option>
+                <option value="3">★★★</option>
+                <option value="2">★★</option>
+                <option value="1">★</option>
+                <option value="0">Clear rating</option>
+              </select></label
+            >
+          </div>
+          <div class="line">
+            <label><input type="checkbox" id="favorite" /> Add to favorites</label>
+            <label><input type="checkbox" id="project_hold" /> Protect for project</label>
+          </div>
+          <details id="range">
+            <summary>Mark a select <kbd>I</kbd> <kbd>O</kbd></summary>
+            <div class="line">
+              <button type="button" id="markIn">Set in</button
+              ><input
+                type="number"
+                min="0"
+                step="any"
+                id="start"
+                placeholder="Start (s)"
+                aria-label="Start seconds"
+              /><button type="button" id="markOut">Set out</button
+              ><input
+                type="number"
+                min="0"
+                step="any"
+                id="end"
+                placeholder="End (s)"
+                aria-label="End seconds"
+              />
+            </div>
+            <input id="name" placeholder="Select name" aria-label="Select name" />
+            <p>
+              In and out points attach keywords and notes to this range and protect the recording from
+              cleanup.
+            </p>
+          </details>
+          <details>
+            <summary>Shoot details</summary>
+            <div class="grid" id="fields"></div>
+          </details>
+          <label>Notes<input id="notes" maxlength="2000" placeholder="Add a note for the edit" /></label>
+          <button class="primary" id="preview">Preview changes</button>
+        </form>
+      </section>
+    </main>
+    <dialog id="confirm">
+      <h2>Review changes</h2>
+      <p>Only the local library will change. Source media stays in place.</p>
+      <div id="summary"></div>
+      <div class="line">
+        <button id="cancel">Cancel</button><span class="spacer"></span
+        ><button class="primary" id="apply">Save changes</button>
+      </div>
+    </dialog>
+  </body>
+</html>

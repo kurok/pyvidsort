@@ -267,6 +267,20 @@ Compare the input file roster, size, inode, modification and change times
 before and after. Separate process startup and ranking from in-session
 preview time. Do not include playback CPU in planning measurements.
 
+## Creator library
+
+Run `python -m unittest -v test_library` and `python -m tools.benchmark_library`.
+The latter builds a temporary synthetic 10,000-entry catalog with identical
+basenames across two disconnected volumes. No recordings are opened.
+On the ARM64 Mac, a text lookup returned two matching paths in 55.93 ms.
+Two normalized keywords found 100 tagged entries in 1.502 ms and 1.276 ms
+on repeat. The catalog held 1,724,416 bytes and the sparse review fixture
+110,592 bytes. No edit history was simulated for this measurement.
+
+The Chrome check also tests I/O marking, preview cancellation, Unicode
+search, seeking to the matched range, undo, editing two checked clips and
+narrow-screen overflow. See the [library guide](docs/library.md).
+
 ## Native macOS disk images
 
 Run `python -m tools.benchmark_macos` from the repository root on macOS.
@@ -301,10 +315,10 @@ root in the core test still permits disposable writes beneath `/tmp`.
 
 | Test environment | Observed coverage |
 | --- | --- |
-| Docker Desktop Linux ARM64, Python 3.13 | 81 passed and 11 audio-dependent cases skipped |
-| Docker Desktop Linux AMD64, Python 3.13 | 92 passed and Chromium workflow passed |
+| Docker Desktop Linux ARM64, Python 3.13 | 89 passed and 11 audio-dependent cases skipped |
+| Docker Desktop Linux AMD64, Python 3.13 | 100 passed and Chromium workflow passed |
 
-The native macOS ARM64 suite also passed all 92 tests.
+The native macOS ARM64 suite passed all 100 tests and the Chrome check.
 These Docker runs include the purge tests. See the native macOS section
 for separate filesystem checks.
 

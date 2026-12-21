@@ -1,0 +1,151 @@
+"""A separate searchable metadata view with private, checked playback."""
+
+import fcntl
+import json
+import secrets
+import time
+from contextlib import closing
+
+from . import catalog, library
+from .library_cli import collection
+from .review import Stale
+
+
+class Library:
+    def __init__(self, session):
+        self.session = session
+        self.home = session.home
+        self.pending = None
+        self.last = None
+
+    def request(self, body):
+        if not isinstance(body, dict) or "action" not in body:
+            raise ValueError("Expected an object")
+        with (self.home / "worker.lock").open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise Stale("Catalog busy. Try again.") from exc
+            with closing(catalog.connect(self.home)) as index, library.connect(self.home) as db:
+                action = body.get("action")
+                if action == "find":
+                    return self.find(index, db, body)
+                self.session.check_volume()
+                if action == "open":
+                    return self.open(index, db, library.text(body["id"], 32))
+                if action == "preview":
+                    self.pending = None
+                    return self.preview(index, db, body)
+                if action == "undo" and self.last and body.get("batch") == self.last:
+                    result = library.undo(index, self.home, db, self.last, True)
+                    self.last = None
+                    self.pending = None
+                    return result
+                if action == "apply":
+                    pending, self.pending = self.pending, None
+                    if (
+                        not pending
+                        or pending[0] < time.monotonic()
+                        or body.get("ticket") != pending[1]
+                    ):
+                        raise Stale("Refresh the metadata preview.")
+                    result = library.save(index, self.home, db, pending[2], "browser")
+                    self.last = result["batch"]
+                    return result
+                raise ValueError("Unknown action")
+
+    def find(self, index, db, body):
+        q = {}
+        if body.get("collection"):
+            q = collection(db, library.text(body["collection"]))
+        if body.get("search"):
+            q["search"] = library.text(body["search"])
+        if body.get("tags"):
+            q["tag"] = library.keywords(body["tags"])
+            q["any_tag"] = body.get("any") is True
+        if body.get("favorite"):
+            q["favorite"] = True
+        if body.get("rating"):
+            rating = body["rating"]
+            if type(rating) is not int or not 1 <= rating <= 5:
+                raise ValueError("Invalid rating")
+            q["rating_min"] = rating
+        if body.get("all") is not True:
+            q["volume"] = self.session.root["name"]
+        q["include_offline"] = True
+        offset = body.get("offset", 0)
+        if type(offset) is not int or offset < 0:
+            raise ValueError("Invalid offset")
+        items = library.records(index, db, q)
+        if body.get("save"):
+            name = library.key(library.text(body["save"]))
+            if not name:
+                raise ValueError("Enter a collection name")
+            with db:
+                db.execute("INSERT INTO collections VALUES(?,?)", (name, json.dumps(q)))
+        page = items[offset : offset + 100]
+        for item in page:
+            item.pop("stamp")
+            item["editable"] = bool(
+                item["online"] and item["complete"] and item["volume"] == self.session.root["name"]
+            )
+        return {
+            "items": page,
+            "files": len(items),
+            "volume": self.session.root["name"],
+            "collections": [r[0] for r in db.execute("SELECT name FROM collections ORDER BY name")],
+        }
+
+    def selection(self, index, db, ids):
+        items = library.records(index, db, {"volume": self.session.root["name"]}, ids)
+        if len(items) != len(ids):
+            raise Stale("Missing or changed clip. Refresh the library.")
+        return items
+
+    def open(self, index, db, uid):
+        item = self.selection(index, db, [uid])[0]
+        library.checked(index, item)
+        token = secrets.token_urlsafe(24)
+        sources = self.session.sources
+        if len(sources) >= 32:
+            sources.pop(next(iter(sources)))
+        sources[token] = {
+            "path": item["path"],
+            "stamp": item["stamp"],
+            "lrf": None,
+            "interval": [0, item["duration"] or 0],
+        }
+        return {"media": token}
+
+    def preview(self, index, db, body):
+        ids = body.get("ids")
+        if (
+            not isinstance(ids, dict)
+            or not 1 <= len(ids) <= 100
+            or not all(type(v) is int for v in ids.values())
+        ):
+            raise ValueError("Choose 1–100 clips")
+        fields = body.get("fields", {})
+        if not isinstance(fields, dict) or set(fields) - set(library.FIELDS) - {
+            "rating",
+            "favorite",
+            "project_hold",
+        }:
+            raise ValueError("Unknown field")
+        tags = library.keywords(body.get("tags", []))
+        start, end = body.get("start"), body.get("end")
+        if not tags and not fields and start is None:
+            raise ValueError("Add a tag, rating, note or range")
+        if len(ids) != 1 and (start is not None or end is not None):
+            raise ValueError("Mark one source range at a time")
+        changes = []
+        for item in self.selection(index, db, ids):
+            if ids[item["id"]] != item["revision"]:
+                raise Stale("Metadata changed. Refresh the library.")
+            changes.append(
+                (item, library.edit(item, fields, tags, start, end, body.get("name", "")))
+            )
+        result = library.save(index, self.home, db, changes, "browser", apply=False)
+        ticket = secrets.token_urlsafe(24)
+        self.pending = (time.monotonic() + 300, ticket, changes)
+        return {**result, "ticket": ticket}

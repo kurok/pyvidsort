@@ -9,7 +9,7 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
-from . import catalog, media, organize
+from . import catalog, library_cli, media, organize
 from .duplicates import duplicates
 from .resources import Budget, BudgetReached
 from .scan import scan
@@ -35,6 +35,7 @@ def parser():
     output.add_argument(
         "--redact", action="store_true", help="aggregate JSON only, no paths or metadata"
     )
+    library_cli.add_commands(commands, common)
     controls = argparse.ArgumentParser(add_help=False, parents=[common])
     controls.add_argument("--max-bytes", type=number, help="input byte budget for media reads")
     controls.add_argument("--max-seconds", type=number)
@@ -133,6 +134,11 @@ def parser():
     )
     access = web.add_mutually_exclusive_group()
     access.add_argument(
+        "--library",
+        action="store_true",
+        help="search metadata across volumes and tag clips on the named drive",
+    )
+    access.add_argument(
         "--allow-cleanup", action="store_true", help="permit individually confirmed edits and Undo"
     )
     access.add_argument(
@@ -169,6 +175,8 @@ def run(args):
     home = args.work_dir.expanduser().resolve()
     if args.command == "web" and (args.json or args.redact or args.port > 65535):
         raise ValueError("Use web with a valid port and without report flags. Use rank for JSON.")
+    if args.command == "web" and args.library and args.clip:
+        raise ValueError("Library sessions use a named volume, without --clip.")
     if args.command == "web" and args.allow_cleanup and args.clip:
         raise ValueError("Use the full volume to check Keep marks before applying cleanup.")
     if args.command == "duplicates":
@@ -193,8 +201,10 @@ def run(args):
         if args.command == "cache":
             return catalog.cache(home, args.max_mib << 20)
         with closing(catalog.connect(home)) as db:
+            if args.command in library_cli.COMMANDS:
+                return library_cli.execute(db, home, args)
             if args.command == "purge" or (
-                args.command == "web" and (args.restore_only or args.allow_purge)
+                args.command == "web" and (args.restore_only or args.allow_purge or args.library)
             ):
                 from .review import Session
 
@@ -513,7 +523,9 @@ def display(args, data, status):
     if args.json or args.redact:
         print(json.dumps(dict(schema=1, command=args.command, status=status, **data)))
         return
-    if args.command == "plan":
+    if args.command in library_cli.COMMANDS:
+        library_cli.display(data)
+    elif args.command == "plan":
         print(
             f"Dry run · {data['files']} pending recordings · {data['removed_seconds']:.3f}s of cuts"
         )
@@ -642,6 +654,8 @@ def main(argv=None, legacy=False):
         argv = ["organize", *argv]
     args = parser().parse_args(argv)
     try:
+        if args.command == "review" and args.interactive:
+            return library_cli.interactive(args, parser, run)
         if args.command == "organize":
             organize(args.source, args.destination, args.by, args.apply)
             return 0
@@ -653,7 +667,14 @@ def main(argv=None, legacy=False):
         if args.command == "web":
             from .web import serve
 
-            return serve(data, args.port, args.allow_cleanup, args.restore_only, args.allow_purge)
+            return serve(
+                data,
+                args.port,
+                args.allow_cleanup,
+                args.restore_only,
+                args.allow_purge,
+                args.library,
+            )
         partial = bool(data.get("errors") or data.get("warnings"))
         display(args, data, "partial" if partial else "ok")
         return 1 if partial else 0

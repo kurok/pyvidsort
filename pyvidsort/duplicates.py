@@ -9,6 +9,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 from . import catalog, media
+from .library import held_paths
 from .resources import BudgetReached
 
 EDGE = 32 * 1024
@@ -129,6 +130,7 @@ def duplicates(db, name, budget, *, prefer=(), backups=(), progress=lambda messa
         "complete": False,
     }
     directory = Path(root["path"])
+    holds = held_paths(budget.home, name)
     sizes = defaultdict(list)
     for row in db.execute(
         "SELECT * FROM clips WHERE root=? AND generation=? ORDER BY path",
@@ -136,6 +138,8 @@ def duplicates(db, name, budget, *, prefer=(), backups=(), progress=lambda messa
     ):
         path = row["path"]
         reasons = json.loads(row["protections"])
+        if path in holds:
+            reasons.append("creator hold")
         if any(fnmatchcase(path, pattern) for pattern in backups):
             reasons.append("retained backup")
         if reasons:

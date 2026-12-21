@@ -3,6 +3,10 @@
 Inspect unedited videos on a local or removable drive and find byte-identical
 copies. [Review ranked segments in your browser](#review-the-ranked-queue-in-a-browser),
 compare recordings and mark what to keep, trim or delete.
+[Tag clips and save reusable ranges](docs/library.md) with `pyvidsort web
+--volume Trial --library`. Use `pyvidsort review --interactive --resume`
+to record whole-clip decisions or `pyvidsort find --include-offline` to
+search disconnected drives.
 Scanning, reports and ordinary review leave originals in place.
 [Reversible cleanup](#preview-cleanup-and-undo-an-edit) requires a separate
 write-enabled session and confirmation for each recording.

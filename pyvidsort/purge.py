@@ -14,6 +14,7 @@ from pathlib import Path
 from . import catalog, media
 from . import quarantine as storage
 from .cleanup import exclusive
+from .library import check_hold
 from .review import Stale
 from .scan import COMPANIONS, IGNORE
 
@@ -57,6 +58,11 @@ def describe(record):
 
 def check_holds(session, record, prior, db):
     session.check_volume()
+    check_hold(
+        session.home,
+        session.root["name"],
+        record["path"] if prior == "applied" else record["output"],
+    )
     if not session.root["complete"]:
         raise Stale("Complete the scan before purging.")
     if prior == "applied":
