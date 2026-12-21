@@ -1,0 +1,370 @@
+"""Terminal presentation. All media inspection commands are read-only."""
+
+import argparse
+import fcntl
+import json
+import os
+import sqlite3
+import sys
+from contextlib import closing
+from pathlib import Path
+
+from . import catalog, media, organize
+from .duplicates import duplicates
+from .resources import Budget, BudgetReached
+from .scan import scan
+from .visual import similar
+
+
+def number(value):
+    n = int(value)
+    if n < 0:
+        raise argparse.ArgumentTypeError("must be nonnegative")
+    return n
+
+
+def parser():
+    cli = argparse.ArgumentParser(prog="pyvidsort", description=__doc__)
+    commands = cli.add_subparsers(dest="command", required=True)
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument(
+        "--work-dir", type=Path, default=Path(os.getenv("PYVIDSORT_HOME", "~/.pyvidsort"))
+    )
+    output = common.add_mutually_exclusive_group()
+    output.add_argument("--json", action="store_true", help="machine-readable local report")
+    output.add_argument(
+        "--redact", action="store_true", help="aggregate JSON only, no paths or metadata"
+    )
+    controls = argparse.ArgumentParser(add_help=False, parents=[common])
+    controls.add_argument("--max-bytes", type=number, help="input byte budget for media reads")
+    controls.add_argument("--max-seconds", type=number)
+    controls.add_argument("--min-free-mib", type=number, default=0)
+    controls.add_argument("--duty", type=int, choices=range(1, 101), metavar="1-100", default=100)
+    controls.add_argument("--cache-mib", type=number, default=128)
+    commands.add_parser("doctor", parents=[common], help="check local capabilities")
+    inv = commands.add_parser("scan", parents=[controls], help="index a folder without changing it")
+    inv.add_argument("root", type=Path)
+    inv.add_argument("--recursive", "-r", action="store_true")
+    inv.add_argument("--volume", help="catalog name, defaults to the folder name")
+    inv.add_argument(
+        "--confirm-root", action="store_true", help="replace an existing volume mapping"
+    )
+    inv.add_argument("--exclude", action="append", default=[], metavar="GLOB")
+    inv.add_argument("--profile", choices=["inventory", "light", "deep"], default="inventory")
+    inv.add_argument("--threads", type=int, choices=range(1, 9), default=1)
+    inv.add_argument("--jobs", type=int, choices=[1], default=1, help="one sequential worker")
+    inv.add_argument("--force", action="store_true", help="ignore cached metadata")
+    inv.add_argument("--details", action="store_true", help="include per-file records")
+    dup = commands.add_parser(
+        "duplicates", parents=[controls], help="verify exact copies or flag visually similar clips"
+    )
+    dup.add_argument("--volume", required=True)
+    match = dup.add_mutually_exclusive_group()
+    match.add_argument("--similar", action="store_true", help="review potential visual matches")
+    dup.add_argument(
+        "--originals", action="store_true", help="bypass LRF previews for visual comparison"
+    )
+    dup.add_argument(
+        "--samples",
+        type=int,
+        choices=[3, 4, 5],
+        help="keyframe samples per visual comparison (default 3)",
+    )
+    dup.add_argument("--force", action="store_true", help="resample visual features")
+    match.add_argument("--exact", action="store_true", help="compare all bytes (default)")
+    dup.add_argument("--prefer", action="append", default=[], metavar="GLOB")
+    dup.add_argument("--backup", action="append", default=[], metavar="GLOB")
+    quality = commands.add_parser(
+        "quality", parents=[controls], help="score sampled technical quality for review"
+    )
+    quality.add_argument("--volume", required=True)
+    mode = quality.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--segments",
+        action="store_true",
+        help="review successive four-second bins across each recording",
+    )
+    mode.add_argument(
+        "--samples", type=int, choices=range(1, 6), default=3, help="maximum short windows per clip"
+    )
+    quality.add_argument("--originals", action="store_true", help="bypass LRF previews")
+    quality.add_argument(
+        "--clip", action="append", default=[], help="exact relative path, repeatable"
+    )
+    quality.add_argument("--force", action="store_true", help="replace saved measurements")
+    stats = commands.add_parser("catalog", parents=[common], help="catalog size and drive status")
+    stats.add_argument("operation", choices=["stats"])
+    cache = commands.add_parser("cache", parents=[common], help="limit disposable previews")
+    cache.add_argument("operation", choices=["prune"])
+    cache.add_argument("--max-mib", type=number, default=128)
+    copy = commands.add_parser("organize", help="preview or copy videos into folders")
+    copy.add_argument("source", type=Path)
+    copy.add_argument("destination", type=Path)
+    copy.add_argument("--by", choices=["date", "format"], default="date")
+    copy.add_argument("--apply", action="store_true", help="copy files instead of previewing")
+    return cli
+
+
+def run(args):
+    home = args.work_dir.expanduser().resolve()
+    if args.command == "duplicates":
+        if args.similar and (args.prefer or args.backup):
+            raise ValueError("--prefer and --backup apply only to exact copies")
+        if not args.similar and (args.originals or args.samples or args.force):
+            raise ValueError("--originals, --samples and --force require --similar")
+    if args.command == "scan":
+        if args.root.is_symlink():
+            raise ValueError("Choose a real folder, not a symlink")
+        root = args.root.resolve(strict=True)
+        if home == root or root in home.parents or home in root.parents:
+            raise ValueError("Choose separate, non-overlapping work and source folders")
+    if args.command == "doctor":
+        return media.doctor(home)
+    home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (home / "worker.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError("This catalog is busy. Wait for the current job.") from exc
+        if args.command == "cache":
+            return catalog.cache(home, args.max_mib << 20)
+        with closing(catalog.connect(home)) as db:
+            if args.command == "catalog":
+                return catalog.stats(db, home)
+            budget = Budget(
+                home, args.max_bytes, args.max_seconds, args.min_free_mib << 20, args.duty
+            )
+
+            def progress(message):
+                print(message, file=sys.stderr)
+
+            cache = catalog.cache(home, args.cache_mib << 20)
+            if args.command == "scan":
+                data = scan(
+                    db,
+                    root,
+                    args.volume or root.name or "/",
+                    budget,
+                    recursive=args.recursive,
+                    exclusions=args.exclude,
+                    profile=args.profile,
+                    threads=args.threads,
+                    force=args.force,
+                    confirm=args.confirm_root,
+                    details=args.details,
+                    progress=progress,
+                )
+            elif args.command == "quality":
+                try:
+                    from .quality import quality
+                except ModuleNotFoundError as exc:
+                    if exc.name != "numpy":
+                        raise
+                    raise ValueError(
+                        "Install the quality extra with pip install -e '.[quality]'"
+                    ) from exc
+                data = quality(
+                    db,
+                    args.volume,
+                    budget,
+                    samples=args.samples,
+                    timeline=args.segments,
+                    originals=args.originals,
+                    force=args.force,
+                    clips=args.clip,
+                    progress=progress,
+                )
+            elif args.similar:
+                data = similar(
+                    db,
+                    args.volume,
+                    budget,
+                    samples=args.samples or 3,
+                    originals=args.originals,
+                    force=args.force,
+                    progress=progress,
+                )
+            else:
+                data = duplicates(
+                    db,
+                    args.volume,
+                    budget,
+                    prefer=args.prefer,
+                    backups=args.backup,
+                    progress=progress,
+                )
+            data.update(cache, metrics=budget.metrics())
+            return data
+
+
+def display(args, data, status):
+    if args.redact:
+        # Allow-list only aggregate values. Never include arbitrary filenames or errors.
+        summary = {
+            k: data[k]
+            for k in (
+                "files",
+                "logical_bytes",
+                "logical_potential_bytes",
+                "database_bytes",
+                "cache_bytes",
+                "pruned_bytes",
+                "metrics",
+                "sources",
+                "reused",
+                "eligible",
+                "scored",
+                "potential_bytes",
+                "potential_seconds",
+                "segment_states",
+                "flagged",
+                "sampled_seconds",
+                "scoring_version",
+                "comparisons",
+                "truncated",
+                "lrf",
+                "preview_bytes_used",
+                "preview_review_bytes",
+            )
+            if k in data
+        }
+        for key in (
+            "protected",
+            "excluded",
+            "groups",
+            "pairs",
+            "insufficient",
+            "recording_issues",
+            "fallbacks",
+            "skipped",
+            "errors",
+            "warnings",
+        ):
+            if key in data:
+                summary[key + "_count"] = len(data[key])
+        data = summary
+    if args.json or args.redact:
+        print(json.dumps(dict(schema=1, command=args.command, status=status, **data)))
+        return
+    if args.command == "scan":
+        print(
+            f"{data['volume']}: {data['files']} videos, {data['logical_bytes']:,} bytes, "
+            f"{len(data['protected'])} protected, {data['reused_probes']} reused probes"
+        )
+        if "free_bytes" in data:
+            print(f"Free space: {data['free_bytes']:,} bytes")
+        lrf = data["lrf"]
+        print(
+            f"LRF previews: {lrf['paired']}/{lrf['files']} paired, {lrf['paired_bytes']:,} paired bytes (separate from duplicate savings)"
+        )
+        for path, reason in data["recording_issues"].items():
+            print(f"  Recording issue: {path} ({reason})")
+        for path, size in data["folders"].items():
+            print(f"  {path}: {size:,} bytes")
+        for path, reasons in data["protected"].items():
+            print(f"  Protected {path}: {', '.join(reasons)}")
+        for clip in data.get("clips", []):
+            print(json.dumps(clip, ensure_ascii=False))
+    elif args.command == "quality":
+        print(f"{data['scored']} scored, {data['reused']} cached. Sources: {dict(data['sources'])}")
+        print("Sampled technical quality only. Review original video and audio before decisions.")
+        metrics = data["metrics"]
+        print(
+            f"{metrics['cpu_seconds']:.3f} CPU seconds in {metrics['elapsed_seconds']:.3f} s, "
+            f"{metrics['sampled_frames']} frames decoded. {data['flagged']} clips with flags."
+        )
+        for path, reason in data["skipped"].items():
+            print(f"Skipped: {path} — {reason}")
+        for path, reason in data["fallbacks"].items():
+            print(f"Using original: {path} — {reason}")
+        for path, reason in data["recording_issues"].items():
+            print(f"Unscored: {path} — {reason}")
+        if args.segments:
+            print(
+                f"Potential original bytes after reviewed edits: {data['potential_bytes']:,} (estimate only)"
+            )
+        for item in data["clips"]:
+            if args.segments:
+                print(f"{item['path']} [{item['source']}]")
+                for part in item["segments"]:
+                    rating = (
+                        f"{part['score']}/100"
+                        if part["score"] is not None
+                        else "insufficient evidence"
+                    )
+                    motion = "" if part["motion_bins"] else " · motion unknown"
+                    print(
+                        f"  {part['start']:.2f}–{part['end']:.2f}s {part['state']} {rating} "
+                        f"{', '.join(part['flags'])}{motion}"
+                    )
+                    if "trim_range" in part:
+                        a, b = part["trim_range"]
+                        print(
+                            f"    Review {a:.2f}–{b:.2f}s · {part['potential_bytes']:,} potential bytes"
+                        )
+                continue
+            print(f"{item['score']:3}/100 {item['path']} [{item['source']}]")
+            for window in item["windows"]:
+                flags = (
+                    ", ".join(f"{flag} (-{amount})" for flag, amount in window["penalties"].items())
+                    or "no flags"
+                )
+                if window["shake"] is None:
+                    flags += ", motion unknown"
+                print(f"  {window['start']:.2f}–{window['end']:.2f}s  {flags}")
+    elif args.command == "duplicates" and args.similar:
+        print(
+            f"{data['eligible']} comparable clips, {len(data['insufficient'])} with insufficient frames, "
+            f"{len(data['skipped'])} skipped, {data['reused']} cached"
+        )
+        print(f"Sources: {dict(data['sources'])}. Visual candidates only. Audio is unverified.")
+        if data["preview_review_bytes"]:
+            print(
+                f"LRF storage for separate review: up to {data['preview_review_bytes']:,} logical bytes. "
+                "These previews may be needed by the camera or editor."
+            )
+        for path, why in data["fallbacks"].items():
+            print(f"  Used original for {path}: {why}")
+        for pair in data["pairs"]:
+            print(f"{pair['mean_similarity']:.1%} fingerprint agreement: {pair['paths']}")
+            print(f"  Matched timestamps (seconds) and agreement: {pair['evidence']}")
+        print(f"{len(data['pairs'])} candidate pairs. No storage savings inferred.")
+    elif args.command == "duplicates":
+        for group in data["groups"]:
+            print(f"Keep {group['keeper']} ({group['reason']})")
+            for path in group["copies"]:
+                print(f"  Identical: {path}")
+        print(
+            f"{len(data['groups'])} verified groups, {len(data['excluded'])} excluded, "
+            f"{data['logical_potential_bytes']:,} potential bytes"
+        )
+        print(data["allocation"])
+    else:
+        print(json.dumps(data, indent=2, ensure_ascii=False))
+    for warning in data.get("warnings", []):
+        print(warning, file=sys.stderr)
+    for error in data.get("errors", []):
+        print(error.get("path", ""), error["error"], file=sys.stderr)
+
+
+def main(argv=None, legacy=False):
+    if legacy:
+        argv = ["organize", *argv]
+    args = parser().parse_args(argv)
+    try:
+        if args.command == "organize":
+            organize(args.source, args.destination, args.by, args.apply)
+            return 0
+        data = run(args)
+        partial = bool(data.get("errors") or data.get("warnings"))
+        display(args, data, "partial" if partial else "ok")
+        return 1 if partial else 0
+    except KeyboardInterrupt:
+        print("Canceled. Rerun to resume from saved probe results.", file=sys.stderr)
+        return 130
+    except (OSError, ValueError, sqlite3.Error, BudgetReached) as exc:
+        if getattr(args, "json", False) or getattr(args, "redact", False):
+            display(args, {"errors": [{"error": str(exc)}]}, "error")
+        else:
+            print(f"Error: {exc}", file=sys.stderr)
+        return 2

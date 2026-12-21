@@ -1,0 +1,29 @@
+# 0002 · Separate byte equality from visual evidence
+
+Status — Accepted
+
+## Context
+
+Re-encodes and edits can share images while differing in sound, duration
+or usable handles. DJI recordings often include a smaller LRF file.
+
+## Decision
+
+Use size and fingerprints to prune exact candidates, then compare bytes.
+Keep aliases, protected entries and backups separate. For visual work,
+pair one same-directory, same-stem LRF with one eligible original and
+validate duration. Use the original if validation or reading fails. Store
+timestamped features in a separate namespace for each analysis and mode.
+
+## Alternatives and consequences
+
+Comparing all frames or all pairs costs considerable CPU and storage.
+Bounded matching can miss shifted edits, very short clips and repeated scenes.
+A matching name and duration cannot prove preview provenance. An operator can
+request originals explicitly. Visual similarity never authorizes deletion or
+adds to exact-copy savings.
+
+## Verification
+
+[Media tests](../../test_inventory.py) include a changed middle byte, mixed
+audio metadata, ambiguous previews, altered files, re-encodes and stale cache.

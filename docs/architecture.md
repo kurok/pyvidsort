@@ -1,0 +1,61 @@
+# How pyvidsort works
+
+The current delivery covers local inventory and parts of M2. It supports
+read-only analysis and a separate opt-in copy command. Browser review, AI
+tagging, project decisions and destructive cleanup remain on the
+[roadmap](https://github.com/kurok/pyvidsort/issues/1).
+
+## Data flow
+
+```mermaid
+flowchart LR
+  D[Source folder] --> S[Scan and optional metadata probe]
+  S --> C[(Local SQLite catalog)]
+  C --> E[Exact byte comparisons]
+  C --> V[Visual matches]
+  C --> Q[Quality windows or timeline]
+  D --> E
+  D --> F[Checked original or LRF descriptor]
+  F --> V
+  F --> Q
+  V --> C
+  Q --> C
+  E --> R[Terminal or JSON]
+  V --> R
+  Q --> R
+```
+
+| Component | Responsibility |
+| --- | --- |
+| [cli.py](../pyvidsort/cli.py) | Parse commands, isolate the work directory, lock writers, format reports and exit status. |
+| [scan.py](../pyvidsort/scan.py) and [catalog.py](../pyvidsort/catalog.py) | Walk external volumes, recognize companions, persist scan generations and maintain a versioned SQLite database. |
+| [media.py](../pyvidsort/media.py) | Check file identity and open regular files without following links. Probe selected metadata through inherited descriptors. |
+| [resources.py](../pyvidsort/resources.py) | Apply cooperative work limits and collect CPU and memory counters including children. |
+| [duplicates.py](../pyvidsort/duplicates.py) | Narrow equal-length files by fingerprints and verify whole-file equality. |
+| [visual.py](../pyvidsort/visual.py) | Select and validate previews, cache features and compare ordered visual fingerprints. |
+| [quality.py](../pyvidsort/quality.py) | Measure luminance, edges and motion using optional NumPy. Score short windows and coordinate per-clip work. |
+| [segments.py](../pyvidsort/segments.py) | Read keyframes across the timeline, merge evidence and estimate bytes for review. |
+| [organize.py](../pyvidsort/organize.py) | Preview or explicitly copy by date or format without overwriting. |
+
+## State and failure boundaries
+
+A root is one named folder, device and directory inode. Starting a scan marks
+the root incomplete. A completed traversal can contain individual protected
+probe failures. An interrupted traversal prevents comparisons until a rescan.
+The CLI serializes work in each catalog with a nonblocking file lock.
+
+Schema 2 stores roots, clips and per-mode signatures. The migration from
+schema 1 clears old metadata so attached pictures can be distinguished from
+playable tracks. Back up the local catalog with all jobs stopped before a
+schema upgrade. To roll back, use the previous version with its saved catalog
+or a fresh work directory. The scanner rejects unknown schema versions.
+
+The media tools run locally and use the `fd` protocol. No service, upload,
+model or network connection is required. A source changing during a read
+invalidates that operation. Input identity is an optimization for analysis.
+Future write operations would require fresh checks and explicit authorization.
+
+## Change history
+
+Read the [architecture decision records](decisions/README.md) for alternatives,
+consequences and the tests that validate these boundaries.

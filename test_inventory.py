@@ -1,0 +1,352 @@
+import io
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from pyvidsort import catalog, media
+from pyvidsort.cli import main
+from pyvidsort.duplicates import Clip, report_group
+from tools.fixtures import generate
+
+
+def snapshot(folder):
+    return {
+        p.relative_to(folder): (catalog.stamp(p.stat()), p.read_bytes())
+        for p in folder.rglob("*")
+        if p.is_file()
+    }
+
+
+class InventoryTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name).resolve()
+        self.root = self.home / "旅 shoot"
+        self.root.mkdir()
+        self.work = self.home / "work"
+
+    def video(self, name, content=b"clip"):
+        path = self.root / name
+        path.parent.mkdir(exist_ok=True, parents=True)
+        path.write_bytes(content)
+        return path
+
+    def invoke(self, *args, code=0):
+        out, err = io.StringIO(), io.StringIO()
+        fmt = [] if "--redact" in args else ["--json"]
+        with redirect_stdout(out), redirect_stderr(err):
+            result = main([*map(str, args), "--work-dir", str(self.work), *fmt])
+        self.assertEqual(result, code, (out.getvalue(), err.getvalue()))
+        data = json.loads(out.getvalue())
+        self.assertEqual(data["schema"], 1)
+        return data
+
+    def scan(self, *args, code=0):
+        return self.invoke("scan", self.root, "-r", "--volume", "USB", *args, code=code)
+
+    def duplicates(self, *args, code=0):
+        return self.invoke("duplicates", "--volume", "USB", "--exact", *args, code=code)
+
+    def test_read_only_inventory(self):
+        self.video("-a 🎞.mov")
+        self.video("a/ABC.MP4")
+        self.video("b/ABC.MP4")
+        self.video("skip/ignore.mp4")
+        self.video(".pyvidsort-quarantine/q.mp4")
+        self.video("ignore.txt")
+        (self.root / "alias").symlink_to(self.root / "a", target_is_directory=True)
+        (self.root / "link.mp4").symlink_to(self.root / "a/ABC.MP4")
+        before = snapshot(self.root)
+        self.root.chmod(0o555)
+        try:
+            with (
+                patch.object(media, "tool", side_effect=AssertionError),
+                patch.object(media, "open_checked", side_effect=AssertionError),
+            ):
+                data = self.scan("--exclude", "skip", "--details")
+            self.assertEqual(data["files"], 3)
+            self.assertEqual(data["folders"], {".": 4, "a": 4, "b": 4})
+            self.assertEqual(data["metrics"]["charged_bytes"], 0)
+            report = self.duplicates("--prefer", "b/*")
+            self.assertEqual(report["groups"][0]["keeper"], "b/ABC.MP4")
+            self.assertEqual(report["logical_potential_bytes"], 8)
+            self.assertEqual(snapshot(self.root), before)
+        finally:
+            self.root.chmod(0o755)
+
+    def test_legacy_launcher_and_scan_flags(self):
+        self.video("a.mp4")
+        dest = self.home / "copies"
+        subprocess.run(
+            [sys.executable, "pyvidsort.py", self.root, dest], check=True, capture_output=True
+        )
+        self.assertFalse(dest.exists())
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            main(["scan", str(self.root), "--apply"])
+        self.work = self.root / "no"
+        self.scan(code=2)
+        self.assertFalse(self.work.exists())
+
+    def test_protected_and_retained(self):
+        original = self.video("original.mp4")
+        os.link(original, self.root / "alias.mp4")
+        for path in [
+            "clip.mp4",
+            "clip.mp4.xmp",
+            "DCIM/test.mov",
+            "PRIVATE/AVCHD/clip.mts",
+            "cam.braw",
+            "taking.mp4",
+            "taking.lock",
+            "audio.mov",
+            "audio.wav",
+            "backup/test.mp4",
+            "kept.mp4",
+        ]:
+            self.video(path)
+        self.video("empty.mp4", b"")
+        data = self.scan("--details")
+        self.assertEqual(len(data["protected"]), 9)
+        self.assertIn("possible active recording", data["protected"]["taking.mp4"])
+        self.assertEqual(self.duplicates("--backup", "backup/*")["groups"], [])
+
+    def test_duplicate_middle_and_replaced_file(self):
+        edge = b"a" * 32768
+        self.video("one.mp4", edge + b"1" + edge)
+        two = self.video("two.mov", edge + b"2" + edge)
+        self.scan()
+        self.assertEqual(self.duplicates()["groups"], [])
+        two.write_bytes(edge + b"1" + edge)
+        self.assertEqual(self.duplicates(code=1)["groups"], [])
+        self.scan()
+        self.assertEqual(self.duplicates("--max-bytes", "5", code=1)["groups"], [])
+        self.assertEqual(self.duplicates()["logical_potential_bytes"], 65537)
+
+    def test_three_large_copies_accounting(self):
+        group = [Clip(self.root, f"{i}.mov", "", 2 << 30) for i in range(3)]
+        self.assertEqual(report_group(group, [])["logical_potential_bytes"], 4 << 30)
+
+    def test_disconnected_or_moved(self):
+        self.video("one.mp4")
+        self.scan()
+        self.root = self.root.rename(self.home / "new")
+        self.duplicates(code=2)
+        self.assertEqual(self.invoke("catalog", "stats")["roots"][0]["state"], "offline")
+        self.scan(code=2)
+        self.scan("--confirm-root")
+        with patch.object(catalog, "identity", side_effect=[catalog.identity(self.root), (0, 0)]):
+            self.assertFalse(self.scan(code=1)["complete"])
+        self.duplicates(code=2)
+
+    def test_unreadable_subtree_preserves_entries(self):
+        self.video("folder/old.mov")
+        self.scan()
+
+        def blocked(*args, **kwargs):
+            kwargs["onerror"](PermissionError(13, "denied", "folder"))
+            return iter([])
+
+        with patch("os.fwalk", blocked):
+            self.scan(code=1)
+        stats = self.invoke("catalog", "stats")
+        self.assertEqual(stats["roots"][0]["catalog_entries"], 1)
+        self.assertEqual(stats["roots"][0]["state"], "incomplete")
+        self.duplicates(code=2)
+
+    def test_pause_and_budgets(self):
+        self.video("clip.mp4")
+        self.work.mkdir()
+        (self.work / "pause").touch()
+        self.scan(code=1)
+        (self.work / "pause").unlink()
+        self.scan("--max-seconds", "0", code=1)
+        self.scan("--min-free-mib", str(1 << 40), code=1)
+        self.scan()
+
+    def test_no_tools_and_redaction(self):
+        self.video("personal.mov")
+        with patch.object(media, "tool", return_value=""):
+            self.assertIsNone(self.invoke("doctor")["ffprobe"])
+            self.assertEqual(self.scan("--profile", "light", code=1)["files"], 1)
+        data = self.scan("--details", "--redact")
+        self.assertNotIn("personal", str(data))
+        self.assertNotIn(str(self.home), str(data))
+        self.assertNotIn("clips", data)
+
+    def test_probe_checkpoints_and_invalidation(self):
+        self.video("one.mp4")
+        self.video("two.mp4")
+        with (
+            patch.object(media, "tool", return_value="version 1 fd"),
+            patch.object(media, "probe", wraps=media.probe),
+            patch("subprocess.run") as run,
+        ):
+            run.return_value.stdout = b'{"streams":[{"codec_type":"video","codec_name":"test"}]}'
+            self.scan("--profile", "light", "--max-bytes", "4", code=1)
+            self.assertEqual(self.scan("--profile", "light")["reused_probes"], 1)
+            self.assertEqual(self.scan("--profile", "light")["metrics"]["probes"], 0)
+            self.video("one.mp4", b"changed")
+            self.assertEqual(self.scan("--profile", "light")["metrics"]["probes"], 1)
+            self.assertEqual(self.scan("--profile", "deep")["metrics"]["probes"], 2)
+            self.assertEqual(self.scan("--profile", "deep", "--force")["metrics"]["probes"], 2)
+
+    def test_prune_and_catalog_version(self):
+        self.video("clip.mp4")
+        self.scan()
+        folder = self.work / "previews"
+        folder.mkdir()
+        (folder / "x.preview").write_bytes(b"xx")
+        (folder / "keep.txt").touch()
+        (folder / "sym.preview").symlink_to(self.root / "clip.mp4")
+        self.assertEqual(self.invoke("cache", "prune", "--max-mib", "0")["pruned_bytes"], 2)
+        self.assertTrue((folder / "keep.txt").exists())
+        self.assertTrue((folder / "sym.preview").exists())
+        self.assertEqual(self.invoke("catalog", "stats")["roots"][0]["catalog_entries"], 1)
+        db = sqlite3.connect(self.work / "catalog.sqlite")
+        db.execute("PRAGMA user_version=999")
+        db.close()
+        self.scan(code=2)
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg unavailable")
+    def test_generated_videos(self):
+        self.root = self.root / "generated"
+        generate(self.root)
+        before = snapshot(self.root)
+        data = self.scan("--profile", "light", "--details", code=1)
+        self.assertEqual(data["files"], 6)
+        self.assertIn("broken.mov", data["protected"])
+        facts = data["clips"][0]["metadata"]
+        self.assertEqual(facts["streams"][0]["width"], 160)
+        self.assertEqual(facts["streams"][1]["codec_type"], "audio")
+        self.assertEqual(facts["creation_source"], "format")
+        warm = self.scan("--profile", "light", code=1)
+        self.assertEqual(warm["metrics"]["probes"], 0)
+        self.assertEqual(warm["reused_probes"], 5)
+        matches = self.duplicates("--prefer", "a/*")
+        self.assertEqual(matches["groups"][0]["copies"], ["-renamed copy.MP4", "b/001.mp4"])
+        self.assertEqual(snapshot(self.root), before)
+
+    def visual(self, *args, code=0):
+        return self.invoke("duplicates", "--volume", "USB", "--similar", *args, code=code)
+
+    def test_preview_pairing_and_ambiguity(self):
+        self.video("a/movie.mp4")
+        self.video("a/MOVIE.Lrf", b"low")
+        self.video("b/movie.mp4")
+        self.video("b/movie.mov")
+        self.video("b/movie.lrf")
+        self.video("c/orphan.lrf")
+        self.video("d/clip.mp4")
+        (self.root / "d/clip.lrf").symlink_to(self.root / "c/orphan.lrf")
+        d = self.scan("--details")
+        self.assertEqual(d["files"], 4)
+        self.assertEqual(d["lrf"], {"files": 3, "bytes": 11, "paired": 1, "paired_bytes": 3})
+        self.assertEqual(d["clips"][0]["lrf"], "a/MOVIE.Lrf")
+        self.assertEqual(d["protected"]["b/movie.mov"], ["ambiguous LRF"])
+        self.assertEqual(self.scan("--exclude", "a/*.Lrf")["lrf"]["paired"], 0)
+
+    def test_thumbnail_only_and_empty(self):
+        self.video("empty.mp4", b"")
+        self.video("image.mp4")
+        picture = {"codec_type": "video", "codec_name": "mjpeg", "disposition": {"attached_pic": 1}}
+        with patch.object(media, "tool", return_value="version fd"), patch("subprocess.run") as run:
+            run.return_value.stdout = json.dumps({"streams": [picture]})
+            d = self.scan("--profile", "light", code=1)
+            self.assertEqual(
+                d["recording_issues"], {"image.mp4": "Thumbnail only", "empty.mp4": "Empty"}
+            )
+            self.assertEqual(
+                self.scan("--profile", "light", code=1)["recording_issues"], d["recording_issues"]
+            )
+            run.return_value.stdout = json.dumps(
+                {"streams": [picture, {"codec_type": "video", "codec_name": "hevc"}]}
+            )
+            valid = self.scan("--profile", "light", "--force", "--details")
+            self.assertEqual(len(valid["clips"][1]["metadata"]["streams"]), 1)
+
+    def test_candidate_bounds_and_uninformative_frames(self):
+        from pyvidsort.visual import fingerprint, match_pairs
+
+        self.assertIsNone(fingerprint(b"\x10" * 272))
+        frames = [[pos, str(i) * 64] for i, pos in enumerate([1, 3, 5])]
+        different = [[1, "0" * 64], [3, "f" * 64], [5, "3" * 64]]
+        pairs, tested, _ = match_pairs(
+            [
+                (6, "original", frames, 0, "lrf"),
+                (6.01, "dubbed", frames, 1, "original"),
+                (6, "other", different, 0, "original"),
+                (30, "long", frames, 1, "original"),
+            ],
+            3,
+        )
+        self.assertEqual(tested, 3)
+        self.assertEqual(len(pairs), 1)
+        self.assertEqual(pairs[0]["matched"], 3)
+        self.assertFalse(pairs[0]["audio_verified"])
+        self.assertEqual(pairs[0]["audio_streams"], [0, 1])
+        _, _, truncated = match_pairs([(6, str(i), [], 0, "lrf") for i in range(67)], 3)
+        self.assertEqual(truncated, 2)
+
+    def test_proxy_failure_and_budget(self):
+        self.video("x.MP4")
+        self.video("x.LRF")
+        with (
+            patch.object(media, "tool", return_value="version fd"),
+            patch.object(media, "probe", return_value={"duration": "5", "streams": []}),
+        ):
+            self.scan("--profile", "light")
+            with patch("pyvidsort.visual.sample", return_value=(1, "a" * 64)):
+                with patch.object(media, "probe", return_value={"duration": "50"}):
+                    data = self.visual()
+                    self.assertEqual(data["sources"], {"original": 1})
+                    self.assertEqual(data["fallbacks"], {"x.MP4": "LRF duration mismatch"})
+                    self.assertEqual(data["insufficient"], ["x.MP4"])
+                self.assertFalse(self.visual("--max-bytes", "1", code=1)["complete"])
+                self.assertEqual(self.visual()["sources"], {"lrf": 1})
+                self.video("x.MP4", b"changed")
+                self.assertEqual(self.visual(code=1)["sources"], {})
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg unavailable")
+    def test_real_visual_reencode_and_cache(self):
+        a = self.root / "a.mp4"
+        b = self.root / "b.mp4"
+        proxy = self.root / "a.LRF"
+        ff = ["ffmpeg", "-v", "error", "-nostdin"]
+        opts = ["-threads", "1", "-g", "5", "-c:v", "mpeg4", "-f", "mp4"]
+        subprocess.run(
+            [*ff, "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=10:duration=6", *opts, a],
+            check=True,
+        )
+        subprocess.run([*ff, "-i", a, "-vf", "scale=160:90", *opts, proxy], check=True)
+        subprocess.run([*ff, "-i", a, "-vf", "scale=240:136", *opts, b], check=True)
+        before = snapshot(self.root)
+        self.scan("--profile", "light")
+        d = self.visual()
+        self.assertEqual(d["sources"], {"original": 1, "lrf": 1})
+        self.assertEqual(d["metrics"]["sampled_frames"], 6)
+        self.assertEqual(len(d["pairs"]), 1, d)
+        self.assertEqual(len(d["pairs"][0]["evidence"]), 3)
+        self.assertEqual(self.duplicates()["groups"], [])
+        repeated = self.visual("--redact")
+        self.assertEqual(repeated["reused"], 2)
+        self.assertEqual(repeated["metrics"]["sampled_frames"], 0)
+        self.assertNotIn("a.mp4", str(repeated))
+        self.assertEqual(self.visual("--originals")["sources"], {"original": 2})
+        self.assertEqual(before, snapshot(self.root))
+        self.assertEqual(d["preview_review_bytes"], proxy.stat().st_size)
+        proxy.write_bytes(b"broken")
+        self.assertEqual(self.visual()["sources"], {"original": 2})
+        self.scan("--profile", "light")
+        fallback = self.visual()
+        self.assertEqual(fallback["reused"], 1)
+        self.assertEqual(fallback["sources"], {"original": 2})
+        self.assertIn("a.mp4", fallback["fallbacks"])

@@ -1,0 +1,64 @@
+# Contributing to pyvidsort
+
+Start with the [roadmap](https://github.com/kurok/pyvidsort/issues/1) and the
+[architecture overview](docs/architecture.md). Pick one issue or describe a
+reproducible problem, the expected behavior and how to verify the change.
+Use a short-lived branch and open a pull request against `main`.
+
+## Set up a checkout
+
+Use Python 3.9 or newer on macOS or Linux. Install FFmpeg and ffprobe with
+the `fd` protocol for media integration tests. Check local support with
+`ffmpeg -protocols` and `ffprobe -protocols`.
+
+```sh
+git clone https://github.com/kurok/pyvidsort.git
+cd pyvidsort
+git switch -c feature/short-description
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e '.[quality]' ruff
+pyvidsort doctor
+python -m unittest -v
+ruff check pyvidsort tools test_inventory.py test_quality.py test_segments.py
+ruff format --check pyvidsort tools test_inventory.py test_quality.py test_segments.py
+```
+
+The core should import without NumPy. Run the suite in a clean, minimal
+environment when touching imports. Check test skips explicitly. A skipped
+decoder test gives no evidence about media behavior.
+
+## Work with safe inputs
+
+- Generate your own fixtures with [TESTING.md](TESTING.md). Keep originals,
+  private labels, excerpts, SQLite files and reports outside the checkout.
+- Keep analysis read-only. Use disposable copies for write tests. Verify
+  pre/post file contents and exercise a changed file or disconnected root.
+- Use `--redact` for aggregate reports. Inspect stdout before sharing and omit
+  stderr, private paths, serial numbers, titles, faces and location metadata.
+  Never upload footage without permission.
+- Prefer a failing test before a fix. Cover CLI and JSON behavior, cache
+  invalidation, budgets and failure modes when relevant. For scoring changes,
+  include an intentional counterexample such as a static shot or bright surf.
+- For performance changes compare the same inputs, flags and hardware. Report
+  elapsed and CPU seconds, peak RSS, catalog growth and both fresh and cached
+  runs. Separate user-generated reports from catalog size.
+
+## Keep changes and decisions together
+
+Every update includes a documentation change. Update the user-facing example
+or testing notes and record the architectural impact in
+[the decision index](docs/decisions/README.md). If an existing decision still
+applies, add a short dated applicability note or update its validation notes.
+For a new trade-off, copy [the ADR template](docs/decisions/template.md) and
+use the next four-digit number. Preserve the rationale of accepted decisions.
+Link a replacement when a decision is superseded. Update the component map
+when responsibilities change.
+
+## Before opening a pull request
+
+Run the checks above and `git diff --check`. Inspect staged files with
+`git diff --cached --stat` and `git diff --cached`. Link the issue, summarize
+observable changes, list the commands you ran and state any untested cases.
+Include migration or rollback instructions for schema changes. A reviewer
+should be able to reproduce results without access to personal media.

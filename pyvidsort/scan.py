@@ -1,0 +1,311 @@
+"""Inventory by path and generation, then probe only stale metadata."""
+
+import json
+import os
+import shutil
+import stat
+from collections import Counter, defaultdict
+from fnmatch import fnmatchcase
+from pathlib import Path
+
+from . import catalog, media
+from .organize import FORMATS
+from .resources import BudgetReached
+
+RAW = {".braw", ".r3d", ".ari", ".arx", ".crm", ".mxf", ".cine", ".mlv", ".dng"}
+VIDEO = FORMATS | RAW | {".ts", ".m2v", ".vob", ".insv", ".lrv", ".mts", ".m2t", ".m2ts"}
+COMPANIONS = {
+    ".xmp",
+    ".xml",
+    ".srt",
+    ".thm",
+    ".wav",
+    ".aac",
+    ".lrv",
+    ".smi",
+    ".bim",
+    ".cpi",
+    ".json",
+    ".lock",
+    ".tmp",
+    ".part",
+}
+CARD = {"avchd", "bdmv", "dcim", "pana_private", "xdroot", "bpav", "clipinf"}
+IGNORE = {
+    ".pyvidsort",
+    ".pyvidsort-quarantine",
+    ".trashes",
+    ".trash",
+    "$recycle.bin",
+    "system volume information",
+    ".spotlight-v100",
+    ".fseventsd",
+}
+
+
+def inventory(root, device, recursive, exclusions, errors, budget, previews):
+    def failed(exc):
+        errors.append({"path": str(exc.filename or root), "error": str(exc)})
+
+    def excluded(path):
+        return path.name.casefold() in IGNORE or any(
+            fnmatchcase(path.as_posix(), pattern) for pattern in exclusions
+        )
+
+    for folder, dirs, files, fd in os.fwalk(root, onerror=failed, follow_symlinks=False):
+        budget.check()
+        local = Path(folder).relative_to(root)
+        if not recursive:
+            dirs.clear()
+        for d in list(dirs):
+            try:
+                info = os.stat(d, dir_fd=fd, follow_symlinks=False)
+                if (
+                    stat.S_ISDIR(info.st_mode)
+                    and info.st_dev == device
+                    and not excluded(local / d)
+                    and not os.path.ismount(Path(folder) / d)
+                ):
+                    continue
+            except OSError as exc:
+                failed(exc)
+            dirs.remove(d)
+            budget.skipped += 1
+        dirs.sort()
+        sidecars = defaultdict(list)
+        lrfs = defaultdict(list)
+        masters = Counter()
+        for name in files:
+            p = Path(name)
+            if name.startswith("._"):
+                continue
+            if p.suffix.lower() in (".mp4", ".mov"):
+                masters[p.stem.casefold()] += 1
+            if p.suffix.lower() == ".lrf" and not excluded(local / name):
+                try:
+                    info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                except OSError as exc:
+                    failed(exc)
+                    continue
+                if stat.S_ISREG(info.st_mode) and info.st_dev == device:
+                    lrfs[p.stem.casefold()].append(
+                        {
+                            "path": (local / name).as_posix(),
+                            "size": info.st_size,
+                            "stamp": catalog.stamp(info),
+                        }
+                    )
+                    previews["files"] += 1
+                    previews["bytes"] += info.st_size
+            if p.suffix.lower() in COMPANIONS:
+                sidecars[p.stem.casefold()].append(name)
+        card = any(p.casefold() in CARD for p in Path(folder).parts)
+        for name in sorted(files):
+            path = local / name
+            ext = path.suffix.lower()
+            if ext not in VIDEO or name.startswith("._") or excluded(path):
+                budget.skipped += 1
+                continue
+            budget.check()
+            try:
+                info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            except OSError as exc:
+                failed(exc)
+                continue
+            if not stat.S_ISREG(info.st_mode) or info.st_dev != device:
+                budget.skipped += 1
+                continue
+            companions = sorted(
+                set(sidecars[path.stem.casefold()] + sidecars[name.casefold()]) - {name}
+            )
+            reasons = []
+            lrf = None
+            matches = lrfs.get(path.stem.casefold(), [])
+            if ext in (".mp4", ".mov") and matches:
+                if len(matches) == 1 and masters[path.stem.casefold()] == 1:
+                    lrf = matches[0]
+                    previews["paired"] += 1
+                    previews["paired_bytes"] += lrf["size"]
+                else:
+                    reasons.append("ambiguous LRF")
+            if companions:
+                reasons.append("companion")
+            if any(Path(c).suffix.lower() in {".lock", ".tmp", ".part"} for c in companions):
+                reasons.append("possible active recording")
+            if card or ext in {".mts", ".m2ts", ".m2t", ".ts", ".vob", ".lrv", ".insv"}:
+                reasons.append("camera structure or possible span")
+            if ext in RAW:
+                reasons.append("camera original")
+            if info.st_nlink > 1:
+                reasons.append("hard link")
+            if info.st_size == 0:
+                reasons.append("empty")
+            yield path.as_posix(), info, reasons, companions, lrf
+
+
+def scan(
+    db,
+    root,
+    name,
+    budget,
+    *,
+    recursive=False,
+    exclusions=(),
+    profile="inventory",
+    threads=1,
+    force=False,
+    confirm=False,
+    details=False,
+    progress=lambda message: None,
+):
+    generation, device, inode = catalog.begin(db, name, root, confirm)
+    folders = Counter()
+    errors, warnings, traversal_errors = [], [], []
+    protected = {}
+    result = {
+        "volume": name,
+        "root": str(root),
+        "profile": profile,
+        "folders": folders,
+        "errors": errors,
+        "warnings": warnings,
+        "protected": protected,
+        "recording_issues": {},
+        "lrf": {"files": 0, "bytes": 0, "paired": 0, "paired_bytes": 0},
+        "files": 0,
+        "logical_bytes": 0,
+        "reused_probes": 0,
+        "complete": False,
+    }
+    if details:
+        result["clips"] = []
+    probe_key = None
+    if profile != "inventory":
+        version = media.tool("ffprobe", "-version").partition("\n")[0]
+        if version and "fd" in media.tool("ffprobe", "-hide_banner", "-protocols").split():
+            probe_key = f"2:{profile}:{threads}:{version}"
+        else:
+            warnings.append(
+                "ffprobe with fd protocol unavailable. Only file statistics were collected."
+            )
+    try:
+        result["free_bytes"] = shutil.disk_usage(root).free
+        pending = []
+        for path, info, reasons, companions, lrf in inventory(
+            root, device, recursive, exclusions, traversal_errors, budget, result["lrf"]
+        ):
+            stamp = catalog.stamp(info)
+            prev = db.execute(
+                "SELECT * FROM clips WHERE root=? AND path=?", (name, path)
+            ).fetchone()
+            failure = "Empty" if not info.st_size else None
+            key = metadata = None
+            coarse = info.st_mtime_ns % 1_000_000_000 == info.st_ctime_ns % 1_000_000_000 == 0
+            if prev and prev["stamp"] == stamp and not (force or coarse):
+                key, metadata = prev["probe_key"], prev["metadata"]
+                if not probe_key or key == probe_key:
+                    failure = prev["failure"] or failure
+                if key == probe_key and key and not metadata:
+                    reasons.append("probe failed or changed")
+                    errors.append(
+                        {
+                            "path": path,
+                            "error": failure or "Unsupported video",
+                            "cached": True,
+                        }
+                    )
+                elif not probe_key and "probe failed or changed" in json.loads(prev["protections"]):
+                    reasons.append("probe failed or changed")
+            if failure:
+                result["recording_issues"][path] = failure
+            if reasons:
+                protected[path] = reasons
+            if probe_key and info.st_size and "possible active recording" not in reasons:
+                if key == probe_key:
+                    result["reused_probes"] += 1
+                else:
+                    pending.append((path, stamp, info.st_size))
+            db.execute(
+                "INSERT OR REPLACE INTO clips VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    name,
+                    path,
+                    generation,
+                    info.st_size,
+                    stamp,
+                    json.dumps(reasons),
+                    json.dumps(companions),
+                    key,
+                    metadata,
+                    json.dumps(lrf) if lrf else None,
+                    failure,
+                ),
+            )
+            result["files"] += 1
+            result["logical_bytes"] += info.st_size
+            folders[str(Path(path).parent)] += info.st_size
+            if result["files"] % 200 == 0:
+                db.commit()
+                progress(f"Inventoried {result['files']} videos")
+        inventory_complete = not traversal_errors
+        result["planned_probes"] = len(pending)
+        result["planned_probe_bytes"] = sum(x[2] for x in pending)
+        db.commit()
+        if pending:
+            progress(f"{len(pending)} probes planned ({result['planned_probe_bytes']} input bytes)")
+        for path, stamp, _ in pending:
+            reasons = protected.get(path, [])
+            key = metadata = failure = None
+            try:
+                with media.open_checked(root, path, stamp) as f:
+                    metadata = json.dumps(media.probe(f, profile, threads, budget))
+                key = probe_key
+            except (OSError, ValueError) as exc:
+                if isinstance(exc, media.UnsupportedMedia):
+                    key = probe_key
+                failure = str(exc)
+                result["recording_issues"][path] = failure
+                reasons.append("probe failed or changed")
+                protected[path] = reasons
+                errors.append({"path": path, "error": str(exc)})
+                metadata = None
+            db.execute(
+                "UPDATE clips SET probe_key=?, metadata=?, failure=?, protections=? WHERE root=? AND path=?",
+                (key, metadata, failure, json.dumps(reasons), name, path),
+            )
+            if budget.probes % 25 == 0:
+                db.commit()
+                progress(f"Probed {budget.probes} videos")
+        if catalog.identity(root) != (device, inode):
+            raise OSError("Drive identity changed during scan")
+        if inventory_complete:
+            db.execute(
+                "DELETE FROM signatures WHERE root=? AND path NOT IN "
+                "(SELECT path FROM clips WHERE root=? AND generation=?)",
+                (name, name, generation),
+            )
+            db.execute("DELETE FROM clips WHERE root=? AND generation<>?", (name, generation))
+        # A corrupt video is protected, but other files can still be verified.
+        result["complete"] = inventory_complete
+        if result["complete"]:
+            db.execute("UPDATE roots SET complete=1 WHERE name=?", (name,))
+    except (BudgetReached, OSError) as exc:
+        errors.append({"path": str(root), "error": str(exc)})
+    finally:
+        errors.extend(traversal_errors)
+        db.commit()
+    if details:
+        for row in db.execute(
+            "SELECT * FROM clips WHERE root=? AND generation=? ORDER BY path", (name, generation)
+        ):
+            result["clips"].append(
+                {
+                    "path": row["path"],
+                    "size": row["size"],
+                    "companions": json.loads(row["companions"]),
+                    "metadata": json.loads(row["metadata"] or "null"),
+                    "lrf": json.loads(row["lrf"])["path"] if row["lrf"] else None,
+                    "issue": row["failure"],
+                }
+            )
+    return result

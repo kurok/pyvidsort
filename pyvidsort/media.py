@@ -1,0 +1,148 @@
+"""Bounded metadata probes. No thumbnail or proxy generation."""
+
+import json
+import os
+import shutil
+import stat
+import subprocess
+import tempfile
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+from .catalog import stamp
+
+
+def tool(*args):
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=5, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def doctor(home):
+    home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.TemporaryFile(dir=home):
+        pass
+    versions = {
+        name: tool(name, "-version").partition("\n")[0] or None for name in ("ffprobe", "ffmpeg")
+    }
+    decoders = []
+    for line in tool("ffmpeg", "-hide_banner", "-decoders").splitlines():
+        fields = line.split()
+        if len(fields) > 1 and fields[0].startswith("V") and fields[1] != "=":
+            decoders.append(fields[1])
+    return dict(
+        work_dir=str(home),
+        writable=True,
+        free_bytes=shutil.disk_usage(home).free,
+        video_decoders=decoders,
+        **versions,
+    )
+
+
+@contextmanager
+def open_checked(root, relative, expected):
+    """Open a regular file beneath a root, rejecting symlinks and changed entries."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW
+    parts = Path(relative).parts
+    if not parts or ".." in parts or Path(relative).is_absolute():
+        raise ValueError("Unsafe catalog path")
+    fd = os.open(root, flags | os.O_DIRECTORY)
+    try:
+        for part in parts[:-1]:
+            child = os.open(part, flags | os.O_DIRECTORY, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        with os.fdopen(
+            os.open(parts[-1], flags | os.O_NONBLOCK, dir_fd=fd), "rb", buffering=0
+        ) as f:
+            before = os.fstat(f.fileno())
+            if not stat.S_ISREG(before.st_mode) or stamp(before) != expected:
+                raise OSError("File changed since inventory")
+            yield f
+            if (
+                stamp(os.fstat(f.fileno())) != expected
+                or stamp(os.stat(parts[-1], dir_fd=fd, follow_symlinks=False)) != expected
+            ):
+                raise OSError("File changed during read")
+    finally:
+        os.close(fd)
+
+
+class UnsupportedMedia(OSError):
+    """Stable probe failure, reusable until the file, profile or tool changes."""
+
+
+def probe(file, profile, threads, budget):
+    deep = profile == "deep"
+    # Charge the entire source length since ffprobe can seek outside its probe window.
+    budget.check(os.fstat(file.fileno()).st_size)
+    budget.probes += 1
+    args = [
+        "ffprobe",
+        "-v",
+        "error",
+        "-threads",
+        str(threads),
+        "-probesize",
+        "8388608" if deep else "524288",
+        "-analyzeduration",
+        "5000000" if deep else "500000",
+        "-max_probe_packets",
+        "256" if deep else "32",
+        "-show_entries",
+        (
+            "format=duration,format_name:format_tags=creation_time:"
+            "stream=codec_type,codec_name,width,height,avg_frame_rate,channels,sample_rate:"
+            "stream_disposition=attached_pic:stream_tags=creation_time,rotate:stream_side_data=rotation"
+        ),
+        "-of",
+        "json",
+        "-protocol_whitelist",
+        "fd",
+        "-fd",
+        str(file.fileno()),
+        "fd:",
+    ]
+    started = time.monotonic()
+    try:
+        result = subprocess.run(
+            args,
+            pass_fds=(file.fileno(),),
+            capture_output=True,
+            timeout=budget.timeout(20 if deep else 5),
+            check=True,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise OSError("Probe timed out") from exc
+    except subprocess.CalledProcessError as exc:
+        raise UnsupportedMedia("Unreadable or unsupported video") from exc
+    finally:
+        budget.throttle(started)
+    data = json.loads(result.stdout)
+    streams = [s for s in data.get("streams", []) if s.get("codec_type") in ("video", "audio")]
+    pictures = [s for s in streams if s.get("disposition", {}).get("attached_pic")]
+    streams = [s for s in streams if s not in pictures]
+    if pictures and not any(s.get("codec_type") == "video" for s in streams):
+        raise UnsupportedMedia("Thumbnail only")
+    if not any(s.get("codec_type") == "video" and s.get("codec_name") for s in streams):
+        raise UnsupportedMedia("No recognized video stream")
+    fmt = data.get("format", {})
+    created = fmt.get("tags", {}).get("creation_time")
+    origin = "format" if created else None
+    for s in streams:
+        if not created and s.get("tags", {}).get("creation_time"):
+            created, origin = s["tags"]["creation_time"], "stream"
+        if s.get("codec_type") == "video":
+            s["rotation"] = next(
+                (x["rotation"] for x in s.pop("side_data_list", []) if "rotation" in x),
+                s.get("tags", {}).get("rotate"),
+            )
+    return {
+        "duration": fmt.get("duration"),
+        "container": fmt.get("format_name"),
+        "created": created,
+        "creation_source": origin,
+        "streams": streams,
+    }

@@ -1,0 +1,143 @@
+"""Local catalog. A scan generation is usable only after successful traversal."""
+
+import json
+import sqlite3
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE roots (
+    name TEXT PRIMARY KEY, path TEXT NOT NULL, device INTEGER NOT NULL,
+    inode TEXT NOT NULL, generation INTEGER NOT NULL, complete INTEGER NOT NULL
+);
+CREATE TABLE clips (
+    root TEXT NOT NULL, path TEXT NOT NULL, generation INTEGER NOT NULL,
+    size INTEGER NOT NULL, stamp TEXT NOT NULL, protections TEXT NOT NULL,
+    companions TEXT NOT NULL, probe_key TEXT, metadata TEXT,
+    PRIMARY KEY(root, path)
+) WITHOUT ROWID;
+CREATE INDEX by_size ON clips(root, generation, size);
+PRAGMA user_version=1;
+"""
+
+
+def connect(home):
+    home.mkdir(parents=True, mode=0o700, exist_ok=True)
+    db = sqlite3.connect(home / "catalog.sqlite")
+    db.row_factory = sqlite3.Row
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version == 0:
+        db.executescript("BEGIN;\n" + SCHEMA + "\nCOMMIT;")
+        version = 1
+    if version == 1:
+        db.executescript("""
+        BEGIN;
+        ALTER TABLE clips ADD COLUMN lrf TEXT;
+        ALTER TABLE clips ADD COLUMN failure TEXT;
+        UPDATE clips SET metadata=NULL, probe_key=NULL;
+        CREATE TABLE signatures (
+            root TEXT NOT NULL, path TEXT NOT NULL, mode TEXT NOT NULL,
+            cache_key TEXT NOT NULL, features TEXT NOT NULL,
+            PRIMARY KEY(root,path,mode)
+        ) WITHOUT ROWID;
+        PRAGMA user_version=2;
+        COMMIT;
+        """)
+    elif version != 2:
+        db.close()
+        raise ValueError(f"Unsupported catalog version {version}. Use a newer pyvidsort.")
+    return db
+
+
+def identity(path):
+    info = path.stat()
+    if not path.is_dir():
+        raise NotADirectoryError(str(path))
+    return info.st_dev, info.st_ino
+
+
+def stamp(info):
+    # Inode values on removable or mounted filesystems can exceed signed int64.
+    return json.dumps(
+        [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_nlink]
+    )
+
+
+def begin(db, name, path, confirm):
+    device, inode = identity(path)
+    old = db.execute("SELECT * FROM roots WHERE name=?", (name,)).fetchone()
+    same = old and (old["path"], old["device"], int(old["inode"])) == (str(path), device, inode)
+    if old and not same and not confirm:
+        raise ValueError(
+            f"{name!r} changed location or identity. Check the drive, "
+            "then use --confirm-root or choose a new --volume name."
+        )
+    generation = old["generation"] + 1 if old else 1
+    with db:
+        if old and not same:
+            db.execute("UPDATE clips SET probe_key=NULL WHERE root=?", (name,))
+        db.execute(
+            "INSERT OR REPLACE INTO roots VALUES (?,?,?,?,?,0)",
+            (name, str(path), device, str(inode), generation),
+        )
+    return generation, device, inode
+
+
+def online(root):
+    try:
+        path = Path(root["path"])
+        return path.resolve(strict=True) == path and identity(path) == (
+            root["device"],
+            int(root["inode"]),
+        )
+    except OSError:
+        return False
+
+
+def cache(home, max_bytes=None):
+    # Only this dedicated namespace is disposable. Never follow links or prune the DB.
+    folder = home / "previews"
+    entries = []
+    if folder.is_dir() and not folder.is_symlink():
+        for path in folder.glob("*.preview"):
+            if not path.is_symlink() and path.is_file():
+                info = path.stat()
+                entries.append((info.st_atime_ns, path, info.st_size))
+    total = sum(e[2] for e in entries)
+    removed = 0
+    if max_bytes is not None:
+        for _, path, size in sorted(entries):
+            if total <= max_bytes:
+                break
+            path.unlink()
+            total -= size
+            removed += size
+    return {"cache_bytes": total, "pruned_bytes": removed}
+
+
+def stats(db, home):
+    roots = []
+    for root in db.execute("SELECT * FROM roots ORDER BY name"):
+        count, size = db.execute(
+            "SELECT count(*), coalesce(sum(size),0) FROM clips WHERE root=?", (root["name"],)
+        ).fetchone()
+        state = "offline" if not online(root) else "complete" if root["complete"] else "incomplete"
+        roots.append(
+            {
+                "volume": root["name"],
+                "path": root["path"],
+                "state": state,
+                "catalog_entries": count,
+                "logical_bytes": size,
+            }
+        )
+
+    def size_of(pattern):
+        return sum(p.stat().st_size for p in home.glob(pattern) if p.is_file())
+
+    return dict(
+        roots=roots,
+        database_bytes=size_of("catalog.sqlite"),
+        journal_bytes=size_of("catalog.sqlite-*"),
+        temp_bytes=size_of("*.tmp"),
+        **cache(home),
+    )

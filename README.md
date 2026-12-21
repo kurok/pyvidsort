@@ -1,24 +1,242 @@
 # pyvidsort
 
-Organize videos from one folder by local modification date or file extension.
-Requires Python 3.9+ and uses only the standard library.
+Inspect unedited videos on a local or removable drive and find byte-identical
+copies. Scanning and duplicate reports leave originals in place. They never
+move, rewrite or delete videos. Visual matching and quality scoring are experimental.
+See the [roadmap](https://github.com/kurok/pyvidsort/issues/1).
 
-Preview copies into year/month folders such as `2026/12/clip.MOV`:
+[Contribute](CONTRIBUTING.md) · [Architecture](docs/architecture.md) ·
+[Decision records](docs/decisions/README.md) · [Testing](TESTING.md)
+
+## Quick start
+
+Use Python 3.9+ on macOS or Linux. The scanner uses POSIX file descriptors
+and locks. Native Windows is not supported yet. Run from the checkout with
+`python3 -m pyvidsort` or install the CLI into a virtual environment.
 
 ```sh
-python3 pyvidsort.py ~/Downloads ~/Movies/Sorted
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+pyvidsort doctor
 ```
 
-Add `--apply` to copy the files. To group by format instead, use `--by format`:
+Only the optional quality command needs NumPy. Inventory and exact matching work without
+FFmpeg. Metadata profiles need an ffprobe build with the `fd` input protocol.
+The fixture generator also needs ffmpeg. On macOS these tools are available
+through `brew install ffmpeg`.
+
+### Try your own footage
+
+Put a few copies in `~/Movies/pyvidsort-test/input`. Keep the work directory
+separate. These commands work from the repository without installing anything.
 
 ```sh
-python3 pyvidsort.py ~/Downloads ~/Movies/Sorted --apply
-python3 pyvidsort.py ~/Downloads ~/Movies/ByFormat --by format --apply
+export PYVIDSORT_HOME="$HOME/Movies/pyvidsort-test/work"
+python3 -m pyvidsort scan "$HOME/Movies/pyvidsort-test/input" -r --volume Trial
+python3 -m pyvidsort duplicates --volume Trial --exact
+python3 -m pyvidsort catalog stats
 ```
 
-The scan skips subfolders and symbolic links. It recognizes common video extensions
-without inspecting file contents. Originals stay in place and existing destination
-files are skipped. Date sorting uses the filesystem timestamp, which can differ
-from the recording date.
+Add `--profile light --details` to scan for codec, dimensions, rotation, frame
+rate, duration, creation time and audio streams. Missing fields are unknown.
+Use `--json` for a private report or `--redact` for counts and metrics only.
+See [the local test guide](TESTING.md) for known examples and measurements.
 
-Run the tests with `python3 -m unittest`.
+### Scan a USB drive
+
+```sh
+pyvidsort scan /Volumes/Travel -r --volume Travel --exclude 'Exports' --profile light
+pyvidsort duplicates --volume Travel --prefer 'Originals/*' --backup 'Backup/*'
+```
+
+- A volume name identifies **one scan root**. It defaults to the folder name.
+  Each successful traversal replaces that root's view, including exclusions.
+  Repeat the same root and flags when refreshing. Comparisons stay inside it.
+- Relative globs are case-sensitive and `*` can span directories. Exclude
+  your own generated output explicitly. The scan skips symbolic links, nested
+  mount points, common trash folders and pyvidsort quarantine directories.
+- Structured camera folders, raw formats such as BRAW and R3D, possible
+  spans, matching sidecars, recording lock files, empty clips, hard links
+  and failed probes are conservatively excluded from savings. These are
+  heuristics. Finish recording or transferring clips before scanning.
+- The catalog checks root path, device number and directory inode. If a drive
+  moves or an identity changes, check the device before passing
+  `--confirm-root` or use a new name. Filesystem IDs can be recycled.
+  Incomplete scans retain earlier rows and disable comparisons until rescanned.
+- Duplicate checks narrow by length and edge fingerprints, then perform full
+  byte comparisons. Files are checked for changes before and after reading.
+  Exact matches say nothing about whether a video is playable. Select a
+  preferred keeper with `--prefer` and exclude backup paths with `--backup`.
+  Both accept repeatable globs. Otherwise the first path alphabetically wins.
+  Logical potential excludes the keeper. Clones and compression may yield
+  less physical space. No space is freed by running these commands.
+
+### DJI previews and visual comparison
+
+Run a metadata scan, then request a separate visual report. Both tools need
+the FFmpeg `fd` protocol. The commands below use the same private catalog.
+
+```sh
+pyvidsort scan /Volumes/Travel -r --volume Travel --profile light
+pyvidsort duplicates --volume Travel --similar
+pyvidsort duplicates --volume Travel --similar --originals --json
+```
+
+* A scan counts paired LRF bytes separately from master videos. Pairing needs
+  one MP4 or MOV and one LRF with the same case-insensitive stem in the same
+  folder. Ambiguous matches and symlinks are never used as proxies.
+* Empty files, attached pictures without a video track, and probe failures
+  appear in `recording_issues`. A thumbnail-only clip makes a light scan
+  partial (exit 1). The completed inventory remains usable. This is a stream
+  check, not a full recording integrity test.
+* Visual matching checks the LRF duration against its original (1% tolerance
+  clamped to 0.15–1 second). Missing or unusable previews fall back to the
+  original. `--originals` bypasses LRF. The preview storage figure covers
+  sampled single-link previews only. Removing these could disrupt camera or
+  editor playback. No cleanup action is provided.
+* One worker requests three spread-out keyframes per clip by default
+  (`--samples 3`, `4` or `5`). Actual timestamps and 256-bit difference hashes
+  go into SQLite. Raw frames remain in memory. Repeat runs reuse matching
+  signatures. `--force` rebuilds them. Rescan after changing source files.
+* The matcher compares up to 64 preceding neighbors in duration order within
+  3% or 0.35 seconds, whichever is larger. Flat and repeated samples are
+  discarded. A candidate needs at least three distinct ordered matches and
+  at least 80% of requested samples, each within 40 differing bits out of 256.
+  The JSON evidence is a list of [first seconds, second seconds, bit agreement].
+  Agreement measures sampled frames only. Sound is unverified. Similarity
+  cannot establish byte equality, project usage or safe deletion.
+* Short clips, sparse keyframes, static scenes and low-contrast shots can yield
+  insufficient evidence. Inspect `insufficient`, `skipped`, `fallbacks` and
+  `errors` separately. Trims, changes of speed or framing, and different
+  keyframe spacing can cause missed matches. Shared scenes can cause false hits.
+
+### Technical quality review
+
+Install the optional dependency in the project environment. Use a completed
+light scan of the same volume. Review the lowest scores first.
+
+```sh
+python -m pip install -e '.[quality]'
+pyvidsort quality --volume Trial
+pyvidsort quality --volume Trial --clip 'day1/shot.MP4' --originals --json
+pyvidsort quality --volume Trial --samples 5 --duty 50 --redact
+```
+
+Each clip gets up to three short windows by default (`--samples 1` through
+`5`). Each window contains up to eight 320×180 luminance frames at least
+70 ms apart. The timestamps are decoded presentation times in seconds.
+The scanner uses a matched LRF if available and checks duration first.
+Use repeated `--clip` options for exact catalog paths. Use `--originals` to
+check suspected problems on camera files. Preview compression, HDR, color
+grading and scaling affect the measurements. The scanner saves measurements
+separately from visual matching data, and recomputes scores on every run.
+Use `--force` to also decode again.
+
+**Version 1 scoring.** Each window starts at 100. Penalties add up with a
+floor of zero. The clip rating combines 65% of the average window score and
+35% of the worst. These are heuristic review priorities, not probabilities.
+
+| Signal | Evidence and maximum penalty |
+| --- | --- |
+| Exposure | Median fraction of pixels at or below 16 or at or above 244 on an 8-bit scale, plus mean luminance below 60 or above 202. Up to 65 points. |
+| Possible blur | Ratio of Laplacian to gradient RMS below 0.95 in textured scenes. Up to 43 points. |
+| Low contrast or detail | Luminance standard deviation below 16 or gradient RMS below 4. Up to 25 points. |
+| Possible shake | Phase correlation estimates shifts. Median velocity changes over 0.09 frame widths per second cost up to 40 points. At least three reliable changes are required. |
+| Static or frozen | Median frame change below 0.15 gray levels over at least five frames costs 15 points. A still composition can trigger this. |
+| Near blank | Over 95% of pixels near black or white with standard deviation below 4 costs 100 points for that window. |
+
+A score of 100 means no sampled penalty. Missing motion evidence is marked
+unknown. Empty, thumbnail-only or unsupported recordings get a separate issue.
+Decode errors are reported without inventing a score. Always check the original,
+including audio. A few sampled windows can miss a defect or a useful moment.
+No rating authorizes a file operation.
+
+### Find usable sections inside a recording
+
+After a light scan, run the optional timeline pass using the quality extra.
+Start with one clip or omit `--clip` for the entire named root.
+
+```sh
+pyvidsort quality --volume Trial --segments --clip 'day1/shot.MP4'
+pyvidsort quality --volume Trial --segments --json
+pyvidsort quality --volume Trial --segments --originals --clip 'day1/shot.MP4'
+```
+
+The timeline pass reads spaced keyframes across the recording, using a
+validated LRF when possible. It processes four-second bins in bounded
+chunks. This costs more than the default three short windows. The two modes
+have separate caches. `--samples` applies only to the short-window mode.
+
+| State | Interpretation |
+| --- | --- |
+| good | 96–100 in a bin with at least two observations |
+| mixed | 86–95, inspect in context |
+| review | 0–85, an interval worth checking |
+| unknown | Only one observation, no score |
+
+Times are seconds from the start of the recording. The output merges nearby
+bins of the same state. Unobserved gaps over 1.25 seconds remain outside the
+ranges. `sampled_seconds` is the sum of spans between first and last observations
+in each run. It does not indicate continuous viewing. `motion_bins` counts
+bins with enough reliable shifts. Fast shake may be missed at low sample rates.
+Use regular quality mode and original playback to check questionable motion.
+
+**Space estimates.** Only review spans with at least three frames over two
+seconds and a separate good stretch of two seconds count. The tool leaves
+0.5 seconds on each side. For example, a six-second review span in a 100 MB,
+50-second file yields five seconds × 2 MB/s, or 10 MB of estimated
+`potential_bytes`. JSON includes the proposed `trim_range`, estimated bytes,
+flags and worst sample time. The estimate uses the original file's average
+bitrate. Actual savings depend on the edit, codec and allocation. The
+tool leaves media untouched. Keeping both master and export requires more
+storage. See [ADR 0004](docs/decisions/0004-segments.md).
+
+### Resource limits and recovery
+
+| Profile | Work per clip |
+| --- | --- |
+| `inventory` (default) | File statistics only, no probes or video reads |
+| `light` | ffprobe with a 512 KiB probe size, 0.5 s analysis window and 5 s timeout |
+| `deep` | Explicitly request 8 MiB probe size, 5 s analysis window and 20 s timeout |
+
+Probe sizes and analysis windows guide ffprobe. They do not cap physical
+disk I/O. Inspection creates no image files or permanent proxies.
+One sequential worker runs per catalog, with one requested decoder thread
+by default. `--threads` adjusts the request. Child tools may use helper threads.
+
+- `--max-bytes` charges the entire input length per probe or visual seek
+  and each requested read for byte comparisons. File statistics are free. Measured read
+  bytes include direct comparison reads only. `--max-seconds` and
+  `--min-free-mib` check elapsed time and work disk space at checkpoints.
+  `--duty 50` adds rest time between probes or reads. These are best-effort
+  controls on work, not OS-level quotas.
+- Press Ctrl-C or create a file named `pause` in the work directory. Remove the
+  pause marker and rerun the same command. Scans enumerate again and reuse
+  saved results when file identity, timestamps, profile and tool match.
+  Coarse timestamps trigger rechecks. Use `--force` for suspected changes or a
+  failed probe. Full duplicate verification always restarts from source.
+- SQLite lives in `~/.pyvidsort` unless overridden by `PYVIDSORT_HOME` or
+  `--work-dir`. Keep this private directory outside the media tree.
+  `catalog stats` reports database and cache sizes. `cache prune --max-mib 0`
+  removes only disposable `previews/*.preview` entries. The default preview
+  budget is 128 MiB, configurable with `--cache-mib`. M1 produces none.
+- JSON schema 1 includes `command` and `status`. Progress goes to stderr.
+  Exit codes are 0 for success, 1 for partial results (including an unsupported
+  clip), 2 for configuration or runtime failure, and 130 for cancellation.
+  A complete folder traversal can still have individual probe failures.
+
+## Existing copy workflow
+
+```sh
+pyvidsort organize ~/Downloads ~/Movies/Sorted
+pyvidsort organize ~/Downloads ~/Movies/ByFormat --by format --apply
+python3 pyvidsort.py ~/Downloads ~/Movies/Sorted --by date --apply
+```
+
+The original two-path script remains available. It previews one folder,
+skips symlinks and existing targets, and copies only with `--apply`. Date
+sorting uses the local filesystem modification time. This command is separate
+from the read-only catalog and duplicate checks.
+
+Run `python3 -m unittest` from the repository root.

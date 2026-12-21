@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "clips": {
+    "v01": {"path": "a/001.mp4", "protected": true, "good_seconds": [[0.3, 1.8]], "tags": ["test"]},
+    "v02": {"path": "b/001.mp4", "protected": false},
+    "v03": {"path": "-renamed copy.MP4", "protected": false},
+    "v04": {"path": "different.mp4", "bad_seconds": [[0.9, 1.2]]}
+  },
+  "expected_exact": [{"members": ["v01", "v02", "v03"], "preferred": "v01"}],
+  "expected_distinct": [["v01", "v04"]]
+}

@@ -2,3 +2,19 @@ __pycache__/
 *.py[cod]
 .venv/
 .DS_Store
+build/
+dist/
+*.egg-info/
+.ruff_cache/
+*.sqlite*
+.pyvidsort/
+pyvidsort-test/
+# Keep local footage and derived media out of commits.
+*.[Mm][Pp]4
+*.[Mm][Oo][Vv]
+*.[Ll][Rr][Ff]
+*.[Mm][Kk][Vv]
+*.[Mm][Tt][Ss]
+*.[Aa][Vv][Ii]
+*.[Ss][Rr][Tt]
+*.preview
