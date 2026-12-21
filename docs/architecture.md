@@ -81,7 +81,8 @@ flowchart LR
 | [library_cli.py](../pyvidsort/library_cli.py) and [library_web.py](../pyvidsort/library_web.py) | Handle terminal decisions, metadata previews, dynamic collections and offline queries. |
 | [web.py](../pyvidsort/web.py) | Serve private loopback sessions, checked media ranges and temporary previews. |
 | [static/](../pyvidsort/static/) | Render the queue and evidence, align players, collect marks and export JSON in the browser. |
-| [local_model.py](../pyvidsort/local_model.py) | Manage a private, short-lived loopback model process, verify capability and constrain responses. |
+| [local_model.py](../pyvidsort/local_model.py) | Manage a private, short-lived loopback model process, verify capability, constrain responses and stop the group at the time or memory limit. |
+| [model_memory.py](../pyvidsort/model_memory.py) | Sample resident bytes for the private server group on macOS and Linux. See [ADR 0034](decisions/0034-runtime-memory.md). |
 | [suggestions.py](../pyvidsort/suggestions.py) | Decode bounded pictures for eligible Keep clips and review proposals independently of approved labels. |
 | [priority.py](../pyvidsort/priority.py) | Build a storage review with separate exact, visual and technical evidence and consistent JSON and CSV ordering. |
 | [plans.py](../pyvidsort/plans.py) | Rebuild frozen selections, verify exact keeper identity and digest, bind a single approval and restore selected journal entries at a checked root. |

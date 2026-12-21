@@ -37,7 +37,12 @@ def add_commands(commands, common):
     suggest.add_argument("--limit", type=int, default=10)
     suggest.add_argument("--frames", type=int, default=2, choices=[1, 2, 3])
     suggest.add_argument("--max-seconds", type=int, default=120)
-    suggest.add_argument("--max-mib", type=int, default=6144)
+    suggest.add_argument(
+        "--max-mib",
+        type=int,
+        default=6144,
+        help="limit estimated model memory and sampled server group RSS (default 6144 MiB)",
+    )
     suggest.add_argument("--max-bytes", type=int)
     review = commands.add_parser(
         "suggestions",
@@ -264,7 +269,9 @@ def infer(index, db, home, args, review_before):
             report.update(info)
             if not info["fits"]:
                 report["skipped"] = "Model and estimated working memory exceed the admission limit."
-            elif args.apply:
+            else:
+                runtime.monitor(args.max_mib, report)
+            if info["fits"] and args.apply:
                 report["applied"] = True
                 for item in items:
                     if report["analyzed"] + len(report["errors"]) >= args.limit:
@@ -326,6 +333,7 @@ def infer(index, db, home, args, review_before):
                             if inserted.rowcount:
                                 created.append(proposal_id)
                         db.execute("INSERT INTO model_runs VALUES(?,?)", (uid, key))
+                        runtime.check_memory()
                     # Record completed clips even when the model contributed no labels.
                     report["analyzed_clips"].append({"id": uid, "proposal_ids": created})
                     report["proposed"] += len(created)

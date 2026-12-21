@@ -21,6 +21,17 @@ def measured(value):
     return value
 
 
+def runtime_memory(run):
+    if "runtime_memory" not in run:
+        return None  # Earlier reports recorded only per-process high-water marks.
+    stats = run["runtime_memory"]
+    require(isinstance(stats, dict) and stats.get("limit_exceeded") is False)
+    samples, peak, limit = stats.get("samples"), stats.get("peak_rss_bytes"), run.get("max_mib")
+    require(type(samples) is int and samples > 0)
+    require(type(limit) is int and type(peak) is int and 0 < peak <= limit * (1 << 20))
+    return {"samples": samples, "peak_rss_bytes": peak, "max_mib": limit}
+
+
 def labels(words):
     return {key(w) for w in keywords(words)}
 
@@ -129,6 +140,7 @@ def score(truth, manual, assisted, review, run, manual_s, assisted_s):
         "incorrect_proposals": sum(key(r["label"]) not in gold[r["path"]] for r in rows),
         "cpu_seconds": measured(run["metrics"]["cpu_seconds"]),
         "peak_rss_bytes": measured(run["metrics"]["peak_rss_bytes"]),
+        "runtime_memory": runtime_memory(run),
         "model_bytes": run["model_bytes"],
         "review_growth_bytes": run["review_growth_bytes"],
         "gpu_usage": None if gpu is None else measured(gpu),

@@ -173,6 +173,19 @@ class SuggestionTests(ReviewFixture):
         self.assertEqual(runtime.predict.call_count, 3)
         self.assertEqual(self.labels(), ["manual"])
 
+    def test_late_memory_stop_rolls_back_labels_and_run_marker(self):
+        runtime = self.fake()
+        runtime.check_memory.side_effect = model.Unavailable("memory limit")
+        stopped = self.invoke(*self.args, "--apply")
+        self.assertIn("memory limit", stopped["skipped"])
+        self.assertEqual(stopped["analyzed_clips"], [])
+        self.assertEqual(self.invoke("suggestions", "list")["proposals"], [])
+        self.assertEqual(self.labels(), ["manual"])
+        runtime.check_memory.side_effect = None
+        retried = self.invoke(*self.args, "--apply")
+        self.assertEqual(retried["reused"], 0)
+        self.assertEqual(retried["proposed"], 3)
+
     def test_accept_rename_dismiss_undo_clear(self):
         self.fake()
         self.invoke(*self.args, "--apply")
@@ -310,6 +323,23 @@ class SuggestionTests(ReviewFixture):
         self.assertEqual(data["manual"]["missed"], 2)
         self.assertEqual(data["assisted"]["exact_retrievals"], 3)
         self.assertNotIn(self.target.name, str(data))
+        self.assertIsNone(data["runtime_memory"])
+        stats = {"samples": 3, "peak_rss_bytes": 100, "limit_exceeded": False, "private": "x"}
+        observed = {**run, "runtime_memory": stats, "max_mib": 2}
+        self.assertEqual(
+            score(*inputs, observed, 30, 40)["runtime_memory"],
+            {"samples": 3, "peak_rss_bytes": 100, "max_mib": 2},
+        )
+        for bad in (
+            {"samples": True},
+            {"samples": 0},
+            {"peak_rss_bytes": 3 << 20},
+            {"peak_rss_bytes": -1},
+            {"peak_rss_bytes": float("nan")},
+            {"limit_exceeded": True},
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                score(*inputs, {**observed, "runtime_memory": {**stats, **bad}}, 30, 40)
         with self.assertRaises(ValueError):
             score(*inputs, {"skipped": "no model"}, 30, 40)
 

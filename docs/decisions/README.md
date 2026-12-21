@@ -35,6 +35,7 @@
 | [0031](0031-keyword-sources.md) | Accepted | Resolve each whole-clip keyword to its local source and revision on demand |
 | [0032](0032-generated-edits.md) | Accepted | Filter generated trim outputs from inventory using local operation records |
 | [0033](0033-shared-samples.md) | Accepted | Reuse opt-in color samples under the shared preview cap for local tagging |
+| [0034](0034-runtime-memory.md) | Accepted | Stop a private model job when the sampled server group exceeds its memory budget |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -173,3 +174,7 @@ that leave the design intact. Link superseded records in both directions.
   opt-in JPEG storage and batch availability checks. Records 0018,
   0023, 0024 and 0026 continue to govern human review, offline
   references, stale signatures and media worker limits.
+- Local runtime memory. Record 0034 extends 0018 and 0030 with
+  group measurements and interruption before clip commit. The
+  media slot in 0026, image storage in 0033 and human review
+  requirements stay unchanged.

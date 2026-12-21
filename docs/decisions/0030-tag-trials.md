@@ -23,7 +23,8 @@ same labeled roster, clip identities and sizes in both exports. Match
 the assisted report to a single complete pass with no reuse. Check
 every proposal ID and its clip, terminal review state, model version,
 prompt version and sampling evidence. Reject mixed or partial trials.
-Validate numeric metrics before output. On malformed input, emit a
+Validate numeric metrics before output. [0034](0034-runtime-memory.md)
+adds a separate sampled peak for the runtime group. On malformed input, emit a
 generic local error. Report aggregate counts and resource numbers only.
 
 ## Alternatives and consequences

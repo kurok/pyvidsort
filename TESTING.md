@@ -614,7 +614,7 @@ from the seven examples used to develop the changing-edge rule. See the
 
 ## Optional local vision model
 
-Run `python -m unittest -v test_model_runtime test_suggestions test_shared_samples` on
+Run `python -m unittest -v test_model_memory test_model_runtime test_suggestions test_shared_samples` on
 macOS or Linux. These tests use generated video and simulated model
 responses. The shutdown checks start a Python server stand-in with
 a child that ignores SIGTERM and holds a temporary file lock. Both
@@ -626,6 +626,35 @@ The actual runtime preflight on this Mac reported no Ollama executable
 or installed store and decoded zero samples. **No live model inference
 or human timing trial was performed.** Keep manual tagging as the
 low-power recommendation until independent results are available.
+
+### Model memory guard
+
+Run `python -m tools.benchmark_model_memory` on macOS or in the ARM64
+Docker Desktop core target with two CPUs, 2 GiB RAM, a writable temporary
+directory, no host mount and no external network. The script starts a
+disposable Python HTTP server and worker in a dedicated group, verifies
+startup and sets a threshold 30 MiB above their rounded-up combined RSS.
+It exercises the live guard directly, after the point where a real model
+would need to pass the separate size check. Each trial begins with two
+idle seconds. A loopback request then makes each process allocate another
+20 MiB while the HTTP client waits. The trial verifies termination of the
+server, release of the worker's lock and cleanup of the temporary home.
+
+Medians of three generated trials per environment follow. Each idle
+interval included eight samples counting the first reading. CPU is
+the controller process time during the idle interval, including the
+sampling and log reader threads. Request time runs from sending the
+test request through shutdown and excludes the later lock check.
+
+| Environment | Idle RSS bytes | Limit MiB | Peak RSS bytes | Idle CPU seconds | CPU share of one core | Request through shutdown |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| macOS ARM64 | 45,629,440 | 74 | 87,687,168 | 0.0051 | 0.26% | 0.037 s |
+| Docker Linux ARM64 | 32,956,416 | 62 | 75,300,864 | 0.0082 | 0.41% | 0.036 s |
+
+All six trials interrupted the request. Timing depends on when pressure
+begins within a sampling interval. These figures describe a small idle
+controller and two synthetic processes. The test uses no images, weights
+or catalog. A live model can incur very different CPU and memory costs.
 
 ### Shared sample benchmark
 
@@ -704,8 +733,11 @@ The aggregate report counts accepted, corrected, dismissed and inaccurate
 proposals, wrong and missed final labels and exact keyword retrievals.
 A retrieval succeeds only when the matched labeled paths equal the
 expected set for that keyword. CPU includes completed helper processes.
-Peak RSS is the larger process high-water mark, not simultaneous total
-RAM. Review database growth excludes model weights, reported separately.
+The top-level peak RSS is the larger process high-water mark.
+`runtime_memory` separately reports the server group's sampled peak
+in bytes, sample count and limit in MiB. Earlier records without this
+measurement yield null. Inconsistent figures or a limit stop invalidate
+the trial. Review database growth excludes separately reported weights.
 GPU readings are unavailable. Keep all input reports private. A simulated
 test of the arithmetic supplies no evidence of actual model accuracy.
 The test also checks redaction on malformed input, invalid metrics,

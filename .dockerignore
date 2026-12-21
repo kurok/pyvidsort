@@ -23,4 +23,5 @@ tools/**
 !tools/benchmark_signals.py
 !tools/benchmark_similarity.py
 !tools/benchmark_samples.py
+!tools/benchmark_model_memory.py
 !Dockerfile.test
