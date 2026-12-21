@@ -22,6 +22,10 @@ class Clip:
     path: str
     stamp: str
     size: int
+    volume: str = ""
+
+    def label(self, cross_volume):
+        return f"[{self.volume}] {self.path}" if cross_volume else self.path
 
     def open(self):
         return media.open_checked(self.root, self.path, self.stamp)
@@ -65,25 +69,30 @@ def identical(a, b, budget):
     return True
 
 
-def candidates(clips, budget, errors, full=False):
+def candidates(clips, budget, errors, full=False, *, target=None):
     buckets = defaultdict(list)
     for clip in clips:
         try:
             buckets[signature(clip, budget, full)].append(clip)
         except OSError as exc:
-            errors.append({"path": clip.path, "error": str(exc)})
+            errors.append({"path": clip.label(target is not None), "error": str(exc)})
     for group in buckets.values():
+        if target is not None and not any(c.volume == target for c in group):
+            continue
         if len(group) > 8 and not full and group[0].size > 2 * EDGE:
-            yield from candidates(group, budget, errors, full=True)
+            yield from candidates(group, budget, errors, full=True, target=target)
         elif len(group) > 1:
             yield group
 
 
-def partition(group, budget):
+def partition(group, budget, *, target=None):
     """Split small edge collisions using direct comparisons, without hashing whole videos."""
     remaining = group
     while len(remaining) >= 2:
         first, *rest = remaining
+        # Target rows come first. Stop when only off-volume candidates remain.
+        if target is not None and first.volume != target:
+            break
         matches = [first]
         remaining = []
         for clip in rest:
@@ -92,46 +101,68 @@ def partition(group, budget):
             else:
                 remaining.append(clip)
         if len(matches) > 1:
-            for match in matches:
-                with match.open():
-                    pass  # revalidate earlier matches before counting the group
             yield matches
 
 
-def report_group(group, preferred):
+def report_group(group, preferred, *, target=None, keeper_volumes=()):
     def priority(clip):
-        return (not any(fnmatchcase(clip.path, pattern) for pattern in preferred), clip.path)
+        rank = (
+            keeper_volumes.index(clip.volume)
+            if clip.volume in keeper_volumes
+            else len(keeper_volumes)
+        )
+        return (rank, not any(fnmatchcase(clip.path, pattern) for pattern in preferred), clip.path)
 
-    ordered = sorted(group, key=priority)
-    keeper = ordered[0]
-    paths = [c.path for c in ordered]
+    keeper, *others = sorted(group, key=priority)
+    copies = [c.path for c in others if target is None or c.volume == target]
+    reason = "first path alphabetically" if priority(keeper)[1] else "preferred path"
+    extra = {}
+    if target is None:
+        membership = [keeper.path, *copies]
+    else:
+        membership = [target, [(c.volume, c.path) for c in [keeper, *others]]]
+        extra["keeper_volume"] = keeper.volume
+        extra["retained"] = [
+            {"volume": c.volume, "path": c.path} for c in others if c.volume != target
+        ]
+        if keeper.volume != target:
+            reason = "preferred volume, " + reason
     return {
-        "group_id": hashlib.sha256(json.dumps(paths).encode()).hexdigest()[:16],
+        "group_id": hashlib.sha256(json.dumps(membership).encode()).hexdigest()[:16],
         "verification": "full byte comparison",
         "keeper": keeper.path,
-        "reason": "preferred path" if not priority(keeper)[0] else "first path alphabetically",
-        "copies": paths[1:],
+        "reason": reason,
+        "copies": copies,
         "size": keeper.size,
-        "logical_potential_bytes": keeper.size * (len(group) - 1),
+        "logical_potential_bytes": keeper.size * len(copies),
+        **extra,
     }
 
 
-def duplicates(db, name, budget, *, prefer=(), backups=(), progress=lambda message: None):
-    root = db.execute("SELECT * FROM roots WHERE name=?", (name,)).fetchone()
-    if not root or not root["complete"] or not catalog.online(root):
-        raise ValueError("Unknown, incomplete or offline volume. Rescan it before comparing.")
-    groups, errors, excluded = [], [], {}
-    result = {
-        "volume": name,
-        "groups": groups,
-        "errors": errors,
-        "excluded": excluded,
-        "allocation": "Logical estimate only. Shared or compressed storage may free less.",
-        "complete": False,
-    }
+def checked_roots(db, names):
+    roots = []
+    for name in names:
+        row = db.execute("SELECT * FROM roots WHERE name=?", (name,)).fetchone()
+        if not row or not row["complete"] or not catalog.online(row):
+            raise ValueError(
+                f"Unknown, incomplete or offline volume {name!r}. Rescan it before comparing."
+            )
+        path = Path(row["path"])
+        for root in roots:
+            other = Path(root["path"])
+            same = (row["device"], row["inode"]) == (root["device"], root["inode"])
+            if same or path.is_relative_to(other) or other.is_relative_to(path):
+                raise ValueError(
+                    "Choose distinct, non-overlapping scan roots for exact comparison."
+                )
+        roots.append(row)
+    return roots
+
+
+def collect(db, root, budget, backups, excluded, sizes, identities, *, peer):
+    name = root["name"]
     directory = Path(root["path"])
     holds = held_paths(budget.home, name)
-    sizes = defaultdict(list)
     for row in db.execute(
         "SELECT * FROM clips WHERE root=? AND generation=? ORDER BY path",
         (name, root["generation"]),
@@ -145,8 +176,41 @@ def duplicates(db, name, budget, *, prefer=(), backups=(), progress=lambda messa
         if reasons:
             excluded[path] = reasons
             budget.skipped += 1
+        elif peer and row["size"] not in sizes:
+            budget.skipped += 1
         else:
-            sizes[row["size"]].append(Clip(directory, path, row["stamp"], row["size"]))
+            if identities is not None:
+                identity = tuple(json.loads(row["stamp"])[:2])
+                if identity in identities:
+                    raise ValueError("Aliased file in comparison. Choose independent scan roots.")
+                identities.add(identity)
+            sizes[row["size"]].append(Clip(directory, path, row["stamp"], row["size"], name))
+
+
+def duplicates(
+    db, name, budget, *, prefer=(), backups=(), keeper_volumes=(), progress=lambda message: None
+):
+    roots = checked_roots(db, [name, *keeper_volumes])
+    groups, errors, excluded = [], [], {}
+    matched = []
+    result = {
+        "volume": name,
+        "groups": groups,
+        "errors": errors,
+        "excluded": excluded,
+        "allocation": "Logical estimate only. Shared or compressed storage may free less.",
+        "complete": False,
+    }
+    sizes = defaultdict(list)
+    target = name if keeper_volumes else None
+    identities = set() if keeper_volumes else None
+    collect(db, roots[0], budget, backups, excluded, sizes, identities, peer=False)
+    if keeper_volumes:
+        result["keeper_volumes"] = list(keeper_volumes)
+        result["keeper_excluded"] = {}
+        for root in roots[1:]:
+            peer_excluded = result["keeper_excluded"][root["name"]] = {}
+            collect(db, root, budget, backups, peer_excluded, sizes, identities, peer=True)
     try:
         for size in sorted(sizes, reverse=True):
             clips = sizes[size]
@@ -154,18 +218,31 @@ def duplicates(db, name, budget, *, prefer=(), backups=(), progress=lambda messa
                 budget.skipped += 1
                 continue
             progress(f"Checking {len(clips)} candidates of {size} bytes")
-            for group in candidates(clips, budget, errors):
+            for group in candidates(clips, budget, errors, target=target):
                 try:
-                    for matches in partition(group, budget):
-                        groups.append(report_group(matches, prefer))
+                    matched.extend(partition(group, budget, target=target))
                 except OSError as exc:
-                    errors.append({"path": [c.path for c in group], "error": str(exc)})
-        result["complete"] = not errors
+                    errors.append(
+                        {"path": [c.label(target is not None) for c in group], "error": str(exc)}
+                    )
     except BudgetReached as exc:
         errors.append({"error": str(exc)})
-    if not catalog.online(root):
-        groups.clear()
-        errors.append({"error": "Volume disconnected. Rescan before comparing."})
-        result["complete"] = False
+    # A keeper can disappear while a later size bucket is being read.
+    for group in matched:
+        try:
+            for clip in group:
+                with clip.open():
+                    pass
+        except OSError as exc:
+            errors.append({"path": clip.label(target is not None), "error": str(exc)})
+            continue
+        groups.append(report_group(group, prefer, target=target, keeper_volumes=keeper_volumes))
+    for root in roots:
+        if not catalog.online(root):
+            groups.clear()
+            errors.append(
+                {"error": f"Volume {root['name']!r} disconnected. Rescan before comparing."}
+            )
+    result["complete"] = not errors
     result["logical_potential_bytes"] = sum(g["logical_potential_bytes"] for g in groups)
     return result

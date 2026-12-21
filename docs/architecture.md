@@ -64,7 +64,7 @@ flowchart LR
 | [scan.py](../pyvidsort/scan.py) and [catalog.py](../pyvidsort/catalog.py) | Walk external volumes, recognize companions, persist scan generations and invalidate measurements and batch reuse on forced refresh. |
 | [media.py](../pyvidsort/media.py) | Check file identity and open regular files without following links. Probe selected metadata through inherited descriptors. |
 | [resources.py](../pyvidsort/resources.py) | Coordinate [one media worker across catalogs](decisions/0026-shared-worker.md), apply cooperative limits and collect CPU and memory counters including children. |
-| [duplicates.py](../pyvidsort/duplicates.py) | Narrow equal-length files by fingerprints and verify whole-file equality. |
+| [duplicates.py](../pyvidsort/duplicates.py) | Narrow equal-length files by fingerprints and verify whole-file equality. For [named keeper reports](decisions/0028-named-keepers.md), count only copies on the target root. |
 | [visual.py](../pyvidsort/visual.py) | Select and validate previews, collect cached observations for both matchers and compare whole clips. |
 | [quality.py](../pyvidsort/quality.py) | Measure luminance, edges and motion using optional NumPy. Score short windows and coordinate per-clip work. |
 | [segments.py](../pyvidsort/segments.py) | Read keyframes across the timeline, merge evidence and estimate bytes for review. |

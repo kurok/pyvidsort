@@ -81,6 +81,22 @@ from view blocked comparison. Hiding only the keeper folder produced a
 partial report for the remaining pair, 2 GiB logical. All file stamps
 matched after the harness put both directories back.
 
+The [named keeper](README.md#prefer-a-keeper-on-another-volume) rerun also
+scans those four directories separately. With one target and three
+ordered keeper roots, the preferred same-name copy won. The other
+verified peer stayed under `retained`. The changed middle failed comparison.
+Only **2 GiB logical** counted on the target, with zero bytes reclaimed.
+The separate-root pass took 0.4080 s elapsed, 0.4076 CPU seconds and
+10,739,777,536 application bytes. The single-root repeat took 0.5004 s
+elapsed and 0.5000 CPU seconds for the same read count. The passes run
+in sequence on local sparse files, so times include filesystem cache
+effects. Hiding the preferred volume blocked the report. File stamps
+matched afterward. See the [image trials](docs/macos-validation.md#read-only-keeper-images)
+for unmounts during a report and `test_inventory.py` for file replacement,
+aliases, holds, budget limits, redaction and a late keeper withdrawal.
+
+The original catalog trial measured the following values.
+
 | Stage | Result |
 | --- | ---: |
 | Initial inventory, wall / CPU s | 0.1551 / 0.1521 |

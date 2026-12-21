@@ -339,3 +339,39 @@ zero bytes. At 12,226,560 free bytes exFAT still refused moves. At
 The protected clip and verified keeper were unchanged. The test detached
 both images and removed the temporary tree. Physical removal, a changed
 device number and a real power fault remain outside this rehearsal.
+
+## Read-only keeper images
+
+The [named keeper check](../README.md#prefer-a-keeper-on-another-volume)
+uses the local generated folder as the target. The driver attaches each
+image read-only, scans it as a second volume and compares all eligible
+files. Each side has two identical videos, one changed middle and one
+protected recording with a lock file. The same change was made on both
+sides, so the two altered videos form a separate exact group.
+
+| Read-only keeper | Report wall s | CPU s | One core | Logical bytes on target | Free bytes gained on image |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| exFAT | 0.00833 | 0.00834 | 100.02% | 27,492,087 | 0 |
+| APFS | 0.00832 | 0.00832 | 100.02% | 27,492,087 | 0 |
+
+Times include command setup and comparison. The reader counted 115,648,488
+bytes per pass, including repeated comparisons on both roots. No video
+decode was needed. After full comparison and before the final volume
+check, the harness unmounted the keeper. Both interrupted reports had
+zero groups, zero potential bytes and an error. A new comparison refused
+the missing volume. Remount restored the original reports. The bytes
+and modification times of all ten entries matched on each trial.
+
+The same run repeated the independent cleanup checks. On APFS, restoring
+the interrupted master and LRF after the mount changed took 0.01493 CPU
+seconds. New quarantine followed by separately approved master and LRF
+purges gained **9,379,840 bytes net**, against 9,388,294 projected. The
+two purge steps used 0.02136 and 0.01434 CPU seconds. The low-space
+guard blocked the edit at 12,079,104 free bytes and an injected ENOSPC
+removed the partial edit. The exFAT preflight used 0.00067 CPU seconds,
+blocked cleanup even with ample space and gained zero bytes. It also
+blocked at 12,226,560 free bytes. Both images were detached.
+
+This exercises a normal filesystem unmount and interruption of the
+application. No physical USB cable was pulled. Do not infer USB transfer
+rates, power-loss survival or write support on exFAT from these results.

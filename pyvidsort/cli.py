@@ -92,6 +92,13 @@ def parser():
     )
     dup.add_argument("--force", action="store_true", help="resample visual features")
     match.add_argument("--exact", action="store_true", help="compare all bytes (default)")
+    dup.add_argument(
+        "--keeper-volume",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="prefer this separately scanned volume for exact reports only, in flag order",
+    )
     dup.add_argument("--prefer", action="append", default=[], metavar="GLOB")
     dup.add_argument("--backup", action="append", default=[], metavar="GLOB")
     pair = commands.add_parser(
@@ -279,8 +286,8 @@ def run(args):
     if args.command == "web" and args.allow_cleanup and args.clip:
         raise ValueError("Use the full volume to check Keep marks before applying cleanup.")
     if args.command == "duplicates":
-        if args.similar and (args.prefer or args.backup):
-            raise ValueError("--prefer and --backup apply only to exact copies")
+        if args.similar and (args.prefer or args.backup or args.keeper_volume):
+            raise ValueError("--prefer, --backup and --keeper-volume apply only to exact copies")
         if not args.similar and (args.originals or args.samples or args.force):
             raise ValueError("--originals, --samples and --force require --similar")
     if args.command == "scan":
@@ -474,6 +481,7 @@ def run(args):
                     budget,
                     prefer=args.prefer,
                     backups=args.backup,
+                    keeper_volumes=args.keeper_volume,
                     progress=progress,
                 )
             data.update(cache, metrics=budget.metrics())
@@ -853,9 +861,19 @@ def display(args, data, status):
         print(f"{len(data['pairs'])} candidate pairs. No storage savings inferred.")
     elif args.command == "duplicates":
         for group in data["groups"]:
-            print(f"Keep {group['keeper']} ({group['reason']})")
+            volume = f"[{group['keeper_volume']}] " if args.keeper_volume else ""
+            print(f"Keep {volume}{group['keeper']} ({group['reason']})")
+            for other in group.get("retained", ()):
+                print(f"  Also retained [{other['volume']}] {other['path']}")
             for path in group["copies"]:
-                print(f"  Identical: {path}")
+                prefix = f"[{args.volume}] " if args.keeper_volume else ""
+                print(f"  Identical: {prefix}{path}")
+        if args.keeper_volume:
+            print(
+                f"Read-only estimate for [{args.volume}] only. External keepers cannot authorize cleanup."
+            )
+            for name, excluded in data["keeper_excluded"].items():
+                print(f"[{name}] {len(excluded)} excluded")
         print(
             f"{len(data['groups'])} verified groups, {len(data['excluded'])} excluded, "
             f"{data['logical_potential_bytes']:,} potential bytes"

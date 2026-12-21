@@ -29,6 +29,7 @@
 | [0025](0025-paired-recovery.md) | Accepted | Explicit paired LRF moves, separate purge approvals, remounted recovery and collisions |
 | [0026](0026-shared-worker.md) | Accepted | One media job across catalogs, bounded browser requests and process-exit recovery |
 | [0027](0027-original-soundtracks.md) | Accepted | Audition a checked original track with the selected picture in a bounded preview |
+| [0028](0028-named-keepers.md) | Accepted | Named keeper preference, target-only estimates and invalidation on disconnect |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -142,3 +143,6 @@ that leave the design intact. Link superseded records in both directions.
 - Soundtrack review. Record 0027 extends 0020 and uses the shared slot
   from 0026. Playback changes leave signal scoring in 0006–0007 and the
   edit and purge contracts in 0009–0010 unchanged.
+- Named keeper reports. Record 0028 extends 0002 for read-only exact
+  comparisons and reuses the checked scan generations from 0024.
+  Records 0010, 0016 and 0025 retain local survivor and recovery rules.

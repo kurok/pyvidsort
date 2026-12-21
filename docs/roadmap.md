@@ -17,7 +17,7 @@ alone never permits a move or purge.
 | [#5](https://github.com/kurok/pyvidsort/issues/5) | [Named volumes](../README.md#scan-a-usb-drive), repeated paths, RAW, card, companion and LRF handling | Read-only images, interrupted traversal and changed roots tested. Physical removal open. |
 | [#6](https://github.com/kurok/pyvidsort/issues/6) | [Local catalog and refresh](decisions/0024-catalog-refresh.md), bounded preview cache | 1,708 bytes per basic entry in the [10k trial](../TESTING.md#inventory-and-comparison-at-scale). Detailed timelines cost more. |
 | [#7](https://github.com/kurok/pyvidsort/issues/7) | [Shared worker](decisions/0026-shared-worker.md), pause, limits and resume | [Read-only rerun](walkthrough.md#shared-worker-recheck) and two-process contention passed. Physical USB throughput remains unknown. |
-| [#8](https://github.com/kurok/pyvidsort/issues/8) | [Full byte comparison](decisions/0002-comparison.md) with a preferred keeper and backup exclusions | Three sparse 2 GiB copies yielded 4 GiB logical potential. A fourth with a changed middle was excluded. |
+| [#8](https://github.com/kurok/pyvidsort/issues/8) | [Full byte comparison](decisions/0002-comparison.md), [named keeper roots](../README.md#prefer-a-keeper-on-another-volume) and backup exclusions | Three 2 GiB copies yielded 4 GiB logical potential together or 2 GiB for one target. [Unmounting the keeper](macos-validation.md#read-only-keeper-images) invalidated the report. |
 
 ## M2 · Similarity and quality
 
@@ -38,7 +38,7 @@ alone never permits a move or purge.
 | [#16](https://github.com/kurok/pyvidsort/issues/16) | [Frozen plans](cleanup-cli.md), target gaps and separate last-copy warnings | Tampering and changes invalidate approval. A unique reject can only be isolated. |
 | [#17](https://github.com/kurok/pyvidsort/issues/17) | [Quarantine and restore](cleanup-cli.md#quarantine-and-restore) with a durable journal | [Paired moves](cleanup-cli.md#quarantine-a-duplicate-and-its-lrf), interrupted recovery, alternate mount and keep-both collisions tested. Other companion groups remain protected. |
 | [#18](https://github.com/kurok/pyvidsort/issues/18) | [Separate purge approval](../README.md#permanently-remove-selected-quarantine-files) and survivor verification | Changed and missing survivors, interrupted staging and separately confirmed LRF removal tested. |
-| [#19](https://github.com/kurok/pyvidsort/issues/19) | [macOS validation and recovery](macos-validation.md#paired-lrf-recovery) and [Docker trials](../TESTING.md#measuring-recovery-and-purge) | APFS recovered a pair after remount at a new path. Tested exFAT driver supports review only. Physical low-space USB, cable pull and power loss remain open. |
+| [#19](https://github.com/kurok/pyvidsort/issues/19) | [macOS validation and recovery](macos-validation.md#paired-lrf-recovery) and [Docker trials](../TESTING.md#measuring-recovery-and-purge) | APFS recovered a pair after remount at a new path. Both [keeper disconnects](macos-validation.md#read-only-keeper-images) passed. Tested exFAT driver supports review only. Physical low-space USB, cable pull and power loss remain open. |
 
 ## M4 · Local browser
 

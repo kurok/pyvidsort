@@ -11,7 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from pyvidsort import catalog, media
+from pyvidsort import catalog, duplicates, media
 from pyvidsort.cli import main
 from pyvidsort.duplicates import Clip, report_group
 from tools.fixtures import generate, labeled
@@ -130,6 +130,124 @@ class InventoryTests(unittest.TestCase):
         self.scan()
         self.assertEqual(self.duplicates("--max-bytes", "5", code=1)["groups"], [])
         self.assertEqual(self.duplicates()["logical_potential_bytes"], 65537)
+
+    def keeper_scan(self, name, files):
+        root = self.home / name
+        root.mkdir()
+        for path, contents in files.items():
+            (root / path).write_bytes(contents)
+        self.invoke("scan", root, "--volume", name)
+        return root
+
+    def test_named_keepers_count_only_target_and_skip_unrelated_sizes(self):
+        self.video("same.mov")
+        self.video("also.mov")
+        self.video("a.mov", b"local")
+        self.video("b.mov", b"local")
+        self.scan()
+        a = self.keeper_scan("First", {"same.mov": b"clip", "other.mov": b"ignore"})
+        b = self.keeper_scan("Second", {"alt.mov": b"clip", "other.mov": b"ignore"})
+        roots = (self.root, a, b)
+        before = list(map(snapshot, roots))
+        args = ("--keeper-volume", "First", "--keeper-volume", "Second", "--prefer", "alt.*")
+        report = self.duplicates(*args)
+        self.assertTrue(report["complete"])
+        self.assertEqual(report["logical_potential_bytes"], 13)
+        self.assertEqual(report["metrics"]["measured_read_bytes"], 4 * 5 + 10 * 4)
+        local, cross = report["groups"]
+        self.assertEqual((local["keeper_volume"], local["copies"]), ("USB", ["b.mov"]))
+        self.assertEqual((cross["keeper_volume"], cross["keeper"]), ("First", "same.mov"))
+        self.assertEqual(cross["copies"], ["also.mov", "same.mov"])
+        self.assertEqual(cross["retained"], [{"volume": "Second", "path": "alt.mov"}])
+        self.assertEqual(cross["logical_potential_bytes"], 8)
+        other = self.duplicates("--keeper-volume", "Second")["groups"][1]
+        self.assertNotEqual(cross["group_id"], other["group_id"])
+        self.assertEqual(other["keeper_volume"], "Second")
+        self.assertEqual(self.duplicates()["logical_potential_bytes"], 9)
+        redacted = self.duplicates(*args, "--redact")
+        self.assertEqual(redacted["logical_potential_bytes"], 13)
+        for text in ("First", "Second", ".mov", "USB"):
+            self.assertNotIn(text, json.dumps(redacted))
+        self.assertEqual(list(map(snapshot, roots)), before)
+
+    def test_named_keepers_protections_and_ambiguous_roots(self):
+        self.video("a/same.mov")
+        self.scan()
+        self.invoke("scan", self.root, "--volume", "Alias", "-r")
+        self.invoke("scan", self.root / "a", "--volume", "Nested")
+        for name in ("Alias", "Nested", "unknown", "USB"):
+            self.duplicates("--keeper-volume", name, code=2)
+        root = self.keeper_scan(
+            "Vault",
+            {"same.mov": b"clip", "same.xmp": b"side", "saved.mov": b"clip", "held.mov": b"clip"},
+        )
+        args = ("--keeper-volume", "Vault")
+        self.duplicates(*args, *args, code=2)
+        self.invoke("duplicates", "--volume", "USB", "--similar", *args, code=2)
+        with patch(
+            "pyvidsort.duplicates.held_paths",
+            side_effect=lambda home, name: {"held.mov"} if name == "Vault" else set(),
+        ):
+            report = self.duplicates(*args, "--backup", "saved.*")
+        self.assertEqual(report["groups"], [])
+        self.assertEqual(
+            set(report["keeper_excluded"]["Vault"]), {"held.mov", "saved.mov", "same.mov"}
+        )
+        root.rename(self.home / "offline")
+        self.duplicates(*args, code=2)
+
+    def test_keeper_disappears_during_a_later_group(self):
+        self.video("first.mov", b"clip")
+        self.video("last.mov", b"end")
+        self.scan()
+        vault = self.keeper_scan("Vault", {"first.mov": b"clip", "last.mov": b"end"})
+        compare = duplicates.identical
+
+        def withdraw(a, b, budget):
+            if a.size == 3:
+                (vault / "first.mov").rename(vault / "missing")
+            return compare(a, b, budget)
+
+        with patch.object(duplicates, "identical", withdraw):
+            report = self.duplicates("--keeper-volume", "Vault", code=1)
+        self.assertEqual(report["logical_potential_bytes"], 3)
+        self.assertEqual([g["keeper"] for g in report["groups"]], ["last.mov"])
+        self.assertIn("first.mov", report["errors"][0]["path"])
+
+    def test_named_keeper_disconnected_or_changed_during_read(self):
+        self.video("same.mov", b"x" * 80000)
+        self.scan()
+        vault = self.keeper_scan("Vault", {"same.mov": b"x" * 80000})
+        args = ("--keeper-volume", "Vault")
+        self.assertEqual(self.duplicates(*args, "--max-bytes", "140000", code=1)["groups"], [])
+
+        def unplug(*a, **kw):
+            group = original(*a, **kw)
+            vault.rename(self.home / "offline")
+            return group
+
+        original = duplicates.report_group
+        with patch.object(duplicates, "report_group", unplug):
+            report = self.duplicates(*args, code=1)
+        self.assertFalse(report["complete"])
+        self.assertEqual(report["logical_potential_bytes"], 0)
+        self.assertEqual(report["groups"], [])
+        (self.home / "offline").rename(vault)
+        self.assertEqual(self.duplicates(*args)["logical_potential_bytes"], 80000)
+        read = duplicates.read
+
+        def replace(file, length, budget):
+            chunk = read(file, length, budget)
+            if length == 80000 and budget.read_bytes > 220000:
+                (vault / "changed").write_bytes(b"y" * length)
+                (vault / "changed").replace(vault / "same.mov")
+            return chunk
+
+        with patch.object(duplicates, "read", replace):
+            report = self.duplicates(*args, code=1)
+        self.assertIn("changed", report["errors"][0]["error"])
+        self.assertEqual(report["groups"], [])
+        self.assertEqual(report["logical_potential_bytes"], 0)
 
     def test_three_large_copies_accounting(self):
         group = [Clip(self.root, f"{i}.mov", "", 2 << 30) for i in range(3)]

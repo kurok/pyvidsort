@@ -16,8 +16,8 @@ from tools.fixtures import generate
 GIB = 1 << 30
 
 
-def invoke(work, *args):
-    cmd = [*map(str, args), "--volume", "Trial", "--work-dir", str(work)]
+def invoke(work, *args, volume="Trial"):
+    cmd = [*map(str, args), "--volume", volume, "--work-dir", str(work)]
     with redirect_stderr(StringIO()):
         return run(parser().parse_args(cmd))
 
@@ -68,12 +68,41 @@ def sparse_trial(base, size=2 * GIB):
     assert partial["logical_potential_bytes"] == size
     assert all(keeper not in [g["keeper"], *g["copies"]] for g in partial["groups"])
     offline.rename(root / "preferred")
+    # Reuse the same four files in four independent, non-overlapping scan roots.
+    for name in ("a", "preferred", "b", "other"):
+        assert invoke(work, "scan", root / name, volume=name)["files"] == 1
+    flags = (
+        "duplicates",
+        "--exact",
+        "--keeper-volume",
+        "preferred",
+        "--keeper-volume",
+        "b",
+        "--keeper-volume",
+        "other",
+    )
+    named = invoke(work, *flags, volume="a")
+    assert named["complete"] and len(named["groups"]) == 1
+    group = named["groups"][0]
+    assert (group["keeper_volume"], group["keeper"]) == ("preferred", "001.mov")
+    assert group["copies"] == ["001.mov"] and named["logical_potential_bytes"] == size
+    assert group["retained"] == [{"volume": "b", "path": "renamed.mov"}]
+    (root / "preferred").rename(offline)
+    try:
+        invoke(work, *flags, volume="a")
+    except ValueError as error:
+        assert "offline" in str(error)
+    else:
+        raise AssertionError("Disconnected keeper volume was accepted")
+    offline.rename(root / "preferred")
     assert stamps() == before
     return {
         "logical_potential_bytes": report["logical_potential_bytes"],
         "allocated_fixture_bytes": allocated,
         "absent_keeper_logical_bytes": partial["logical_potential_bytes"],
         "comparison": report["metrics"],
+        "named_keeper_logical_bytes": named["logical_potential_bytes"],
+        "named_keeper_comparison": named["metrics"],
     }
 
 

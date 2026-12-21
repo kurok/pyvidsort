@@ -11,11 +11,11 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
-from contextlib import closing, contextmanager, redirect_stdout
+from contextlib import ExitStack, closing, contextmanager, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from pyvidsort import catalog, quarantine
+from pyvidsort import catalog, duplicates, quarantine
 from pyvidsort.cleanup import Cleanup
 from pyvidsort.cli import parser, run
 from pyvidsort.purge import Purge, terminal
@@ -118,8 +118,8 @@ class Image:
             self.verify()
 
 
-def call(home, *args):
-    return run(parser().parse_args([*args, "--volume", "Demo", "--work-dir", str(home)]))
+def call(home, *args, volume="Demo"):
+    return run(parser().parse_args([*args, "--volume", volume, "--work-dir", str(home)]))
 
 
 def copy_pair(root, source):
@@ -179,6 +179,77 @@ def inventory(root, home, source):
             show(matches=1, wrong_matches=0, predicted=report["logical_potential_bytes"])
     assert before == state()
     return working
+
+
+def named_keeper(base, image, root):
+    """Withdraw the read-only keeper image between byte verification and reporting."""
+    home = base / (image.fs + "-keeper-work")
+    target = base / "local"
+    paths = [
+        folder / name
+        for folder in (target, root)
+        for name in (
+            "keeper.mp4",
+            "working.mp4",
+            "protected.mp4",
+            "protected.lock",
+            "different.mp4",
+        )
+    ]
+
+    def snapshot():
+        return [(p.stat().st_mtime_ns, p.read_bytes()) for p in paths]
+
+    before = snapshot()
+    assert call(home, "scan", str(target))["complete"]
+    assert call(home, "scan", str(root), volume="Vault")["complete"]
+
+    def compare():
+        return call(home, "duplicates", "--exact", "--keeper-volume", "Vault")
+
+    report = measure(root, "read-only keeper", compare)
+    assert report["complete"] and len(report["groups"]) == 2
+    # Both deliberately altered files contain the same change on the two roots.
+    assert report["logical_potential_bytes"] == 3 * (target / "keeper.mp4").stat().st_size
+    assert all(g["keeper_volume"] == "Vault" for g in report["groups"])
+    assert sorted(g["copies"] for g in report["groups"]) == [
+        ["different.mp4"],
+        ["keeper.mp4", "working.mp4"],
+    ]
+    assert (
+        "protected.mp4" in report["excluded"]
+        and "protected.mp4" in report["keeper_excluded"]["Vault"]
+    )
+    original = duplicates.report_group
+    with ExitStack() as unplugged:
+
+        def withdraw(*args, **kwargs):
+            group = original(*args, **kwargs)
+            if image.mount.is_mount():
+                unplugged.enter_context(image.offline())
+            return group
+
+        with patch.object(duplicates, "report_group", withdraw):
+            interrupted = compare()
+        assert not interrupted["complete"] and not interrupted["groups"]
+        assert interrupted["logical_potential_bytes"] == 0
+        try:
+            compare()
+        except ValueError as exc:
+            assert "offline" in str(exc)
+        else:
+            raise AssertionError("Unexpected report with an offline keeper")
+    fresh = compare()
+    assert fresh["complete"] and fresh["groups"] == report["groups"]
+    assert snapshot() == before
+    show(
+        keeper=image.fs,
+        interrupted_bytes=0,
+        reconnect="verified",
+        untouched=len(paths),
+        logical=report["logical_potential_bytes"],
+        metrics=report["metrics"],
+    )
 
 
 def must_block(action):
@@ -574,6 +645,7 @@ def main():
             assert not plan["files"] and "read-only" in plan["blocked"][0]["reason"]
             assert file.read_bytes() == original
             show(read_only="blocked", protected="unchanged", survivor="verified")
+            named_keeper(base, image, root)
         finally:
             if image.attached:
                 image.detach()

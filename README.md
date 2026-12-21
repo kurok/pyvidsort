@@ -91,7 +91,7 @@ pyvidsort duplicates --volume Travel --prefer 'Originals/*' --backup 'Backup/*'
 
 - A volume name identifies **one scan root**. It defaults to the folder name.
   Each successful traversal replaces that root's view, including exclusions.
-  Repeat the same root and flags when refreshing. Comparisons stay inside it.
+  Repeat the same root and flags when refreshing. By default comparisons stay inside it.
 - Relative globs are case-sensitive and `*` can span directories. Exclude
   your own generated output explicitly. The scan skips symbolic links, nested
   mount points, common trash folders and pyvidsort quarantine directories.
@@ -110,6 +110,36 @@ pyvidsort duplicates --volume Travel --prefer 'Originals/*' --backup 'Backup/*'
   Both accept repeatable globs. Otherwise the first path alphabetically wins.
   Logical potential excludes the keeper. Clones and compression may yield
   less physical space. No space is freed by running these commands.
+
+### Prefer a keeper on another volume
+
+Scan the second folder in the same work directory. To estimate how much
+of Travel you already have in Vault, run
+
+```sh
+pyvidsort scan /Volumes/Vault -r --volume Vault --profile light
+pyvidsort duplicates --exact --volume Travel --keeper-volume Vault --json
+```
+
+Repeat `--keeper-volume` in preference order. Each root must be online,
+fully scanned and separate from the others. A volume name identifies a
+folder. Two folders might share the same physical drive. Confirm you
+have an independent backup before making decisions.
+
+- Only verified copies on Travel count toward `logical_potential_bytes`.
+  When a group has no eligible match on another root, one Travel copy stays.
+  The first matching keeper volume wins. Within it, `--prefer` wins over
+  alphabetical order. Backup globs and protections apply on every root.
+- In each group, read `keeper` relative to `keeper_volume` and `copies`
+  relative to Travel. Other verified copies outside Travel appear under
+  `retained`. The report lists exclusions separately in `excluded` and
+  `keeper_excluded`. Use `--redact` for totals without names.
+- A disconnected root invalidates the comparison. Reconnect, verify drive
+  identity and rescan before relying on a new report. A changed file or
+  exhausted budget can leave partial results. Check `status` and `errors`.
+- This option is for read-only reports. Storage review, batch jobs and
+  cleanup still check survivors inside the selected root. An external
+  keeper gives no permission to remove the last local copy.
 
 ### Review against a storage goal
 
