@@ -182,8 +182,33 @@ def check_batch(browser, source):
         media = base / "media"
         media.mkdir()
         raw = source.read_bytes()
+        preview = subprocess.check_output(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-nostdin",
+                "-threads",
+                "1",
+                "-i",
+                source,
+                "-an",
+                "-vf",
+                "scale=160:-2",
+                "-threads",
+                "1",
+                "-c:v",
+                "libx264",
+                "-movflags",
+                "frag_keyframe+empty_moov",
+                "-f",
+                "mp4",
+                "pipe:1",
+            ]
+        )
         for name in ("a.mp4", "b.mp4", "keeper.mp4"):
             (media / name).write_bytes(raw)
+            (media / name).with_suffix(".LRF").write_bytes(preview)
         common = ["--work-dir", str(base / "work")]
         trial = ["--volume", "Batch", *common]
         run(parser().parse_args(["scan", str(media), "--profile", "light", *trial]))
@@ -203,37 +228,56 @@ def check_batch(browser, source):
                         "Enter"
                     )
                     boxes = page.locator(".batchEntry input")
-                    expect(boxes).to_have_count(2)
+                    expect(boxes).to_have_count(3)
+                    expect(boxes.last).not_to_be_checked()
                     expect(boxes.first).not_to_be_checked()
                     verify = page.get_by_role("button", name="Verify selected")
                     expect(verify).to_be_disabled()
-                    for box in boxes.all():
+                    for box in boxes.all()[:2]:
                         box.press("Space")
+                    if not cancel:
+                        boxes.last.press("Space")
                     verify.press("Enter")
                     expect(page.locator(".batchApproval")).to_contain_text(
                         "Verified exact survivor · keeper.mp4"
                     )
                     expect(page.locator(".batchApproval button")).to_be_disabled()
+                    if not cancel:
+                        expect(page.locator(".batchApproval")).to_contain_text(
+                            "Verified LRF survivor · keeper.LRF"
+                        )
                     if cancel:
+                        expect(page.locator(".batchApproval")).to_contain_text(
+                            "LRF remains in place"
+                        )
                         page.get_by_role("button", name="Cancel batch").press("Enter")
                         expect(page.locator("#planNotice")).to_contain_text("canceled")
                         assert (media / "a.mp4").read_bytes() == raw
                 prompt = page.locator(".batchPrompt input")
                 prompt.fill(page.locator(".batchPrompt code").inner_text())
                 prompt.press("Enter")
-                expect(page.locator("#planNotice")).to_contain_text("2 quarantined", timeout=20000)
+                expect(page.locator("#planNotice")).to_contain_text("4 quarantined", timeout=20000)
                 assert (media / "keeper.mp4").read_bytes() == raw
                 assert not (media / "a.mp4").exists() and not (media / "b.mp4").exists()
+                assert not (media / "a.LRF").exists() and not (media / "b.LRF").exists()
+                assert (media / "keeper.LRF").read_bytes() == preview
                 page.reload()
                 page.click("#cleanup")
                 restore = page.get_by_role("button", name="Undo cleanup", exact=True)
-                for remaining in (2, 1):
+                history = page.get_by_text("Operation history · UTC", exact=True)
+                expect(history).to_have_count(4)
+                history.first.press("Enter")
+                expect(page.locator("details[open]")).to_contain_text("prepared")
+                for remaining in (4, 3, 2, 1):
                     expect(restore).to_have_count(remaining)
                     restore.first.press("Enter")
                     page.fill("#confirmation", "RESTORE")
                     page.press("#confirmation", "Enter")
                     expect(page.locator("#planNotice")).to_contain_text("Original restored.")
                 assert all((media / i["path"]).read_bytes() == raw for i in clips)
+                assert all(
+                    (media / i["path"]).with_suffix(".LRF").read_bytes() == preview for i in clips
+                )
                 page.close()
             finally:
                 server.shutdown()

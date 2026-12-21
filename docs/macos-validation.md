@@ -27,8 +27,9 @@ logs private. On failure inspect the uniquely named temporary directory
 and check mount status before removing any test data.
 
 The initial runs used macOS 27.2.1 on ARM64 with Python 3.14.10.
-The first tables report the second run. The [latest trial](#catalog-upgrade-and-recovery)
-uses catalog version 3 and revised timestamp checks. Generated clips were 16 seconds of 720p
+The first tables report the second run. Later trials cover
+[catalog upgrades](#catalog-upgrade-and-recovery) and
+[paired LRF recovery at a new mount point](#paired-lrf-recovery). Generated clips were 16 seconds of 720p
 H.264/AAC. Only the test driver creates synthetic review decisions.
 Scanning, comparison, validation, moves, confirmation checks and purge
 use the application services. The browser workflow is tested separately.
@@ -42,7 +43,7 @@ use the application services. The browser workflow is tested separately.
 | exFAT disk image | Exact verification and read-only review passed. Exclusive renames unsupported. Cleanup and purge blocked |
 | Read-only APFS and exFAT images | No cleanup approval issued. Original, protected clip and verified keeper remained byte-identical |
 | MP4 with H.264/AAC | Source, retained derivative and restored bytes tested |
-| Other recognized containers, camera structures, LRF and proprietary RAW | Inventory support varies. Camera structures and RAW are protected. LRFs can supply previews only. No other format is certified for writes by this run |
+| Other recognized containers, camera structures, LRF and proprietary RAW | Inventory support varies. Camera structures and RAW are protected. Generated LRF pairs were tested separately below. No other format is certified for writes by this run |
 | Physical USB, forced removal, power failure, other drivers | Untested. A real disposable drive is still required |
 
 Before [ADR 0011](decisions/0011-volume-capabilities.md), exFAT returned
@@ -189,6 +190,8 @@ pyvidsort purge RUN_ID_ONE RUN_ID_TWO --volume Trial --apply
 
 1. Stop all writers. Reconnect the same volume at its original location.
    Preserve the catalog, review and cleanup databases and quarantine tree.
+   If the same volume remounted elsewhere, inspect
+   [restore --at-root](cleanup-cli.md#resolve-a-mount-change-or-name-conflict).
    Never use `--confirm-root` to bypass a recovery identity mismatch.
 2. Open `pyvidsort web --volume Trial --restore-only`. Review the history
    and type `RESTORE` for one recoverable operation. A prepared entry whose
@@ -204,6 +207,26 @@ pyvidsort purge RUN_ID_ONE RUN_ID_TWO --volume Trial --apply
    Rescan after verified restoration. Stop testing if a protected file
    changes, a keeper disappears or restored bytes differ. Record the
    failure against [#19](https://github.com/kurok/pyvidsort/issues/19).
+
+### When the private catalog is missing
+
+Keep a copy of the entire quarantine tree before inspecting files. If the
+original work directory has a matching backup, restore it separately and
+check its history against the media before any new operation. A fresh
+scan cannot recreate operation IDs or approvals.
+
+With no trusted journal, inspect each `recovery.json` as text. Treat its
+paths as untrusted. In each operation directory look for the stored
+original, a generated edit or a staged `.purge-…` file. For each candidate
+check the byte length and SHA-256 against the third and fifth elements
+of the corresponding `original` or `edited` array and compare against
+independent backups where available. For example, on macOS use
+`shasum -a 256 "$candidate"` on a manually selected regular file.
+A master and its LRF have separate records. Inspect both live and
+archived copies. Copy verified bytes into a new empty folder on a
+separate drive and verify them again. Preserve conflicting or unidentified
+files. A manifest on the same drive cannot authenticate its own contents
+or authorize automated deletion.
 
 ## Shared batch execution recheck
 
@@ -247,7 +270,7 @@ from schema 2 preserved every clip row. Restore returned the exact source
 bytes, including after an unmount and remount on the image. A new plan
 and separate purge confirmation were required for the second pass.
 
-| Latest image check | Wall s | CPU s | Change in free bytes |
+| Catalog upgrade trial | Wall s | CPU s | Change in free bytes |
 | --- | ---: | ---: | ---: |
 | exFAT exclusive rename check | 0.00097 | 0.00069 | 0 |
 | exFAT CLI scan through plan refusal | 0.10984 | 0.10553 | 0 |
@@ -276,3 +299,43 @@ unmeasured. Both read-only checks, the low-space cases and the changed
 mount path refused writes. The protected clip and survivor were intact.
 Both images were detached and removed. A cable pull and power loss on
 physical hardware remain untested.
+
+## Paired LRF recovery
+
+Two additional runs of `python -m tools.benchmark_macos` exercised
+[paired moves](decisions/0025-paired-recovery.md). Both used an independent
+9,164,029-byte H.264/AAC copy and a generated 224,265-byte, 320 px-wide
+H.264 LRF beside each master. The second run included the final survivor
+and event checks. The harness stopped after the master move and before
+the LRF move. Both IDs were already in the local journal.
+
+The test unmounted the APFS image, kept its virtual device attached,
+then mounted it at a new path. Default restore refused the absent old
+path. `restore --at-root` verified the device, root inode and both files,
+restored the moved master and reconciled the still-live LRF. Both masters
+and both LRFs matched the generated bytes. A fresh plan and two separate
+purge approvals then exercised permanent removal on the duplicate pair.
+
+| Second run, APFS image | Wall s | CPU s | One core | Change in free bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Injected stop after master move | 0.02946 | 0.02903 | 98.51% | −12,288 |
+| Restore at new mount | 0.01490 | 0.01475 | 99.00% | −12,288 |
+| New paired quarantine | 0.03706 | 0.03635 | 98.07% | −12,288 |
+| Purge duplicate master | 0.02108 | 0.02096 | 99.43% | +9,183,232 |
+| Separately purge duplicate LRF | 0.01862 | 0.01417 | 76.11% | +208,896 |
+
+From just before the fresh quarantine through both purges, the image
+gained **9,379,840 bytes net** against 9,388,294 projected. The first
+trial measured the same net change. Both keeper files were verified
+after each removal. The LRF stayed recoverable after master purge.
+The timed stages exclude the earlier scan, plan generation and remount.
+CPU includes child processes. Free-space readings can vary with filesystem
+allocation. Do not combine this trial with the independent trim results.
+
+In the second run the exFAT capability check cost 0.00085 CPU seconds,
+and the CLI scan through refusal took 0.10529 CPU seconds. Both gained
+zero bytes. At 12,226,560 free bytes exFAT still refused moves. At
+12,079,104 free bytes APFS blocked cleanup. Both read-only checks passed.
+The protected clip and verified keeper were unchanged. The test detached
+both images and removed the temporary tree. Physical removal, a changed
+device number and a real power fault remain outside this rehearsal.

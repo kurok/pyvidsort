@@ -274,7 +274,7 @@ def run(args):
             if (
                 args.command in ("quarantine", "restore")
                 or args.command == "plan"
-                and (args.out or args.operation or args.goal != "0")
+                and (args.out or args.operation or args.goal != "0" or args.with_lrf)
             ):
                 return plans.execute(db, home, args)
             if args.command in suggestions.COMMANDS:

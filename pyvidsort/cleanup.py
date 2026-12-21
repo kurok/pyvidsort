@@ -15,7 +15,6 @@ from . import media
 from . import quarantine as storage
 from .library import check_hold
 from .review import Stale
-from .scan import COMPANIONS
 
 
 @contextmanager
@@ -64,15 +63,7 @@ def check_path(session, path, output, lrf):
             raise Stale("Source is missing, linked or on another drive.")
         if output and storage.info_at(parent, Path(output).name):
             raise Stale("The proposed edited file already exists.")
-        # Companions and recording locks can appear after the initial inventory.
-        for name in os.listdir(parent):
-            entry = Path(name)
-            if entry.stem.casefold() not in {path.name.casefold(), path.stem.casefold()}:
-                continue
-            if name != path.name and entry.suffix.casefold() in COMPANIONS | {".keep", ".protect"}:
-                raise Stale("Companion file or recording lock present. Rescan.")
-            if entry.suffix.casefold() == ".lrf" and (not lrf or name != Path(lrf).name):
-                raise Stale("Unrecognized LRF companion. Rescan.")
+        storage.check_neighbors(parent, path, lrf)
 
 
 def recording(session, items, keep, operation):
@@ -184,9 +175,17 @@ class Cleanup:
         selected, keep, revisions = groups(session)
         files, blocked, history = [], [], []
         active = set()
+        events = self.journal.events()
         for record in self.journal.records():
             entry = {k: record[k] for k in ("id", "path", "output", "state", "archive")}
+            entry["events"] = events.get(record["id"], [])
             entry["edited_bytes"] = record.get("edited", [0, 0, 0])[2]
+            if record.get("restore_target"):
+                entry["restore_target"] = str(storage.restore_path(record))
+            if record.get("master_id"):
+                entry["paired_path"] = record["master_path"]
+            elif record.get("preview_id"):
+                entry["paired_path"] = record["companion"]["path"]
             if record["state"] in ("purged", "purging"):
                 entry["purge"] = record["purge"]
                 if record["state"] == "purging" and record["purge"]["prior"] == "applied":

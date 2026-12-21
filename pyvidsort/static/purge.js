@@ -103,12 +103,17 @@ async function initPurge() {
         row.state === "purging"
           ? "Interrupted · verify before retrying"
           : row.state === "purged"
-            ? "Purged · measured change " + delta(row.purge.delta_bytes) + " · survivor " + row.purge.survivor
-            : !row.eligible
-              ? "No quarantined media"
-              : isEdit
-                ? "Archived edit · original restored"
-                : "Quarantined original";
+            ? "Purged · measured change " +
+              delta(row.purge.delta_bytes) +
+              " · survivor " +
+              row.purge.survivor
+            : row.waiting_for_master
+              ? "LRF · separate review after master purge"
+              : !row.eligible
+                ? "Unavailable for purge"
+                : isEdit
+                  ? "Archived edit · original restored"
+                  : "Quarantined original";
       text.append(el("div", "muted", label), el("div", "mono muted", row.id));
       card.append(check, text);
       entries.append(card);
@@ -135,7 +140,9 @@ async function initPurge() {
     }
     entries.append(totals);
     if (plan.goal_bytes) {
-      entries.append(el("p", "muted", "Space goal · " + countBytes(plan.goal_bytes) + " · selection stays fixed"));
+      entries.append(
+        el("p", "muted", "Space goal · " + countBytes(plan.goal_bytes) + " · selection stays fixed"),
+      );
     }
     const acks = [];
     for (const row of plan.items) {
@@ -195,11 +202,16 @@ async function initPurge() {
     const submit = el("button", "purgeSubmit", "Permanently purge " + plan.items.length);
     submit.disabled = true;
     const update = () =>
-      (submit.disabled = typed.value !== plan.phrase || acks.some((a) => a.value !== a.dataset.expected));
+      (submit.disabled =
+        typed.value !== plan.phrase || acks.some((a) => a.value !== a.dataset.expected));
     for (const input of [...acks, typed]) input.oninput = update;
     const bar = el("div", "line purgeActions");
     bar.append(cancel, el("span", "spacer"), submit);
-    form.append(prompt, el("p", "muted", "This approval expires in five minutes. There is no Undo."), bar);
+    form.append(
+      prompt,
+      el("p", "muted", "This approval expires in five minutes. There is no Undo."),
+      bar,
+    );
     form.onsubmit = async (e) => {
       e.preventDefault();
       if (submit.disabled) return;
@@ -219,7 +231,8 @@ async function initPurge() {
       "Results",
       result.removed.length + " permanently removed · " + result.not_attempted + " not attempted",
     );
-    if (result.errors.length) warn("Stopped · " + result.errors.map((e) => e.id + " · " + e.error).join(" "));
+    if (result.errors.length)
+      warn("Stopped · " + result.errors.map((e) => e.id + " · " + e.error).join(" "));
     const card = el("article", "planCard");
     card.append(
       el("h2", null, "Measured free space change · " + delta(result.delta_bytes)),
@@ -231,7 +244,13 @@ async function initPurge() {
       el("p", "muted", "Logical bytes removed · " + countBytes(result.logical_bytes)),
     );
     if (goal) {
-      card.append(el("p", null, "Remaining goal · " + countBytes(result.remaining_bytes) + " of " + countBytes(goal)));
+      card.append(
+        el(
+          "p",
+          null,
+          "Remaining goal · " + countBytes(result.remaining_bytes) + " of " + countBytes(goal),
+        ),
+      );
     }
     for (const row of result.removed) card.append(el("p", "keepPath", "Survivor · " + row.survivor));
     entries.append(card, button("View history", showList));

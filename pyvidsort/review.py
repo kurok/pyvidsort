@@ -193,6 +193,9 @@ class Session:
     def check_volume(self):
         if not catalog.online(self.root):
             raise Stale("Drive offline or replaced. Reconnect and restart review.")
+        self.check_generation()
+
+    def check_generation(self):
         with closing(
             sqlite3.connect((self.home / "catalog.sqlite").as_uri() + "?mode=ro", uri=True)
         ) as db:

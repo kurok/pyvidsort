@@ -36,9 +36,9 @@ alone never permits a move or purge.
 | [#14](https://github.com/kurok/pyvidsort/issues/14) | [Interactive review](library.md#terminal-review), project holds, history and undo | Decisions are separate from cleanup authorization. |
 | [#15](https://github.com/kurok/pyvidsort/issues/15) | [Resumable jobs](batch-and-exchange.md) and decision exchange | Tests cover invalid jobs, stale reports, interruption and offline volumes. |
 | [#16](https://github.com/kurok/pyvidsort/issues/16) | [Frozen plans](cleanup-cli.md), target gaps and separate last-copy warnings | Tampering and changes invalidate approval. A unique reject can only be isolated. |
-| [#17](https://github.com/kurok/pyvidsort/issues/17) | [Quarantine and restore](cleanup-cli.md#quarantine-and-restore) with a durable journal | Collisions stop recovery. LRFs stay in place and unsafe companion groups are blocked. |
-| [#18](https://github.com/kurok/pyvidsort/issues/18) | [Separate purge approval](../README.md#permanently-remove-selected-quarantine-files) and survivor verification | Tests cover changed and missing survivors, interrupted staging and measured free bytes. |
-| [#19](https://github.com/kurok/pyvidsort/issues/19) | [macOS validation and recovery](macos-validation.md#catalog-upgrade-and-recovery) and [Docker trials](../TESTING.md#measuring-recovery-and-purge) | APFS recovery passed. Tested exFAT driver supports review only. Physical low-space USB, cable pull and power loss remain open. |
+| [#17](https://github.com/kurok/pyvidsort/issues/17) | [Quarantine and restore](cleanup-cli.md#quarantine-and-restore) with a durable journal | [Paired moves](cleanup-cli.md#quarantine-a-duplicate-and-its-lrf), interrupted recovery, alternate mount and keep-both collisions tested. Other companion groups remain protected. |
+| [#18](https://github.com/kurok/pyvidsort/issues/18) | [Separate purge approval](../README.md#permanently-remove-selected-quarantine-files) and survivor verification | Changed and missing survivors, interrupted staging and separately confirmed LRF removal tested. |
+| [#19](https://github.com/kurok/pyvidsort/issues/19) | [macOS validation and recovery](macos-validation.md#paired-lrf-recovery) and [Docker trials](../TESTING.md#measuring-recovery-and-purge) | APFS recovered a pair after remount at a new path. Tested exFAT driver supports review only. Physical low-space USB, cable pull and power loss remain open. |
 
 ## M4 · Local browser
 
@@ -47,7 +47,7 @@ alone never permits a move or purge.
 | [#20](https://github.com/kurok/pyvidsort/issues/20) | [Loopback playback](decisions/0008-web-review.md), checked media ranges and short fallback chunks | Large seeks, HEVC fallback, cancellation and cross-origin refusal tested. |
 | [#21](https://github.com/kurok/pyvidsort/issues/21) | [Keyboard review](../README.md#review-the-ranked-queue-in-a-browser), filtering, reasons, range marks and clip choices | Chrome and Chromium tests include decisions and reload. |
 | [#22](https://github.com/kurok/pyvidsort/issues/22) | [Pair inspection](library.md#inspect-two-recordings), independent and linked playback, step and offset controls | Compare original audio and unchecked intervals before deciding. |
-| [#23](https://github.com/kurok/pyvidsort/issues/23) | [Browser batch review](cleanup-cli.md#review-a-batch-in-the-browser), pause, recovery and separate purge | Generated batches cover cancellation, stale requests, refresh and changed keepers. |
+| [#23](https://github.com/kurok/pyvidsort/issues/23) | [Browser batch review](cleanup-cli.md#review-a-batch-in-the-browser), pause, recovery and separate purge | Generated batches cover cancellation, stale requests, refresh, UTC history, four individual restores and changed keepers. |
 
 ## M5 · Search and export
 
@@ -69,9 +69,9 @@ alone never permits a move or purge.
 
 ## Verification snapshot
 
-The 188-test suite passed 184 tests on macOS Python 3.14 and AMD64
-Docker with four optional skips in each. ARM64 Docker passed 173 with
-15 skips. System Python 3.9 on macOS passed 147 with 41 skips.
+The 198-test suite passed 194 tests on macOS Python 3.14 and AMD64
+Docker with four optional skips in each. ARM64 Docker passed 183 with
+15 skips. System Python 3.9 on macOS passed 157 with 41 skips.
 The separate Docker metadata suite passed six tests. Chrome on macOS
 and Chromium in Docker completed the review and recovery checks.
 Use [TESTING.md](../TESTING.md) to reproduce each environment.

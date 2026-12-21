@@ -58,6 +58,15 @@ class BrowserPlans(ReviewFixture):
             },
         }
 
+    def test_pair_preview_requires_explicit_boolean_and_two_matching_survivors(self):
+        self.prepare()
+        for invalid in ("yes", 1, [], True):
+            row = self.basket.request({"action": "list"})["rows"][0]
+            with self.assertRaises(Stale):
+                self.basket.request({"action": "preview", "ids": [row["id"]], "with_lrf": invalid})
+        self.assertTrue(self.proxy.exists() and self.target.exists())
+        self.assertFalse((self.root / quarantine.VAULT).exists())
+
     def test_cancel_expiry_and_replay(self):
         self.prepare()
         for ids in ([], ["../edit.mp4"], [self.target.name]):

@@ -158,6 +158,18 @@ def scan(
     details=False,
     progress=lambda message: None,
 ):
+    if confirm and (budget.home / "cleanup.sqlite").exists():
+        from .quarantine import Journal
+        from .review import Session
+
+        old = db.execute("SELECT * FROM roots WHERE name=?", (name,)).fetchone()
+        if old and (old["path"] != str(root) or not catalog.online(old)):
+            journal = Journal(Session.recovery(db, budget.home, name))
+            if any(row["state"] not in {"restored", "purged"} for row in journal.records()):
+                raise ValueError(
+                    "Recover pending quarantines before changing this volume mapping. "
+                    "Use restore --at-root for the same drive or choose a new volume name."
+                )
     generation, device, inode = catalog.begin(db, name, root, confirm, force=force)
     folders = Counter()
     errors, warnings, traversal_errors = [], [], []

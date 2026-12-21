@@ -20,6 +20,8 @@ Scanning, reports and ordinary review leave originals in place.
 [Reversible cleanup](#preview-cleanup-and-undo-an-edit) requires a separate
 write-enabled session and confirmation for one recording or a
 [reviewed batch](docs/cleanup-cli.md#review-a-batch-in-the-browser).
+[Paired LRF quarantine](docs/cleanup-cli.md#quarantine-a-duplicate-and-its-lrf)
+is optional and requires two verified survivors.
 [Permanent purge](#permanently-remove-selected-quarantine-files) requires
 a separate review of the files that will survive. Visual matching,
 redundancy detection and quality scoring are experimental.
@@ -591,8 +593,11 @@ If the plan says **Review only**, leave the original and quarantine in
 place. Do not substitute an ordinary rename or reformat the drive.
 See [filesystem troubleshooting](docs/macos-validation.md#recovery-runbook).
 
-**Recovery after interruption.** Reconnect the same volume in the same
-location. Use the same work directory and volume name. This command opens
+**Recovery after interruption.** Use `pyvidsort restore --volume Trial --history`
+to inspect recorded events offline. Reconnect the same volume in the same
+location for browser recovery. If it mounted elsewhere or a filename is
+occupied, see [alternate recovery options](docs/cleanup-cli.md#resolve-a-mount-change-or-name-conflict).
+Use the same work directory and volume name. This command opens
 the recovery history without ranking, encoding or enabling new edits.
 
 ```sh
@@ -644,8 +649,9 @@ pyvidsort web --volume Trial --allow-purge
 | Whole recording | Another cataloged file with independent identity, equal length and matching SHA-256. There is no override for a missing exact copy. |
 | Original after a partial cut | The specific edit made during cleanup, verified against its recorded identity and hash. Each master requires the extra loss acknowledgment. |
 | Archived edit after Undo | The restored original, verified against its recorded identity and hash. Only the archived edit is removed. |
+| Explicitly quarantined duplicate LRF | Its own verified LRF copy beside the verified master keeper. Only eligible for separate review after a successful master purge. |
 
-LRF previews, visual matches and scores cannot establish survival. A
+An LRF, a visual match or a score cannot establish survival of a master. A
 reused path, changed review decision, Keep mark on the original, new
 companion lock, linked file or failed identity check can block removal.
 Older quarantined originals without a saved decision snapshot must be
@@ -669,7 +675,7 @@ The report separates logical file size from the measured change in
 available filesystem bytes. Blocks, filesystem snapshots and other writes
 can affect that change. To measure the net saving of a trim, compare
 available space **before rendering** with space after purge. Journal
-entries, recovery manifests, unrelated files and LRFs stay in place.
+entries, recovery manifests, unrelated files and unselected LRFs stay in place.
 
 **After interruption**, reconnect the same drive and inspect history.
 For a `purging` entry with the verified file still present, preview again

@@ -680,3 +680,26 @@ The catalog used 1,724,416 bytes and the review database 110,592 bytes.
 No video files or preview images were read in this query benchmark.
 The separate browser rehearsal saves a frame, previews a spelling merge
 and reverses it.
+
+## Paired quarantine, collisions and remounts
+
+Run `python3 -m unittest test_plans test_web_plans test_cleanup test_purge`
+on synthetic data. The CLI tests reject an unmatched or changed preview,
+a late hold, missing keepers, links and ambiguous mappings. They interrupt
+both moves and a restore, then verify the original bytes. A second
+recording at the old filename survives `--keep-both` and its interrupted
+retry. A separate retained-edit test checks that purge verifies the
+restored sibling. Offline history must report failures without exposing
+raw OS errors.
+
+The [browser check](tools/check_web.py) first cancels a default batch with
+LRFs left in place. The second pass explicitly selects two duplicates and
+both LRFs. It checks keeper paths, confirms using the keyboard, reloads,
+opens the UTC event history and restores four individual entries. The
+master and LRF keepers must remain byte-identical throughout.
+
+The [native rehearsal](docs/macos-validation.md#paired-lrf-recovery)
+moves a generated pair on a disposable APFS image, interrupts between
+moves and remounts the same image elsewhere. It also checks that a
+master purge leaves the preview recoverable until a new LRF approval.
+The harness accepts no paths. Never substitute personal media.

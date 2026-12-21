@@ -235,14 +235,51 @@ class Journal:
                 )
             ]
 
-    def failure(self, run, reason):
+    def events(self):
+        if not self.path.exists():
+            return {}
+        history = {}
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db:
+            for run, state, created in db.execute(
+                """SELECT e.id, e.state, e.created FROM events e
+                   JOIN operations o ON o.id=e.id WHERE o.volume=? ORDER BY e.rowid""",
+                (self.volume,),
+            ):
+                history.setdefault(run, []).append({"state": state, "created_utc": created})
+        return history
+
+    def failure(self, run, reason, action="purge"):
+        if not self.path.exists():
+            return
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute(
-                "INSERT INTO events(id,state) VALUES(?,?)", (run, "purge failed · " + reason)
+                """INSERT INTO events(id,state) SELECT id,? FROM operations
+                   WHERE id=? AND volume=?""",
+                (action + " failed · " + reason, run, self.volume),
             )
 
+    @contextmanager
+    def attempt(self, run, action):
+        try:
+            yield
+        except (ValueError, OSError, sqlite3.Error, KeyboardInterrupt) as exc:
+            # Preserve the operation state for reconciliation, even if the log disk filled up.
+            reason = (
+                str(exc)
+                if isinstance(exc, Stale)
+                else "Interrupted or unavailable. Inspect recovery."
+            )
+            try:
+                self.failure(run, reason, action)
+            except (OSError, sqlite3.Error):
+                pass
+            raise
+
     def save(self, record, state):
-        record["state"] = state
+        self.save_all([record], state)
+
+    def save_all(self, records, state):
+        """Persist both sides of a paired operation in a single local transaction."""
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("PRAGMA synchronous=FULL")
             db.execute(
@@ -251,14 +288,145 @@ class Journal:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS events (id TEXT,state TEXT,created TEXT DEFAULT CURRENT_TIMESTAMP)"
             )
-            db.execute(
-                "INSERT INTO operations VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
-                (record["id"], self.volume, json.dumps(record)),
-            )
-            db.execute("INSERT INTO events(id,state) VALUES(?,?)", (record["id"], state))
+            for record in records:
+                record["state"] = state
+                db.execute(
+                    "INSERT INTO operations VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
+                    (record["id"], self.volume, json.dumps(record)),
+                )
+                db.execute("INSERT INTO events(id,state) VALUES(?,?)", (record["id"], state))
+
+
+def check_neighbors(parent, path, lrf):
+    from .scan import COMPANIONS
+
+    # Companions and recording locks can appear after the initial inventory.
+    for name in os.listdir(parent):
+        entry = Path(name)
+        stem = entry.stem.casefold()
+        if (
+            lrf
+            and stem == Path(lrf).name.casefold()
+            and entry.suffix.casefold() in COMPANIONS | {".keep", ".protect"}
+        ):
+            raise Stale("Hold or companion on the paired LRF.")
+        if stem not in {path.name.casefold(), path.stem.casefold()}:
+            continue
+        if lrf and name != path.name and entry.suffix.casefold() in {".mp4", ".mov"}:
+            raise Stale("Another master could use this LRF. Rescan.")
+        if name != path.name and entry.suffix.casefold() in COMPANIONS | {".keep", ".protect"}:
+            raise Stale("Companion file or recording lock present. Rescan.")
+        if entry.suffix.casefold() == ".lrf" and (not lrf or name != Path(lrf).name):
+            raise Stale("Unrecognized LRF companion. Rescan.")
+
+
+def check_pair(master, companion):
+    primary, preview = Path(master), Path(companion)
+    if (
+        primary.parent != preview.parent
+        or primary.suffix.casefold() not in {".mp4", ".mov"}
+        or preview.suffix.casefold() != ".lrf"
+        or preview.stem.casefold() != primary.stem.casefold()
+    ):
+        raise Stale("Expected a single matching LRF beside the recording.")
+
+
+def manifest(vault, entry):
+    with os.fdopen(
+        os.open("recovery.json", os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=vault), "w"
+    ) as f:
+        json.dump(entry, f, indent=2)
+        f.flush()
+        os.fsync(f.fileno())
+    os.fsync(vault)
+
+
+def proof_id(proof):
+    return [*json.loads(proof["stamp"])[:4], proof["sha256"]]
+
+
+def execute_pair(session, plan, journal, recheck, progress, entry):
+    """Prepare two independent restores before either member leaves its live path."""
+    from .library import check_hold
+
+    pair = plan["paired_lrf"]
+    source = plan["companion"]
+    master, lrf = Path(plan["path"]), Path(source["path"])
+    check_pair(master, lrf)
+    check_pair(plan["survivor"]["path"], pair["survivor"]["path"])
+    if plan["output"] or not plan["whole"] or plan["last_copy"]:
+        raise Stale("Only verified whole duplicates can include a paired LRF.")
+    entry.update(original=proof_id(plan["original"]), preview_id=pair["id"])
+    preview = {
+        **entry,
+        "id": pair["id"],
+        "master_id": entry["id"],
+        "master_path": str(master),
+        "path": str(lrf),
+        "original": proof_id(source),
+        "archive": f"{VAULT}/{pair['id']}",
+        "stored": "original" + lrf.suffix,
+        "survivor": pair["survivor"],
+        "companion": None,
+    }
+    preview.pop("preview_id")
+    with (
+        directory(session, master.parent) as parent,
+        directory(session, entry["archive"], True) as main_vault,
+        directory(session, preview["archive"], True) as lrf_vault,
+    ):
+        progress("Verifying both recordings and both previews")
+        recheck()
+        verify(parent, master.name, entry["original"])
+        if available(main_vault) < RESERVE:
+            raise Stale("Insufficient reserve for the pair.")
+        manifest(main_vault, entry)
+        manifest(lrf_vault, preview)
+        journal.save_all([entry, preview], "prepared")
+        for member, proof, vault in (
+            (entry, plan["original"], main_vault),
+            (preview, source, lrf_vault),
+        ):
+            progress("Moving verified master" if member is entry else "Moving verified LRF")
+            session.check_volume()
+            require_moves(parent)
+            with (
+                directory(session, master.parent) as current,
+                directory(session, member["archive"]) as dest,
+            ):
+                if not os.path.samestat(
+                    os.fstat(current), os.fstat(parent)
+                ) or not os.path.samestat(os.fstat(dest), os.fstat(vault)):
+                    raise Stale("Recording or quarantine folder changed. Inspect recovery.")
+            if available(parent) < RESERVE:
+                raise Stale("Free space fell below the reserve. Inspect recovery.")
+            if member is preview:
+                if info_at(parent, master.name):
+                    raise Stale("Recording path reused. Inspect recovery.")
+                for keeper in (plan["survivor"], pair["survivor"]):
+                    path = Path(keeper["path"])
+                    with directory(session, path.parent) as folder:
+                        if verify(folder, path.name, proof_id(keeper)) != keeper["stamp"]:
+                            raise Stale("Paired survivor changed. Inspect recovery.")
+            check_hold(session.home, session.root["name"], master)
+            check_hold(session.home, session.root["name"], lrf)
+            check_neighbors(parent, master, lrf)
+            name = Path(member["path"]).name
+            current = info_at(parent, name)
+            if not current or catalog.stamp(current) != proof["stamp"]:
+                raise Stale("Pair changed before the move. Inspect recovery.")
+            move(parent, name, vault, member["stored"])
+            verify(vault, member["stored"], member["original"])
+        journal.save_all([entry, preview], "applied")
+    return entry
 
 
 def execute(session, plan, journal, recheck, progress):
+    with journal.attempt(plan["id"], "quarantine"):
+        return execute_recording(session, plan, journal, recheck, progress)
+
+
+def execute_recording(session, plan, journal, recheck, progress):
     path = Path(plan["path"])
     run = plan["id"]
     archive = f"{VAULT}/{run}"
@@ -278,6 +446,8 @@ def execute(session, plan, journal, recheck, progress):
             key for key, row in session.items.items() if row["cards"][0]["path"] == str(path)
         ),
     }
+    if plan.get("paired_lrf"):
+        return execute_pair(session, plan, journal, recheck, progress, entry)
     with directory(session, path.parent) as parent, directory(session, archive, True) as vault:
         with session.opened(plan["source"]) as src:
             progress("Checking original content")
@@ -306,13 +476,7 @@ def execute(session, plan, journal, recheck, progress):
         recheck()
         if available(vault) < RESERVE:
             raise Stale("Free space fell below the safety reserve. Original untouched.")
-        with os.fdopen(
-            os.open("recovery.json", os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=vault), "w"
-        ) as f:
-            json.dump(entry, f, indent=2)
-            f.flush()
-            os.fsync(f.fileno())
-        os.fsync(vault)
+        manifest(vault, entry)
         journal.save(entry, "prepared")
         current = info_at(parent, path.name)
         if not current or catalog.stamp(current) != session.sources[plan["source"]]["stamp"]:
@@ -330,9 +494,27 @@ def available(fd):
     return statv.f_bavail * statv.f_frsize
 
 
-def restore(session, record, journal, progress, *, preview=False):
-    """Reconcile either side of each move, including interruption during Undo."""
+def restore_path(record, keep_both=False):
     path = Path(record["path"])
+    if not keep_both and not record.get("restore_target"):
+        return path
+    run = record.get("master_id") or record["id"]
+    target = path.with_name(f"{path.stem}.recovered-{run}{path.suffix}")
+    if record.get("restore_target", str(target)) != str(target):
+        raise Stale("Unrecognized recovery destination.")
+    return target
+
+
+def restore(session, record, journal, progress, *, preview=False, keep_both=False):
+    """Reconcile either side of each move, including interruption during Undo."""
+    if preview:
+        return reconcile(session, record, journal, progress, preview, keep_both)
+    with journal.attempt(record["id"], "restore"):
+        return reconcile(session, record, journal, progress, preview, keep_both)
+
+
+def reconcile(session, record, journal, progress, preview, keep_both):
+    path = restore_path(record, keep_both)
     with directory(session, path.parent) as parent, directory(session, record["archive"]) as vault:
         progress("Verifying original and edited content")
         name = record["stored"]
@@ -342,6 +524,12 @@ def restore(session, record, journal, progress, *, preview=False):
             name = locate(vault, record, name)
         original = info_at(vault, name)
         in_place = info_at(parent, path.name)
+        if keep_both and not record.get("restore_target"):
+            occupied = info_at(parent, Path(record["path"]).name)
+            if not original or not occupied or not stat.S_ISREG(occupied.st_mode) or in_place:
+                raise Stale("Keep both requires an occupied regular file and a free recovery name.")
+            if occupied.st_nlink != 1 or occupied.st_dev != session.root["device"]:
+                raise Stale("Inspect the linked or cross-device conflict manually.")
         if bool(original) == bool(in_place):
             raise Stale("Original path occupied or missing. Resolve the conflict before Undo.")
         original_fd, original_name = (vault, name) if original else (parent, path.name)
@@ -361,6 +549,8 @@ def restore(session, record, journal, progress, *, preview=False):
             require_moves(parent)
         if preview:
             return record
+        if keep_both:
+            record["restore_target"] = str(path)
         journal.save(record, "restoring")
         progress("Restoring the original without overwriting")
         if original:

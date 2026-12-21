@@ -68,11 +68,71 @@ preview again. No recovery action overwrites a file.
 
 The journal records each operation before the source moves. Processing
 stops at the first failure. Earlier members can already be quarantined.
-After interruption, stop writers, reconnect at the same mount point and
-list `restore` before starting another job. If the private journal was lost,
-use the [manual recovery procedure](macos-validation.md#recovery-runbook).
-The on-drive manifest cannot authorize moves. Paired LRFs remain in place.
-Other companions and locks block this workflow.
+After interruption, stop writers. Run `pyvidsort restore --volume Trial --history`
+to list recorded transitions and failures in UTC, even offline. The browser
+includes this timeline in **Recovery history**. A full or unavailable
+journal disk can prevent recording an error. Inspect the files as well.
+If the private journal was lost, use the
+[manual recovery procedure](macos-validation.md#recovery-runbook).
+The on-drive manifest cannot authorize moves.
+
+## Quarantine a duplicate and its LRF
+
+By default the paired LRF stays in place. To include it, select only
+reviewed whole-clip rejects. The proposed keeper must be a complete
+byte-identical recording with its own byte-identical same-stem LRF.
+The option rejects missing, unique, ambiguous or changed pairs. Other
+sidecars and locks still block cleanup. Use two disposable pairs first.
+
+```sh
+pyvidsort plan --volume Trial --clip copies/take.mp4 --with-lrf --out pair.json
+pyvidsort quarantine --plan pair.json --preview
+pyvidsort quarantine --plan pair.json --apply
+pyvidsort restore --volume Trial --history
+```
+
+In a write-enabled browser batch, select **Also move paired LRFs** before
+verification. The checkbox starts clear. Check both surviving paths and
+both destinations. Quarantine frees zero bytes. The two recovery IDs share
+one plan revision. `restore --volume Trial --batch "$revision" --preview`
+checks both, including a file that never moved during an interruption.
+Replace `--preview` with `--apply` and confirm to recover the outstanding
+entries. In the browser choose Undo separately for each entry.
+
+Master purge leaves the quarantined LRF untouched. Only after master
+purge can you preview the separate LRF ID for permanent removal. Its
+keeper must still match and the original decision must still be valid.
+If unsure, recover both before purging either file.
+
+## Resolve a mount change or name conflict
+
+Keep the original work directory and volume name. If the old folder
+is absent, provide the new absolute path to the **same** scanned folder.
+
+```sh
+pyvidsort restore --volume Trial --at-root "$new_root" --batch "$revision" --preview
+pyvidsort restore --volume Trial --at-root "$new_root" --batch "$revision" --apply
+```
+
+This checks the device, directory inode, catalog generation and file
+contents. It refuses a changed identity, symlink or reused old path.
+A changed device number can require manual recovery. The temporary
+path is used only for this restore. Do not use `scan --confirm-root`
+to bypass recovery. Rebinding is blocked while operations are pending.
+
+When a regular file occupies the original filename, select **one** ID.
+Inspect the generated sibling name first. Both files will remain.
+
+```sh
+pyvidsort restore --volume Trial "$run" --keep-both --preview
+pyvidsort restore --volume Trial "$run" --keep-both --apply
+```
+
+The destination is `<stem>.recovered-<operation-id>.<extension>`.
+Paired IDs use the master ID for the suffix. The command refuses a
+linked occupant or a used destination. An interrupted restore remembers
+the selected name. Verify both versions and any separately retained LRF
+before rescanning. Neither option grants permission to purge.
 
 ## Apply a reviewed batch
 

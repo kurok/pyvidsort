@@ -83,8 +83,26 @@ async function browseBatch(payload) {
           area.append(label);
         }
       }
+      const paired = el("input");
+      paired.type = "checkbox";
+      if (data.rows.some((row) => !row.blocked && row.action === "Whole recording")) {
+        const option = el("label", "batchEntry");
+        option.append(
+          paired,
+          el(
+            "span",
+            null,
+            "Also move paired LRFs. Select only whole duplicates whose keepers have identical previews.",
+          ),
+        );
+        area.append(option);
+      }
       check.onclick = () =>
-        browseBatch({ action: "preview", ids: boxes.filter((b) => b.checked).map((b) => b.value) });
+        browseBatch({
+          action: "preview",
+          ids: boxes.filter((b) => b.checked).map((b) => b.value),
+          with_lrf: paired.checked,
+        });
       area.append(check, cancel);
       (boxes.find((b) => !b.disabled) || cancel).focus();
     } else {
@@ -134,7 +152,18 @@ async function browseBatch(payload) {
           );
         }
         for (const path of row.references) card.append(el("p", null, "Reference · " + path));
-        if (row.companion) card.append(el("p", null, "LRF remains in place · " + row.companion));
+        if (row.paired_lrf) {
+          card.append(
+            el("p", null, "Also quarantine · " + row.companion + " · " + bytes(row.paired_lrf.bytes)),
+            el("p", null, "LRF destination · " + row.paired_lrf.archive),
+            el("p", null, "Verified LRF survivor · " + row.paired_lrf.survivor),
+            el(
+              "p",
+              "modeNote",
+              "The master and LRF have separate recovery entries. Review the LRF again after master purge.",
+            ),
+          );
+        } else if (row.companion) card.append(el("p", null, "LRF remains in place · " + row.companion));
         if (row.survivor) card.append(el("p", null, "Verified exact survivor · " + row.survivor));
         if (row.last_copy) {
           card.append(

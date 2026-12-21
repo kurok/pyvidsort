@@ -26,6 +26,7 @@
 | [0022](0022-technical-flags.md) | Accepted | Per-signal evidence, brief audio levels and reversible dismissals |
 | [0023](0023-offline-reference.md) | Accepted | Opt-in offline JPEGs, spelling correction and verified metadata relinking |
 | [0024](0024-catalog-refresh.md) | Accepted | Forced rechecks, coarse clocks and invalidating batch reports |
+| [0025](0025-paired-recovery.md) | Accepted | Explicit paired LRF moves, separate purge approvals, remounted recovery and collisions |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -109,3 +110,8 @@ that leave the design intact. Link superseded records in both directions.
   [scale checks](../../TESTING.md#inventory-and-comparison-at-scale)
   distinguish logical duplicate bytes from physical release under 0010.
   The macOS trial also checks migration with a recoverable operation.
+- Paired recovery. Record 0025 extends 0009–0011, 0016 and 0021 with
+  two journaled moves and independent approvals. Single-file plans keep
+  their existing scope. A checked temporary recovery root never changes
+  the mapping maintained by 0001 and 0024. See the
+  [native rehearsal](../macos-validation.md#paired-lrf-recovery).

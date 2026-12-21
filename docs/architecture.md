@@ -83,9 +83,9 @@ flowchart LR
 | [local_model.py](../pyvidsort/local_model.py) | Manage a private, short-lived loopback model process, verify capability and constrain responses. |
 | [suggestions.py](../pyvidsort/suggestions.py) | Decode bounded pictures for eligible Keep clips and review proposals independently of approved labels. |
 | [priority.py](../pyvidsort/priority.py) | Build a storage review with separate exact, visual and technical evidence and consistent JSON and CSV ordering. |
-| [plans.py](../pyvidsort/plans.py) | Rebuild frozen selections, verify exact keeper identity and digest, bind a single approval and restore selected journal entries. |
+| [plans.py](../pyvidsort/plans.py) | Rebuild frozen selections, verify exact keeper identity and digest, bind a single approval and restore selected journal entries at a checked root. |
 | [cleanup.py](../pyvidsort/cleanup.py) | Read the latest marks, merge cuts, protect retained ranges, compute estimates and bind confirmations to a snapshot. |
-| [quarantine.py](../pyvidsort/quarantine.py) | Encode from checked originals, journal transitions, move exclusively and reconcile interrupted restores. |
+| [quarantine.py](../pyvidsort/quarantine.py) | Encode from checked originals, journal linked operations, move exclusively and reconcile interrupted restores and alternate names. |
 | [purge.py](../pyvidsort/purge.py) | Resolve selected journal IDs, verify live survivor bytes and current holds, issue single-use confirmations and measure reclaimed space. |
 | [organize.py](../pyvidsort/organize.py) | Preview or explicitly copy by date or format without overwriting. |
 
@@ -154,6 +154,14 @@ the exact local plan document in `plans.sqlite`. Saved segment evidence
 in `review.sqlite` allows revalidation without fresh ranking. Both the
 interactive CLI and an explicitly approved batch use the same quarantine
 journal and non-overwriting moves. A plan cannot grant purge authority.
+
+[Paired recovery](decisions/0025-paired-recovery.md) adds an opt-in
+master and LRF comparison to the same frozen planner. The journal commits
+both prepared rows before the first move. Each member has a separate
+history and a separate purge decision. Restore can resolve one conflict
+under a generated sibling name. The CLI can check a temporary path for
+the same root without changing the original journal or catalog mapping.
+A volume with pending operations cannot be rebound by a scan.
 
 [Permanent purge](decisions/0010-permanent-purge.md) uses a separate
 loopback session or an interactive terminal. Both use the same verifier.

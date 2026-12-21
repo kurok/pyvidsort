@@ -200,6 +200,233 @@ class PlanTests(ReviewFixture):
         self.approve(*self.undo, self.entry["id"], "--apply")
         self.assertEqual(self.target.read_bytes(), self.original)
 
+    def test_keep_both_persists_destination_across_restore_interruption(self):
+        self.reject()
+        self.freeze()
+        self.approve(*self.q, "--apply")
+        uid = self.entry["id"]
+        both = [*self.undo, uid, "--keep-both"]
+        self.invoke(*both, code=2)
+        self.invoke(*self.undo, "--batch", self.rev, "--keep-both", code=2)
+        self.target.symlink_to(self.reference)
+        self.invoke(*both, code=2)
+        self.target.unlink()
+        self.target.write_bytes(b"newer")
+        original = snapshot(self.root)
+        self.invoke(*self.undo, uid, code=2)
+        preview = self.invoke(*both, "--preview")
+        restored = self.root / preview["entries"][0]["restore_target"]
+        self.assertEqual(restored.name, f"edit.recovered-{uid}.mp4")
+        self.assertEqual(original, snapshot(self.root))
+        restored.write_bytes(b"occupied")
+        self.approve(*both, "--apply", code=2)
+        self.assertEqual(restored.read_bytes(), b"occupied")
+        restored.unlink()
+        move = quarantine.move
+
+        def fail(*args):
+            move(*args)
+            raise OSError("interrupted restore")
+
+        with patch.object(quarantine, "move", fail):
+            self.approve(*both, "--apply", code=1)
+        pending = self.invoke(*self.undo, uid, "--preview")["entries"][0]
+        self.assertEqual(pending["restore_target"], restored.name)
+        self.assertEqual(pending["state"], "restoring")
+        events = self.invoke(*self.undo, "--history")["entries"][0]["events"]
+        self.assertTrue(events[-1]["state"].startswith("restore failed"))
+        self.approve(*self.undo, uid, "--apply")
+        self.assertEqual(self.target.read_bytes(), b"newer")
+        self.assertEqual(restored.read_bytes(), self.original)
+        self.assertEqual(self.reference.read_bytes(), self.original)
+
+    def prepare_pair(self):
+        self.paired_keeper = self.reference.with_suffix(".LRF")
+        self.paired_keeper.write_bytes(self.proxy.read_bytes())
+        self.reference.write_bytes(self.original)
+        self.invoke("scan", self.root, "--volume", "Test")
+        item = next(i for i in self.invoke("find")["items"] if i["path"] == self.target.name)
+        self.invoke("decide", item["id"], "--reject", "--reason", "reviewed pair")
+        self.plan.append("--with-lrf")
+
+    def test_pair_has_two_separate_survivors_and_purge_confirmations(self):
+        self.prepare_pair()
+        plan = self.freeze()
+        pair = self.entry["paired_lrf"]
+        self.assertEqual(plan["projected_bytes"], len(self.original) + len(b"preview"))
+        self.assertEqual(pair["survivor"]["path"], self.paired_keeper.name)
+        self.approve(*self.q, "--approve")
+        moved = self.execute_plan()
+        self.assertEqual([m["path"] for m in moved["entries"]], [self.target.name, self.proxy.name])
+        self.assertFalse(self.target.exists())
+        self.assertFalse(self.proxy.exists())
+        service = Purge(Session.recovery(self.db, self.home, "Test"))
+        master = {"ids": [self.entry["id"]], "goal_bytes": 0}
+        lrf = {"ids": [pair["id"]], "goal_bytes": 0}
+        self.assertTrue(service.preview(lrf)["blocked"])
+        self.assertNotIn("ticket", service.preview({**lrf, "ids": master["ids"] + lrf["ids"]}))
+        self.assertTrue(
+            next(r for r in service.listing()["entries"] if r["id"] == pair["id"])[
+                "waiting_for_master"
+            ]
+        )
+        first = service.commit(confirmation(service.preview(master)))
+        self.assertEqual(first["logical_bytes"], len(self.original))
+        self.assertEqual((self.root / pair["archive"]).read_bytes(), b"preview")
+        preview = service.preview(lrf)
+        self.assertEqual(preview["items"][0]["survivor"], self.paired_keeper.name)
+        self.assertEqual(service.commit(confirmation(preview))["logical_bytes"], len(b"preview"))
+        self.assertEqual(self.paired_keeper.read_bytes(), b"preview")
+        self.assertEqual(self.reference.read_bytes(), self.original)
+        self.assertFalse((self.root / pair["archive"]).exists())
+        self.assertFalse(self.invoke(*self.undo)["entries"])
+
+    def test_pair_requires_a_distinct_matching_keeper_and_unchanged_proofs(self):
+        self.prepare_pair()
+        self.paired_keeper.write_bytes(b"differ!")
+        self.invoke("scan", self.root, "--volume", "Test")
+        self.invoke(*self.plan, code=2)
+        self.paired_keeper.write_bytes(b"preview")
+        self.invoke("scan", self.root, "--volume", "Test")
+        lock = self.root / "edit.LRF.lock"
+        lock.touch()
+        self.invoke(*self.plan, code=2)
+        lock.unlink()
+        self.freeze()
+        self.approve(*self.q, "--approve")
+        self.paired_keeper.write_bytes(b"differ!")
+        self.execute_plan(2)
+        self.assertEqual(self.target.read_bytes(), self.original)
+        self.assertEqual(self.proxy.read_bytes(), b"preview")
+        self.assertFalse((self.root / quarantine.VAULT).exists())
+
+    def test_lrf_survivor_loss_after_master_purge_still_allows_lrf_recovery(self):
+        self.prepare_pair()
+        self.freeze()
+        self.approve(*self.q, "--apply")
+        service = Purge(Session.recovery(self.db, self.home, "Test"))
+        master = {"ids": [self.entry["id"]], "goal_bytes": 0}
+        self.assertFalse(service.commit(confirmation(service.preview(master)))["errors"])
+        uid = self.entry["paired_lrf"]["id"]
+        lrf = {"ids": [uid], "goal_bytes": 0}
+        permit = confirmation(service.preview(lrf))
+        self.paired_keeper.write_bytes(b"changed")
+        self.assertTrue(service.commit(permit)["errors"])
+        self.assertTrue(service.preview(lrf)["blocked"])
+        self.approve(*self.undo, uid, "--apply")
+        self.assertEqual(self.proxy.read_bytes(), b"preview")
+        self.assertEqual(self.paired_keeper.read_bytes(), b"changed")
+        self.assertEqual(self.reference.read_bytes(), self.original)
+
+    def test_hold_added_between_moves_blocks_only_remaining_rename(self):
+        self.prepare_pair()
+        self.freeze()
+        self.approve(*self.q, "--approve")
+        move = quarantine.move
+
+        def add_hold(*args):
+            move(*args)
+            (self.root / "edit.LRF.keep").touch()
+
+        with patch.object(quarantine, "move", add_hold):
+            self.assertTrue(self.execute_plan(1)["errors"])
+        self.assertFalse(self.target.exists())
+        self.assertEqual(self.proxy.read_bytes(), b"preview")
+        self.approve(*self.undo, "--batch", self.rev, "--apply")
+        self.assertTrue((self.root / "edit.LRF.keep").exists())
+        self.assertEqual(self.target.read_bytes(), self.original)
+
+    def test_pair_late_change_preserves_both_archives(self):
+        self.prepare_pair()
+        self.freeze()
+        self.approve(*self.q, "--apply")
+        service = Purge(Session.recovery(self.db, self.home, "Test"))
+        master = {"ids": [self.entry["id"]], "goal_bytes": 0}
+        permit = confirmation(service.preview(master))
+        self.paired_keeper.unlink()
+        self.assertTrue(service.commit(permit)["errors"])
+        self.assertEqual((self.root / self.entry["archive"]).read_bytes(), self.original)
+        self.assertEqual((self.root / self.entry["paired_lrf"]["archive"]).read_bytes(), b"preview")
+        self.approve(*self.undo, "--batch", self.rev, "--apply")
+        self.assertEqual(self.proxy.read_bytes(), b"preview")
+        self.assertEqual(self.target.read_bytes(), self.original)
+
+    def test_recover_between_moves_at_different_mount(self):
+        self.prepare_pair()
+        self.freeze()
+        self.approve(*self.q, "--approve")
+        move = quarantine.move
+
+        def unplug(*args):
+            move(*args)
+            raise OSError("lost drive")
+
+        with patch.object(quarantine, "move", unplug):
+            self.assertTrue(self.execute_plan(1)["errors"])
+        self.assertFalse(self.target.exists())
+        self.assertEqual(self.proxy.read_bytes(), b"preview")
+        new = self.root.rename(self.home.parent / "remounted")
+        self.invoke(*self.undo, code=2)
+        audit = self.invoke(*self.undo, "--history")["entries"]
+        self.assertEqual(len(audit), 2)
+        master = next(i for i in audit if i["id"] == self.entry["id"])
+        self.assertTrue(master["events"][-1]["state"].startswith("quarantine failed"))
+        self.assertTrue(master["events"][-1]["created_utc"])
+        self.assertNotIn("lost drive", json.dumps(audit))
+        self.invoke("scan", new, "--volume", "Test", "--confirm-root", code=2)
+        args = [*self.undo, "--batch", self.rev, "--at-root"]
+        alias = self.home.parent / "alias"
+        alias.symlink_to(new, target_is_directory=True)
+        self.invoke(*args, alias, code=2)
+        different = self.home.parent / "other"
+        different.mkdir()
+        self.invoke(*args, different, code=2)
+        self.root.mkdir()
+        self.invoke(*args, new, code=2)
+        self.root.rmdir()
+        entries = self.invoke(*args, new, "--preview")["entries"]
+        self.assertEqual(len(entries), 2)
+        self.assertEqual({r["state"] for r in entries}, {"prepared"})
+        self.assertEqual({r["recovery_root"] for r in entries}, {str(new)})
+        self.approve(*args, new, "--apply")
+        self.assertEqual((new / self.target.name).read_bytes(), self.original)
+        self.assertEqual((new / self.proxy.name).read_bytes(), b"preview")
+        self.assertEqual(self.db.execute("SELECT path FROM roots").fetchone()[0], str(self.root))
+        self.invoke("scan", new, "--volume", "Test", "--confirm-root")
+
+    def test_second_move_and_restore_interruption(self):
+        self.prepare_pair()
+        self.freeze()
+        self.approve(*self.q, "--approve")
+        move = quarantine.move
+
+        def fail_on_lrf(src, name, dst, target):
+            move(src, name, dst, target)
+            if name.lower().endswith(".lrf"):
+                raise OSError("lost drive")
+
+        with patch.object(quarantine, "move", fail_on_lrf):
+            self.assertTrue(self.execute_plan(1)["errors"])
+            self.assertFalse(self.proxy.exists())
+            self.assertFalse(self.target.exists())
+            self.approve(*self.undo, "--batch", self.rev, "--apply", code=1)
+        self.assertEqual(self.proxy.read_bytes(), b"preview")
+        self.approve(*self.undo, "--batch", self.rev, "--apply")
+        self.assertEqual(self.target.read_bytes(), self.original)
+        self.assertFalse(self.invoke(*self.undo)["entries"])
+
+    def test_purge_rechecks_preview_even_when_left_in_place(self):
+        self.reject()
+        self.freeze()
+        self.approve(*self.q, "--apply")
+        service = Purge(Session.recovery(self.db, self.home, "Test"))
+        master = {"ids": [self.entry["id"]], "goal_bytes": 0}
+        permit = confirmation(service.preview(master))
+        self.proxy.write_bytes(b"changed")
+        self.assertTrue(service.commit(permit)["errors"])
+        self.assertEqual(self.proxy.read_bytes(), b"changed")
+        self.assertTrue((self.root / self.entry["archive"]).exists())
+
     def test_segment_revision_and_preview_identity(self):
         self.session.mark(dict(self.body, choice="trim", trim=[1.5, 3]))
         self.freeze()
@@ -277,9 +504,19 @@ class PlanTests(ReviewFixture):
         self.approve(*self.q, "--apply")
         self.assertFalse(self.target.exists())
         self.assertTrue((self.root / self.entry["output"]).exists())
-        self.approve(*self.undo, self.entry["id"], "--apply")
-        self.assertEqual(self.target.read_bytes(), before)
+        self.target.write_bytes(b"newer version")
+        self.approve(*self.undo, self.entry["id"], "--keep-both", "--apply")
+        self.assertEqual(self.target.read_bytes(), b"newer version")
         self.assertFalse((self.root / self.entry["output"]).exists())
+        service = Purge(Session.recovery(self.db, self.home, "Test"))
+        preview = service.preview({"ids": [self.entry["id"]], "goal_bytes": 0})
+        proof = preview["items"][0]
+        restored = self.root / proof["survivor"]
+        self.assertEqual(proof["kind"], "restored original")
+        self.assertEqual(restored.read_bytes(), before)
+        self.assertFalse(service.commit(confirmation(preview))["errors"])
+        self.assertEqual(self.target.read_bytes(), b"newer version")
+        self.assertEqual(restored.read_bytes(), before)
 
     def test_read_budget_and_invalid_goal(self):
         self.reject()

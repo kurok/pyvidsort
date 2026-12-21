@@ -92,7 +92,7 @@ class Image:
         self.attached = False
 
     @contextmanager
-    def offline(self):
+    def offline(self, *, change_mount=False):
         # Unmount the filesystem but retain the virtual device for stable identity.
         device = self.verify()["DeviceNode"]
         command("/usr/sbin/diskutil", "unmount", self.mount)
@@ -102,6 +102,10 @@ class Image:
             yield
         finally:
             self.check(device)
+            if change_mount:
+                alternate = self.mount.with_name(self.fs + "-new")
+                alternate.mkdir()
+                self.mount = alternate
             command(
                 "/usr/sbin/diskutil",
                 "mount",
@@ -320,6 +324,24 @@ def rehearse_upgrade(home):
     show(catalog_upgrade="2 to 3", roster="preserved")
 
 
+def simulated(action):
+    def answer(prompt):
+        return (
+            prompt.split("type " if "type " in prompt else "Type ")[1]
+            .split(" > ")[0]
+            .split(" to confirm")[0]
+        )
+
+    stream = io.StringIO()
+    with (
+        redirect_stdout(stream),
+        patch.object(stream, "isatty", return_value=True),
+        patch("sys.stdin.isatty", return_value=True),
+        patch("builtins.input", side_effect=answer),
+    ):
+        return action()
+
+
 def cli_rehearsal(base, source, image=None):
     """Use the CLI services with simulated terminal answers on this generated pair only."""
     if image:
@@ -332,23 +354,6 @@ def cli_rehearsal(base, source, image=None):
 
     def invoke(*argv):
         return run(parser().parse_args([*map(str, argv), "--work-dir", str(home)]))
-
-    def simulated(action):
-        def answer(prompt):
-            return (
-                prompt.split("type " if "type " in prompt else "Type ")[1]
-                .split(" > ")[0]
-                .split(" to confirm")[0]
-            )
-
-        stream = io.StringIO()
-        with (
-            redirect_stdout(stream),
-            patch.object(stream, "isatty", return_value=True),
-            patch("sys.stdin.isatty", return_value=True),
-            patch("builtins.input", side_effect=answer),
-        ):
-            return action()
 
     def prepare(n):
         call(home, "scan", str(root), "--profile", "light")
@@ -411,6 +416,110 @@ def cli_rehearsal(base, source, image=None):
         assert (root / "keeper.mp4").read_bytes() == original
 
 
+def paired_rehearsal(base, image, source):
+    """Disconnect between a generated master and its LRF, then remount elsewhere."""
+    image.verify()
+    root = image.mount / "paired"
+    working = copy_pair(root, source)
+    command(
+        "ffmpeg",
+        "-nostdin",
+        "-v",
+        "error",
+        "-n",
+        "-threads",
+        "1",
+        "-i",
+        source,
+        "-an",
+        "-vf",
+        "scale=320:-2",
+        "-threads",
+        "1",
+        "-c:v",
+        "libx264",
+        "-f",
+        "mp4",
+        root / "keeper.LRF",
+    )
+    preview = (root / "keeper.LRF").read_bytes()
+    working.with_suffix(".LRF").write_bytes(preview)
+    original = source.read_bytes()
+    home = base / "paired-work"
+
+    def prepare(home, folder):
+        scan = call(home, "scan", str(folder), "--profile", "light")
+        assert scan["lrf"]["paired"] == 2
+        uid = next(i["id"] for i in call(home, "find")["items"] if i["path"] == working.name)
+        run(parser().parse_args(["decide", uid, "--reject", "--work-dir", str(home)]))
+        return call(home, "plan", "--out", str(home / "pair.json"), "--with-lrf")
+
+    def apply_pair(home):
+        args = parser().parse_args(
+            ["quarantine", "--plan", str(home / "pair.json"), "--apply", "--work-dir", str(home)]
+        )
+        return simulated(lambda: run(args))
+
+    plan = prepare(home, root)
+    real = quarantine.move
+
+    def stop(*args):
+        real(*args)
+        raise OSError("Injected interruption after moving the master")
+
+    with patch.object(quarantine, "move", stop):
+        partial = measure(root, "pair interrupted", lambda: apply_pair(home))
+        assert partial["errors"] and not working.exists()
+        assert working.with_suffix(".LRF").read_bytes() == preview
+    with image.offline(change_mount=True):
+        must_block(lambda: call(home, "restore", "--batch", plan["revision"]))
+    new_root = image.mount / "paired"
+    assert new_root != root and not root.exists()
+    must_block(lambda: call(home, "restore", "--batch", plan["revision"]))
+    args = ["restore", "--batch", plan["revision"], "--at-root", str(new_root)]
+    inspection = call(home, *args, "--preview")
+    assert len(inspection["entries"]) == 2
+    assert {r["state"] for r in inspection["entries"]} == {"prepared"}
+    restored = measure(
+        new_root,
+        "pair restore changed mount",
+        lambda: simulated(lambda: call(home, *args, "--apply")),
+    )
+    assert restored["applied"] and not restored["errors"]
+    for stem in ("working", "keeper"):
+        assert (new_root / (stem + ".mp4")).read_bytes() == original
+        assert (new_root / (stem + ".LRF")).read_bytes() == preview
+
+    fresh = base / "paired-recheck"
+    current = prepare(fresh, new_root)
+    before = shutil.disk_usage(new_root).free
+    moved = measure(new_root, "pair quarantine", lambda: apply_pair(fresh))
+    assert moved["immediate_bytes"] == 0 and not moved["errors"]
+    assert [m["path"] for m in moved["entries"]] == ["working.mp4", "working.LRF"]
+    entry = current["recordings"][0]
+    pair = entry["paired_lrf"]
+    for row, label in ((entry, "master"), (pair, "LRF")):
+        args = parser().parse_args(
+            ["purge", row["id"], "--volume", "Demo", "--apply", "--work-dir", str(fresh)]
+        )
+
+        def remove(args=args):
+            return simulated(lambda: terminal(run(args), args))
+
+        assert measure(new_root, "pair purge " + label, remove) == 0
+        assert not (new_root / row["archive"]).exists()
+        if label == "master":
+            assert (new_root / pair["archive"]).read_bytes() == preview
+        assert (new_root / "keeper.mp4").read_bytes() == original
+        assert (new_root / "keeper.LRF").read_bytes() == preview
+    show(
+        pair_projected=current["projected_bytes"],
+        preview_bytes=len(preview),
+        pair_net=shutil.disk_usage(new_root).free - before,
+        remounted="verified",
+    )
+
+
 def main():
     if sys.platform != "darwin" or not __debug__ or len(sys.argv) != 1:
         raise SystemExit("Run without arguments on macOS with assertions enabled.")
@@ -453,6 +562,11 @@ def main():
             cli_rehearsal(base, source, image)
             assert (root / "protected.mp4").read_bytes() == protected == original
             assert (root / "keeper.mp4").read_bytes() == file.read_bytes() == original
+            if fs == "APFS":
+                paired_rehearsal(base, image, source)
+                root = image.mount / "clips"
+                file = root / file.name
+                assert (root / "protected.mp4").read_bytes() == protected == original
             image.detach()
             image.attach(readonly=True)
             _, service = reviewed(file, base / (fs + "-readonly"))

@@ -913,13 +913,13 @@ function planButton(label, row, action) {
     $("authorizeTitle").textContent = applyingEdit
       ? "Apply to this recording?"
       : "Restore this recording?";
-    $("authorizePath").textContent = row.path;
+    $("authorizePath").textContent = row.restore_target || row.path;
     $("authorizeInfo").textContent = applyingEdit
       ? (row.output
           ? "Create an edited MP4 and move the original into quarantine. "
           : "Move this entire recording into quarantine. ") +
         "The original may be your only copy. This frees no space. Keep the drive connected until the operation finishes."
-      : "Return the original to its previous path without overwriting other files. Any generated edit moves to quarantine and still uses space.";
+      : "Return the original to the displayed destination without overwriting other files. Any generated edit moves to quarantine and still uses space.";
     $("confirmLabel").textContent = "Type " + action + " to confirm";
     $("confirmation").value = "";
     $("confirmAction").textContent = label;
@@ -1082,6 +1082,17 @@ function displayPlan(plan) {
         el("h3", null, entry.path),
         el("div", "muted", entry.archive),
       );
+      if (entry.restore_target)
+        card.append(el("p", null, "Recovery destination · " + entry.restore_target));
+      if (entry.paired_path) {
+        card.append(
+          el(
+            "p",
+            "muted",
+            "Separate recovery entry for " + entry.paired_path + ". Undo here restores this file only.",
+          ),
+        );
+      }
       if (entry.purge) {
         card.append(
           el(
@@ -1103,6 +1114,14 @@ function displayPlan(plan) {
               (entry.state === "restored" ? "retained in quarantine" : entry.output),
           ),
         );
+      if (entry.events?.length) {
+        const details = el("details");
+        details.append(el("summary", null, "Operation history · UTC"));
+        for (const event of entry.events) {
+          details.append(el("p", "muted", event.created_utc + " · " + event.state));
+        }
+        card.append(details);
+      }
       if (entry.ticket) card.append(planButton("Undo cleanup", entry, "RESTORE"));
       area.append(card);
     }

@@ -56,6 +56,88 @@ def describe(record):
     raise Stale("Only completed quarantines or superseded edits can be purged.")
 
 
+def paired_records(session, record):
+    """The preview has its own recovery ID and never inherits a master purge."""
+    peer_id = record.get("master_id") or record.get("preview_id")
+    if not peer_id:
+        return None
+    rows = storage.Journal(session).records()
+    peer = next((r for r in rows if r["id"] == peer_id), None)
+    if not peer:
+        raise Stale("Missing paired operation. Inspect recovery.")
+    master, preview = (peer, record) if record.get("master_id") else (record, peer)
+    if (
+        master.get("preview_id") != preview["id"]
+        or preview.get("master_id") != master["id"]
+        or master["path"] != preview["master_path"]
+        or master["batch"] != preview["batch"]
+        or master["whole"] != preview["whole"]
+        or not master["survivor"]
+        or not preview["survivor"]
+    ):
+        raise Stale("Inconsistent paired operations.")
+    storage.check_pair(master["path"], preview["path"])
+    storage.check_pair(master["survivor"]["path"], preview["survivor"]["path"])
+    if record is preview:
+        if master["state"] != "purged":
+            raise Stale(
+                "Review and purge the master separately before its LRF, or restore the pair."
+            )
+    elif preview["state"] != "applied":
+        raise Stale("The paired LRF is no longer quarantined. Restore and review again.")
+    return master, preview
+
+
+def verify_pair(session, record, db):
+    pair = paired_records(session, record)
+    if not pair:
+        return
+    master, preview = pair
+    keeper, proxy = master["survivor"], preview["survivor"]
+    row = db.execute(
+        "SELECT lrf FROM clips WHERE root=? AND generation=? AND path=? AND stamp=? AND failure IS NULL",
+        (session.root["name"], session.root["generation"], keeper["path"], keeper["stamp"]),
+    ).fetchone()
+    live = json.loads(row[0]) if row and row[0] else None
+    if not live or live["path"] != proxy["path"] or live["stamp"] != proxy["stamp"]:
+        raise Stale("The catalogued LRF pairing changed. Review recovery.")
+    from . import library
+
+    uid = library.clip_id(session.root, keeper["path"], keeper["stamp"])
+    with library.connect(session.home) as review:
+        decision = review.execute("SELECT data FROM library WHERE id=?", (uid,)).fetchone()
+        if decision and json.loads(decision["data"])["choice"] == "reject":
+            raise Stale("The paired keeper is now rejected.")
+    for member in pair:
+        path = live_path(member["path"])
+        check_hold(session.home, session.root["name"], path)
+        with storage.directory(session, path.parent) as folder:
+            if storage.info_at(folder, path.name):
+                raise Stale("A paired live path has been reused.")
+        survivor = member["survivor"]
+        with media.open_checked(session.directory, survivor["path"], survivor["stamp"]):
+            pass
+    if record is preview:
+        with media.open_checked(session.directory, keeper["path"], keeper["stamp"]) as f:
+            if storage.fingerprint(f)[-1] != master["original"][-1]:
+                raise Stale("Master survivor changed since its purge.")
+        with storage.directory(session, master["archive"]) as folder:
+            if any(
+                n.casefold().endswith((".keep", ".protect", ".lock")) for n in os.listdir(folder)
+            ):
+                raise Stale("Hold present in the paired master archive.")
+    else:
+        with storage.directory(session, preview["archive"]) as folder:
+            storage.verify(folder, preview["stored"], preview["original"])
+            if any(
+                n.casefold().endswith((".keep", ".protect", ".lock")) for n in os.listdir(folder)
+            ):
+                raise Stale("Hold present in paired quarantine.")
+        with media.open_checked(session.directory, proxy["path"], proxy["stamp"]) as f:
+            if storage.fingerprint(f)[-1] != preview["original"][-1]:
+                raise Stale("Paired LRF survivor changed.")
+
+
 def check_holds(session, record, prior, db):
     session.check_volume()
     check_hold(
@@ -66,6 +148,7 @@ def check_holds(session, record, prior, db):
     if not session.root["complete"]:
         raise Stale("Complete the scan before purging.")
     if prior == "applied":
+        verify_pair(session, record, db)
         if record.get("last_copy"):
             raise Stale("A last-copy isolation cannot be purged. Restore and review again.")
         marks = record.get("decisions")
@@ -102,18 +185,41 @@ def check_holds(session, record, prior, db):
     with storage.directory(session, path.parent) as folder:
         if storage.info_at(folder, path.name):
             raise Stale("The former live path has been reused.")
+        companion = (
+            record.get("companion") if prior == "applied" and not record.get("preview_id") else None
+        )
+        names = {path.name.casefold(), path.stem.casefold()}
+        if companion:
+            check_hold(session.home, session.root["name"], companion["path"])
+            names.add(Path(companion["path"]).name.casefold())
+            with media.open_checked(session.directory, companion["path"], companion["stamp"]):
+                pass
+        if record.get("master_path"):
+            names.add(Path(record["master_path"]).name.casefold())
+        if record.get("preview_id"):
+            names.add(Path(record["companion"]["path"]).name.casefold())
         for name in os.listdir(folder):
             side = Path(name)
-            if side.stem.casefold() in {
-                path.name.casefold(),
-                path.stem.casefold(),
-            } and side.suffix.casefold() in COMPANIONS | {".keep", ".protect"}:
+            if side.stem.casefold() not in names:
+                continue
+            if side.suffix.casefold() in COMPANIONS | {".keep", ".protect"}:
                 raise Stale("Companion or hold present at the former path.")
+            if side.suffix.casefold() == ".lrf" and (
+                not companion or name != Path(companion["path"]).name
+            ):
+                raise Stale("Unexpected LRF at the former path.")
 
 
 def exact_survivor(session, record, db):
     """Require a distinct catalogued live file with a fresh full-content match."""
     original = record["original"]
+    if record.get("master_id"):
+        proof = record["survivor"]
+        with media.open_checked(session.directory, proof["path"], proof["stamp"]) as stream:
+            candidate = storage.fingerprint(stream)
+        if candidate[2] != original[2] or candidate[-1] != original[-1]:
+            raise Stale("No exact LRF survivor was verified.")
+        return proof["path"], candidate, proof["stamp"]
     rows = db.execute(
         """SELECT path,stamp FROM clips WHERE root=? AND generation=? AND size=?
          AND path<>? AND failure IS NULL ORDER BY path""",
@@ -188,7 +294,7 @@ def inspect(session, record):
             survivor, expected = record["output"], record["edited"]
         elif prior == "restored":
             kind = "restored original"
-            survivor, expected = record["path"], record["original"]
+            survivor, expected = str(storage.restore_path(record)), record["original"]
         else:
             kind = "exact copy"
             survivor, expected, keeper_stamp = exact_survivor(session, record, db)
@@ -301,17 +407,21 @@ class Purge:
     def listing(self):
         with exclusive(self.session):
             entries = []
-            for r in self.journal.records():
+            history = self.journal.records()
+            purged = {r["id"] for r in history if r["state"] == "purged"}
+            for r in history:
                 eligible = r["state"] in ("applied", "purging") or (
                     r["state"] == "restored" and bool(r["output"])
                 )
+                waiting = bool(r.get("master_id") and r["master_id"] not in purged and eligible)
                 entries.append(
                     {
                         "id": r["id"],
+                        "waiting_for_master": waiting,
                         "path": r["path"],
                         "state": r["state"],
                         "output": r["output"],
-                        "eligible": eligible,
+                        "eligible": eligible and not waiting and not r.get("last_copy"),
                         "purge": r.get("purge"),
                     }
                 )
@@ -420,6 +530,8 @@ def terminal(session, args):
             print("Quarantine history ·", repr(data["volume"]))
             for item in data["entries"]:
                 print(item["id"], item["state"], repr(item["path"]))
+                if item["waiting_for_master"]:
+                    print("  A paired LRF needs a separate review after master purge.")
         return 0
     preview = service.preview({"ids": args.ids, "goal_bytes": args.goal_bytes})
     if args.json:

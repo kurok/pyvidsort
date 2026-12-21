@@ -11,7 +11,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from . import cleanup, library, media, purge
+from . import catalog, cleanup, library, media, purge
 from . import quarantine as storage
 from .exchange import MAX_FILE
 from .resources import Budget
@@ -32,6 +32,11 @@ def commands(plan, parsers, common):
     plan.add_argument("file", type=Path, nargs="?")
     plan.add_argument("--out", type=Path, help="freeze reviewed rejects and segment marks")
     plan.add_argument("--goal", default="0", help="desired bytes reclaimed after purge")
+    plan.add_argument(
+        "--with-lrf",
+        action="store_true",
+        help="also quarantine a verified duplicate LRF for each selected whole recording",
+    )
     q = parsers.add_parser(
         "quarantine",
         parents=[common],
@@ -51,9 +56,22 @@ def commands(plan, parsers, common):
     )
     r.add_argument("ids", metavar="RUN_ID", nargs="*")
     r.add_argument("--volume", required=True)
+    r.add_argument(
+        "--keep-both",
+        action="store_true",
+        help="restore one colliding file under an unused generated sibling name",
+    )
     r.add_argument("--batch", help="restore outstanding operations for a plan revision")
+    r.add_argument(
+        "--at-root", type=Path, help="recover at a new mount path for the same root identity"
+    )
     m = r.add_mutually_exclusive_group()
     m.add_argument("--preview", action="store_true")
+    m.add_argument(
+        "--history",
+        action="store_true",
+        help="list local operation events, even with the drive offline",
+    )
     m.add_argument("--apply", action="store_true")
 
 
@@ -214,7 +232,22 @@ def inspect_whole(session, item, row, run):
     }
 
 
-def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None):
+def matching_preview(session, row, companion, budget):
+    other = json.loads(row["lrf"] or "null")
+    if not other or not companion["bytes"]:
+        return None
+    candidate = evidence(session, other["path"], other["stamp"], budget)
+    if (
+        candidate["sha256"] != companion["sha256"]
+        or candidate["bytes"] != companion["bytes"]
+        or json.loads(candidate["stamp"])[:2] == json.loads(companion["stamp"])[:2]
+    ):
+        return None
+    storage.check_pair(row["path"], candidate["path"])
+    return candidate
+
+
+def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None, with_lrf=False):
     session = Session.recovery(index, home, volume)
     session.check_volume()
     root = session.root
@@ -261,6 +294,12 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None)
         raise Stale("Select up to 32 recordings per confirmation with repeated --clip paths.")
     revision = previous["revision"] if previous else secrets.token_hex(16)
     runs = {r["path"]: r["id"] for r in previous["recordings"]} if previous else {}
+    paired = {}
+    if previous:
+        paired = {
+            r["path"]: r["paired_lrf"]["id"] for r in previous["recordings"] if r.get("paired_lrf")
+        }
+        with_lrf = bool(paired)
     proofs = {}
 
     def verify(path):
@@ -291,6 +330,11 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None)
         p["original"] = verify(path)
         proxy = session.sources[p["source"]]["companion"]
         p["companion"] = evidence(session, proxy["path"], proxy["stamp"], budget) if proxy else None
+        if with_lrf:
+            if not p.get("whole") or not p["companion"]:
+                raise Stale("Select only rejected whole recordings with one paired LRF.")
+            storage.check_pair(path, p["companion"]["path"])
+            library.check_hold(home, volume, p["companion"]["path"])
         p["references"] = [
             verify(ref)
             for ref in sorted({m["reference"] for m in p.get("marks", []) if m["reference"]})
@@ -298,7 +342,7 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None)
         p["survivor"] = None
         if not p["output"]:
             for row in index.execute(
-                """SELECT path,failure FROM clips WHERE root=? AND generation=? AND size=? AND path<>? ORDER BY path""",
+                """SELECT path,failure,lrf FROM clips WHERE root=? AND generation=? AND size=? AND path<>? ORDER BY path""",
                 (volume, root["generation"], item["bytes"], path),
             ):
                 other = row["path"]
@@ -314,12 +358,28 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None)
                     candidate["sha256"] == p["original"]["sha256"]
                     and json.loads(candidate["stamp"])[:2] != json.loads(item["stamp"])[:2]
                 ):
+                    if with_lrf:
+                        keeper = matching_preview(session, row, p["companion"], budget)
+                        if not keeper:
+                            continue
+                        preview_id = paired.get(path) or secrets.token_hex(16)
+                        p["paired_lrf"] = {
+                            "id": preview_id,
+                            "survivor": keeper,
+                            "archive": f"{storage.VAULT}/{preview_id}/original{Path(p['lrf']).suffix}",
+                        }
                     p["survivor"] = candidate
                     break
+        if with_lrf and not p.get("paired_lrf"):
+            raise Stale(
+                "No independent exact master and LRF pair was verified. Leave previews in place."
+            )
         p["last_copy"] = not p["output"] and not p["survivor"]
         p["projected_bytes"] = (
             0 if p["last_copy"] else min(p["original"]["allocated_bytes"], p["potential_bytes"])
         )
+        if with_lrf:
+            p["projected_bytes"] += min(p["companion"]["allocated_bytes"], p["companion"]["bytes"])
         pending.append(p)
     # Do not allow an exact group to disappear behind a set of unique acknowledgments.
     for p in pending:
@@ -368,7 +428,22 @@ def show(plan):
             print("  Reject", repr(item["whole"]["reason"]))
         for mark in item.get("marks", []):
             print(" ", mark["choice"], mark["range"], repr(mark["reason"]), repr(mark["reference"]))
-        if item["companion"]:
+        if item.get("paired_lrf"):
+            pair = item["paired_lrf"]
+            print(
+                "  Also quarantine",
+                repr(item["lrf"]),
+                item["companion"]["bytes"],
+                "bytes",
+                pair["id"],
+            )
+            print("  LRF destination", repr(pair["archive"]))
+            print(
+                "  Exact LRF survivor",
+                repr(pair["survivor"]["path"]),
+                "· separate restore and purge ID",
+            )
+        elif item["companion"]:
             print("  Leave companion in place", repr(item["companion"]["path"]))
         if item["last_copy"]:
             print("  LAST COPY · reversible isolation only · no eligible purge")
@@ -422,7 +497,11 @@ def apply(index, session, pending, plan, *, stopped=None, progress=None):
                 with library.connect(session.home) as db:
                     if snapshot(index, session, db) != plan["snapshot"]:
                         raise Stale("Catalog or decisions changed.")
-                for proof in [item["companion"], item["survivor"], *item["references"]]:
+                proofs = [item["companion"], item["survivor"], *item["references"]]
+                if item.get("paired_lrf"):
+                    library.check_hold(session.home, session.root["name"], item["lrf"])
+                    proofs.append(item["paired_lrf"]["survivor"])
+                for proof in proofs:
                     if proof and evidence(session, proof["path"], proof["stamp"], None) != proof:
                         raise Stale("A survivor, reference or companion changed.")
 
@@ -434,6 +513,10 @@ def apply(index, session, pending, plan, *, stopped=None, progress=None):
             result["entries"].append(
                 {"id": entry["id"], "state": entry["state"], "path": entry["path"]}
             )
+            if item.get("paired_lrf"):
+                result["entries"].append(
+                    {"id": item["paired_lrf"]["id"], "state": entry["state"], "path": item["lrf"]}
+                )
         except (OSError, ValueError, sqlite3.Error) as exc:
             result["errors"].append({"id": item["id"], "error": str(exc)})
             break
@@ -486,8 +569,48 @@ def quarantine(index, db, home, args):
     return apply(index, session, pending, plan)
 
 
+class RemountedRecovery(Session):
+    """Verify a temporary restore path without rebinding the catalog or journal."""
+
+    def check_volume(self):
+        old = Path(self.root["path"])
+        try:
+            old.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            raise Stale("The old root is still present or has been reused. Inspect both locations.")
+        if not catalog.online({**self.root, "path": str(self.directory)}):
+            raise Stale("Recovery requires the same device and directory identity at a real path.")
+        self.check_generation()
+
+
 def restore(index, home, args):
-    session = Session.recovery(index, home, args.volume)
+    if args.history:
+        if args.keep_both or args.at_root or args.ids or args.batch:
+            raise Stale("Use --history with a volume name only.")
+        session = Session.recovery(index, home, args.volume)
+        journal = storage.Journal(session)
+        events = journal.events()
+        return {
+            "volume": args.volume,
+            "entries": [
+                {
+                    **{k: r.get(k) for k in ("id", "state", "batch", "path", "restore_target")},
+                    "events": events.get(r["id"], []),
+                }
+                for r in journal.records()
+            ],
+        }
+    if args.keep_both and (len(args.ids) != 1 or args.batch):
+        raise Stale("Resolve a conflict for one explicit operation ID at a time.")
+    if args.at_root is not None:
+        session = RemountedRecovery.recovery(index, home, args.volume)
+        session.directory = args.at_root.expanduser().absolute()
+        if session.directory.is_relative_to(home) or home.is_relative_to(session.directory):
+            raise Stale("Recovery and private work directories must be separate.")
+    else:
+        session = Session.recovery(index, home, args.volume)
     session.check_volume()
     journal = storage.Journal(session)
     rows = journal.records()
@@ -508,18 +631,32 @@ def restore(index, home, args):
         raise Stale("Choose outstanding recovery IDs or a pending plan revision.")
 
     def summary(r):
-        return {k: r.get(k) for k in ("id", "batch", "state", "path", "output", "archive")}
+        item = {k: r.get(k) for k in ("id", "batch", "state", "path", "output", "archive")}
+        if args.keep_both or r.get("restore_target"):
+            item["restore_target"] = str(storage.restore_path(r, args.keep_both))
+        if r.get("master_id") or r.get("preview_id"):
+            item["related_id"] = r.get("master_id") or r["preview_id"]
+        if args.at_root is not None:
+            item["recovery_root"] = str(session.directory)
+        return item
 
     if not (args.ids or args.batch):
         return {"entries": [summary(r) for r in rows if can_restore(r)]}
     for row in selected:
-        storage.restore(session, row, journal, lambda message: None, preview=True)
+        storage.restore(
+            session, row, journal, lambda message: None, preview=True, keep_both=args.keep_both
+        )
     result = {"entries": [summary(r) for r in selected], "applied": False, "errors": []}
     if not args.apply:
         return result
     interactive(args)
+    if args.at_root is not None:
+        print("Restore at verified alternate root", repr(str(session.directory)))
     for row in selected:
-        print(row["id"], "Restore", repr(row["path"]), "Archive edit", repr(row["output"]))
+        target = str(storage.restore_path(row, args.keep_both))
+        print(row["id"], "Restore", repr(target), "Archive edit", repr(row["output"]))
+        if target != row["path"]:
+            print("  Leave existing path untouched", repr(row["path"]))
     started = time.monotonic()
     confirm("RESTORE " + str(len(selected)))
     if time.monotonic() - started >= TTL:
@@ -532,7 +669,7 @@ def restore(index, home, args):
                 raise Stale("Recovery record changed.")
             if row["state"] == "purging":
                 purge.recover_pending(session, row, journal)
-            storage.restore(session, row, journal, lambda message: None)
+            storage.restore(session, row, journal, lambda message: None, keep_both=args.keep_both)
             result["entries"].append(summary(row))
             result["applied"] = True
         except (OSError, ValueError, sqlite3.Error) as exc:
@@ -553,7 +690,7 @@ def execute(index, home, args):
         if args.operation and args.clip or args.force or args.originals:
             raise Stale("Use the full volume and saved decisions for a frozen plan.")
         if args.operation:
-            if not args.file or args.out or args.volume or args.goal != "0":
+            if not args.file or args.out or args.volume or args.goal != "0" or args.with_lrf:
                 raise Stale("Use plan show FILE.")
             stored, _ = load(db, args.file)
             return freeze(
@@ -562,7 +699,13 @@ def execute(index, home, args):
         if not args.volume or not args.out or args.file:
             raise Stale("Use plan --volume NAME --out FILE.")
         plan, _, _ = freeze(
-            index, home, args.volume, size(args.goal), budget=budget, paths=args.clip
+            index,
+            home,
+            args.volume,
+            size(args.goal),
+            budget=budget,
+            paths=args.clip,
+            with_lrf=args.with_lrf,
         )
         write(index, db, args.out, plan)
         return plan

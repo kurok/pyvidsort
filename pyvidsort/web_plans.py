@@ -96,6 +96,9 @@ class Basket:
 
     def preview(self, index, body, offer):
         ids = body.get("ids")
+        with_lrf = body.get("with_lrf", False)
+        if type(with_lrf) is not bool or set(body) - {"action", "ids", "with_lrf"}:
+            raise Stale("Choose recordings and an optional paired LRF move.")
         if (
             not offer
             or time.monotonic() >= offer[0]
@@ -107,7 +110,7 @@ class Basket:
             raise Stale("Select 1–32 distinct pending recordings from a fresh list.")
         paths = [offer[1][i] for i in ids]
         plan, _, _ = plans.freeze(
-            index, self.session.home, self.session.root["name"], 0, paths=paths
+            index, self.session.home, self.session.root["name"], 0, paths=paths, with_lrf=with_lrf
         )
         if plan["snapshot"] != offer[2]:
             raise Stale("Catalog or decisions changed. Select again.")
@@ -133,6 +136,13 @@ class Basket:
                 companion=item["companion"]["path"] if item["companion"] else None,
                 survivor=item["survivor"]["path"] if item["survivor"] else None,
             )
+            if item.get("paired_lrf"):
+                pair = item["paired_lrf"]
+                row["paired_lrf"] = {
+                    "archive": pair["archive"],
+                    "survivor": pair["survivor"]["path"],
+                    "bytes": item["companion"]["bytes"],
+                }
             rows.append(row)
         totals = {
             k: plan[k]
