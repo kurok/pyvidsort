@@ -24,11 +24,13 @@ from .library_web import Library
 from .purge import Purge
 from .resources import usage
 from .review import Stale
+from .web_plans import Basket
 
 STATIC = Path(__file__).with_name("static")
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/library.js": ("library.js", "text/javascript"),
+    "/basket.js": ("basket.js", "text/javascript"),
     "/inspect.js": ("inspect.js", "text/javascript"),
     "/inspect.css": ("inspect.css", "text/css"),
     "/library.css": ("library.css", "text/css"),
@@ -78,6 +80,7 @@ class Server(ThreadingHTTPServer):
         self.inspector = None if library_only or allow_purge or restore_only else Library(session)
         self.purge = Purge(session) if allow_purge else None
         self.cleanup = Cleanup(session, allow_cleanup, restore_only)
+        self.basket = Basket(self.cleanup) if allow_cleanup else None
         self.token = secrets.token_urlsafe(32)
         self.expires = time.monotonic() + 8 * 3600
         self.decoder = threading.Lock()
@@ -331,6 +334,18 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= 32768 or self.headers.get("Transfer-Encoding"):
                 return self.respond(413, {"error": "Invalid request size"})
             return self.respond(200, srv.library.request(json.loads(self.rfile.read(length))))
+        if self.path == "/api/batch":
+            if (
+                self.command != "POST"
+                or not srv.basket
+                or origin != srv.origin
+                or self.headers.get_content_type() != "application/json"
+            ):
+                return self.respond(403, {"error": "Requires an explicit cleanup session."})
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 4096 or self.headers.get("Transfer-Encoding"):
+                return self.respond(413, {"error": "Invalid request size"})
+            return self.respond(200, srv.basket.request(json.loads(self.rfile.read(length))))
         if self.command == "GET" and self.path == "/api/queue":
             return self.respond(
                 200,
@@ -344,7 +359,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "GET" and self.path == "/api/purge" and srv.purge:
             return self.respond(200, srv.purge.listing())
         if self.command == "GET" and self.path == "/api/cleanup":
-            return self.respond(200, srv.cleanup.preview())
+            report = srv.cleanup.preview()
+            batch = srv.basket.running if srv.basket else None
+            if report.get("busy") and batch:
+                report["batch"] = batch[0]
+            return self.respond(200, report)
         if self.command == "GET" and self.path == "/api/progress":
             return self.respond(200, {"busy": srv.cleanup.progress})
         purge_paths = ("/api/purge/preview", "/api/purge/confirm", "/api/purge/cancel")

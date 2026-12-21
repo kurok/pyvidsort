@@ -176,6 +176,70 @@ def check(page, server):
     assert not errors, errors
 
 
+def check_batch(browser, source):
+    with tempfile.TemporaryDirectory() as td:
+        base = Path(td)
+        media = base / "media"
+        media.mkdir()
+        raw = source.read_bytes()
+        for name in ("a.mp4", "b.mp4", "keeper.mp4"):
+            (media / name).write_bytes(raw)
+        common = ["--work-dir", str(base / "work")]
+        trial = ["--volume", "Batch", *common]
+        run(parser().parse_args(["scan", str(media), "--profile", "light", *trial]))
+        clips = run(parser().parse_args(["find", *trial]))["items"]
+        reject = [i["id"] for i in clips if i["path"] != "keeper.mp4"]
+        run(parser().parse_args(["decide", *reject, "--reject", "--apply", *common]))
+        session = run(parser().parse_args(["web", "--allow-cleanup", *trial]))
+        with Server(session, allow_cleanup=True) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                page = browser.new_page()
+                page.goto(f"{server.origin}/#{server.token}")
+                page.click("#cleanup")
+                for cancel in (True, False):
+                    page.get_by_role("button", name="Review batch and whole-clip rejects").press(
+                        "Enter"
+                    )
+                    boxes = page.locator(".batchEntry input")
+                    expect(boxes).to_have_count(2)
+                    expect(boxes.first).not_to_be_checked()
+                    verify = page.get_by_role("button", name="Verify selected")
+                    expect(verify).to_be_disabled()
+                    for box in boxes.all():
+                        box.press("Space")
+                    verify.press("Enter")
+                    expect(page.locator(".batchApproval")).to_contain_text(
+                        "Verified exact survivor · keeper.mp4"
+                    )
+                    expect(page.locator(".batchApproval button")).to_be_disabled()
+                    if cancel:
+                        page.get_by_role("button", name="Cancel batch").press("Enter")
+                        expect(page.locator("#planNotice")).to_contain_text("canceled")
+                        assert (media / "a.mp4").read_bytes() == raw
+                prompt = page.locator(".batchPrompt input")
+                prompt.fill(page.locator(".batchPrompt code").inner_text())
+                prompt.press("Enter")
+                expect(page.locator("#planNotice")).to_contain_text("2 quarantined", timeout=20000)
+                assert (media / "keeper.mp4").read_bytes() == raw
+                assert not (media / "a.mp4").exists() and not (media / "b.mp4").exists()
+                page.reload()
+                page.click("#cleanup")
+                restore = page.get_by_role("button", name="Undo cleanup", exact=True)
+                for remaining in (2, 1):
+                    expect(restore).to_have_count(remaining)
+                    restore.first.press("Enter")
+                    page.fill("#confirmation", "RESTORE")
+                    page.press("#confirmation", "Enter")
+                    expect(page.locator("#planNotice")).to_contain_text("Original restored.")
+                assert all((media / i["path"]).read_bytes() == raw for i in clips)
+                page.close()
+            finally:
+                server.shutdown()
+                thread.join()
+
+
 def check_purge(browser, args, root, retained):
     session = run(parser().parse_args(["web", "--allow-purge", *args]))
     with Server(session, allow_purge=True) as server:
@@ -332,6 +396,7 @@ def main():
             thread.start()
             try:
                 browser = playwright.chromium.launch(executable_path=os.getenv("CHROME_PATH"))
+                check_batch(browser, root / "master.mp4")
                 check_library(browser, args)
                 check(browser.new_page(), server)
             finally:

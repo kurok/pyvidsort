@@ -582,3 +582,17 @@ clip holds, filtering, undo, ordinary marks, recovery and separate purge.
 The HEVC case exercises the server fallback explicitly. Browser codec
 autodetection varies by device. A real three-take creator trial and
 physical drive removal during playback remain open.
+
+## Browser batch rehearsal
+
+Run `python -m unittest test_web_plans test_plans test_cleanup test_purge`
+and `python -m tools.check_web`. The browser uses generated identical
+recordings. First cancel a verified plan, then select and confirm two
+copies by keyboard, refresh and restore each. Assert the keeper and
+both restored recordings match the original bytes. A separate HTTP test
+holds the first move open, refreshes progress and requests a pause.
+The first move completes. The second never starts. Other cases cover
+stale decisions, unknown IDs, expiry, replay, a missing survivor, offline
+approval consumption, last-copy isolation and a second-item failure.
+The [native recheck](docs/macos-validation.md#shared-batch-execution-recheck)
+uses the shared execution service on APFS and exFAT images.

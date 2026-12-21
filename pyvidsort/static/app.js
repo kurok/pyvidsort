@@ -1025,12 +1025,13 @@ function displayPlan(plan) {
         "Originals stay in quarantine for Undo. Savings assume their eventual removal and are estimated from duration. Edited copies use the first original video and audio tracks, re-encoded as H.264/AAC. Color and metadata may change.",
       ),
     );
+    if (plan.enabled) area.append(batchButton());
     if (!plan.enabled)
       area.append(
         el(
           "p",
           "modeNote",
-          "Preview only. Start web with --allow-cleanup to apply one recording at a time.",
+          "Preview only. Start web with --allow-cleanup for individually approved edits or reviewed batches.",
         ),
       );
     const overview = el("div", "line overview");
@@ -1118,6 +1119,7 @@ async function previewPlan(notice = "") {
     if (request !== planRequest || !$("basket").open) return;
     if (plan.busy) {
       message("planNotice", plan.busy + "…");
+      if (plan.batch) $("basketBody").append(pauseBatch(plan.batch));
       refreshTimer = setTimeout(() => previewPlan(), 1000);
       return;
     }
@@ -1133,6 +1135,8 @@ $("cleanup").onclick = () => {
   previewPlan();
 };
 $("basket").onclose = () => {
+  if (!applying && $("basketBody").querySelector(".batchApproval"))
+    api("batch", { action: "cancel" }).catch(() => {});
   endAudition();
   clearTimeout(refreshTimer);
   planRequest++;
@@ -1141,7 +1145,17 @@ $("basket").oncancel = (e) => {
   if (applying) e.preventDefault();
 };
 $("closePlan").onclick = () => $("basket").close();
-$("refreshPlan").onclick = () => previewPlan();
+$("refreshPlan").onclick = async () => {
+  if ($("basketBody").querySelector(".batchApproval")) {
+    try {
+      await api("batch", { action: "cancel" });
+    } catch (e) {
+      message("planNotice", e.message);
+      return;
+    }
+  }
+  await previewPlan();
+};
 $("cancelAction").onclick = () => $("authorize").close();
 $("confirmation").oninput = () => {
   $("confirmAction").disabled = $("confirmation").value !== proposed.confirm;

@@ -16,7 +16,8 @@ to a separate location with resume and readback verification.
 or use sidecars for camera originals.
 Scanning, reports and ordinary review leave originals in place.
 [Reversible cleanup](#preview-cleanup-and-undo-an-edit) requires a separate
-write-enabled session and confirmation for each recording.
+write-enabled session and confirmation for one recording or a
+[reviewed batch](docs/cleanup-cli.md#review-a-batch-in-the-browser).
 [Permanent purge](#permanently-remove-selected-quarantine-files) requires
 a separate review of the files that will survive. Visual matching,
 redundancy detection and quality scoring are experimental.
@@ -496,7 +497,11 @@ pyvidsort plan --volume Trial --json
 pyvidsort plan --volume Trial --redact --max-bytes 0
 ```
 
-Open **Cleanup** to see one row per recording. Green ranges survive. Pink
+Open **Cleanup** to see one row per recording. To include whole-clip
+rejects or pause between recordings, choose **Review batch and whole-clip
+rejects** in a write-enabled session. Start with nothing selected. See the
+[batch safeguards](docs/cleanup-cli.md#review-a-batch-in-the-browser).
+For individual segment decisions, inspect the timeline. Green ranges survive. Pink
 ranges would be removed. **Review** returns to a marked segment. **Play
 retained ranges** skips cuts in the browser without rendering an edit.
 Playback boundaries are approximate and require a browser-compatible

@@ -232,3 +232,11 @@ the shared worker lock. `static/inspect.js` handles full timelines for
 the library and ranked queue. `web.py` cancels preview work on disconnect.
 The cleanup, recovery and purge controllers remain independent.
 See [ADR 0020](decisions/0020-browser-inspection.md).
+
+## Browser batch execution
+
+`web_plans.py` offers reviewed selections by opaque IDs and retains one
+expiring plan per write-enabled server. `plans.py` revalidates the
+selection and journals each operation, with progress and a pause check
+between recordings. `static/basket.js` never submits filesystem paths.
+See [ADR 0021](decisions/0021-browser-batches.md).

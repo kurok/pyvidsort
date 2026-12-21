@@ -203,3 +203,35 @@ pyvidsort purge RUN_ID_ONE RUN_ID_TWO --volume Trial --apply
    Rescan after verified restoration. Stop testing if a protected file
    changes, a keeper disappears or restored bytes differ. Record the
    failure against [#19](https://github.com/kurok/pyvidsort/issues/19).
+
+## Shared batch execution recheck
+
+After adding [browser batch review](decisions/0021-browser-batches.md),
+a third CLI trial used new generated copies and fresh disk images. Both
+images blocked read-only writes. The expected exact pair, unchanged
+protected recording and byte-identical survivor were verified. The
+simulated offline and reused mount cases refused writes. No physical
+drive was involved. The current Mac printed deprecation warnings for
+`hdiutil` attach and detach. All images were detached before cleanup.
+
+| Operation | Wall s | CPU s including children | Change in free bytes |
+| --- | ---: | ---: | ---: |
+| exFAT capability check alone | 0.00099 | 0.00063 | 0 |
+| exFAT scan through plan refusal | 0.10178 | 0.09769 | 0 |
+| APFS recovery after interrupted source move | 0.01201 | 0.00846 | −8,192 |
+| APFS recovery after interrupted purge staging | 0.01339 | 0.01214 | −12,288 |
+| APFS CLI restore after remount | 0.01572 | 0.01470 | −16,384 |
+| APFS CLI second quarantine | 0.02997 | 0.02950 | −4,096 |
+| APFS CLI duplicate purge | 0.01851 | 0.01838 | +9,183,232 |
+| APFS render and quarantine | 1.04432 | 1.36563 | −2,686,976 |
+| APFS purge original after trim | 0.00875 | 0.00866 | +9,453,568 |
+| Ordinary APFS folder CLI duplicate purge | 0.01804 | 0.01792 | +9,166,848 |
+
+The APFS image gained **9,179,136 bytes net** after quarantine and
+duplicate purge against 9,164,029 estimated. Purge averaged 99.31% of
+one core for 18.51 ms. The separate trim gained **6,766,592 bytes net**
+against 5,727,518 estimated. Rendering averaged 130.77% of one core.
+The observed peak staging cost was 2,686,976 bytes. At 12,079,104 bytes
+free the APFS reserve still blocked cleanup. exFAT refused before staging
+even with normal free space. The compatibility and recovery guidance
+above remains in force.

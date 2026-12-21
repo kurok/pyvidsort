@@ -105,3 +105,38 @@ pyvidsort purge --volume Trial "$run" --apply
 The permanent command requires fresh interactive confirmation. Purging
 a trimmed original requires individual loss acknowledgment. A completed
 purge has no Undo. Check the measured free-space change on the drive.
+
+## Review a batch in the browser
+
+Run `pyvidsort web --volume Trial --allow-cleanup` on a supported
+disposable volume. Use **Cleanup → Review batch and whole-clip rejects**.
+This view includes saved decisions from the terminal and browser for
+the whole volume. All checkboxes start clear. Read-only, recovery and
+permanent purge sessions have no batch quarantine endpoint.
+
+1. Select up to 32 reviewed recordings. Protected items and conflicting
+   choices may be unavailable. Choose **Verify selected** to check media
+   identities, decisions, references, companions, survivor contents,
+   free space and the reserve. Full-file reads may take time. If a check
+   fails, no batch authorization is issued.
+2. Read each relative path, quarantine destination, retained range and
+   proposed output. For an exact copy check the surviving path. A possible
+   last copy requires its own `ISOLATE` phrase and can only be restored.
+   Same-drive quarantine frees zero bytes. An edited copy takes extra space.
+3. To abandon the review choose **Cancel batch**. To proceed type the
+   displayed revision-specific `QUARANTINE` phrase within five minutes.
+   The server consumes the approval before checking the volume again.
+   A failed or repeated submission needs a fresh preview.
+4. **Pause after current recording** lets an in-progress move and journal
+   update finish. The next recording stays untouched. Reloading the page
+   does not cancel an accepted operation. Reopen Cleanup to check progress,
+   pause or review the recovery history. A failure stops the rest of the
+   batch. Verify which recordings moved before taking further action.
+5. Use **Undo cleanup** and `RESTORE` for each recoverable recording.
+   Review the remaining selection from scratch when ready. Rescan after
+   changes. Permanent removal always requires the independent purge session.
+
+The browser holds one temporary approval in memory. A server restart
+discards that approval. Completed actions and recovery instructions remain
+in the same local journal as CLI operations. See
+[ADR 0021](decisions/0021-browser-batches.md).

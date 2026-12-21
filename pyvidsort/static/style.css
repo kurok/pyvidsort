@@ -1283,3 +1283,34 @@ dialog .line {
     padding: 14px;
   }
 }
+
+.batchEntry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.batchEntry input {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.batchPrompt {
+  display: block;
+  margin: 14px 0;
+}
+.batchPrompt code {
+  color: var(--amber);
+  font-size: 14px;
+}
+.batchApproval {
+  margin: 14px 0;
+}
+#basketBody > button {
+  margin: 6px 10px 6px 0;
+}

@@ -22,6 +22,7 @@
 | [0018](0018-local-proposals.md) | Accepted | Opt-in local vision proposals and explicit human review |
 | [0019](0019-pair-overlap.md) | Accepted | Ordered overlaps, boundary samples and brief soundtrack comparisons |
 | [0020](0020-browser-inspection.md) | Accepted | Full recordings, independent playheads, byte checks and clip holds |
+| [0021](0021-browser-batches.md) | Accepted | Browser quarantine approvals and pauses between journaled moves |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -91,3 +92,6 @@ that leave the design intact. Link superseded records in both directions.
 - Browser inspection. Record 0020 extends 0008 and 0012 with shared
   playback and decisions. Records 0009–0011 and 0016 still require their
   own approval, identity and survivor checks. See `test_inspection.py`.
+- Batch quarantine in the browser. Record 0021 reuses 0016 and extends
+  0009. The single-use purge workflow and drive gates in 0010–0011 are
+  unchanged. See `test_web_plans.py` and the native measurements.

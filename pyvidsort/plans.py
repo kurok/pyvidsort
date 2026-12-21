@@ -400,11 +400,20 @@ def confirm(phrase):
     raise Stale("Cancelled.")
 
 
-def apply(index, session, pending, plan):
+def apply(index, session, pending, plan, *, stopped=None, progress=None):
     journal = storage.Journal(session)
     result = {"revision": plan["revision"], "entries": [], "errors": [], "immediate_bytes": 0}
-    for item in pending:
+    for position, item in enumerate(pending, 1):
+        if stopped and stopped():
+            result["paused"] = True
+            break
+
+        def update(message, position=position):
+            if progress:
+                progress(f"{position} of {len(pending)} · {message}")
+
         try:
+            update("Rechecking decisions and survivors")
 
             def recheck(item=item):
                 session.check_volume()
@@ -421,7 +430,7 @@ def apply(index, session, pending, plan):
             with storage.directory(session) as fd:
                 if storage.available(fd) < storage.RESERVE + item["extra_bytes"]:
                     raise Stale("Insufficient free space.")
-            entry = storage.execute(session, item, journal, recheck, lambda message: None)
+            entry = storage.execute(session, item, journal, recheck, update)
             result["entries"].append(
                 {"id": entry["id"], "state": entry["state"], "path": entry["path"]}
             )
