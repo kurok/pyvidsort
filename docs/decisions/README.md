@@ -136,6 +136,8 @@ that leave the design intact. Link superseded records in both directions.
   The [trial input checks](0035-aligned-comparison.md#private-trial-inputs)
   align the sample with the measured workload and guard the source
   against temporary directory probes.
+  The [full-folder check](../walkthrough.md#full-folder-exact-comparison)
+  separates size-based negative controls from eligible byte comparisons.
   The default image cache in 0033 and the review and cleanup boundaries
   remain unchanged.
 - Different takes on the same background. Record 0017 now checks shared

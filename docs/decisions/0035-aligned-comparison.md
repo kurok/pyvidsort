@@ -74,6 +74,11 @@ validation and resume. [Private accuracy checks](../accuracy.md) compare
 the two modes on separate camera-derived sets and generated examples.
 [Scorer tests](../../test_accuracy.py) cover missing labels, unsupported
 measurements, altered inputs, partial reports and false exact pairs.
+The [full-folder check](../walkthrough.md#full-folder-exact-comparison)
+uses unequal file lengths as an independent negative control for byte
+identity. Equal lengths alone cannot establish a positive pair.
+Report eligible and excluded entries separately. A negative-only set
+cannot measure recall or establish any visual relationship.
 The worksheet includes sidecar stamps in each affected clip's version.
 Both modes reuse the [read-only benchmark](../../tools/benchmark_readonly.py)
 to compare file names and stamps before and after scoring. A sidecar
