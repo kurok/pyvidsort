@@ -1146,7 +1146,11 @@ Use [the cost report](docs/local-tags.md#measure-usefulness-privately)
 on one completed job before interpreting any manual or assisted timings.
 `python -m unittest test_tag_workflow.InferenceCostTests` checks incomplete
 rosters, repeated IDs, failed shutdown, nonpositive or excessive allocation
-peaks and the omission of private fields.
+peaks and the omission of private fields. The tests also change the
+prompt on a valid zero-proposal report, swap the model between
+runtimes and remove MLX fields from a report with an unknown model.
+All three changes must fail without a cost summary. The original
+MLX prompt and supported local Ollama reports remain valid for cost.
 
 The following local measurement used the MLX worker in
 [PR #45](https://github.com/kurok/pyvidsort/pull/45) with `visible-mlx-v2`,
@@ -1171,6 +1175,16 @@ clip and term, with 27 in common. Agreement cannot establish
 correctness. No manual timing or human labels were collected. Source
 and existing work file stamps matched after the trial. No footage,
 labels or private paths were published.
+
+On 22 December 2026 we repeated this four-clip check against the
+inference-only CLI. The E4B run used 6.6416 s elapsed and 5.5303 s
+CPU for 40 proposals. The 31B run used 24.5108 s elapsed and 9.8433 s
+CPU for 35 proposals. Both clean cost reports matched the in-process
+results. Changing the prompt or substituting an unknown model and
+dropping the MLX measurements stopped scoring in all four altered
+reports. The original recordings and existing work files kept their
+stamps. These checks measure report validation and inference cost.
+The proposals remain unverified.
 
 ### Guided tagging checks
 

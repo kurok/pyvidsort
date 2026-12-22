@@ -72,6 +72,15 @@ check in [0034](0034-runtime-memory.md). These measurements may overlap.
 Keep GPU utilization unknown when unavailable. Earlier Ollama reports
 do not supply MLX fields. Preserve their existing validation.
 
+Check the model and prompt together before reporting cost, even for a
+pass with no proposals. Otherwise an unrecognized model could be
+treated as a legacy Ollama report and omit the MLX memory and shutdown
+checks. Use the same supported combinations for cost and paired review.
+Accept the original MLX prompt only for the known MLX models. The
+retrieval study keeps its current-prompt requirement. This checks
+internal consistency without contacting the runtime or exposing model
+identifiers.
+
 ### Guided browser comparison
 
 For [#30](https://github.com/kurok/pyvidsort/issues/30), collect reference

@@ -173,6 +173,11 @@ that the current runtime could not produce. Both local Gemma models
 passed the generated rehearsal. Independent labels and timed manual
 and assisted passes remain outstanding.
 
+The [cost scorer](decisions/0030-tag-trials.md#resource-measurements-before-human-review)
+now checks the model and prompt even without a review export. A
+[four-clip camera check](../TESTING.md#measuring-inference-before-review)
+accepted both local Gemma runs and refused four altered reports.
+
 For [#31](https://github.com/kurok/pyvidsort/issues/31), the
 [private detection checks](accuracy.md) cover 12 short recordings
 and two controlled sets of re-encodes. Technical measurements and known

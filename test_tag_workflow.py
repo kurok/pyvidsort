@@ -125,6 +125,57 @@ class InferenceCostTests(unittest.TestCase):
             with self.subTest(schema=schema), self.assertRaises(ValueError):
                 inference_cost({**self.report, "schema": schema})
 
+    def test_inference_rejects_inconsistent_model_and_prompt(self):
+        for model, prompt, mlx_fields in (
+            ("unapproved-model", "visible-v1", False),
+            ("gemma3:4b-cloud", "visible-v1", False),
+            ("gemma4-fast", "unknown-prompt", True),
+            ("gemma4-fast", "visible-v1", True),
+            ("gemma3:4b", "visible-mlx-v1", False),
+            ("gemma3:4b", "visible-mlx-v2", False),
+            ("gemma3:4b", "visible-v1", True),
+            ("gemma4-fast", "visible-mlx-v1", False),
+        ):
+            run = {**self.report, "model": model, "prompt_version": prompt}
+            if not mlx_fields:
+                for field in ("runtime", "runtime_released", "mlx_peak_bytes"):
+                    del run[field]
+            with (
+                self.subTest(model=model, prompt=prompt, mlx_fields=mlx_fields),
+                self.assertRaises(ValueError),
+            ):
+                inference_cost(run)
+
+    def test_inference_accepts_historical_mlx_and_local_ollama(self):
+        historical = {**self.report, "prompt_version": "visible-mlx-v1"}
+        self.assertEqual(inference_cost(historical), inference_cost(self.report))
+
+        ollama = {**self.report, "model": "gemma3:4b", "prompt_version": "visible-v1"}
+        for field in ("runtime", "runtime_released", "mlx_peak_bytes", "runtime_memory"):
+            del ollama[field]
+        result = inference_cost(ollama)
+        self.assertEqual(result["inference_elapsed_seconds"], 0.8)
+        self.assertIsNone(result["runtime_memory"])
+        self.assertNotIn("mlx_peak_bytes", result)
+        self.assertNotIn("runtime_released", result)
+
+    def test_cli_rejects_invalid_model_prompt_privately(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp) / "private-report.json"
+            run = {**self.report, "prompt_version": "private-prompt"}
+            report.write_text(json.dumps(run))
+            with (
+                patch("sys.argv", ["evaluate", "--inference-only", str(report)]),
+                redirect_stdout(io.StringIO()) as out,
+                redirect_stderr(io.StringIO()) as errors,
+                self.assertRaises(SystemExit) as error,
+            ):
+                evaluate()
+            self.assertEqual(out.getvalue(), "")
+            diagnostic = errors.getvalue() + str(error.exception)
+            for value in (str(report), run["model"], run["prompt_version"]):
+                self.assertNotIn(value, diagnostic)
+
     def test_cli_rejects_duplicate_json_keys_privately(self):
         with tempfile.TemporaryDirectory() as tmp:
             report = Path(tmp) / "sensitive.json"
@@ -282,6 +333,18 @@ class TagTrialTests(unittest.TestCase):
         for report in (run, review):
             del report["schema"]
         self.assertEqual(self.compare_proposals(run, review)["accepted"], 1)
+
+    def test_retrieval_requires_current_prompt(self):
+        from test_tag_retrieval import PAIR, reports
+        from tools.evaluate_tag_retrieval import score as score_retrieval
+
+        run, review = reports(*PAIR)
+        score_retrieval(run, review)
+        run["prompt_version"] = "visible-mlx-v1"
+        for proposal in review["proposals"]:
+            proposal["evidence"]["prompt"] = run["prompt_version"]
+        with self.assertRaises(ValueError):
+            score_retrieval(run, review)
 
     def test_comparison_rejects_contradictory_reports(self):
         from test_tag_retrieval import PAIR, reports

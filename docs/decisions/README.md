@@ -52,6 +52,11 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 22 December 2026 · [Inference costs](0030-tag-trials.md#resource-measurements-before-human-review)
+  validate the same model and prompt combinations as paired tag
+  scoring. Historical MLX reports still require memory and shutdown
+  evidence.
+
 - 22 December 2026 · [Matched reviews](0037-timed-review.md#minimum-keeper-count)
   compare the minimum number of required keepers. The [JSON reader](0013-batches-and-exchange.md)
   rejects repeated fields in decision and tag imports and private

@@ -391,6 +391,13 @@ complete pass. A skipped clip, a repeated run that reused results or a
 failed request invalidates the measurement. It omits labels, paths and
 IDs. It makes no claims about accuracy, acceptance or time saved.
 
+The cost check validates the model name and prompt version together.
+Use the original report without editing the runtime fields. An MLX
+prompt belongs to a supported MLX model. Older MLX reports using
+`visible-mlx-v1` are accepted for cost and paired scoring. The
+[source retrieval test](#can-tags-find-the-source-clip) requires the
+current prompt. Local Ollama reports use their own prompt.
+
 For MLX reports, check `mlx_peak_bytes` and
 `runtime_memory.peak_rss_bytes` separately. They may overlap. The
 evaluator also checks `runtime_released`. GPU utilization can be
