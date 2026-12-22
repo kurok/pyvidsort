@@ -4,6 +4,8 @@ Status — Accepted
 
 For runs with selective 31B review, [ADR 0042](0042-gemma-routing.md)
 adds checks for each final producer and for costs across workers.
+[ADR 0043](0043-gemma-coverage.md) keeps earlier trials scoreable and
+requires each reason and fingerprint to match the recorded policy.
 
 ## Context
 

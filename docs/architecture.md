@@ -88,7 +88,7 @@ flowchart LR
 | [static/](../pyvidsort/static/) | Render the queue and evidence, align players, collect marks and export JSON in the browser. |
 | [local_model.py](../pyvidsort/local_model.py) | Manage a private, short-lived loopback model process, verify capability, constrain responses and stop the group at the time or memory limit. |
 | [mlx_runtime.py](../pyvidsort/mlx_runtime.py) and [mlx_worker.py](../pyvidsort/mlx_worker.py) | Validate local Gemma 4 files and send single JPEGs over private pipes to an offline Apple silicon worker. See [ADR 0036](decisions/0036-offline-mlx.md). |
-| [routing.py](../pyvidsort/routing.py) | Check for missing or conflicting frame labels and bind the [selective review rule](decisions/0042-gemma-routing.md) to both installed models. |
+| [routing.py](../pyvidsort/routing.py) | Check for conflicting labels and [gaps in stable descriptions](decisions/0043-gemma-coverage.md). Bind the review policy to both installed models. |
 | [model_memory.py](../pyvidsort/model_memory.py) | Sample resident bytes for the private server group on macOS and Linux. See [ADR 0034](decisions/0034-runtime-memory.md). |
 | [suggestions.py](../pyvidsort/suggestions.py) | Decode bounded pictures for eligible Keep clips and review proposals independently of approved labels. |
 | [priority.py](../pyvidsort/priority.py) | Build a storage review with separate exact, visual and technical evidence and consistent JSON and CSV ordering. |
