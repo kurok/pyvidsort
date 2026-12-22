@@ -1,0 +1,301 @@
+"""Time an offline shot lookup on temporary copies. Print aggregate observations only."""
+
+import argparse
+import io
+import json
+import os
+import secrets
+import shutil
+import stat
+import sys
+import tempfile
+import threading
+from contextlib import contextmanager, redirect_stderr
+from pathlib import Path
+
+from pyvidsort import catalog, media, references
+from pyvidsort.cli import parser, run
+from pyvidsort.web import Server
+from tools.benchmark_reconnect import missing
+from tools.benchmark_samples import generate
+from tools.benchmark_similarity import state
+from tools.evaluate_review import HELPERS, require, seconds
+
+LIMIT = 96 << 20
+
+
+def inputs(paths):
+    require(3 <= len(paths) <= 8)
+    sources = {}
+    seen = set()
+    total = 0
+    for path in paths:
+        info = path.lstat()
+        require(path.suffix.lower() in (".mp4", ".lrf"))
+        require(stat.S_ISREG(info.st_mode) and info.st_size > 0)
+        total += info.st_size
+        key = (info.st_dev, info.st_ino)
+        require(total <= LIMIT and key not in seen)
+        seen.add(key)
+        sources[path] = catalog.stamp(info)
+    return sources
+
+
+@contextmanager
+def drive(base, apfs):
+    if not apfs:
+        root = base / "clips"
+        yield root, lambda: missing(root)
+        return
+
+    from tools.benchmark_macos import Image, command
+
+    image = Image(base, "APFS")
+    command(
+        "/usr/bin/hdiutil",
+        "create",
+        "-size",
+        "256m",
+        "-fs",
+        "APFS",
+        "-volname",
+        image.name,
+        image.path,
+    )
+    try:
+        image.attach()
+        yield image.mount / "clips", image.offline
+    finally:
+        if image.attached:
+            image.detach()
+
+
+def prepare(sources, root, home):
+    """The test library sees only bounded, numbered copies and temporary choices."""
+    root.mkdir()
+    for i, (path, stamp) in enumerate(sources.items(), 1):
+        with (
+            media.open_checked(path.parent, path.name, stamp) as src,
+            (root / f"Shot-{i:02}.mp4").open("xb") as dst,
+        ):
+            remaining = os.fstat(src.fileno()).st_size
+            require(remaining == json.loads(stamp)[2])
+            while remaining:
+                block = src.read(min(remaining, 1 << 20))
+                require(block)
+                dst.write(block)
+                remaining -= len(block)
+
+    cli = parser()
+
+    def invoke(*args):
+        with redirect_stderr(io.StringIO()):
+            result = run(cli.parse_args([*map(str, args), "--work-dir", str(home)]))
+        if isinstance(result, dict):
+            require(not result.get("errors"))
+        return result
+
+    volume = ("--volume", "Lookup")
+    scan = invoke("scan", root, *volume, "--profile", "light")
+    require(scan["complete"] and scan["files"] == len(sources) and not scan["protected"])
+    clips = sorted(invoke("find", *volume)["items"], key=lambda c: c["duration"] or 0)
+    require(len(clips) == len(sources))
+    trials = {}
+    pictures = set()
+    for i, item in enumerate(clips):
+        uid, duration = item["id"], item["duration"]
+        require(duration and duration >= 4)
+        start, end = round(duration * 0.5, 3), round(duration * 0.75, 3)
+        group = "shorter" if i < len(clips) // 2 else "longer"
+        invoke("tag", "add", uid, "--tag", group, "--in", start, "--out", end)
+        saved = invoke("reference", uid, "--at", start, "--cache-mib", 4)
+        require(start <= saved["at"] < end)
+        picture = references.read(home, uid)
+        require(picture and picture not in pictures)
+        pictures.add(picture)
+        trials[uid] = {
+            "picture": picture,
+            "duration": round(duration),
+            "group": group,
+            "start": start,
+            "end": end,
+        }
+    return invoke("web", *volume, "--library"), trials
+
+
+def outcome(trials, target, answer, at):
+    chosen = answer["selected"]
+    require(chosen is None or chosen in trials)
+    require(at is None or chosen is not None and seconds(at) >= 0)
+    helped = answer["helped"]
+    require(isinstance(helped, list) and set(helped) <= set(HELPERS))
+    require(len(set(helped)) == len(helped) and seconds(answer["elapsed"]) > 0)
+    correct = chosen == target
+    cue = trials[target]
+    return {
+        "clips": len(trials),
+        "offline_seconds": round(answer["elapsed"], 3),
+        "selected": chosen is not None,
+        "correct_clip": correct,
+        "replayed_in_range": correct and at is not None and cue["start"] <= at < cue["end"],
+        "helped": {aid: aid in helped for aid in HELPERS},
+    }
+
+
+def playback(page, uid):
+    # Use the original library search after remount, retaining the selected clip.
+    page.evaluate("""async () => {
+        document.getElementById("offlineOnly").checked = false;
+        await search();
+    }""")
+    require(page.evaluate("() => active?.editable ? active.id : null") == uid)
+    return page.locator("video").evaluate("""async v => {
+        v.muted = true;
+        return new Promise((resolve) => {
+            const finish = value => {clearTimeout(timer); v.pause(); resolve(value)};
+            const timer = setTimeout(() => finish(null), 10000);
+            const play = () => v.play().then(() =>
+                v.requestVideoFrameCallback((_,frame) => finish(frame.mediaTime))
+            ).catch(() => finish(null));
+            if (v.readyState >= 2 && !v.seeking) play();
+            else v.addEventListener("seeked", play, {once:true});
+        })
+    }""")
+
+
+def observe(page, server, disconnect, trials, scripted):
+    target = secrets.choice(list(trials))
+    cue = trials[target]
+    attempts = []
+    offline = True
+
+    def local(route):
+        req = route.request
+        if not req.url.startswith(server.origin + "/"):
+            return route.abort()
+        if offline and req.url.startswith(server.origin + "/media/"):
+            attempts.append(True)
+            return route.abort()
+        if req.method == "POST":
+            body = req.post_data_json
+            if body.get("action") not in ("find", "reference", "open", "origins") or body.get(
+                "save"
+            ):
+                return route.abort()
+        return route.continue_()
+
+    page.set_default_timeout(15000)
+    page.route("**/*", local)
+    with disconnect():
+        require(not catalog.online(server.session.root))
+        page.goto(f"{server.origin}/#{server.token}")
+        page.wait_for_function(
+            "n => items.length === n && items.every(i => !i.online && i.complete)", arg=len(trials)
+        )
+        program = Path(__file__).with_name("lookup.js").read_text()
+        page.evaluate(program, {k: cue[k] for k in ("picture", "duration", "group")})
+        if scripted:
+            page.click("#beginLookup")
+            page.fill("#filterTags", cue["group"])
+            page.click("#searchForm .primary")
+            page.wait_for_function(
+                "n => items.length === n",
+                arg=sum(v["group"] == cue["group"] for v in trials.values()),
+            )
+            index = page.evaluate("id => items.findIndex(i => i.id === id)", target)
+            require(index >= 0)
+            page.locator(".clip button").nth(index).click()
+            page.click("#readStill")
+            page.wait_for_selector("#still", state="visible")
+            page.click("#confirmLookup")
+            page.check('input[value="thumbnail"]')
+            page.click("#finishLookup")
+        page.wait_for_function("() => !!window.lookupAnswer", timeout=600000, polling=250)
+        answer = page.evaluate("() => window.lookupAnswer")
+        require(not attempts and not catalog.online(server.session.root))
+    offline = False
+    at = playback(page, answer["selected"]) if answer["selected"] else None
+    result = outcome(trials, target, answer, at)
+    require(not attempts)
+    result["offline_media_requests"] = len(attempts)
+    page.evaluate("result => window.showLookupResult(result)", result)
+    if scripted:
+        require(result["replayed_in_range"] and result["helped"]["thumbnail"])
+        page.click("#endLookup")
+    page.wait_for_function("() => window.lookupDone", timeout=120000, polling=250)
+    return result
+
+
+def trial(base, browser, sources, apfs, scripted):
+    with drive(base, apfs) as (root, disconnect):
+        session, trials = prepare(sources, root, base / "catalog")
+        before = state(root)
+        with Server(session, library_only=True) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            page = browser.new_page(
+                viewport={"width": 1200, "height": 840}, service_workers="block"
+            )
+            try:
+                report = observe(page, server, disconnect, trials, scripted)
+            finally:
+                server.shutdown()
+                thread.join()
+                page.close()
+        require(before == state(root) and sources == inputs(list(sources)))
+    return {"scripted": scripted, "disconnect": "APFS image" if apfs else "folder rename", **report}
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument(
+        "files",
+        type=Path,
+        nargs="*",
+        help="3–8 short, distinct MP4 or LRF test files, at most 96 MiB combined",
+    )
+    p.add_argument("--check", action="store_true", help="use generated files and scripted answers")
+    p.add_argument(
+        "--apfs", action="store_true", help="unmount and remount only a new disposable macOS image"
+    )
+    args = p.parse_args()
+    if not __debug__ or args.apfs and sys.platform != "darwin":
+        p.error("Use assertions and request APFS only on macOS.")
+    if args.check == bool(args.files):
+        p.error("Supply test files or use --check alone.")
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        raise SystemExit("Install Playwright in the browser test environment.") from None
+
+    base = Path(
+        tempfile.mkdtemp(
+            prefix="pyvidsort-lookup-", dir="/private/tmp" if sys.platform == "darwin" else "/tmp"
+        )
+    )
+    try:
+        if args.check:
+            generate(base / "generated")
+            args.files = sorted((base / "generated").glob("*.LRF"))
+        sources = inputs(args.files)
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(
+                headless=args.check, executable_path=os.getenv("CHROME_PATH")
+            )
+            try:
+                report = trial(base, browser, sources, args.apfs, args.check)
+            finally:
+                browser.close()
+    except Exception:  # noqa: BLE001 - never expose media paths or the session link
+        raise SystemExit(
+            "No result. Check media, browser and drive availability privately."
+        ) from None
+    finally:
+        if (base / "APFS").is_mount():
+            raise SystemExit("Temporary image still mounted. Preserved the trial directory.")
+        shutil.rmtree(base)
+    print(json.dumps(report, indent=2, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()

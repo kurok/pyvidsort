@@ -989,6 +989,20 @@ budget. A missing image gives `null`. No frame is saved. Run
 a proxy, transient journal and cache sizes, symlink exclusion and error
 propagation using only generated fixtures.
 
+## Timed offline lookup
+
+Follow the [private lookup guide](docs/creator-trial.md#try-an-offline-lookup-by-itself).
+Run `python -m unittest test_lookup` for limits, source changes, cancellation,
+privacy and exclusive range endpoints. The full Docker target also runs
+`python -m tools.observe_lookup --check` with generated clips and Chromium.
+
+The generated Chrome test passed with both a renamed disposable folder
+and a temporary APFS image. A separate scripted rehearsal used six
+private camera previews totaling 72,330,593 bytes on a disposable APFS
+image. Search made no media requests while unmounted. A frame was
+presented within the tagged interval after remount. Source stamps and
+test copy contents matched. No human observations were recorded.
+
 ## Matched creator review
 
 Follow the [private protocol](docs/creator-trial.md) for the two real

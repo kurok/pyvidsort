@@ -7,6 +7,56 @@ worksheet and local exports. It can check exact members against their
 reviewed clip IDs. It never opens footage or the catalog and cannot
 authenticate a report, measure free space or authorize a file operation.
 
+## Try an offline lookup by itself
+
+To try [#2](https://github.com/kurok/pyvidsort/issues/2) without running
+both reviews, use the [browser test environment](../TESTING.md#local-browser-review)
+with a browser that supports the recordings. Choose three to eight
+distinct local MP4 or DJI LRF clips of at least four seconds, totaling
+at most 96 MiB. Use private media you can show on this computer.
+Run the command from the checkout. For example, on macOS you can use
+
+```sh
+python -m tools.observe_lookup --apfs clip1.LRF clip2.LRF clip3.LRF
+```
+
+The tool makes numbered copies and an isolated catalog, saves a
+midpoint reference for each clip and labels a range from halfway to
+three quarters through the recording. It assigns the keyword
+`shorter` or `longer` by duration rank. This controlled task measures
+finding a particular shot from a visual cue. It cannot measure the
+quality of a creator's own tags.
+
+With `--apfs` it unmounts only its own temporary APFS image, leaving
+the virtual device attached. Without the flag, it simulates absence by
+moving its temporary folder. Neither mode unmounts the source drive.
+
+1. Press **Start lookup** when ready. Match the frame shown in the
+   header to a clip using the ordinary library controls. Try searching
+   by keyword, filtering on duration or selecting **View saved frame**.
+2. Choose **Choose this clip** or **Can't find it** to stop the timer.
+   Indicate which aids actually helped and submit. Leave them blank if
+   none helped. The original files stay in place.
+3. The tool brings the copies online and checks a presented video frame
+   against the target interval. Choose **Close trial** to finish.
+   Closing the browser early cancels the run. The lookup and survey
+   together have a ten-minute timeout.
+
+Only aggregate JSON goes to stdout. To keep a result, redirect it to a
+new private file outside the checkout and the media folder. Check
+`scripted`, `correct_clip`, `replayed_in_range`, `offline_seconds`
+and `helped`. A failed lookup counts too. Only successful trials of
+the software produce a report. It contains no source names, search
+text, images, session links, clip IDs or keyword values. Temporary
+copies and the catalog are removed at exit. If macOS refuses to detach
+an image, the temporary directory is retained.
+
+Use `python -m tools.observe_lookup --check` to rehearse on four generated
+clips in a headless browser. On macOS append `--apfs` to exercise an
+actual filesystem unmount. This mode refuses input files. Reports with
+`scripted: true` cannot be used as human observations. Keep this exercise
+separate from the matched review timers below.
+
 ## Before either review
 
 1. Prepare two separate sets, matched for clip count, duration, format,

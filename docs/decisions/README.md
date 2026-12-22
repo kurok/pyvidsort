@@ -146,6 +146,9 @@ that leave the design intact. Link superseded records in both directions.
   portable transfers from 0013. A saved frame is disposable. Eviction
   cannot remove a label or hold. See `test_references.py` and the
   [offline browser trial](../../TESTING.md#offline-replay-in-a-browser).
+  The [timed lookup](../creator-trial.md#try-an-offline-lookup-by-itself)
+  uses a disposable library and reports user-selected aids separately
+  from automatically verified replay. The ordinary UI adds no tracking.
   Replaying a matching range after remount preserves the existing
   separation between library search and cleanup approval.
 - Catalog refresh. Record 0024 extends 0001, 0002 and 0013. Version 3
