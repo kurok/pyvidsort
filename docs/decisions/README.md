@@ -109,7 +109,9 @@ that leave the design intact. Link superseded records in both directions.
   whole-clip ordering. Decisions in 0012 and approvals in 0016 remain
   independent. See `test_priority.py` and `tools/benchmark_similarity.py`.
 - Local suggestions. Record 0018 uses the library and sample times from
-  0012 and 0017. Approval updates library metadata only. Cleanup and
+  0012 and 0017. The [runtime check](0018-local-proposals.md) validates
+  the installed identity before each picture and before saving proposals.
+  Approval updates library metadata only. Cleanup and
   embedded export remain separate. See `test_suggestions.py`.
 - Group review. Records 0018 and 0030 retain the boundary between pending
   labels and approved keywords. The browser revalidates every selected

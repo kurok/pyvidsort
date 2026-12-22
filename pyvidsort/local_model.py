@@ -289,7 +289,7 @@ class Runtime:
         finally:
             connection.close()
 
-    def inspect(self, name, max_mib):
+    def installed(self, name):
         models = self.call("tags").get("models")
         if not isinstance(models, list):
             raise Unavailable("Cannot verify local model inventory.")
@@ -297,12 +297,7 @@ class Runtime:
         if len(found) != 1:
             raise Unavailable("Requested model is not installed locally. No download attempted.")
         entry = found[0]
-        check = self.call("show", {"model": name})
-        if (
-            any(obj.get(k) for obj in (entry, check) for k in ("remote_host", "remote_model"))
-            or not isinstance(check.get("capabilities"), list)
-            or "vision" not in check["capabilities"]
-        ):
+        if entry.get("remote_host") or entry.get("remote_model"):
             raise Unavailable("A local vision-capable model is required.")
         size = entry.get("size")
         digest = entry.get("digest")
@@ -313,6 +308,23 @@ class Runtime:
             or not re.fullmatch(r"(?:sha256:)?[0-9a-f]{64}", digest)
         ):
             raise Unavailable("Cannot verify local model identity or size.")
+        return size, digest
+
+    def verify_identity(self, info):
+        """Recheck a mutable model name before sending a picture or recording its results."""
+        if self.installed(info["model"]) != (info["model_bytes"], info["digest"]):
+            raise Unavailable("Local model changed during tagging. Check it and retry.")
+
+    def inspect(self, name, max_mib):
+        size, digest = self.installed(name)
+        check = self.call("show", {"model": name})
+        if (
+            check.get("remote_host")
+            or check.get("remote_model")
+            or not isinstance(check.get("capabilities"), list)
+            or "vision" not in check["capabilities"]
+        ):
+            raise Unavailable("A local vision-capable model is required.")
         needed = (size + MIB - 1) // MIB + 1536
         available = available_mib()
         return {

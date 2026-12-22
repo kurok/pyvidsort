@@ -20,6 +20,14 @@ vision support. Refuse remote model markers and redirects. No pull,
 web search, tools or external fallback. Terminate the process group on
 completion, interruption or timeout. Use a trusted local installation.
 
+A local model name can refer to a different installation during a job.
+Bind the inspected name, size and digest to each clip. Recheck those
+fields and remote markers via the local inventory before each image and
+after the final reply, before writing proposals or a completed signature.
+Use the existing deadline and memory guard for these requests. For two
+images this adds three local inventory reads. No model weights are read
+by the client, and the checks cannot prevent changes between requests.
+
 Decode up to three bounded JPEGs per clip. Reuse the sample times in
 [0017](0017-storage-review.md) when possible. Request a closed vocabulary
 and validate it locally. Keep the proposed word, model version, prompt

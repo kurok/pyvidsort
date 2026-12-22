@@ -65,6 +65,29 @@ class RuntimeTests(unittest.TestCase):
         ):
             self.assertFalse(service.inspect(NAME, 8192)["fits"])
 
+    def test_changed_model_inventory_stops_before_the_next_picture(self):
+        service = model.Runtime(None, 0, time.monotonic() + 5)
+        good = {"name": NAME, "size": DETAILS["model_bytes"], "digest": DETAILS["digest"]}
+        for models in (
+            [],
+            [good, good],
+            [dict(good, name="different")],
+            [dict(good, size=1)],
+            [dict(good, digest="b" * 64)],
+            [dict(good, remote_host="elsewhere")],
+            [dict(good, remote_model="other")],
+            None,
+        ):
+            with (
+                self.subTest(models=models),
+                patch.object(service, "call", return_value={"models": models}) as call,
+                self.assertRaises(model.Unavailable),
+            ):
+                service.verify_identity(DETAILS)
+            call.assert_called_once_with("tags")
+        with patch.object(service, "call", return_value={"models": [good]}):
+            service.verify_identity(DETAILS)
+
     def test_deadline_and_loopback_redirect(self):
         proc = Mock()
         proc.poll.return_value = None
@@ -156,6 +179,25 @@ class SuggestionTests(ReviewFixture):
             frames.assert_not_called()
             client.assert_not_called()
         self.assertEqual(self.labels(), ["manual"])
+
+    def test_replaced_model_cannot_save_predictions_under_an_old_digest(self):
+        runtime = self.fake()
+        for after in range(3):
+            with self.subTest(after=after):
+                runtime.predict.reset_mock()
+                runtime.verify_identity.side_effect = [None] * after + [
+                    model.Unavailable("changed")
+                ]
+                report = self.invoke(*self.args, "--apply")
+                self.assertEqual(report["analyzed"], 0)
+                self.assertEqual(report["skipped"], "changed")
+                self.assertEqual(report["analyzed_clips"], [])
+                self.assertEqual(runtime.predict.call_count, after)
+                self.assertEqual(self.invoke("suggestions", "list")["proposals"], [])
+                self.assertEqual(self.labels(), ["manual"])
+        runtime.verify_identity.side_effect = None
+        self.assertEqual(self.invoke(*self.args, "--apply")["proposed"], 3)
+        self.assertEqual(self.invoke(*self.args, "--apply")["reused"], 1)
 
     def test_preview_skip_ram_cancel_and_resume(self):
         runtime = self.fake()

@@ -27,6 +27,15 @@ local-only startup or memory shortfall skips inference. Check `skipped`
 and `errors` in the result. Plain CLI output is also local JSON.
 No library server session can start inference.
 
+Keep the model store unchanged throughout an applied job. Before each
+image and once more before saving that clip's results, pyvidsort asks
+the local service for its model inventory. A missing or ambiguous name,
+a remote entry, a size change or a different digest stops the job.
+Check the installed model and preview again. The interrupted clip gets
+no new proposals or reuse record. Earlier completed clips stay available.
+These local requests carry no images. They detect changes at checkpoints
+and cannot lock the model store against another program.
+
 The runtime runs for one job on a private loopback port. Pyvidsort sets
 `OLLAMA_NO_CLOUD=1` and checks the child process log for cloud-disabled
 and local listening messages. See [Ollama's local-only configuration](https://docs.ollama.com/faq).

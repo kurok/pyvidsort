@@ -299,10 +299,12 @@ def infer(index, db, home, args, review_before):
                             index, item, proxy, args.frames, budget, report
                         ):
                             budget.check()
+                            runtime.verify_identity(info)
                             for label, category in runtime.predict(args.model, image).items():
                                 found.setdefault((label, category), []).append(
                                     {"source": source, "at": at}
                                 )
+                        runtime.verify_identity(info)
                         library.checked(index, item)
                         budget.check()
                     except model.Unavailable:

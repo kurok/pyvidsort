@@ -170,9 +170,11 @@ class SharedSampleTests(unittest.TestCase):
         self.assertTrue(all(p.returncode is not None for p in children))
         lines = trace.read_text().splitlines()
         self.assertEqual(lines[:6], ["/api/tags", "/api/show"] * 3)
-        self.assertEqual(len(lines), 8)
-        self.assertEqual(len(set(lines[6:])), 2)
-        self.assertTrue(set(lines[6:]) <= {"/api/generate " + digest for digest in expected})
+        self.assertEqual(len(lines), 11)
+        self.assertEqual(lines[6::2], ["/api/tags"] * 3)
+        sent = set(lines[7::2])
+        self.assertEqual(len(sent), 2)
+        self.assertTrue(sent <= {"/api/generate " + digest for digest in expected})
 
     def test_corrupt_frame_and_links_never_become_prompts(self):
         self.invoke(*self.analyze, "--cache-samples")
