@@ -175,8 +175,14 @@ also check duplicate originals selected for multiple trims.
 For [#30](https://github.com/kurok/pyvidsort/issues/30), the
 [tag comparison](../TESTING.md#guided-tagging-checks) rejects proposals
 that the current runtime could not produce. Both local Gemma models
-passed the generated rehearsal. Independent labels and timed manual
-and assisted passes remain outstanding.
+passed the generated rehearsal. Independent creator labels and timed
+human passes remain outstanding.
+
+The [blind agent comparison](local-tags.md#blind-agent-tag-comparison)
+used a frozen three-agent reference on 16 clips. The unassisted pass
+matched 18 of 23 exact offline query sets. Reviewed E4B and 31B labels
+matched 12 and 9, respectively. The comparison reports local inference
+and agent review times separately.
 
 The [cost scorer](decisions/0030-tag-trials.md#resource-measurements-before-human-review)
 now checks the model and prompt even without a review export. A

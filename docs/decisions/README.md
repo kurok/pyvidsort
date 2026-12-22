@@ -52,6 +52,11 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 22 December 2026 · [Agent references](0030-tag-trials.md#agent-references)
+  apply the existing tag scoring decision to a frozen three-agent
+  reference and offline keyword checks. Independent creator evidence
+  remains open.
+
 - 22 December 2026 · [Shareable capability checks](0001-local-catalog.md#shareable-capability-checks)
   report safe counts and flags for the work area, FFmpeg, FFprobe
   and the active Rust extension. Inventory has no new dependencies.
