@@ -42,7 +42,9 @@ APFS passed the disposable image checks. See the
 Physical USB disconnect and power-loss tests remain open.
 See [scan, ranking and offline search results](docs/walkthrough.md).
 Use the [private creator trial](docs/creator-trial.md) to compare manual
-and assisted review against the same logical byte goal.
+and assisted review against the same logical byte goal. Before timing,
+[check both sets](docs/creator-trial.md#check-the-media) for repeated
+recordings, format differences and unequal playback durations.
 
 [Contribute](CONTRIBUTING.md) · [Architecture](docs/architecture.md) ·
 [Decision records](docs/decisions/README.md) · [Testing](TESTING.md)

@@ -12,7 +12,7 @@ COPY tools/benchmark_samples.py tools/benchmark_similarity.py tools/benchmark_mo
 COPY pyvidsort ./pyvidsort
 COPY pyvidsort.py test_*.py ./
 COPY tools/evaluate_accuracy.py ./tools/
-COPY tools/fixtures.py tools/evaluate_tags.py tools/evaluate_review.py tools/benchmark_readonly.py tools/benchmark_purge.py tools/manifest.example.json ./tools/
+COPY tools/fixtures.py tools/evaluate_tags.py tools/evaluate_review.py tools/prepare_review.py tools/benchmark_readonly.py tools/benchmark_purge.py tools/manifest.example.json ./tools/
 COPY tools/device_reads.py ./tools/
 USER reviewer
 CMD ["python", "-m", "unittest", "-q"]
@@ -22,7 +22,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends libimage-exifto
     && rm -rf /var/lib/apt/lists/*
 COPY pyvidsort ./pyvidsort
 COPY pyvidsort.py test_*.py ./
-COPY tools/fixtures.py tools/evaluate_tags.py tools/evaluate_review.py tools/benchmark_readonly.py ./tools/
+COPY tools/fixtures.py tools/evaluate_tags.py tools/evaluate_review.py tools/prepare_review.py tools/benchmark_readonly.py ./tools/
 COPY tools/device_reads.py ./tools/
 USER reviewer
 CMD ["python", "-m", "unittest", "-q", "test_embed"]
@@ -38,7 +38,7 @@ COPY tools/benchmark_reconnect.py tools/observe_lookup.py tools/lookup.js ./tool
 COPY pyvidsort.py test_*.py ./
 COPY tools/benchmark_regions.py tools/benchmark_signals.py tools/benchmark_similarity.py tools/benchmark_samples.py tools/benchmark_model_memory.py ./tools/
 COPY tools/evaluate_accuracy.py ./tools/
-COPY tools/check_web.py tools/fixtures.py tools/evaluate_tags.py tools/evaluate_review.py tools/benchmark_readonly.py tools/benchmark_purge.py tools/manifest.example.json ./tools/
+COPY tools/check_web.py tools/fixtures.py tools/evaluate_tags.py tools/evaluate_review.py tools/prepare_review.py tools/benchmark_readonly.py tools/benchmark_purge.py tools/manifest.example.json ./tools/
 COPY tools/device_reads.py ./tools/
 USER reviewer
 CMD ["sh", "-ec", "python -m unittest -q && python -m tools.check_web && python -m tools.observe_lookup --check"]

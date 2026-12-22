@@ -38,9 +38,12 @@ The cleanup release remains experimental.
 | [#7](https://github.com/kurok/pyvidsort/issues/7) | [Shared worker](decisions/0026-shared-worker.md), pause, limits and resume | [Whole-disk measurements](walkthrough.md#whole-disk-reads) on internal storage and [read-only image profiles](macos-validation.md#read-only-profile-comparison) passed. Physical USB throughput remains unknown. |
 | [#8](https://github.com/kurok/pyvidsort/issues/8) | [Full byte comparison](decisions/0002-comparison.md), [named keeper roots](../README.md#prefer-a-keeper-on-another-volume) and backup exclusions | Three 2 GiB copies yielded 4 GiB logical potential together or 2 GiB for one target. [Unmounting the keeper](macos-validation.md#read-only-keeper-images) invalidated the report. |
 
-The [matched review checks](../TESTING.md#matched-creator-review) compare
-the workloads for #2 and #31. Scripted decisions on generated clips
-cannot establish a creator's time saving.
+The [matched review checks](../TESTING.md#matching-the-two-media-sets)
+for #2 use full comparisons to detect a recording in both sets and
+check durations and formats. Of three scripted camera preview trials,
+one matched, one exceeded the duration limit and one repeated a shot.
+The [creator comparison](creator-trial.md#check-the-media) and #31
+still need independent labels and measured human times.
 
 ## M2 · Similarity and quality
 

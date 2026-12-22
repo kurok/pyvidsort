@@ -62,9 +62,10 @@ separate from the matched review timers below.
 1. Prepare two separate sets, matched for clip count, duration, format,
    number of duplicate groups, available duplicate bytes and difficulty.
    Include useful sound, different takes and bad openings. Use different
-   material to minimize recall. Check duration, format, content and
-   difficulty yourself. The scorer can check the duplicate workload,
-   distinct catalog IDs and distinct volume/path pairs.
+   material to minimize recall. The [media check](#check-the-media)
+   compares formats and durations and detects byte copies across sets.
+   Check for recurring subjects, alternate edits and similar difficulty
+   yourself.
 2. Have a separate person label important clips, intervals and preferred
    originals privately. Verify exact group memberships and byte lengths
    before review. Set the same achievable byte target for both sets. Keep
@@ -109,11 +110,60 @@ as protected even without an explicit hold in the catalog.
 
 ## Check both sets before timing
 
-Set `trial` to your private report directory. Use fresh light scans named
-`SetA` and `SetB`. Before recording any decisions, have the organizer run
-the following from the checkout with the virtual environment active.
-Keep the answers and exact reports hidden from the reviewer. Each command
-uses one volume. A prior Keep decision or other hold could exclude a copy.
+Set `trial` to your private report directory outside the checkout and the
+footage. Before recording decisions, have the organizer run the following
+from the checkout with the virtual environment active. Use a new work
+directory. Keep the answers and comparison files hidden from the reviewer.
+
+### Check the media
+
+Point `manual_folder` and `assisted_folder` at separate folders. Keep
+`PYVIDSORT_HOME` set for both reviews and their exports.
+
+```sh
+export PYVIDSORT_HOME="$trial/catalog"
+pyvidsort scan "$manual_folder" -r --volume SetA --profile light
+pyvidsort scan "$assisted_folder" -r --volume SetB --profile light
+python -m tools.prepare_review SetA SetB --work-dir "$PYVIDSORT_HOME" \
+  --output "$trial/sets.json"
+python -m tools.evaluate_review "$trial/labels.json" --sets "$trial/sets.json"
+```
+
+The first volume is always the manual set, even when the reviewer
+starts with assistance. Preparation requires complete, online scans with
+usable stream metadata and no exclusions or prior holds. Choose small,
+stable sets. It reads both volumes' entries from the same local database,
+checks exact groups and compares equal-length candidates across sets.
+It checks every selected file against its scan stamp before finishing.
+The default limits are 90 seconds and 128 GiB of reads across both sets.
+Adjust with `--max-seconds` and `--max-bytes`. A pause or budget stop
+invalidates preparation. The new, private file contains relative paths,
+versions and exact comparisons. Its maximum size is 16 MiB.
+
+Before either review, set `max_duration_difference_ms` alongside
+`goal_bytes` in the worksheet if you allow a nonzero gap. Use a whole
+number of milliseconds. The default is zero. For example, 100 allows
+each matched duration to differ by at most a tenth of a second. Setting
+this field requires `--sets` both now and when scoring the exports.
+
+Check that `media_checked` is true and `mismatches` is empty.
+
+| Mismatch | What to change before timing |
+| --- | --- |
+| `shared_recordings` | Replace repeated material across sets. Renaming a file leaves its bytes unchanged. |
+| `formats` | Match counts by container, video codec, frame size, average frame rate and audio codec, channels and sample rate. Match exact group members and other clips separately. |
+| `duration` | Check `largest_observed_difference_ms`. The scorer sorts durations within each format and group membership class, then pairs shortest with shortest and so on. Similar total playback time alone can hide a long outlier. |
+
+Changing a recording requires new scans, a new comparison file and
+rechecked labels. Matching technical properties cannot establish
+independent subject matter or human difficulty. Re-encodes, partial
+overlaps and alternate soundtracks can still share familiar pictures.
+
+### Use existing exact reports
+
+When only older single-volume reports are available, the following
+workflow checks duplicate opportunities. It leaves `media_checked`
+false. Verify independence, formats and durations separately.
 
 ```sh
 pyvidsort duplicates --volume SetA --exact --json > "$trial/manual-exact.json"
@@ -243,10 +293,18 @@ private report directory and run the following.
 
 ```sh
 python -m tools.evaluate_review "$trial/labels.json" "$trial/observations.json" \
-  "$trial/manual.json" "$trial/assisted.json" \
-  --exact "$trial/manual-exact.json" "$trial/assisted-exact.json"
+  "$trial/manual.json" "$trial/assisted.json" --sets "$trial/sets.json"
 ```
 
+Use the same `sets.json` file you
+checked before timing. This binds **every** exported clip ID to the
+preparation, including unique shots, and checks that labeled and saved
+ranges fit the recording. Keep preparation CPU and reads outside both
+timers. The [rehearsal](../TESTING.md#matching-the-two-media-sets)
+illustrates the distinction between file reads and USB traffic.
+
+For the older workflow, replace `--sets "$trial/sets.json"` with
+`--exact "$trial/manual-exact.json" "$trial/assisted-exact.json"`.
 Use the same reports as before review. The scorer checks each exact
 member's clip ID against its decision export. A fresh comparison of a
 replacement file can preserve its name and length while changing that ID.

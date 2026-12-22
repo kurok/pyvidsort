@@ -61,3 +61,12 @@ each method's totals but cannot produce a time saving or a cost delta.
 Keep optional review observations separate from exact preflight metrics.
 Unknown USB reads remain null and reviewed logical bytes confer no
 cleanup permission. See [trial tests](../../test_review_trial.py).
+
+The optional [media comparison](../creator-trial.md#check-the-media)
+binds the entire worksheet and both exports to the two prepared
+rosters. Require agreement on clip versions even for recordings
+outside duplicate groups. Withhold joint timing and resource changes
+for reused recordings, different stream profiles or excessive duration
+gaps. Preserve both individual observations. Earlier reports support
+the narrower duplicate check and explicitly leave `media_checked`
+false. The study file stays private and has no import path.

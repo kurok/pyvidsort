@@ -1,0 +1,261 @@
+"""Checks on generated private sets and the existing review trial scorer."""
+
+import io
+import json
+import tempfile
+import unittest
+from contextlib import closing, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+from pyvidsort import catalog
+from pyvidsort.cli import parser, run
+from pyvidsort.resources import BudgetReached
+from tools import evaluate_review, prepare_review
+
+
+class ReviewSetsTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name).resolve()
+        self.home = self.base / "work"
+        self.path = self.base / "sets.json"
+        self.labels = {"schema": 1, "goal_bytes": 150}
+        self.log = {"schema": 1, "first": "assisted"}
+        self.rows = []
+        self.names = ("manual", "assisted")
+        for i, mode in enumerate(self.names):
+            folder = self.base / mode
+            folder.mkdir()
+            for path in ("original", "copy", "moment"):
+                length = 201 if path == "moment" else 200
+                (folder / (path + ".mp4")).write_bytes(bytes([i + length]) * length)
+            self.labels[mode] = {
+                "volume": mode,
+                "clips": {
+                    "a": {"path": "original.mp4", "protected": True},
+                    "b": {"path": "copy.mp4", "protected": False},
+                    "c": {"path": "moment.mp4", "protected": True, "good_seconds": [[1, 3]]},
+                },
+                "expected_exact": [{"members": ["a", "b"], "preferred": "a", "bytes": 200}],
+            }
+            self.log[mode] = {
+                "elapsed_seconds": [22, 16][i],
+                "rescued": [],
+                "suggestions": i,
+                "wrong": 0,
+                "resources": {"cpu_seconds": 1, "catalog_bytes": 100, "usb_read_bytes": None},
+            }
+        self.scan()
+
+    def scan(self):
+        self.rows = []
+        for mode in self.names:
+
+            def call(*args, mode=mode):
+                return run(
+                    parser().parse_args([*args, "--volume", mode, "--work-dir", str(self.home)])
+                )
+
+            call("scan", str(self.base / mode))
+            items = call("find")["items"]
+            self.rows.append(
+                [
+                    {
+                        "volume": mode,
+                        "id": c["id"],
+                        "path": c["path"],
+                        "choice": "reject" if c["path"] == "copy.mp4" else "keep",
+                        "evidence": [],
+                    }
+                    for c in items
+                ]
+            )
+        # Stub only ffprobe metadata. Comparison, paths and IDs use real files.
+        self.metadata = {
+            "container": "mp4",
+            "duration": "4.0",
+            "streams": [
+                {
+                    "codec_type": "video",
+                    "codec_name": "h264",
+                    "width": 320,
+                    "height": 180,
+                    "avg_frame_rate": "30/1",
+                }
+            ],
+        }
+        with closing(catalog.connect(self.home)) as db, db:
+            db.execute("UPDATE clips SET metadata=?", (json.dumps(self.metadata),))
+
+    def prepare(self, **kwargs):
+        return prepare_review.prepare(self.home, self.names, self.path, **kwargs)
+
+    def report(self):
+        return json.loads(self.path.read_text())
+
+    def score(self, data=None):
+        return evaluate_review.score(
+            self.labels, self.log, *self.rows, sets=self.report() if data is None else data
+        )
+
+    def test_complete_rosters_bound_to_all_ids_including_unique_clips(self):
+        self.prepare()
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.score()["seconds_saved"], 6)
+        self.assertTrue(self.score()["media_checked"])
+        self.assertTrue(self.score()["exact_reports_checked"])
+        self.assertFalse(self.score()["mismatches"])
+        self.assertNotIn("mp4", json.dumps(self.score()))
+        self.assertNotIn(self.rows[0][0]["id"], json.dumps(self.score()))
+        preflight = evaluate_review.score(self.labels, sets=self.report())
+        self.assertNotIn("seconds_saved", preflight)
+        self.assertEqual(preflight["manual"]["playback_seconds"], 12)
+        for transform in (
+            lambda d: d["manual"]["clips"].pop("moment.mp4"),
+            lambda d: d["manual"]["clips"]["moment.mp4"].update(id="f" * 32),
+            lambda d: d["manual"]["clips"]["copy.mp4"].update(id="f" * 32),
+            lambda d: d["manual"]["clips"]["copy.mp4"].update(bytes=201),
+            lambda d: d["manual"]["clips"]["moment.mp4"].update(duration=2),
+            lambda d: d.update(shared_groups=False),
+        ):
+            d = self.report()
+            transform(d)
+            with self.subTest(transform=transform), self.assertRaises(ValueError):
+                self.score(d)
+        next(r for r in self.rows[0] if r["path"] == "moment.mp4")["id"] = "f" * 32
+        with self.assertRaises(ValueError):
+            self.score()
+
+    def test_reuse_blocks_times_and_cost_even_across_names(self):
+        p = self.base / "assisted" / "moment.mp4"
+        p.write_bytes((self.base / "manual" / "moment.mp4").read_bytes())
+        p.rename(p.with_name("different.mp4"))
+        self.labels["assisted"]["clips"]["c"]["path"] = "different.mp4"
+        self.scan()
+        self.prepare()
+        self.assertEqual(self.report()["shared_groups"], 1)
+        scored = self.score()
+        self.assertEqual(scored["mismatches"], ["shared_recordings"])
+        self.assertIsNone(scored["seconds_saved"])
+        self.assertIsNone(scored["resource_change"])
+        self.assertEqual(scored["manual"]["seconds_to_goal"], 22)
+
+    def test_duration_tolerance_and_sound_difference(self):
+        self.prepare()
+        data = self.report()
+        data["manual"]["clips"]["moment.mp4"]["duration"] = 4.25
+        self.assertEqual(self.score(data)["mismatches"], ["duration"])
+        self.assertEqual(self.score(data)["largest_observed_difference_ms"], 250)
+        self.labels["max_duration_difference_ms"] = 250
+        self.assertEqual(self.score(data)["seconds_saved"], 6)
+        with self.assertRaises(ValueError):
+            evaluate_review.score(self.labels, self.log, *self.rows)
+        self.labels["max_duration_difference_ms"] = 249
+        self.assertIsNone(self.score(data)["seconds_saved"])
+        self.metadata["streams"].append(
+            {"codec_type": "audio", "codec_name": "aac", "sample_rate": "48000", "channels": 2}
+        )
+        with closing(catalog.connect(self.home)) as db, db:
+            db.execute(
+                "UPDATE clips SET metadata=? WHERE root='manual' AND path='moment.mp4'",
+                (json.dumps(self.metadata),),
+            )
+        self.path = self.base / "other.json"
+        self.prepare()
+        self.assertEqual(self.score()["mismatches"], ["formats"])
+        self.assertIsNone(self.score()["largest_observed_difference_ms"])
+
+    def test_one_representative_per_group_and_no_reads_for_different_sizes(self):
+        for p in (self.base / "assisted").iterdir():
+            p.write_bytes((self.base / "manual" / p.name).read_bytes())
+        self.scan()
+        summary = self.prepare()
+        self.assertEqual(summary["shared_groups"], 2)
+        # Two fingerprints and two comparison reads for each of the two lengths.
+        self.assertEqual(summary["cross_read_bytes"], 4 * (200 + 201))
+        self.assertIsNone(self.score()["seconds_saved"])
+        for p in (self.base / "assisted").iterdir():
+            p.write_bytes(p.read_bytes() + b"other")
+        self.scan()
+        self.path = self.base / "new.json"
+        summary = self.prepare()
+        self.assertEqual(summary["cross_read_bytes"], 0)
+        self.assertEqual(summary["shared_groups"], 0)
+
+    def test_edge_collision_requires_full_comparison(self):
+        for i, mode in enumerate(self.names):
+            path = self.base / mode / "moment.mp4"
+            path.write_bytes(b"a" * 40000 + bytes([i]) + b"z" * 40000)
+        self.scan()
+        summary = self.prepare()
+        self.assertEqual(summary["shared_groups"], 0)
+        self.assertGreater(summary["cross_read_bytes"], 160002)
+        self.assertEqual(self.score()["mismatches"], [])
+
+    def test_incomplete_overlapping_held_or_unprobed_sets_are_refused(self):
+        with self.assertRaises(ValueError):
+            prepare_review.prepare(self.home, ("manual", "manual"), self.path)
+        with closing(catalog.connect(self.home)) as db:
+            for change in (
+                "UPDATE roots SET complete=0 WHERE name='manual'",
+                "UPDATE clips SET metadata=NULL",
+                """UPDATE clips SET protections='["hold"]' WHERE path='moment.mp4'""",
+            ):
+                with db:
+                    db.execute(change)
+                with self.subTest(change=change), self.assertRaises((TypeError, ValueError)):
+                    self.prepare()
+                self.assertFalse(self.path.exists())
+                with db:
+                    db.execute("UPDATE roots SET complete=1")
+                    db.execute(
+                        "UPDATE clips SET metadata=?, protections='[]'",
+                        (json.dumps(self.metadata),),
+                    )
+
+    def test_cannot_overwrite_or_write_in_source_or_continue_after_change(self):
+        self.path = self.base / "manual" / "output.json"
+        with self.assertRaises(ValueError):
+            self.prepare()
+        self.assertFalse(self.path.exists())
+        self.path = self.base / "existing.json"
+        self.path.write_text("preserve")
+        with self.assertRaises(FileExistsError):
+            self.prepare()
+        self.assertEqual(self.path.read_text(), "preserve")
+        self.path = self.base / "other.json"
+        with self.assertRaises((ValueError, BudgetReached)):
+            self.prepare(max_bytes=1)
+        self.assertFalse(self.path.exists())
+        p = self.base / "manual" / "moment.mp4"
+        p.write_bytes(b"changed")
+        with self.assertRaises((ValueError, OSError)):
+            self.prepare()
+        self.assertFalse(self.path.exists())
+
+    def test_cli_preflight_is_aggregate_and_refuses_invalid_sets(self):
+        argv = [
+            "prepare_review",
+            "--work-dir",
+            str(self.home),
+            "--output",
+            str(self.path),
+            *self.names,
+        ]
+        with patch("sys.argv", argv), redirect_stdout(io.StringIO()) as out:
+            prepare_review.main()
+            self.assertEqual(json.loads(out.getvalue())["shared_groups"], 0)
+            self.assertNotIn("mp4", out.getvalue())
+        sheet = self.base / "worksheet.json"
+        sheet.write_text(json.dumps(self.labels))
+        argv = ["evaluate_review", str(sheet), "--sets", str(self.path)]
+        with patch("sys.argv", argv), redirect_stdout(io.StringIO()) as out:
+            evaluate_review.main()
+            self.assertEqual(json.loads(out.getvalue())["mismatches"], [])
+            self.assertNotIn("mp4", out.getvalue())
+            self.path.write_text('{"private.mp4": 0}')
+            with self.assertRaises(SystemExit) as caught:
+                evaluate_review.main()
+            self.assertNotIn("private.mp4", str(caught.exception))

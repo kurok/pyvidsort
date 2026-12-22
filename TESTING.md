@@ -1106,8 +1106,8 @@ test copy contents matched. No human observations were recorded.
 ## Matched creator review
 
 Follow the [private protocol](docs/creator-trial.md) for the two real
-review sessions. Run `python -m unittest -v test_review_trial` for the
-seven generated checks. They use real CLI reports and fictional timings
+review sessions. Run `python -m unittest -v test_review_trial test_review_sets`
+for the generated checks. They use real CLI reports and fictional timings
 to test goal accounting, unconfirmed keepers, overlapping groups, held or
 unmarked moments, incomplete answers, an exclusive range end and private
 errors. Never treat fixture times as creator results.
@@ -1130,6 +1130,44 @@ verification read 271,012 and 269,888 bytes through the file API and
 used 0.0005 CPU seconds per set. Both saved moments remained covered.
 All six file contents and modification times stayed unchanged. The trial
 used scripted choices and measured no physical USB reads or human time.
+
+### Matching the two media sets
+
+Run the [media check](docs/creator-trial.md#check-the-media) before
+collecting decisions. In the older export fixture the manual and assisted
+folders contained the same bytes. The two separate exact reports and
+different clip IDs still permitted a fictional six-second benefit.
+The combined check detects the repeated recordings and withholds the
+comparison. [Tests](test_review_sets.py) cover renamed clips, a changed
+middle byte, missing metadata, a changed singleton, extra audio, an
+exhausted read budget and an attempted report inside the source.
+
+Three rehearsals on the [walkthrough Mac](docs/walkthrough.md#a-private-sample-on-macos)
+used disposable MP4 copies of camera LRFs on internal storage. Each side
+contained one recording, a renamed byte copy and another shot with a
+scripted 1–3 s mark. Each run used fresh light scans, a target of
+18,000,000 logical bytes and a 100 ms duration limit. Preparation
+measured the exact checks, comparison between sets and final stamp
+checks. It excluded the light scans, queue, decisions and output writes.
+
+| Trial | Largest paired gap | Preparation wall / CPU s | File bytes read | Of which between sets | Report bytes | Outcome |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Initial selection | 277.333 ms | 0.0048 / 0.0048 | 74,649,056 | 0 | 2,265 | Duration mismatch |
+| Second selection | 85.334 ms | 0.0052 / 0.0052 | 83,022,680 | 0 | 2,275 | Matched |
+| Second selection with one shot repeated | 85.334 ms | 0.0072 / 0.0072 | 121,066,328 | 38,043,648 | 2,286 | One shared recording |
+
+The first selection passed the 4,096-byte tolerance by differing by
+only 3,752 bytes. The second experiment used new duplicate groups and
+a 180,000-byte tolerance, one percent of the goal. It offered 20,744,806
+and 20,635,462 eligible bytes. The same limits applied to the repeated
+shot control. Each catalog measured 32,768 bytes. Preparation launched
+no additional probes or decoders. Reads include OS cache hits.
+
+The real storage queue and two decision exports reproduced all three
+outcomes. The scorer withheld the joint timing on both mismatches.
+All copy hashes and original file stamps stayed unchanged. No media
+was purged. These scripted checks establish neither creator speed nor
+physical USB cost.
 
 ## Ordered pair review
 
