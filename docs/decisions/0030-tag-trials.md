@@ -44,6 +44,22 @@ whole-clip count as `whole_clip_exact_retrievals`. A range can change
 search results without changing correct, wrong or missed keyword counts
 or proving that a proposal was applied.
 
+### File identity in exported tag trials
+
+Clip IDs, names and sizes alone can miss a replacement. Compare all
+available SHA-256 values for each relative path across the private
+worksheet and the manual and assisted JSON exports. A nonempty value
+must be 64 hexadecimal characters. Compare without regard to case.
+Reject conflicting values before computing a score, even if one of
+the three inputs omits the digest.
+
+Preserve ordinary and older exports where the field is empty or absent.
+Report how many clips have matching values for each pair of inputs.
+This measures the coverage of supplied evidence. The scorer does no
+extra media I/O, cannot certify the current contents of the source,
+and emits neither hashes nor paths. The guided trial still checks the
+recordings directly.
+
 ### Resource measurements before human review
 
 A fresh, complete inference pass can establish cost before a creator

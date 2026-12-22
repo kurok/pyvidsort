@@ -52,6 +52,10 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 22 December 2026 · [Tag trial file identity](0030-tag-trials.md#file-identity-in-exported-tag-trials)
+  checks available SHA-256 values across private reports and exposes
+  only aggregate counts. Portable export remains optional.
+
 - 22 December 2026 · [Paired visual playback](0037-timed-review.md#paired-visual-playback)
   uses both timestamps from the assisted queue. The manual pass,
   storage credit and first-frame timing rules stay the same.

@@ -337,6 +337,103 @@ class TagTrialTests(unittest.TestCase):
         self.assertEqual(after["whole_clip_exact_retrievals"], 0)
         self.assertEqual(after["missed"], 1)
 
+    def test_manual_scoring_reports_hash_matches_privately_and_rejects_contradictions(self):
+        labeled = self.truth["clips"]["a"]
+        labeled["sha256"] = "f" * 64
+        self.row["keywords"] = labeled["tags"]
+        with tempfile.TemporaryDirectory() as tmp:
+            truth = Path(tmp) / "private-labels.json"
+            manual = Path(tmp) / "private-export.json"
+            truth.write_text(json.dumps(self.truth))
+            args = ["evaluate", str(truth), str(manual), "--manual-only", "--manual-seconds", "5"]
+            for hash_fields, matches in (({}, 0), ({"sha256": ""}, 0), ({"sha256": "F" * 64}, 1)):
+                self.row.update(hash_fields)
+                manual.write_text(json.dumps(self.export))
+                with patch("sys.argv", args), redirect_stdout(io.StringIO()) as output:
+                    evaluate()
+                report = json.loads(output.getvalue())
+                self.assertEqual(report["manual"]["correct"], 1)
+                self.assertEqual(report["manual"]["reference_hash_matches"], matches)
+                for private in (labeled["path"], labeled["sha256"], "F" * 64):
+                    self.assertNotIn(private, output.getvalue())
+
+            self.row["sha256"] = "e" * 64
+            manual.write_text(json.dumps(self.export))
+            with (
+                patch("sys.argv", args),
+                redirect_stdout(io.StringIO()) as output,
+                self.assertRaises(SystemExit) as error,
+            ):
+                evaluate()
+            self.assertEqual(output.getvalue(), "")
+            for private in (labeled["path"], labeled["sha256"], self.row["sha256"], str(manual)):
+                self.assertNotIn(private, str(error.exception))
+
+    def test_scoring_rejects_malformed_supplied_hash_even_without_a_counterpart(self):
+        for row in (self.row, self.truth["clips"]["a"]):
+            for digest in (
+                None,
+                False,
+                0,
+                "f" * 63,
+                "g" * 64,
+                "f" * 64 + "\n",
+                "sha256:" + "f" * 64,
+            ):
+                with self.subTest(digest=digest), self.assertRaises(ValueError):
+                    row["sha256"] = digest
+                    manual_baseline(self.truth, self.export, 5)
+            row.pop("sha256")
+
+    def test_scoring_rejects_conflicting_hash_for_repeated_reference_path(self):
+        labeled = self.truth["clips"]["a"]
+        labeled["sha256"] = "f" * 64
+        self.truth["clips"]["b"] = {"path": labeled["path"], "sha256": "e" * 64}
+        with self.assertRaises(ValueError):
+            manual_baseline(self.truth, self.export, 5)
+
+    def test_paired_scoring_checks_each_pair_of_supplied_hashes(self):
+        from test_tag_retrieval import reports
+
+        run, review = reports(("", "", ""))
+        self.row.update(id=run["analyzed_clips"][0]["id"], keywords=["café"])
+        labeled = self.truth["clips"]["a"]
+        assisted_row = dict(self.row)
+        assisted = {**self.export, "rows": [assisted_row]}
+        matching, different = "f" * 64, "e" * 64
+
+        def compare(reference, manual_hash, assisted_hash):
+            for row, digest in zip(
+                (labeled, self.row, assisted_row), (reference, manual_hash, assisted_hash)
+            ):
+                row["sha256"] = digest
+            return score(self.truth, self.export, assisted, review, run, 5, 7)
+
+        for inputs, expected in (
+            (("", "", ""), (0, 0, 0)),
+            ((matching, "", matching), (0, 1, 0)),
+            (("", matching, matching), (0, 0, 1)),
+            ((matching, matching, matching), (1, 1, 1)),
+        ):
+            with self.subTest(inputs=inputs):
+                result = compare(*inputs)
+                self.assertEqual(result["assisted"]["correct"], 1)
+                self.assertEqual(
+                    (
+                        result["manual"]["reference_hash_matches"],
+                        result["assisted"]["reference_hash_matches"],
+                        result["export_hash_matches"],
+                    ),
+                    expected,
+                )
+        for inputs in (
+            (matching, different, ""),
+            (matching, "", different),
+            ("", matching, different),
+        ):
+            with self.subTest(inputs=inputs), self.assertRaises(ValueError):
+                compare(*inputs)
+
     def test_malformed_range_keywords_fail_privately(self):
         with tempfile.TemporaryDirectory() as tmp:
             truth = Path(tmp) / "truth.json"

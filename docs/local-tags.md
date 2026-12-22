@@ -407,6 +407,18 @@ python -m tools.evaluate_tags truth.json manual.json --manual-only \
 ```
 
 The manual baseline makes no claim about assisted review or time saved.
+For stronger file identification, use a worksheet with a full SHA-256
+per clip and add `--portable` to each `tags export`. This reads each
+selected file in full during export. Keep those reads outside the review
+timer and account for them separately on a USB drive.
+
+Each pass reports `reference_hash_matches`, the number of clips with
+matching digests in the worksheet and that export. A paired run adds
+`export_hash_matches` for the two exports. Compare each count with
+`clips`. Missing or empty digests add no matches. A malformed digest or
+conflicting values for the same path stop scoring. The scorer compares
+the supplied values without reopening your videos.
+
 For each pass, `exact_retrievals` counts reference terms for which
 `find --tag` would return exactly the expected set of exported clips.
 Like offline search, it includes keywords on saved ranges. A range
