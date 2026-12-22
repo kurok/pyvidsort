@@ -305,7 +305,8 @@ def main():
                 publish(labels)
     except Exception:  # noqa: BLE001 - keep study clips and session URLs private
         raise SystemExit(
-            "No worksheet. Check sets, playback and the private destination."
+            "Labeling did not finish cleanly. Check the private folder for a saved worksheet "
+            "or temporary file before retrying. Verify the sets and playback."
         ) from None
     print("Organizer check passed." if args.check else "Private worksheet saved.")
 

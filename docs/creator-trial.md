@@ -101,7 +101,9 @@ label one set. The tool writes one private [schema 2 worksheet](#check-labels-ag
 after both passes validate. Use a new filename each time in a private
 folder on a local filesystem that supports hard links, such as APFS.
 Keep the worksheet off a FAT32 or exFAT source drive. Existing files
-remain untouched. Closing the browser cancels the study.
+remain untouched. Closing the browser cancels the study. If the tool
+reports an error, inspect the private folder before retrying. A cleanup
+failure can leave a complete worksheet and a private temporary file.
 Use the same folders and worksheet for the [reviewer](#use-the-timed-player).
 The labeler does not measure creator performance or change catalog holds.
 
