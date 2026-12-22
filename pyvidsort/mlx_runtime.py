@@ -1,6 +1,7 @@
 """An opt-in Gemma 4 job on Apple silicon. No HTTP client or model installation."""
 
 import base64
+import errno
 import hashlib
 import json
 import os
@@ -9,6 +10,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -89,6 +91,15 @@ class MLXRuntime(model.Runtime):
         self.root = root
         self.inventory = inventory
         self.report = report
+
+    def kill_remaining(self):
+        try:
+            super().kill_remaining()
+        except PermissionError as exc:
+            # After wait(), macOS can deny the final signal during teardown.
+            # Only the separate group check below can confirm release.
+            if exc.errno != errno.EPERM or self.process.returncode is None:
+                raise Unavailable("Could not terminate the MLX process group.") from None
 
     def receive(self):
         try:
@@ -204,6 +215,25 @@ def prepare_pair(args):
     return fast, slow
 
 
+def _released(process, deadline):
+    if process.returncode is None:
+        return False
+    until = min(deadline, time.monotonic() + 0.25)
+    while True:
+        try:
+            os.killpg(process.pid, 0)
+        except ProcessLookupError:
+            return True
+        except PermissionError as exc:
+            if exc.errno != errno.EPERM:
+                return False
+        # A surviving group or EPERM is inconclusive. Retry only the probe.
+        remaining = until - time.monotonic()
+        if remaining <= 0:
+            return False
+        time.sleep(min(0.01, remaining))
+
+
 @contextmanager
 def local(home, deadline, args, report, *, installation=None):
     if installation is None:
@@ -255,10 +285,7 @@ def local(home, deadline, args, report, *, installation=None):
             ):
                 yield runtime
         finally:
-            try:
-                os.killpg(process.pid, 0)
-            except ProcessLookupError:
-                report["runtime_released"] = True
-            else:
-                report["runtime_released"] = False
-                raise Unavailable("Could not verify MLX process group shutdown.")
+            report["runtime_released"] = _released(process, deadline)
+        # Preserve a prior worker failure or cancellation while still reporting release.
+        if not report["runtime_released"]:
+            raise Unavailable("Could not verify MLX process group shutdown.")

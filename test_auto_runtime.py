@@ -1,8 +1,10 @@
 """Exercise auto routing with synthetic clips and isolated protocol workers."""
 
+import errno
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 from contextlib import contextmanager, redirect_stderr
@@ -238,6 +240,56 @@ class AutoTests(ReviewFixture):
         self.assertEqual(switched_back["analyzed_clips"][0]["producer"], routing.FAST)
         self.assertEqual(self.invoke(*legacy, "--apply")["reused"], 1)
         self.assertEqual(self.frames.call_count, 3)
+
+    def test_handoff_waits_for_group_exit_after_denied_cleanup_and_probe(self):
+        killpg = os.killpg
+        checks = []
+
+        def teardown(group, sig):
+            fast = self.children[0][0]
+            if group == fast.pid and sig in (signal.SIGKILL, 0):
+                self.assertIsNotNone(fast.returncode)
+                self.assertEqual(len(self.children), 1)
+                checks.append(sig)
+                if sig == signal.SIGKILL or checks.count(0) == 1:
+                    raise PermissionError(errno.EPERM, "private")
+                if checks.count(0) == 2:
+                    return  # A descendant may still be exiting.
+                raise ProcessLookupError(errno.ESRCH, "gone")
+            return killpg(group, sig)
+
+        self.modes[self.slow] = "review"
+        with patch.object(os, "killpg", teardown):
+            report = self.invoke(*self.args, "--apply")
+        self.assertNotIn("skipped", report)
+        self.assertEqual(checks, [signal.SIGKILL, 0, 0, 0])
+        self.assertTrue(report["runtime_released"])
+        self.assertEqual([root for _, _, root in self.children], [self.fast, self.slow])
+        self.assertEqual(report["analyzed_clips"][0]["producer"], routing.SLOW)
+
+    def test_unverified_group_blocks_review_and_leaves_no_completion(self):
+        killpg = os.killpg
+        for denied in (True, False):
+            probes = []
+
+            def teardown(group, sig, denied=denied, probes=probes):
+                if sig:
+                    return killpg(group, sig)
+                probes.append(group)
+                if denied:
+                    raise PermissionError(errno.EPERM, "private")
+                return  # Still present.
+
+            with self.subTest(denied=denied), patch.object(os, "killpg", teardown):
+                report = self.invoke(*self.args, "--apply")
+                self.assertIn("MLX process group shutdown", report["skipped"])
+                self.assertNotIn("private", report["skipped"])
+                self.assertFalse(report["runtime_released"])
+                self.assertGreater(len(probes), 1)
+                self.assertEqual(set(report["stages"]), {routing.FAST})
+                self.assertEqual(report["analyzed_clips"], [])
+                self.assertEqual(self.proposals(), [])
+        self.assertEqual(self.invoke(*self.args, "--apply")["analyzed"], 1)
 
     def test_motion_scale_handoff_uses_review_worker_evidence(self):
         self.modes[self.fast] = "motion"
