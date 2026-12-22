@@ -3,11 +3,14 @@
 import importlib.util
 import json
 import os
+import resource
 import shutil
 import subprocess
 import tempfile
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from pyvidsort import library, priority
@@ -60,6 +63,128 @@ class TimedReviewTests(unittest.TestCase):
         self.answer["feedback"] = ["unrated"]
         self.assertEqual(self.freeze()[1]["suggestions"], 0)
         self.assertEqual(self.item["data"]["choice"], "undecided")
+
+    def test_preflight_totals_include_checks_and_exclude_playback_and_counter_cost(self):
+        comparison = {"elapsed_seconds": 4, "cpu_seconds": 2, "measured_read_bytes": 123}
+        sets = {
+            "metrics": comparison.copy(),
+            **{
+                mode: {"clips": {"a.mp4": {"duration": 5}, "b.mp4": {"duration": 5}}}
+                for mode in study.MODES
+            },
+        }
+        labels = {
+            mode: {
+                "volume": mode,
+                "clips": {
+                    "a": {"path": "a.mp4", "good_seconds": [[1, 3]]},
+                    "b": {"path": "b.mp4"},
+                },
+            }
+            for mode in study.MODES
+        }
+
+        def advance(seconds, own_cpu, child_cpu=0):
+            nonlocal elapsed, cpu, children
+            elapsed += seconds
+            cpu += own_cpu
+            children += child_cpu
+
+        def light_scan(home, volume, *args):
+            advance(2 if volume == "manual" else 3, 0.25, 0.5)
+            return {"files": 2, "protected": 0}
+
+        def compare(*args):
+            nonlocal read_bytes
+            advance(4, 1, 1)
+            read_bytes += 123
+            return sets
+
+        def score(reference, logs=None, *args, **kwargs):
+            advance(5, 1)
+            return {"mismatches": [], **{mode: {"review_seconds": 20} for mode in study.MODES}}
+
+        def duration_check(interval):
+            advance(1, 0.25)
+            return interval
+
+        def rehearsal_labels(comparison):
+            advance(2, 0.5)
+            return labels
+
+        def playback(*args, **kwargs):
+            advance(20, 5, 1)
+            return [], {}, {"end": "stopped", "resources": {"cpu_seconds": 6}}
+
+        def sample():
+            advance(100, 20, 10)
+            return "disk", read_bytes
+
+        def monotonic():
+            return elapsed
+
+        def getrusage(kind):
+            return SimpleNamespace(
+                ru_utime=cpu if kind == resource.RUSAGE_SELF else children,
+                ru_stime=0,
+                ru_maxrss=0,
+            )
+
+        for scripted, usb_reads, rehearsal in (
+            (False, False, None),
+            (False, True, None),
+            (True, False, None),
+            (True, True, None),
+            (True, False, (rehearsal_labels, nullcontext)),
+            (True, True, (rehearsal_labels, nullcontext)),
+        ):
+            with self.subTest(scripted=scripted, usb_reads=usb_reads, rehearsal=bool(rehearsal)):
+                elapsed, cpu, children, read_bytes = 0, 0, 0, 0
+                with (
+                    tempfile.TemporaryDirectory() as folder,
+                    patch.object(study.time, "monotonic", side_effect=monotonic),
+                    patch("pyvidsort.resources.resource.getrusage", side_effect=getrusage),
+                    patch("tools.device_reads.reader", return_value=("sysfs", "usb", sample)),
+                    patch.object(study, "invoke", side_effect=light_scan),
+                    patch.object(study, "media_job", side_effect=nullcontext),
+                    patch.object(study.duplicates, "checked_roots"),
+                    patch.object(study.prepare_review, "inspect", side_effect=compare),
+                    patch.object(study, "score", side_effect=score),
+                    patch.object(study, "span", side_effect=duration_check),
+                    patch.object(study, "observe", side_effect=playback),
+                ):
+                    base = Path(folder)
+                    roots = {mode: base / mode for mode in study.MODES}
+                    for root in roots.values():
+                        root.mkdir()
+                    report = study.trial(
+                        base / "work",
+                        None,
+                        None if rehearsal else labels,
+                        roots,
+                        "manual",
+                        90,
+                        usb_reads,
+                        scripted,
+                        rehearsal=rehearsal,
+                    )
+                self.assertEqual(
+                    report.get("preflight_totals"), {"elapsed_seconds": 16, "cpu_seconds": 5}
+                )
+                self.assertEqual(report["comparison_preflight"], comparison)
+                self.assertEqual(
+                    report["preflight_usb"],
+                    (
+                        {"scope": "whole_disk", "disks": 1, "usb_read_bytes": 123}
+                        if usb_reads
+                        else None
+                    ),
+                )
+                for mode in study.MODES:
+                    self.assertEqual(report[mode]["resources"]["cpu_seconds"], 6)
+                    self.assertEqual(
+                        report[mode]["scripted_seconds" if scripted else "review_seconds"], 20
+                    )
 
     @unittest.skipUnless(
         shutil.which("ffmpeg") and shutil.which("ffprobe") and importlib.util.find_spec("numpy"),

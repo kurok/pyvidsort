@@ -163,6 +163,18 @@ all clips to load and all control intervals to be covered. Withhold
 the result on a shortfall, a protected rejection or incomplete playback.
 Keep the generated smoke test separate from prepared folders.
 
+### Preparation cost
+
+The comparison budget starts after the light scans. Using its CPU
+figure for all preparation would omit probing while the USB counter
+still counted those reads. Measure elapsed and CPU time inside the
+same preparation callback used by the USB counters. Start before the
+first light scan and stop after validating the matched sets. Include
+the rehearsal's temporary role assignment when enabled. Keep counter
+sampling, setup of the two playback catalogs and the review passes
+outside this interval. Report these totals with or without counters.
+Preserve the narrower comparison metrics for diagnosing file reads.
+
 ## Alternatives and consequences
 
 The existing [export protocol](../creator-trial.md#run-the-two-methods)

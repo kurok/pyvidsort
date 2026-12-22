@@ -388,6 +388,13 @@ matched sets so the assisted queue has material to analyze. The default
 goal. The assisted timer includes any extra analysis. The manual pass
 always uses the blind playlist.
 
+Use `preflight_totals.elapsed_seconds` and
+`preflight_totals.cpu_seconds` for the shared preparation cost. They
+include both light scans, comparison and checks of the matched workload.
+CPU time includes child processes that finished during preparation.
+The `comparison_preflight` metrics cover only the comparison within
+that interval. Adding them again would double count it.
+
 The top-level `preflight_usb` field covers the two light scans and the
 shared comparison before timing. With `--usb-reads`, `disks` counts the
 physical USB disks and `usb_read_bytes` sums their whole-disk deltas.

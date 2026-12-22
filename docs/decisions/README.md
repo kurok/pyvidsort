@@ -52,6 +52,11 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 22 December 2026 · [Shared preparation costs](0037-timed-review.md#preparation-cost)
+  include both scans and the comparison in one timed interval. The
+  [USB camera replay](../walkthrough.md#camera-previews-on-a-physical-usb-drive)
+  separates that work from each playback pass.
+
 - 22 December 2026 · [Scripted playback](0037-timed-review.md#replaying-the-comparison)
   now accepts prepared sets through a dedicated command. A single
   checked inventory supplies the test roles. Reports remain separate
