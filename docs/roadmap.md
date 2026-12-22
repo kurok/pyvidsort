@@ -28,6 +28,12 @@ The cleanup release remains experimental.
 
 ## M1 · Inventory and exact duplicates
 
+For [#5](https://github.com/kurok/pyvidsort/issues/5) a read-only
+[FAT32 trial](../TESTING.md#recording-holds-on-usb) preserved both
+offline records and a tag across a normal mid-scan unmount. Inventory
+now excludes marked masters and paired previews from exact savings.
+Abrupt physical removal still needs a dedicated test drive.
+
 | Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
 | [#2](https://github.com/kurok/pyvidsort/issues/2) | Creator research and [walkthrough](walkthrough.md) | The [private scorer](creator-trial.md#check-both-sets-before-timing) checks matched workloads, exact group sizes and reviewed clip versions. Real creator timing and offline retrieval observations remain open. |

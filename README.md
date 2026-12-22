@@ -106,6 +106,10 @@ pyvidsort duplicates --volume Travel --prefer 'Originals/*' --backup 'Backup/*'
   spans, matching sidecars, recording lock files, empty clips, hard links
   and failed probes are conservatively excluded from savings. These are
   heuristics. Finish recording or transferring clips before scanning.
+- To hold a recording, place an empty `take.keep` or `take.mp4.protect`
+  beside `take.mp4` and rescan. Either suffix also works on a paired
+  preview such as `take.LRF.keep`. The scanner only reads the names.
+  Run another scan to refresh estimates after removing a marker.
 - The catalog checks root path, device number and directory inode. If a drive
   moves or an identity changes, check the device before passing
   `--confirm-root` or use a new name. Filesystem IDs can be recycled.

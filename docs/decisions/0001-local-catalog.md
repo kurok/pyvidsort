@@ -16,6 +16,15 @@ under relative paths. Keep incomplete scans distinguishable from an empty
 drive. Use explicit profiles for expensive probes and check limits between
 operations. Separate source analysis from the original copy command.
 
+Recognize recording holds from directory entries during every scan.
+Use the same companion extensions as quarantine and purge. Match a
+case-insensitive stem, full filename or paired LRF filename within one
+folder. A `.keep` or `.protect` marker excludes the master from exact
+savings, even when its bytes and probe metadata are unchanged. Store
+the reason and name in the existing catalog fields. Never open a
+marker or infer approval from its absence. Cleanup must still check
+live neighbors because the catalog may be stale.
+
 Check the directory actually opened during traversal. Remember each
 selected child's device and inode until the walker visits it. Require the
 same check on the root and an empty set of pending directories before

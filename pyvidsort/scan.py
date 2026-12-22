@@ -14,7 +14,8 @@ from .resources import BudgetReached
 
 RAW = {".braw", ".r3d", ".ari", ".arx", ".crm", ".mxf", ".cine", ".mlv", ".dng"}
 VIDEO = FORMATS | RAW | {".ts", ".m2v", ".vob", ".insv", ".lrv", ".mts", ".m2t", ".m2ts"}
-COMPANIONS = {
+HOLD_MARKERS = {".keep", ".protect"}
+COMPANIONS = HOLD_MARKERS | {
     ".xmp",
     ".xml",
     ".srt",
@@ -123,20 +124,24 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
             if not stat.S_ISREG(info.st_mode) or info.st_dev != device:
                 budget.skipped += 1
                 continue
-            companions = sorted(
-                set(sidecars[path.stem.casefold()] + sidecars[name.casefold()]) - {name}
-            )
+            related = set(sidecars[path.stem.casefold()] + sidecars[name.casefold()])
+            related.discard(name)
             reasons = []
             lrf = None
             matches = lrfs.get(path.stem.casefold(), [])
             if ext in (".mp4", ".mov") and matches:
                 if len(matches) == 1 and masters[path.stem.casefold()] == 1:
                     lrf = matches[0]
+                    related.update(sidecars[Path(lrf["path"]).name.casefold()])
                 else:
                     reasons.append("ambiguous LRF")
+            companions = sorted(related)
+            suffixes = {Path(c).suffix.casefold() for c in companions}
             if companions:
                 reasons.append("companion")
-            if any(Path(c).suffix.lower() in {".lock", ".tmp", ".part"} for c in companions):
+            if suffixes & HOLD_MARKERS:
+                reasons.append("hold marker")
+            if suffixes & {".lock", ".tmp", ".part"}:
                 reasons.append("possible active recording")
             if card or ext in {".mts", ".m2ts", ".m2t", ".ts", ".vob", ".lrv", ".insv"}:
                 reasons.append("camera structure or possible span")

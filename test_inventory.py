@@ -119,6 +119,42 @@ class InventoryTests(unittest.TestCase):
         self.assertIn("possible active recording", data["protected"]["taking.mp4"])
         self.assertEqual(self.duplicates("--backup", "backup/*")["groups"], [])
 
+    def test_recording_holds_reduce_savings_on_rescan(self):
+        for name in ("a/take.mp4", "b/take.mp4", "copy.mp4", "original.mov"):
+            self.video(name)
+        self.scan()
+        self.assertEqual(self.duplicates()["logical_potential_bytes"], 12)
+        stem = self.video("a/TAKE.Keep", b"")
+        full = self.video("Copy.MP4.PROTECT", b"")
+        self.video("b/._take.keep")
+        before = snapshot(self.root)
+        scan = self.scan("--details")
+        self.assertEqual(set(scan["protected"]), {"a/take.mp4", "copy.mp4"})
+        report = self.duplicates()
+        self.assertEqual(report["excluded"], scan["protected"])
+        for reasons in report["excluded"].values():
+            self.assertIn("hold marker", reasons)
+        self.assertEqual(report["logical_potential_bytes"], 4)
+        self.assertEqual(snapshot(self.root), before)
+        stem.unlink()
+        full.unlink()
+        self.assertEqual(self.scan()["protected"], {})
+        self.assertEqual(self.duplicates()["logical_potential_bytes"], 12)
+
+    def test_paired_preview_holds_and_locks(self):
+        self.video("A/take.mp4")
+        self.video("A/TAKE.Lrf", b"low")
+        self.video("A/take.lrf.keep", b"")
+        self.video("B/take.mov")
+        self.video("B/take.LRF", b"low")
+        self.video("B/TAKE.lrf.LOCK", b"")
+        scan = self.scan("--details")
+        self.assertEqual(scan["lrf"]["paired"], 2)
+        self.assertIn("hold marker", scan["protected"]["A/take.mp4"])
+        self.assertIn("possible active recording", scan["protected"]["B/take.mov"])
+        self.assertEqual(scan["clips"][0]["companions"], ["take.lrf.keep"])
+        self.assertEqual(self.duplicates()["groups"], [])
+
     def test_duplicate_middle_and_replaced_file(self):
         edge = b"a" * 32768
         self.video("one.mp4", edge + b"1" + edge)

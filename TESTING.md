@@ -117,6 +117,44 @@ and the cost of decoding 10,000 distinct videos. See the
 [native recovery trial](docs/macos-validation.md#catalog-upgrade-and-recovery)
 for measured free-space changes.
 
+## Recording holds on USB
+
+Run `python -m unittest test_inventory test_scan_disconnect test_plans test_purge`.
+The inventory tests cover mixed case, repeated names in different
+folders, AppleDouble metadata, paired LRF locks and adding or removing
+markers without editing the video. Plan and purge checks still inspect
+the live folder after a scan.
+
+On a 32 GB FAT32 USB drive we used three generated, byte-identical
+MP4s of 1,555,694 bytes and one matching `.keep` file. Before the fix
+the estimate included two copies (3,111,388 bytes). After a fresh
+light scan one recording was protected and exact comparison credited
+one copy (1,555,694 bytes). Native cleanup stopped at the exclusive
+rename check. No journal operation or quarantine folder was created.
+All 38 generated files across the trials matched their initial SHA-256
+hashes. The only additional files were 45 macOS AppleDouble entries.
+
+For a separate read-only test, scan two subdirectories containing
+identically named MP4s and tag the second. Inject a permission error
+opening the second directory, then complete a clean rescan. In the
+next pass close the traversal iterator after the first directory and
+normally unmount the drive before the scanner checks completeness.
+Both interruptions preserved the two offline records and the tag.
+Online search returned no clips and exact comparison refused the
+incomplete catalog. Remounting and scanning restored the same tagged
+ID and one exact group. The catalog occupied 24,576 bytes.
+
+| Read-only pass | Wall seconds | CPU seconds |
+| --- | ---: | ---: |
+| First scan | 0.0047 | 0.0011 |
+| Injected permission error | 0.0014 | 0.0008 |
+| Interrupted pass including normal unmount | 0.3757 | 0.1021 |
+| Complete rescan after remount | 0.0047 | 0.0016 |
+
+All passes used zero probes and sampled frames. This test controlled
+where enumeration ended. Abrupt cable removal during active I/O,
+power failure and native permission enforcement remain untested.
+
 ## Interrupted inventory
 
 ```sh
