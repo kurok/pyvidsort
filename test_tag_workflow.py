@@ -120,6 +120,40 @@ class InferenceCostTests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 inference_cost({**self.report, **invalid})
 
+    def test_inference_rejects_invalid_explicit_schema(self):
+        for schema in (None, 2, True, 1.0):
+            with self.subTest(schema=schema), self.assertRaises(ValueError):
+                inference_cost({**self.report, "schema": schema})
+
+    def test_cli_rejects_duplicate_json_keys_privately(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp) / "sensitive.json"
+            raw = json.dumps(self.report)
+            report.write_text(raw.replace('"applied": true', '"applied": false, "applied": true'))
+            with (
+                patch("sys.argv", ["evaluate", "--inference-only", str(report)]),
+                redirect_stdout(io.StringIO()) as out,
+                self.assertRaises(SystemExit) as error,
+            ):
+                evaluate()
+            self.assertEqual(out.getvalue(), "")
+            self.assertNotIn("sensitive", str(error.exception))
+
+    def test_cli_argument_errors_do_not_expose_values(self):
+        for args in (
+            ["--manual-seconds", "sensitive"],
+            ["--sensitive"],
+            ["--inference-only=sensitive", "--manual-only"],
+        ):
+            with (
+                self.subTest(args=args),
+                patch("sys.argv", ["evaluate", *args]),
+                redirect_stderr(io.StringIO()) as errors,
+                self.assertRaises(SystemExit),
+            ):
+                evaluate()
+            self.assertNotIn("sensitive", errors.getvalue())
+
     def test_cli_returns_costs_without_labels_timings_or_private_fields(self):
         with tempfile.TemporaryDirectory() as tmp:
             report = Path(tmp) / "sensitive.json"
@@ -159,6 +193,51 @@ class TagTrialTests(unittest.TestCase):
         self.truth = {"clips": {"a": {"path": "a.mp4", "tags": ["café"]}}}
         self.row = {"id": "a" * 32, "volume": "Trial", "path": "a.mp4", "bytes": 1, "keywords": []}
         self.export = {"kind": "tags", "schema": 1, "rows": [self.row]}
+
+    def test_comparison_rejects_contradictory_reports(self):
+        from test_tag_retrieval import PAIR, reports
+
+        run, review = reports(PAIR[0])
+        uid = run["analyzed_clips"][0]["id"]
+        self.row.update(id=uid, path=review["proposals"][0]["path"], keywords=["café"])
+        self.truth["clips"]["a"]["path"] = self.row["path"]
+        review["proposals"][0].update(state="renamed", resolved="café", batch="b" * 24)
+
+        def compared(reference=self.truth, decisions=review):
+            return score(reference, self.export, self.export, decisions, run, 5, 7)
+
+        self.assertEqual(compared()["edited"], 1)
+        with self.assertRaises(ValueError):
+            compared(reference={**self.truth, "schema": False})
+        for changes in ({"schema": 2}, {"applied": True}, {"applied": 0}, {"batch": None}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                compared(decisions={**review, **changes})
+        row = review["proposals"][0]
+        with self.assertRaises(ValueError):
+            compared(decisions={**review, "proposals": [{**row, "resolution": "café"}]})
+
+        with self.assertRaises(ValueError):
+            compared(decisions={**review, "proposals": [{**row, "batch": None}]})
+        legacy_row = {k: v for k, v in row.items() if k != "batch"}
+        self.assertEqual(compared(decisions={**review, "proposals": [legacy_row]})["edited"], 1)
+
+        duplicate = {**row, "id": "d" * 24, "label": "ＢＯＡＴ"}
+        run["analyzed_clips"][0]["proposal_ids"].append(duplicate["id"])
+        run["proposed"] += 1
+        with self.assertRaises(ValueError):
+            compared(decisions={**review, "proposals": [row, duplicate]})
+
+    def test_renaming_to_the_same_keyword_counts_as_accepting(self):
+        from test_tag_retrieval import PAIR, reports
+
+        run, review = reports(PAIR[0])
+        proposal = review["proposals"][0]
+        self.row.update(id=proposal["clip"], path=proposal["path"], keywords=["ＢＯＡＴ"])
+        self.truth["clips"]["a"]["path"] = proposal["path"]
+        proposal.update(state="renamed", resolved="ＢＯＡＴ", batch="b" * 24)
+
+        counts = score(self.truth, self.export, self.export, review, run, 5, 7)
+        self.assertEqual((counts["accepted"], counts["edited"]), (1, 0))
 
     def test_optional_ranges_and_repeated_normalized_keywords(self):
         before = manual_baseline(self.truth, self.export, 5)["manual"]
@@ -249,7 +328,10 @@ class TagWorkflowTests(unittest.TestCase):
                     self.assertTrue(call.args[1].startswith(b"\xff\xd8"))
             proposals = self.invoke(assisted, "suggestions", "list")["proposals"]
             self.assertEqual(len(proposals), 2)
-            self.invoke(assisted, "suggestions", "accept", *(p["id"] for p in proposals), "--apply")
+            self.invoke(assisted, "suggestions", "accept", proposals[0]["id"], "--apply")
+            self.invoke(
+                assisted, "suggestions", "rename", proposals[1]["id"], "--as", "ＢＯＡＴ", "--apply"
+            )
             self.invoke(assisted, "tag", "add", ids["a/001.mp4"], "--tag", "Coast")
             # A range on the other clip spoils an otherwise exact coast search.
             self.invoke(
@@ -263,6 +345,7 @@ class TagWorkflowTests(unittest.TestCase):
             trial = score(truth, baseline, export(assisted), reviewed, run, 60, 120)
             self.assertEqual(trial["manual"], manual_baseline(truth, baseline, 60)["manual"])
             self.assertEqual(trial["accepted"], 2)
+            self.assertEqual(trial["edited"], 0)
             self.assertEqual(trial["manual"]["missed"], 2)
             self.assertEqual(trial["manual"]["whole_clip_exact_retrievals"], 1)
             self.assertEqual(trial["assisted"]["correct"], 3)

@@ -166,6 +166,13 @@ class TagRetrievalTests(unittest.TestCase):
                 run, review = reports(*PAIR)
                 self.score({**run, field: value}, review)
 
+    def test_distinct_clip_ids_cannot_share_one_path(self):
+        run, review = reports(*PAIR)
+        first, second = review["proposals"]
+        second["path"] = first["path"]
+        with self.assertRaises(ValueError):
+            self.score(run, review)
+
     def test_rejects_a_resolution_preview_even_when_proposals_are_pending(self):
         for resolution in (None, "boat"):
             with self.subTest(resolution=resolution), self.assertRaises(ValueError):

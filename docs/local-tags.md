@@ -276,6 +276,18 @@ words. Confirm each clip. Finish the pass to continue. Closing the window
 cancels the comparison. A running model call may take time to finish.
 The start screen allows ten minutes and each review allows twenty.
 
+In the guided review, **Rename** opens a keyword field. Type the
+correction, choose **Preview rename**, inspect the proposed change
+and choose **Apply**. Cancel or Escape leaves the suggestion pending.
+Use **Accept** to keep a suggestion as written. Blank or equivalent
+replacements keep the dialog open.
+
+If the browser loses contact while saving, choose **Retry refresh**.
+This reads the current library without resending the edit. Inspect the
+result before confirming. A lost reply can leave the outcome unknown.
+In that case the previous Undo target is cleared. The trial waits for
+a successful refresh before accepting another confirmation.
+
 If **Undo last edit** restores a dismissed suggestion on a confirmed
 clip, the trial reopens that clip and clears its confirmation. Review
 the suggestion and confirm the clip again. The assisted pass checks all
@@ -421,6 +433,13 @@ For a comparison, use the same volume name and unchanged footage for
 both work directories. Export only the labeled set from each. Review
 every proposal, keep the complete review list and avoid combining
 different runs. Export the assisted keywords **after** confirmation.
+Use distinct source files. Byte-identical inputs invalidate the guided
+trial. The scorers reject duplicated JSON keys, repeated normalized
+proposals on one clip and inconsistent report types. The retrieval
+scorer also rejects multiple clip IDs at the same path. A rename
+equivalent to the original after keyword normalization is counted as
+an acceptance when scoring an existing report.
+
 The scorer checks that every accepted or renamed word is a whole-clip
 keyword on the corresponding clip. Include inference in the assisted
 wall time. A negative `seconds_saved` means the assisted pass took longer.

@@ -164,10 +164,11 @@ function groupReview() {
   for (const decision of ["accept", "rename", "dismiss"]) {
     $(decision + "Group").onclick = async () => {
       const label = menu.value,
-        targets = groups.get(label),
-        rename = decision === "rename" ? promptLabel(label) : null;
-      if (decision === "rename" && !rename) return;
+        targets = groups.get(label);
       try {
+        const rename = decision === "rename" ? await promptLabel(label) : null;
+        if (decision === "rename" && !rename) return;
+        if (menu.onchange !== scope || menu.value !== label || $("groupReview").hidden) return;
         const plan = await request("suggest", { targets, label, decision, rename });
         if (menu.onchange !== scope || menu.value !== label || $("groupReview").hidden) return;
         const summary = $("summary");
@@ -220,9 +221,10 @@ function showProposals(item, proposals) {
       const button = node("button", decision[0].toUpperCase() + decision.slice(1));
       button.className = "singleDecision";
       button.onclick = async () => {
-        const rename = decision === "rename" ? promptLabel(p.label) : null;
-        if (decision === "rename" && !rename) return;
         try {
+          const rename = decision === "rename" ? await promptLabel(p.label) : null;
+          if (decision === "rename" && !rename) return;
+          if (!line.isConnected || active?.id !== item.id) return;
           const plan = await request("suggest", {
             clip: item.id,
             revision: item.revision,
@@ -439,7 +441,7 @@ async function choose(item) {
     : !item.complete
       ? "Reconnect " + item.volume + ", finish a scan and restart its library session to play or edit."
       : "Connect " + item.volume + " and start its library session to play or edit this recording.";
-  if (!item) return;
+  if (!item) return true;
   const d = item.data;
   $("facts").textContent = [
     item.duration ? item.duration.toFixed(2) + " s" : "",
@@ -472,10 +474,10 @@ async function choose(item) {
     };
     $("selects").append(b);
   }
-  if (!item.editable) return;
+  if (!item.editable) return true;
   try {
     const r = await request("open", { id: item.id });
-    if (id !== opening) return;
+    if (id !== opening) return false;
     if (r.card.duration) {
       $("openPlayer").hidden = false;
       $("openPlayer").onclick = () => {
@@ -498,8 +500,10 @@ async function choose(item) {
       );
     video.src = "/media/" + r.media + "/original";
     showProposals(item, r.proposals);
+    return true;
   } catch (e) {
     if (id === opening) notice(e.message);
+    return false;
   }
 }
 async function search(save) {
@@ -529,7 +533,7 @@ async function search(save) {
       collection: $("collection").value,
       save,
     });
-    if (seq !== id) return;
+    if (seq !== id) return false;
     $("volume").textContent = r.volume;
     $("archive").hidden = !r.archive;
     const collection = $("collection").value;
@@ -547,10 +551,13 @@ async function search(save) {
     $("next").disabled = offset + 100 >= r.files;
     selected.clear();
     items = r.items;
-    await choose(items.find((i) => i.id === active?.id) || items[0]);
+    const opened = await choose(items.find((i) => i.id === active?.id) || items[0]);
+    if (!opened || seq !== id) return false;
     if (save) notice("Collection saved.");
+    return true;
   } catch (e) {
     notice(e.message);
+    return false;
   }
 }
 $("pendingOnly").onchange = () => {
@@ -648,8 +655,9 @@ $("apply").onclick = async () => {
     const data = await request("apply", { ticket });
     lastBatch = data.batch;
     $("undo").disabled = false;
-    await search();
-    notice("Saved changes to " + data.files + " clips.");
+    const refreshed = await search();
+    if (refreshed) notice("Saved changes to " + data.files + " clips.");
+    return refreshed;
   } catch (e) {
     notice(e.message);
   }
@@ -658,8 +666,9 @@ $("undo").onclick = async () => {
   try {
     await request("undo", { batch: lastBatch });
     $("undo").disabled = true;
-    await search();
-    notice("Last change undone.");
+    const refreshed = await search();
+    if (refreshed) notice("Last change undone.");
+    return refreshed;
   } catch (e) {
     notice(e.message);
   }

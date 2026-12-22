@@ -4,7 +4,6 @@ Use the JSON reports from suggest-tags --frames 3 --apply and suggestions list
 --state all on the same fresh disposable home. Only aggregate counts are emitted.
 """
 
-import argparse
 import json
 import re
 from collections import Counter, defaultdict
@@ -12,10 +11,16 @@ from fractions import Fraction
 from pathlib import Path
 
 from pyvidsort import local_model, mlx_runtime
-from pyvidsort.exchange import read_file
 from pyvidsort.library import key
-from tools.evaluate_accuracy import unique
-from tools.evaluate_tags import completed_pass, costs, measured, require
+from tools.evaluate_tags import (
+    PrivateArgumentParser,
+    completed_pass,
+    costs,
+    measured,
+    read_report,
+    require,
+    require_schema,
+)
 
 INVALID = "Tag retrieval trial incomplete or inconsistent. Check the local reports privately."
 COVERAGE = "Unscorable tag retrieval trial. Every clip needs coverage at three distinct LRF times."
@@ -32,7 +37,7 @@ INPUT_ERRORS = (
 
 def terms_by_clip(run, review):
     for report in (run, review):
-        require(type(report["schema"]) is int and report["schema"] == 1)
+        require_schema(report)
     clips, expected = completed_pass(run)
     require(2 <= len(clips) <= 100)
     costs(run)
@@ -51,6 +56,7 @@ def terms_by_clip(run, review):
 
     by_clip = {clip: defaultdict(set) for clip in clips}
     labels = {clip: set() for clip in clips}
+    path_owners = {}
     paths = {}
     category_counts = Counter()
     for row in rows:
@@ -58,6 +64,7 @@ def terms_by_clip(run, review):
         require(clip is not None and row["clip"] == clip)
         path = row["path"]
         require(isinstance(path, str) and path and paths.setdefault(clip, path) == path)
+        require(path_owners.setdefault(path, clip) == clip)
         require(row["state"] == "pending" and row["resolved"] is None and row["batch"] is None)
         require("resolution" not in row)
         label = row["label"]
@@ -131,11 +138,6 @@ def score(run, review):
     }
 
 
-class PrivateArgumentParser(argparse.ArgumentParser):
-    def error(self, message):
-        super().error("Supply the run and proposal report paths.")
-
-
 def main():
     parser = PrivateArgumentParser(
         prog="python -m tools.evaluate_tag_retrieval", description=__doc__
@@ -144,8 +146,8 @@ def main():
     parser.add_argument("proposals_json", type=Path)
     args = parser.parse_args()
     try:
-        run = json.loads(read_file(args.run_json), object_pairs_hook=unique)
-        review = json.loads(read_file(args.proposals_json), object_pairs_hook=unique)
+        run = read_report(args.run_json)
+        review = read_report(args.proposals_json)
     except INPUT_ERRORS:
         raise SystemExit(INVALID) from None
     try:

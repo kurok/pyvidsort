@@ -1,5 +1,64 @@
 // Injected by the local trial only. Keep the library's real preview, apply and undo actions.
 (mode) => {
+  // Playwright dismisses native prompts. Use a page dialog in the guided trial.
+  if (mode === "Assisted") {
+    // Model suggestions use ASCII keywords. Fold sharp S as well as ordinary case.
+    const keywordKey = (value) => value.normalize("NFKC").toLowerCase().replaceAll("ß", "ss").trim();
+    promptLabel = (word) => new Promise((resolve) => {
+      const dialog = node("dialog", "");
+      dialog.setAttribute("aria-labelledby", "trialRenameTitle");
+      const title = node("h2", "Rename suggestion");
+      title.id = "trialRenameTitle";
+
+      const form = node("form", "");
+      form.method = "dialog";
+      form.noValidate = true;
+      const label = node("label", "Keyword to add instead");
+      const input = node("input", "");
+      input.value = word;
+      input.maxLength = 100;
+      input.required = true;
+      input.autofocus = true;
+      const error = node("p", "");
+      error.id = "trialRenameError";
+      error.setAttribute("role", "alert");
+      input.setAttribute("aria-describedby", error.id);
+      input.oninput = () => {
+        error.textContent = "";
+        input.removeAttribute("aria-invalid");
+      };
+      form.onsubmit = (event) => {
+        const replacement = keywordKey(input.value);
+        if (replacement && replacement !== keywordKey(word)) return;
+        event.preventDefault();
+        error.textContent = replacement
+          ? "Use Accept to keep the suggested keyword."
+          : "Enter a replacement keyword.";
+        input.setAttribute("aria-invalid", "true");
+        input.focus();
+      };
+      label.append(input);
+
+      const actions = node("div", "");
+      actions.className = "line";
+      const cancel = node("button", "Cancel");
+      cancel.type = "button";
+      cancel.onclick = () => dialog.close();
+      const rename = node("button", "Preview rename");
+      rename.type = "submit";
+      rename.value = "rename";
+      rename.className = "primary";
+      actions.append(cancel, rename);
+      form.append(label, error, actions);
+      dialog.append(title, form);
+      dialog.addEventListener("close", () => {
+        dialog.remove();
+        resolve(dialog.returnValue === "rename" ? input.value.trim() : null);
+      }, { once: true });
+      document.body.append(dialog);
+      dialog.showModal();
+    });
+  }
   const hide = (element) => {
     const wrapper = node("div", "");
     wrapper.hidden = true;
@@ -37,6 +96,10 @@
   bar.className = "line";
   bar.append(count, node("span", ""), done);
   bar.children[1].className = "spacer";
+  const retry = node("button", "Retry refresh");
+  retry.type = "button";
+  retry.hidden = true;
+  bar.insertBefore(retry, done);
   $("searchForm").append(heading, help, bar);
   const checked = new Map();
   const current = (item) => checked.get(item.id) === item.revision;
@@ -79,24 +142,61 @@
     return restored;
   };
   const show = async (item) => {
-    await choose(item);
+    if (!await choose(item)) throw new Error("Could not open the trial clip");
     $("detail").scrollTop = 0;
+  };
+  const verifyEdit = async (id) => {
+    if (id === "undo") {
+      const restored = await reopened();
+      if (restored) await show(restored);
+    }
+  };
+  const needsRefresh = (message = "") => {
+    const needed = !!message;
+    for (const id of ["clips", "detail", "undo"]) $(id).inert = needed;
+    retry.hidden = !needed;
+    done.disabled = needed;
+    if (needed) notice(message);
   };
   for (const id of ["apply", "undo"]) {
     const edit = $(id).onclick;
     $(id).onclick = async () => {
       if (done.disabled) return;
       done.disabled = true;
+      let uncertain = true;
       try {
-        await edit();
-        if (id === "undo") {
-          const restored = await reopened();
-          if (restored) await show(restored);
-        }
-      } catch {
-        notice("Could not verify the edit. Review the clips again before finishing.");
-      } finally {
+        const updated = await edit();
+        // The library returns a refresh result only after it receives the write response.
+        uncertain = updated === undefined;
+        if (!updated) throw new Error("Trial refresh failed");
+        await verifyEdit(id);
         done.disabled = false;
+      } catch {
+        if (uncertain) {
+          ticket = undefined;
+          lastBatch = undefined;
+          $("undo").disabled = true;
+        }
+        const retryMessage = uncertain
+          ? "The edit outcome is unknown. Select Retry refresh, then inspect the clip."
+          : "Could not refresh the saved changes. Select Retry refresh to continue.";
+        needsRefresh(retryMessage);
+        retry.onclick = async () => {
+          retry.disabled = true;
+          try {
+            if (!await search()) throw new Error("Trial refresh failed");
+            await verifyEdit(id);
+            needsRefresh();
+            notice(uncertain ? "The edit outcome is unknown. Inspect the refreshed clip before confirming." : "");
+            done.focus();
+          } catch {
+            needsRefresh(retryMessage);
+          } finally {
+            retry.disabled = false;
+            if (!retry.hidden) retry.focus();
+          }
+        };
+        retry.focus();
       }
     };
   }

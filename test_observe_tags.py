@@ -88,6 +88,21 @@ class ReferenceTests(unittest.TestCase):
                 trial.trial(base, None, trial.inputs(self.files), args)
             self.assertFalse(args.label.exists())
 
+    def test_duplicate_contents_are_rejected_before_review(self):
+        self.files[1].write_bytes(self.files[0].read_bytes())
+        args = SimpleNamespace(check=False, label=self.base / "key.json")
+        with patch.object(trial, "review") as reviewed, self.assertRaises(ValueError):
+            trial.trial(self.base, None, trial.inputs(self.files), args)
+        reviewed.assert_not_called()
+        self.assertFalse(args.label.exists())
+
+    def test_duplicate_reference_fingerprints_are_rejected(self):
+        names = list(self.before)
+        self.before[names[1]] = self.before[names[0]]
+        self.truth["clips"][names[1]]["sha256"] = self.before[names[1]]
+        with self.assertRaises(ValueError):
+            trial.validate_reference(self.truth, self.before)
+
     def test_offline_search_rejects_wrong_paths_or_online_results(self):
         for row in self.export["rows"]:
             row["ranges"] = []
@@ -108,6 +123,8 @@ class ReferenceTests(unittest.TestCase):
             ["--label", "key", "--model", "gemma4", "secret.mp4"],
             ["--compare", "key", "--first", "manual", "secret.mp4"],
             ["--check", "--model", "gemma4"],
+            ["--label", "key", "--model", "secret-model", "secret.mp4"],
+            ["--secret-option"],
         ]:
             with (
                 patch("sys.argv", ["observe_tags", *args]),
@@ -166,6 +183,112 @@ class BrowserTests(unittest.TestCase):
                     page.click("#reviewed")
                     self.assertIn("pending", page.locator("#status").inner_text())
                     self.assertFalse(page.evaluate("() => !!window.tagTrial"))
+
+                    rename = page.locator(".proposal").get_by_role("button", name="Rename")
+                    dialog = page.get_by_role("dialog", name="Rename suggestion")
+                    rename.click()
+                    dialog.get_by_role("button", name="Cancel").click(timeout=1000)
+                    self.assertFalse(dialog.is_visible())
+                    self.assertFalse(page.locator("#confirm").is_visible())
+                    self.assertEqual(page.locator(".proposal").count(), 1)
+
+                    rename.click()
+                    keyword = dialog.get_by_role("textbox", name="Keyword to add instead")
+                    self.assertEqual(keyword.input_value(), "boat")
+                    for value, message in (
+                        ("boat", "Use Accept to keep the suggested keyword."),
+                        ("  BOAT  ", "Use Accept to keep the suggested keyword."),
+                        ("ＢＯＡＴ", "Use Accept to keep the suggested keyword."),
+                        ("   ", "Enter a replacement keyword."),
+                    ):
+                        keyword.fill(value)
+                        keyword.press("Enter")
+                        self.assertEqual(
+                            dialog.get_by_role("alert").inner_text(timeout=1000), message
+                        )
+                        self.assertTrue(dialog.is_visible())
+                        self.assertFalse(page.locator("#confirm").is_visible())
+                        self.assertEqual(page.locator(".proposal").count(), 1)
+
+                    keyword.fill("pattern")
+                    keyword.press("Enter")
+                    page.locator("#confirm").wait_for(state="visible")
+                    self.assertIn("pattern", page.locator("#summary").inner_text())
+                    requests = {"applies": 0, "failed_refreshes": 0, "failed_opens": 0}
+
+                    def fail_refresh_once(route):
+                        body = route.request.post_data_json
+                        if body["action"] == "apply":
+                            requests["applies"] += 1
+                        if (
+                            body["action"] == "find"
+                            and requests["applies"]
+                            and not requests["failed_refreshes"]
+                        ):
+                            requests["failed_refreshes"] += 1
+                            return route.abort()
+                        if (
+                            body["action"] == "open"
+                            and requests["failed_refreshes"]
+                            and not requests["failed_opens"]
+                        ):
+                            requests["failed_opens"] += 1
+                            return route.abort()
+                        return route.fallback()
+
+                    page.route("**/api/library", fail_refresh_once)
+                    page.click("#apply")
+                    retry = page.get_by_role("button", name="Retry refresh")
+                    retry.wait_for(state="visible", timeout=1000)
+                    self.assertIn("refresh", page.locator("#status").inner_text())
+                    self.assertTrue(page.locator("#reviewed").is_disabled())
+                    retry_button = retry.element_handle()
+                    retry.click()
+                    page.wait_for_function("button => !button.disabled", arg=retry_button)
+                    self.assertTrue(retry.is_visible())
+                    self.assertTrue(page.locator("#reviewed").is_disabled())
+                    retry.click()
+                    retry.wait_for(state="hidden")
+                    page.wait_for_function(
+                        "() => $('suggestions').hidden && video.readyState >= 2 && "
+                        "active.data.keywords.includes('pattern')"
+                    )
+                    self.assertFalse(page.locator("#reviewed").is_disabled())
+                    self.assertEqual(
+                        requests, {"applies": 1, "failed_refreshes": 1, "failed_opens": 1}
+                    )
+                    page.unroute("**/api/library", fail_refresh_once)
+                    self.assertFalse(page.evaluate("() => active.data.keywords.includes('boat')"))
+
+                    page.fill("#keywords", "even")
+                    page.click("#preview")
+                    lost = {"applies": 0}
+
+                    def lose_apply_response(route):
+                        if route.request.post_data_json["action"] != "apply":
+                            return route.fallback()
+                        lost["applies"] += 1
+                        response = route.fetch()
+                        self.assertTrue(response.ok)
+                        return route.abort()
+
+                    page.route("**/api/library", lose_apply_response)
+                    page.click("#apply")
+                    retry.wait_for(state="visible", timeout=1000)
+                    self.assertIn("outcome is unknown", page.locator("#status").inner_text())
+                    self.assertTrue(page.locator("#reviewed").is_disabled())
+                    retry.click()
+                    retry.wait_for(state="hidden")
+                    page.wait_for_function(
+                        "() => video.readyState >= 2 && active.data.keywords.includes('even')"
+                    )
+                    self.assertIn(
+                        "Inspect the refreshed clip", page.locator("#status").inner_text()
+                    )
+                    self.assertTrue(page.locator("#undo").is_disabled())
+                    self.assertFalse(page.locator("#reviewed").is_disabled())
+                    self.assertEqual(lost["applies"], 1)
+                    page.unroute("**/api/library", lose_apply_response)
 
                     # Change the active clip while the submitted clip is still being checked.
                     def interrupt_check(route):
@@ -238,7 +361,8 @@ class BrowserTests(unittest.TestCase):
             finally:
                 browser.close()
             self.assertEqual(order, ["reference", "assisted", "manual"])
-            self.assertEqual(result["dismissed"], 4)
+            self.assertEqual(result["dismissed"], 3)
+            self.assertEqual(result["edited"], 1)
             self.assertEqual(result["incorrect_proposals"], 4)
             self.assertEqual(result["missed_proposals"], 6)
             self.assertEqual(result["source_changes"], 0)

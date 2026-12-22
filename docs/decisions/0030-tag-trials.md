@@ -90,6 +90,28 @@ The report can include measured inference costs and search verification.
 The private worksheet is the only new durable artifact. This adds no
 production routes or database fields.
 
+### Corrections and uncertain saves
+
+The browser automation driver can dismiss native prompts before a
+reviewer has a chance to respond. The guided trial uses a page dialog
+and awaits the choice before requesting a preview. Check the selection
+again after the dialog closes. Count a normalized unchanged term as an
+acceptance. This avoids inflating the number of corrections.
+
+Treat the write and the following refresh as separate outcomes. If a
+reply is lost, disable confirmation and reload the roster on request.
+Keep Retry available until both the roster and selected clip reopen.
+Never automatically repeat a write. Invalidate stale preview and undo
+identifiers when the write outcome is unknown. Recheck pending proposals
+after Undo. Keep the timer running through recovery.
+
+Reject duplicate reference content and ambiguous evidence before
+publishing measurements. Each proposal must be unique by clip and
+normalized term. Require a list of committed outcomes, reject repeated
+JSON keys and check supplied schema and batch fields. Older comparison
+reports can omit optional provenance fields. Suppress private argument
+values in usage errors.
+
 ## Source clip retrieval
 
 Use a separate [aggregate scorer](../../tools/evaluate_tag_retrieval.py)
