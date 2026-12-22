@@ -77,6 +77,8 @@ and missing USB counters. A generated case reaches the exact target
 with one verified copy, then confirms that visual and technical cues
 can be evaluated without crediting their bytes. [Matched-set tests](../../test_review_sets.py)
 check missing keepers, withheld comparisons and source replacement.
+The exact-goal evidence case requires FFmpeg and FFprobe with the `fd`
+protocol and FFmpeg's `libx264` and `aac` encoders.
 Use the [generated check](../../TESTING.md#timed-browser-review) before a
 private study. The [camera rehearsal](../walkthrough.md#timed-review-rehearsal)
 records scripted costs only.

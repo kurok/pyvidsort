@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from pyvidsort import library, priority
+from pyvidsort.media import tool
 from tools import observe_review as study
 from tools.evaluate_review import evaluate
 
@@ -64,6 +65,12 @@ class TimedReviewTests(unittest.TestCase):
         "FFmpeg, FFprobe and NumPy required",
     )
     def test_all_evidence_after_exact_goal(self):
+        if any("fd" not in tool(exe, "-protocols").split() for exe in ("ffprobe", "ffmpeg")):
+            self.skipTest("FFmpeg and FFprobe fd protocols required")
+        encoders = tool("ffmpeg", "-hide_banner", "-encoders")
+        encoder_names = {line.split()[1] for line in encoders.splitlines() if len(line.split()) > 1}
+        if not {"libx264", "aac"} <= encoder_names:
+            self.skipTest("FFmpeg libx264 and AAC encoders required")
         with tempfile.TemporaryDirectory() as folder:
             base = Path(folder).resolve()
             home, root = base / "work", base / "clips"

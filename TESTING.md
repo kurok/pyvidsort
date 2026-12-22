@@ -791,6 +791,10 @@ only. A private preparation file is required. Its [tests](test_accuracy.py)
 exercise a changed master and LRF, mismatched labels, an incomplete
 stage, known exact errors, insufficient frames and missing measurements.
 
+`test_all_evidence_after_exact_goal` in [test_observe_review.py](test_observe_review.py)
+requires FFmpeg and FFprobe with the `fd` protocol, plus FFmpeg's `libx264`
+and `aac` encoders.
+
 ## Independent generated signals
 
 Use the audio extra, FFmpeg with libx264, MPEG-4, AAC and the fd protocol,
