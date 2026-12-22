@@ -96,6 +96,33 @@ The small differences in CPU between trials are within ordinary run
 variation. This trial measures an uncontended job. Separate
 [process tests](../test_workers.py) verify exclusion under load.
 
+## USB scan comparison
+
+For [#7](https://github.com/kurok/pyvidsort/issues/7), choose a dedicated
+folder on a physical USB device. Keep the local temporary directory on
+another disk and stop unrelated transfers. From the checkout run
+
+```sh
+python -m tools.benchmark_readonly "$usb_folder" --usb-trial --sample-storage
+```
+
+This mode requires whole-disk counters and stops before enumeration
+unless the source is identified as USB. It runs inventory, light and
+deep scans on the same sample, each with a fresh catalog and a repeat.
+It stops before duplicate checks, analysis or playback. The first scan
+uses a fresh catalog but the OS may already have cached data.
+
+Check `usb_trial.metadata_clips` and `without_metadata` against the
+selected count. The four metadata passes must cover the same nonempty
+set without errors or warnings. A missing tool, failed counter or change
+in coverage stops the trial without printing partial results. See the
+[measurement limits](#whole-disk-reads) before interpreting reads.
+
+The development Mac's internal disk was refused before inventory.
+With a synthetic USB counter and a generated MP4, both inventory passes
+used zero probes. Light and deep each probed once and reused the result
+on repeat. Physical USB measurements remain outstanding.
+
 ## Whole-disk reads
 
 Two [instrumented trials](../TESTING.md#whole-disk-read-measurements)

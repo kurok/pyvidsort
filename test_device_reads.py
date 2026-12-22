@@ -169,6 +169,61 @@ class CounterTests(unittest.TestCase):
         self.assertNotIn(str(self.root), str(error.exception))
         self.assertNotIn("private serial", str(error.exception))
 
+    def test_usb_trial_rejects_other_connections_before_enumeration(self):
+        for connection in ("other", "internal"):
+            out = io.StringIO()
+            with (
+                self.subTest(connection=connection),
+                patch("sys.argv", ["benchmark", str(self.root), "--usb-trial"]),
+                patch.object(device, "reader", return_value=("ioreg", connection, lambda: (1, 0))),
+                patch.object(trial, "roster", side_effect=AssertionError("enumerated")),
+                redirect_stdout(out),
+                self.assertRaises(SystemExit) as stop,
+            ):
+                trial.main()
+            self.assertIn("USB", str(stop.exception))
+            self.assertEqual(out.getvalue(), "")
+            self.assertNotIn(str(self.root), str(stop.exception))
+
+    def test_usb_trial_requires_usable_metadata_on_the_same_sample(self):
+        source = self.root / "clips"
+        source.mkdir()
+        (source / "one.mp4").write_bytes(b"a")
+        (source / "two.mp4").write_bytes(b"b")
+        real = trial.execute
+
+        def altered(*args, **kwargs):
+            data = real(*args, **kwargs)
+            if "deep" in args:
+                data["clips"][0]["metadata"] = None
+            return data
+
+        def trial_run(tool, runner):
+            with (
+                patch("sys.argv", ["benchmark", str(source), "--usb-trial"]),
+                patch.object(device, "reader", return_value=("sysfs", "usb", lambda: (1, 42))),
+                patch("pyvidsort.media.tool", return_value=tool),
+                patch("pyvidsort.media.probe", return_value={"duration": 3, "streams": []}),
+                patch.object(trial, "execute", side_effect=runner),
+                patch.object(trial, "first_preview", side_effect=AssertionError("decoded")),
+            ):
+                trial.main()
+
+        for tool, runner in (("", real), ("ffprobe fd", altered)):
+            with redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit) as stop:
+                trial_run(tool, runner)
+            self.assertEqual(out.getvalue(), "")
+            self.assertIn("metadata", str(stop.exception))
+        with redirect_stdout(io.StringIO()) as out:
+            trial_run("ffprobe fd", real)
+        result = json.loads(out.getvalue())
+        self.assertEqual(result["usb_trial"]["metadata_clips"], 2)
+        self.assertEqual(result["device_reads"]["connection"], "usb")
+        self.assertEqual(len(result["scans"]), 6)
+        self.assertNotIn("exact", result)
+        self.assertNotIn("mp4", out.getvalue())
+        self.assertEqual(result["scans"]["inventory_cold"]["device_read_bytes"], 0)
+
     def test_inventory_and_scans_only_skip_payload_work(self):
         source = self.root / "media"
         source.mkdir()

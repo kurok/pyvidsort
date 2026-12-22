@@ -165,7 +165,9 @@ that leave the design intact. Link superseded records in both directions.
 - Whole-disk reads. [Record 0026](0026-shared-worker.md) applies to
   the first preview in the private benchmark. Optional stage deltas
   stay separate from the read budget and the source checks in 0001.
-  See [read-only profile trials](../macos-validation.md#read-only-profile-comparison).
+  The [USB comparison](../walkthrough.md#usb-scan-comparison) verifies
+  transport and matched metadata coverage. [Read-only image trials](../macos-validation.md#read-only-profile-comparison)
+  remain separate.
 - Read-only measurements. Records 0001, 0017 and 0024 still apply. The
   [storage sampler](../../TESTING.md#private-review-measurements) is
   confined to the temporary work profile. It observes SQLite journals

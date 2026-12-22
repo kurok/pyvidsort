@@ -159,9 +159,23 @@ def first_preview(home, root, clips, initial, fallbacks):
     return None
 
 
+class USBTrialError(ValueError):
+    """A fixed, path-free diagnostic for a requested USB comparison."""
+
+
 def measure(
-    root, folder, count, rank=False, sample_storage=False, *, device_reads=False, scans_only=False
+    root,
+    folder,
+    count,
+    rank=False,
+    sample_storage=False,
+    *,
+    device_reads=False,
+    scans_only=False,
+    usb_trial=False,
 ):
+    if usb_trial:
+        scans_only = device_reads = True
     if rank and scans_only:
         raise ValueError("Choose scans only or ranking.")
     if root.is_symlink() or folder.is_symlink() or not 1 <= count <= 20:
@@ -176,6 +190,8 @@ def measure(
     ):
         raise ValueError("Supply a fresh, separate work directory.")
     counter = DeviceReads(root) if device_reads else None
+    if usb_trial and counter.connection != "usb":
+        raise USBTrialError("USB trial requires a verified USB disk. No scan was started.")
     initial = roster(root)
 
     def check():
@@ -207,6 +223,7 @@ def measure(
         "--exclude=" + glob.escape(r["path"]) for r in scout["clips"] if r["path"] not in selected
     ]
     report = {"inventory_count": len(paths), "selected": limit, "scans": {}}
+    metadata_paths = None
     for profile in ("inventory", "light", "deep"):
         home = folder / profile
         for attempt in ("cold", "warm"):
@@ -218,6 +235,16 @@ def measure(
                 for k in ("probes", "sampled_frames", "measured_read_bytes", "charged_bytes")
             ):
                 raise ValueError("Unexpected media work during inventory.")
+            if usb_trial and profile != "inventory":
+                probed = {c["path"] for c in data["clips"] if c["metadata"] is not None}
+                if data["errors"] or data["warnings"] or not probed:
+                    raise USBTrialError(
+                        "USB trial needs successful metadata probes. Check ffprobe and inputs."
+                    )
+                if metadata_paths is None:
+                    metadata_paths = probed
+                elif probed != metadata_paths:
+                    raise USBTrialError("USB trial metadata coverage changed between scans.")
             report["scans"][profile + "_" + attempt] = totals(home, data)
             check()
         if profile == "light":
@@ -232,6 +259,11 @@ def measure(
                     if s.get("codec_type") == "video"
                 )
             )
+    if usb_trial:
+        report["usb_trial"] = {
+            "metadata_clips": len(metadata_paths),
+            "without_metadata": limit - len(metadata_paths),
+        }
     if scans_only:
         return finish()
     home = folder / "light"
@@ -269,6 +301,11 @@ def main():
         action="store_true",
         help="stop after cold and warm inventory, light and deep scans",
     )
+    stages.add_argument(
+        "--usb-trial",
+        action="store_true",
+        help="compare six scans on a verified USB disk with matching metadata coverage and read counters",
+    )
     p.add_argument(
         "--device-reads",
         action="store_true",
@@ -296,9 +333,16 @@ def main():
                 args.sample_storage,
                 device_reads=args.device_reads,
                 scans_only=args.scans_only,
+                usb_trial=args.usb_trial,
             )
         print(json.dumps(report, indent=2))
+    except USBTrialError as exc:
+        raise SystemExit(str(exc)) from None
     except Unavailable:
+        if args.usb_trial:
+            raise SystemExit(
+                "USB trial stopped. A stable physical disk read counter is required."
+            ) from None
         raise SystemExit(
             "Disk read counter unavailable, reset or replaced. Check the source disk. "
             "Omit --device-reads to run without disk counters."

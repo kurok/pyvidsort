@@ -50,6 +50,13 @@ An unavailable counter aborts a requested measurement. Never substitute
 zero or an estimate. Emit only stage deltas, a connection category,
 method and measurement overhead. Discard raw OS output and identifiers.
 
+The [USB scan comparison](../walkthrough.md#usb-scan-comparison) requires
+a USB connection before enumeration. A counter alone cannot establish
+the transport. Check the exact set of paths with metadata across both
+light and deep runs, and disclose only counts. Reject failed probes and
+empty coverage so an inventory fallback cannot appear as a fast probe
+result. Generic measurements still support other disks.
+
 On macOS match the device number to the mounted filesystem. Resolve a
 single APFS physical store or the parent of a direct partition. Reject
 disk images, virtual disks and multiple stores. Match the whole medium
