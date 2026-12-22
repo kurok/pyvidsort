@@ -8,7 +8,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from pyvidsort.exchange import read_file
-from pyvidsort.library import key, keywords
+from pyvidsort.library import key, keywords, tagset
 
 
 def require(ok):
@@ -42,15 +42,23 @@ def roster(export, gold):
     require(isinstance(rows, list) and len(rows) == len(gold))
     require(len({r["volume"] for r in rows}) == 1)
     identities = {}
-    actual = {}
+    whole = {}
+    searchable = {}
     for row in rows:
         uid, path = row["id"], row["path"]
         require(re.fullmatch("[0-9a-f]{32}", uid) and uid not in identities)
-        require(path in gold and path not in actual)
+        require(path in gold and path not in whole)
         require(type(row["bytes"]) is int and row["bytes"] > 0)
         identities[uid] = (row["volume"], path, row["bytes"])
-        actual[path] = labels(row["keywords"])
-    return identities, actual
+        whole[path] = labels(row["keywords"])
+        # The library index also includes keywords on saved ranges.
+        ranges = row.get("ranges", [])
+        require(isinstance(ranges, list) and len(ranges) <= 500)
+        for saved in ranges:
+            require(isinstance(saved, dict))
+            keywords(saved.get("keywords"))
+        searchable[path] = tagset({"keywords": row["keywords"], "ranges": ranges})
+    return identities, whole, searchable
 
 
 def checked_proposals(review, run, identities, assisted):
@@ -99,7 +107,7 @@ def checked_proposals(review, run, identities, assisted):
     return rows
 
 
-def results(gold, actual, seconds):
+def results(gold, whole, searchable, seconds):
     def by_term(data):
         index = defaultdict(set)
         for path, terms in data.items():
@@ -107,16 +115,20 @@ def results(gold, actual, seconds):
                 index[term].add(path)
         return index
 
+    def exact(index):
+        return sum(index.get(term) == paths for term, paths in expected.items())
+
     expected = by_term(gold)
-    observed = by_term(actual)
+    observed = by_term(whole)
     correct = sum(len(paths & observed.get(term, set())) for term, paths in expected.items())
     return {
         "elapsed_seconds": measured(seconds),
         "correct": correct,
-        "wrong": sum(map(len, actual.values())) - correct,
+        "wrong": sum(map(len, whole.values())) - correct,
         "missed": sum(map(len, gold.values())) - correct,
         "queries": len(expected),
-        "exact_retrievals": sum(observed.get(term) == paths for term, paths in expected.items()),
+        "exact_retrievals": exact(by_term(searchable)),
+        "whole_clip_exact_retrievals": exact(observed),
     }
 
 
@@ -129,17 +141,17 @@ def reference(truth):
 
 def manual_baseline(truth, manual, seconds):
     gold = reference(truth)
-    _, baseline = roster(manual, gold)
+    _, baseline, searchable = roster(manual, gold)
     require(measured(seconds) > 0)
-    return {"clips": len(gold), "manual": results(gold, baseline, seconds)}
+    return {"clips": len(gold), "manual": results(gold, baseline, searchable, seconds)}
 
 
 def score(truth, manual, assisted, review, run, manual_s, assisted_s):
     if not run.get("analyzed") or run.get("skipped") or run.get("errors"):
         raise ValueError("No complete local inference trial. Do not infer model performance.")
     gold = reference(truth)
-    identities, baseline = roster(manual, gold)
-    compared, assisted_labels = roster(assisted, gold)
+    identities, baseline, manual_search = roster(manual, gold)
+    compared, assisted_labels, assisted_search = roster(assisted, gold)
     require(identities == compared)
     rows = checked_proposals(review, run, identities, assisted_labels)
     runtime = measured(run["metrics"]["elapsed_seconds"])
@@ -149,8 +161,8 @@ def score(truth, manual, assisted, review, run, manual_s, assisted_s):
     gpu = run.get("gpu_usage")
     return {
         "clips": len(gold),
-        "manual": results(gold, baseline, manual_s),
-        "assisted": results(gold, assisted_labels, assisted_s),
+        "manual": results(gold, baseline, manual_search, manual_s),
+        "assisted": results(gold, assisted_labels, assisted_search, assisted_s),
         "inference_elapsed_seconds": runtime,
         "seconds_saved": round(manual_s - assisted_s, 4),
         "accepted": sum(r["state"] == "accepted" for r in rows),

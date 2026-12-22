@@ -878,7 +878,10 @@ preview and confirmation. Each case must stop the whole operation.
 The two-catalog test uses generated files with the same basename, a
 scripted model response and fixed sample times. After the test moves its
 temporary drive directory offline, it compares `find --tag --offline-only`
-results with the scorer's keyword sets. It excludes range keywords.
+results with the scorer's `exact_retrievals`. Range keywords complete
+one search and add an unexpected clip to another. The test checks
+`whole_clip_exact_retrievals` separately and rejects an assisted export
+that contains the approved words only on ranges.
 
 For a [manual baseline](docs/local-tags.md#measure-usefulness-privately)
 use `--manual-only` with the truth, manual export and a positive manual
