@@ -368,6 +368,37 @@ dialog::backdrop {
   border-bottom: 1px solid var(--edge);
 }
 
+#pendingFilter {
+  gap: 9px;
+  color: var(--ink);
+}
+#pendingCount {
+  margin-left: auto;
+  color: var(--green);
+  font-variant-numeric: tabular-nums;
+}
+#groupReview {
+  padding: 16px;
+  margin: 20px auto 0;
+  border: 1px solid #32685d;
+  border-radius: 12px;
+  background: #142923;
+}
+#groupReview .line {
+  flex-wrap: wrap;
+}
+#groupTerm {
+  margin-left: auto;
+  max-width: 100%;
+}
+#groupScope {
+  margin: 10px 0 14px;
+  line-height: 1.5;
+  color: #c5d7d3;
+}
+#groupReview:not([hidden]) + #suggestions .singleDecision {
+  display: none;
+}
 #suggestions {
   padding: 12px 0;
   margin-top: 16px;

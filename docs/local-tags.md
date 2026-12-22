@@ -82,6 +82,25 @@ reverts the last unchanged batch. The CLI accepts multiple pending
 proposal IDs for bulk review. Its default is a preview. A dismissed word
 stays dismissed for this recording version until undone or cleared.
 
+To review the same word on several clips in the browser, follow these steps.
+
+1. Select **Pending suggestions** under the search controls. The count
+   reflects clips matching your other filters. This temporary filter
+   cannot be saved as a collection.
+2. Check individual clips or **Select page** for up to 100 editable clips
+   on the current drive. Open each recording and use the timestamp buttons
+   to inspect the original. Changing the search or page clears the selection.
+3. Under **Review checked clips**, choose the proposed word. If only one
+   of two checked clips has “boat”, accepting it updates that clip alone.
+   To edit a suggestion on the open clip alone, clear the checkboxes first.
+4. Choose **Accept**, **Rename** or **Dismiss**. Verify the filenames,
+   sample sources, times and model details in the dialog. **Cancel** leaves
+   everything unchanged. **Save changes** applies the group together.
+   Refresh and preview again if a clip, its metadata or a proposal changed
+   or the five-minute preview expired.
+5. Use **Undo last edit** to reverse the unchanged batch. An accepted word
+   that was already present manually survives undo.
+
 Only explicit acceptance or correction adds a keyword. The model is
 restricted to a small English vocabulary of visible subjects, actions,
 settings and shot types. The validator rejects arbitrary prose and
@@ -96,6 +115,19 @@ Use [the evaluation protocol](../TESTING.md#optional-local-vision-model)
 before adopting this workflow. Missing inference, a test double and
 an unlabeled collection cannot establish real performance.
 
+You can score a timed manual pass before installing a model. From a
+checkout, use the private label manifest and the whole-clip tag export
+for the same set of clips.
+
+```sh
+python -m tools.evaluate_tags truth.json manual.json --manual-only \
+  --manual-seconds "$manual_seconds"
+```
+
+The result reports wrong and missed keywords and how many reference
+terms retrieve exactly the expected set of exported clips. It makes
+no claim about assisted review or time saved.
+
 The private JSON run report includes `analyzed_clips`. Each entry lists
 a completed clip ID and its newly inserted proposal IDs. An empty list
 means that the completed pass added no new terms for that clip. This
@@ -106,8 +138,11 @@ aggregate output.
 For a comparison, use the same volume name and unchanged footage for
 both work directories. Export only the labeled set from each. Review
 every proposal, keep the complete review list and avoid combining
-different runs. The evaluator rejects older reports that lack the clip
-list. These checks detect inconsistent inputs. They cannot establish
+different runs. Export the assisted keywords **after** confirmation.
+The scorer checks every accepted or renamed word on the corresponding
+clip. Include inference in the assisted wall time. A negative
+`seconds_saved` means the assisted pass took longer. The evaluator
+rejects older reports that lack the clip list. These checks detect inconsistent inputs. They cannot establish
 that a real person performed a trial. See
 [ADR 0018](decisions/0018-local-proposals.md) and
 [ADR 0030](decisions/0030-tag-trials.md).

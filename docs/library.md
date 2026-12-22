@@ -109,6 +109,13 @@ edits require a complete scan and the named online drive. Reconnect it at
 the original path and start a fresh session. Stale media fail identity
 checks. Select a matching recording to jump to the relevant range.
 
+When [local proposals](local-tags.md#review-before-adding-keywords) are
+available, **Pending suggestions** narrows the current results to clips
+awaiting review. Check clips on this page and choose a suggested word.
+The count shows how many checked clips share it. Inspect the proposed
+changes before saving. Clear the filter to save an ordinary search.
+Only approved words appear in keyword searches.
+
 A match in a range name, note or keyword takes priority over a match
 only on the recording. Among the matching ranges, the one with the most
 requested tags wins. With `--any-tag`, one match is enough. Ties go to

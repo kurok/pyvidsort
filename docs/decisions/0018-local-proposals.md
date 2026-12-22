@@ -28,6 +28,14 @@ Only active, reviewed clip versions can be edited. A confirmed acceptance
 and its [library revision](0012-creator-library.md) share one transaction.
 Discarding the machine data preserves manually approved keywords.
 
+Use a temporary pending filter in the browser. Keep unreviewed terms
+out of saved searches. A group decision covers one word on up to 100
+checked clips from the current page. Show only matching clips in the
+preview with their individual sample sources, times and model details.
+Recheck the media, clip revisions and proposal contents at confirmation.
+Commit the group together through the existing review transaction.
+Require the original dismissal set for browser undo.
+
 ## Alternatives and consequences
 
 Reusing an existing model endpoint saves startup cost but cannot prove

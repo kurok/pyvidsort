@@ -93,6 +93,11 @@ that leave the design intact. Link superseded records in both directions.
 - Local suggestions. Record 0018 uses the library and sample times from
   0012 and 0017. Approval updates library metadata only. Cleanup and
   embedded export remain separate. See `test_suggestions.py`.
+- Group review. Records 0018 and 0030 retain the boundary between pending
+  labels and approved keywords. The browser revalidates every selected
+  proposal. The scorer checks resolved words on the correct clips. See
+  [group tests](../../test_group_suggestions.py) and
+  [offline search validation](../../test_tag_workflow.py).
 - Private walkthrough. Records 0001, 0002, 0007, 0012 and 0017 still
   govern read-only measurements, path identity and storage accounting.
   The new benchmarks use isolated catalogs. Only generated media enters

@@ -344,7 +344,22 @@ class SuggestionTests(ReviewFixture):
                 score(*inputs, {**run, **change}, 30, 40)
 
         manual, assisted = inputs[1:3]
+        self.assertEqual(data["seconds_saved"], -10)
+        self.assertEqual(data["inference_elapsed_seconds"], run["metrics"]["elapsed_seconds"])
+        for left, right in ((0, 40), (30, 0), (30, float("inf"))):
+            with self.assertRaises(ValueError):
+                score(*inputs, run, left, right)
+        too_long = {**run, "metrics": {**run["metrics"], "elapsed_seconds": 41}}
+        with self.assertRaises(ValueError):
+            score(*inputs, too_long, 30, 40)
+        # A matching clip ID alone does not establish that an export contains the review.
+        with self.assertRaises(ValueError):
+            score(truth, manual, manual, report, run, 30, 40)
         clip = assisted["rows"][0]
+        for words in (["boat", "manual"], ["beach", "manual"]):
+            incomplete = {**assisted, "rows": [{**clip, "keywords": words}]}
+            with self.assertRaises(ValueError):
+                score(truth, manual, incomplete, report, run, 30, 40)
         for rows in ([clip, clip], [{**clip, "volume": "other"}], [{**clip, "id": "b" * 32}]):
             with self.assertRaises(ValueError):
                 score(truth, manual, {**assisted, "rows": rows}, report, run, 30, 40)
@@ -383,6 +398,33 @@ class SuggestionTests(ReviewFixture):
         ):
             evaluate()
         self.assertNotIn("private-input", str(err.exception))
+
+    def test_explicit_manual_baseline_without_assisted_claims(self):
+        from tools.evaluate_tags import main as evaluate
+
+        truth = self.home / "truth.json"
+        truth.write_text(
+            json.dumps({"clips": {"x": {"path": self.target.name, "tags": ["manual", "boat"]}}})
+        )
+        out = self.home / "tags.json"
+        self.invoke("tags", "export", "--clip", self.uid, "--output", out)
+        args = ["evaluate", str(truth), str(out), "--manual-seconds", "5"]
+        buf = io.StringIO()
+        with patch("sys.argv", [*args, "--manual-only"]), redirect_stdout(buf):
+            evaluate()
+        report = json.loads(buf.getvalue())
+        self.assertEqual(set(report), {"clips", "manual"})
+        self.assertEqual(report["manual"]["exact_retrievals"], 1)
+        self.assertEqual(report["manual"]["missed"], 1)
+        self.assertNotIn(self.target.name, buf.getvalue())
+        self.assertNotIn("boat", buf.getvalue())
+        for invalid in (args, [*args, "--manual-only", "--assisted-seconds", "15"]):
+            with (
+                patch("sys.argv", invalid),
+                patch("sys.stderr", io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                evaluate()
 
     def test_browser_ticket_stale_after_manual_change(self):
         from pyvidsort.library_web import Library

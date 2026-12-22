@@ -450,12 +450,67 @@ def check_purge(browser, args, root, retained):
             thread.join()
 
 
+def check_keyword_groups(page):
+    # A pending term does not match the approved keyword filter.
+    page.fill("#filterTags", "boat")
+    page.locator("#searchForm .primary").click()
+    expect(page.locator("#count")).to_have_text("0")
+    page.fill("#filterTags", "")
+    page.locator("#searchForm .primary").click()
+    expect(page.locator("#pendingCount")).to_have_text("2 clips")
+    page.check("#pendingOnly")
+    expect(page.locator(".clip small").first).to_contain_text("pending")
+    expect(page.locator("#save")).to_be_disabled()
+
+    def select():
+        expect(page.locator("#count")).to_have_text("2")
+        page.check("#checkPage")
+        expect(page.locator("#groupScope")).to_contain_text("2 of 2")
+        expect(page.locator("#groupTerm")).to_have_value("boat")
+
+    select()
+    page.select_option("#groupTerm", "tree")
+    expect(page.locator("#groupScope")).to_contain_text("1 of 2")
+    page.click("#dismissGroup")
+    expect(page.locator("#summary div")).to_have_count(1)
+    expect(page.locator("#summary")).to_contain_text("master.mp4")
+    expect(page.locator("#summary")).to_contain_text("stay unchanged")
+    page.click("#cancel")
+    page.select_option("#groupTerm", "boat")
+    for button in ("acceptGroup", "renameGroup", "dismissGroup"):
+        if button == "renameGroup":
+            page.once("dialog", lambda dialog: dialog.accept("Sailboat"))
+        page.click("#" + button)
+        expect(page.locator("#summary div")).to_have_count(2)
+        for text in ("edit.mp4", "master.mp4", "ORIGINAL 2.00 s", "LRF 3.00 s", "fixture"):
+            expect(page.locator("#summary")).to_contain_text(text)
+        if button == "renameGroup":
+            expect(page.locator("#summary")).to_contain_text("Sailboat")
+        page.click("#apply")
+        expect(page.locator("#count")).to_have_text("1")
+        expect(page.locator("#title")).to_have_text("master.mp4")
+        if button == "dismissGroup":
+            expect(page.locator("#tags")).to_be_empty()
+        else:
+            expect(page.locator("#tags")).to_contain_text(
+                "boat" if button == "acceptGroup" else "Sailboat"
+            )
+        page.click("#undo")
+        expect(page.locator("#count")).to_have_text("2")
+        expect(page.locator("#tags")).to_be_empty()
+        if button != "dismissGroup":
+            select()
+    page.uncheck("#pendingOnly")
+    expect(page.locator(".clip small").first).not_to_contain_text("pending")
+    expect(page.locator("#save")).to_be_enabled()
+
+
 def check_library(browser, args):
     dest = Path(args[-1]).parent / "verified"
     dest.mkdir()
     session = run(parser().parse_args(["web", "--library", "--archive-dest", str(dest), *args]))
-    # Seed a synthetic suggestion without accessing a runtime or downloading a model.
-    clip = run(parser().parse_args(["find", *args]))["items"][0]["id"]
+    # Seed synthetic suggestions without accessing a runtime or downloading a model.
+    clips = run(parser().parse_args(["find", *args]))["items"]
     with library.connect(session.home) as db, db:
         db.executescript(suggestions.SCHEMA)
         evidence = {
@@ -464,9 +519,14 @@ def check_library(browser, args):
             "digest": "0" * 64,
             "moments": [{"at": 2.0, "source": "original"}],
         }
-        db.execute(
+        second = {**evidence, "moments": [{"at": 3.0, "source": "lrf"}]}
+        db.executemany(
             "INSERT INTO suggestions(id,clip,label,category,evidence) VALUES(?,?,?,?,?)",
-            ("a" * 24, clip, "boat", "subjects", json.dumps(evidence)),
+            [
+                ("a" * 24, clips[0]["id"], "boat", "subjects", json.dumps(evidence)),
+                ("b" * 24, clips[1]["id"], "boat", "subjects", json.dumps(second)),
+                ("c" * 24, clips[1]["id"], "tree", "subjects", json.dumps(second)),
+            ],
         )
     with Server(session, library_only=True) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -480,6 +540,7 @@ def check_library(browser, args):
             page.locator("#status:not([hidden]), .clip").first.wait_for(timeout=5000)
             assert page.locator("#status").is_hidden(), page.locator("#status").inner_text()
             expect(page.locator(".clip")).to_have_count(2)
+            check_keyword_groups(page)
             page.check("#checkPage")
             page.click("#pair")
             expect(page.get_by_label("Playback link")).to_have_value("separate")

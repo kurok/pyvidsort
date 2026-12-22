@@ -1,5 +1,6 @@
 """A separate searchable metadata view with private, checked playback."""
 
+import copy
 import fcntl
 import json
 import secrets
@@ -19,7 +20,7 @@ class Library:
         self.home = session.home
         self.pending = None
         self.last = None
-        self.dismissed = False
+        self.dismissed = set()
         self.dest = getattr(session, "archive_dest", None)
         self.copy_ticket = None
         self.last_choice = None
@@ -130,6 +131,15 @@ class Library:
                     return self.preview(index, db, body)
                 if action == "undo" and self.last and body.get("batch") == self.last:
                     if self.dismissed:
+                        remaining = {
+                            r[0]
+                            for r in db.execute(
+                                "SELECT id FROM suggestions WHERE batch=? AND state='dismissed'",
+                                (self.last,),
+                            )
+                        }
+                        if remaining != self.dismissed:
+                            raise Stale("This dismissal changed. Refresh the library.")
                         result = suggestions.review(
                             index,
                             db,
@@ -157,18 +167,15 @@ class Library:
                     ):
                         raise Stale("Refresh the metadata preview.")
                     if len(pending) == 4:
-                        args, version = pending[2:]
-                        item = self.selection(index, db, args.clip)[0]
-                        if item["revision"] != version:
-                            raise Stale("The metadata changed. Review this clip again.")
-                        library.checked(index, item)
+                        args, (targets, proposals) = pending[2:]
+                        self.check_suggestions(index, db, targets)
                         args.apply = True
-                        result = suggestions.review(index, db, self.home, args)
-                        result["files"] = 1
-                        self.dismissed = args.action == "dismiss"
+                        result = suggestions.review(index, db, self.home, args, expected=proposals)
+                        result["files"] = len(targets)
+                        self.dismissed = set(args.ids) if args.action == "dismiss" else set()
                     else:
                         result = library.save(index, self.home, db, pending[2], "browser")
-                        self.dismissed = False
+                        self.dismissed = set()
                     self.last = result["batch"]
                     return result
                 raise ValueError("Unknown action")
@@ -213,6 +220,22 @@ class Library:
         if type(offset) is not int or offset < 0:
             raise ValueError("Invalid offset")
         items = library.records(index, db, q)
+        # Keep pending labels out of ordinary search, saved collections and exports.
+        pending = set()
+        if db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='suggestions'"
+        ).fetchone():
+            pending = {
+                r[0]
+                for r in db.execute("SELECT DISTINCT clip FROM suggestions WHERE state='pending'")
+            }
+        waiting = [item for item in items if item["id"] in pending]
+        if body.get("pending") is True:
+            if body.get("save"):
+                raise ValueError("Pending suggestions are a temporary review filter.")
+            items = waiting
+            # Reviewing the last item on a page can shorten the result list.
+            offset = min(offset, max(0, (len(items) - 1) // 100 * 100))
         if body.get("save"):
             name = library.key(library.text(body["save"]))
             if not name:
@@ -220,6 +243,17 @@ class Library:
             with db:
                 db.execute("INSERT INTO collections VALUES(?,?)", (name, json.dumps(q)))
         page = items[offset : offset + 100]
+        if page and body.get("pending") is True:
+            grouped = {item["id"]: [] for item in page}
+            placeholders = ",".join("?" for _ in grouped)
+            for clip, pid, label in db.execute(
+                "SELECT clip,id,label FROM suggestions WHERE state='pending' "
+                f"AND clip IN ({placeholders}) ORDER BY clip,label",
+                tuple(grouped),
+            ):
+                grouped[clip].append({"id": pid, "label": label})
+            for item in page:
+                item["pending"] = grouped[item["id"]]
         for item in page:
             item.pop("stamp")
             item["editable"] = bool(
@@ -227,6 +261,8 @@ class Library:
             )
         return {
             "items": page,
+            "offset": offset,
+            "pending_clips": len(waiting),
             "archive": bool(self.dest),
             "files": len(items),
             "volume": self.session.root["name"],
@@ -266,28 +302,48 @@ class Library:
                 proposals.append({**dict(row), "evidence": json.loads(row["evidence"])})
         return {"media": token, "proposals": proposals, "card": card}
 
+    def check_suggestions(self, index, db, targets):
+        for item in self.selection(index, db, targets):
+            if item["revision"] != targets[item["id"]][0]:
+                raise Stale("Metadata changed. Refresh the library.")
+            library.checked(index, item)
+
     def suggest(self, index, db, body):
         action = body.get("decision")
         if action not in ("accept", "dismiss", "rename"):
             raise ValueError("Unknown suggestion decision.")
-        uid = library.text(body.get("clip"), 32)
-        item = self.selection(index, db, [uid])[0]
-        library.checked(index, item)
-        if item["revision"] != body.get("revision"):
-            raise Stale("Metadata changed. Refresh the library.")
+        group = "targets" in body
+        rows = body["targets"] if group else [body]
+        if not isinstance(rows, list) or not 1 <= len(rows) <= 100:
+            raise ValueError("Select 1–100 pending suggestions.")
+        targets = {}
+        for row in rows:
+            if not isinstance(row, dict) or type(row.get("revision")) is not int:
+                raise ValueError("Invalid suggestion revision.")
+            uid = library.text(row.get("clip"), 32)
+            if uid in targets:
+                raise ValueError("Choose one proposal per recording.")
+            targets[uid] = (row["revision"], library.text(row.get("id"), 24))
+        self.check_suggestions(index, db, targets)
         args = SimpleNamespace(
             command="suggestions",
             action=action,
-            clip=[uid],
+            clip=list(targets),
             volume=self.session.root["name"],
-            ids=[library.text(body.get("id"), 24)],
+            ids=[pid for _, pid in targets.values()],
             state="pending",
             apply=False,
             rename=body.get("rename"),
         )
         preview = suggestions.review(index, db, self.home, args)
+        proposals = preview["proposals"]
+        if any(
+            row["id"] != targets[row["clip"]][1] or (group and row["label"] != body.get("label"))
+            for row in proposals
+        ):
+            raise Stale("Suggestions changed. Refresh before reviewing this group.")
         ticket = secrets.token_urlsafe(24)
-        self.pending = (time.monotonic() + 300, ticket, args, item["revision"])
+        self.pending = (time.monotonic() + 300, ticket, args, (targets, copy.deepcopy(proposals)))
         return {**preview, "ticket": ticket}
 
     def handoff(self, index, db, body):

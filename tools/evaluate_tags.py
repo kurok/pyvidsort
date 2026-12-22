@@ -42,7 +42,7 @@ def roster(export, gold):
     return identities, actual
 
 
-def checked_proposals(review, run, identities):
+def checked_proposals(review, run, identities, assisted):
     """Match the exact proposal IDs saved by a single, fresh inference pass."""
     require(run["command"] == "suggest-tags" and run["status"] == "ok")
     require(run["applied"] is True and run["fits"] is True and not run.get("skipped"))
@@ -72,6 +72,9 @@ def checked_proposals(review, run, identities):
             require(row["resolved"] is None)
         else:
             require(isinstance(row["resolved"], str) and key(row["resolved"]))
+            # A pre-review export can have the same clip identity and size.
+            # Confirm the decision is present on this clip, including corrections.
+            require(key(row["resolved"]) in assisted[row["path"]])
             if row["state"] == "accepted":
                 require(key(row["label"]) == key(row["resolved"]))
         evidence = row["evidence"]
@@ -106,16 +109,30 @@ def results(gold, actual, seconds):
     }
 
 
-def score(truth, manual, assisted, review, run, manual_s, assisted_s):
-    if not run.get("analyzed") or run.get("skipped") or run.get("errors"):
-        raise ValueError("No complete local inference trial. Do not infer model performance.")
+def reference(truth):
     labeled = [clip for clip in truth["clips"].values() if "tags" in clip]
     gold = {clip["path"]: labels(clip["tags"]) for clip in labeled}
     require(0 < len(gold) == len(labeled) <= 100)
+    return gold
+
+
+def manual_baseline(truth, manual, seconds):
+    gold = reference(truth)
+    _, baseline = roster(manual, gold)
+    require(measured(seconds) > 0)
+    return {"clips": len(gold), "manual": results(gold, baseline, seconds)}
+
+
+def score(truth, manual, assisted, review, run, manual_s, assisted_s):
+    if not run.get("analyzed") or run.get("skipped") or run.get("errors"):
+        raise ValueError("No complete local inference trial. Do not infer model performance.")
+    gold = reference(truth)
     identities, baseline = roster(manual, gold)
     compared, assisted_labels = roster(assisted, gold)
     require(identities == compared)
-    rows = checked_proposals(review, run, identities)
+    rows = checked_proposals(review, run, identities, assisted_labels)
+    runtime = measured(run["metrics"]["elapsed_seconds"])
+    require(measured(manual_s) > 0 and measured(assisted_s) > 0 and assisted_s >= runtime)
     require(type(run["model_bytes"]) is int and run["model_bytes"] > 0)
     require(type(run["review_growth_bytes"]) is int)
     gpu = run.get("gpu_usage")
@@ -123,6 +140,8 @@ def score(truth, manual, assisted, review, run, manual_s, assisted_s):
         "clips": len(gold),
         "manual": results(gold, baseline, manual_s),
         "assisted": results(gold, assisted_labels, assisted_s),
+        "inference_elapsed_seconds": runtime,
+        "seconds_saved": round(manual_s - assisted_s, 4),
         "accepted": sum(r["state"] == "accepted" for r in rows),
         "edited": sum(r["state"] == "renamed" for r in rows),
         "dismissed": sum(r["state"] == "dismissed" for r in rows),
@@ -138,17 +157,31 @@ def score(truth, manual, assisted, review, run, manual_s, assisted_s):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     files = ("truth", "manual", "assisted", "review", "run")
-    for name in files:
+    for name in files[:2]:
         p.add_argument(name, type=Path)
+    for name in files[2:]:
+        p.add_argument(name, type=Path, nargs="?")
+    p.add_argument(
+        "--manual-only",
+        action="store_true",
+        help="score only the timed manual tag export without inference",
+    )
     p.add_argument("--manual-seconds", required=True, type=float)
-    p.add_argument("--assisted-seconds", required=True, type=float)
+    p.add_argument("--assisted-seconds", type=float)
     args = p.parse_args()
+    extra = [args.assisted, args.review, args.run, args.assisted_seconds]
+    if args.manual_only:
+        if any(v is not None for v in extra):
+            p.error("Use only the reference, manual export and manual timing with --manual-only.")
+    elif any(v is None for v in extra):
+        p.error("Supply all comparison reports and both timings or use --manual-only.")
     try:
-        result = score(
-            *(json.loads(read_file(getattr(args, name))) for name in files),
-            args.manual_seconds,
-            args.assisted_seconds,
-        )
+        paths = files[:2] if args.manual_only else files
+        reports = [json.loads(read_file(getattr(args, name))) for name in paths]
+        if args.manual_only:
+            result = manual_baseline(*reports, args.manual_seconds)
+        else:
+            result = score(*reports, args.manual_seconds, args.assisted_seconds)
     except (
         OSError,
         ValueError,

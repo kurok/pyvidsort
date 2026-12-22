@@ -293,7 +293,7 @@ def infer(index, db, home, args, review_before):
     return report
 
 
-def review(index, db, home, args):
+def review(index, db, home, args, *, expected=None):
     action = args.action
     if (action == "rename") != (args.rename is not None) or (
         action == "rename" and not library.text(args.rename, 100)
@@ -330,7 +330,16 @@ def review(index, db, home, args):
         return {"proposals": count, "applied": args.apply}
     ids = set(args.ids)
     rows = []
-    for row in db.execute("SELECT * FROM suggestions ORDER BY clip,label"):
+    # A browser review is bounded to one page. Fetch only those proposals.
+    if 1 <= len(ids) <= 100:
+        placeholders = ",".join("?" for _ in ids)
+        selected = db.execute(
+            f"SELECT * FROM suggestions WHERE id IN ({placeholders}) ORDER BY clip,label",
+            tuple(ids),
+        )
+    else:
+        selected = db.execute("SELECT * FROM suggestions ORDER BY clip,label")
+    for row in selected:
         if row["clip"] not in items or ids and row["id"] not in ids:
             continue
         if args.state != "all" and row["state"] != args.state:
@@ -359,6 +368,9 @@ def review(index, db, home, args):
         )
         if action != "dismiss":
             updates.setdefault(row["clip"], []).append(row["resolution"])
+
+    if expected is not None and rows != expected:
+        raise Stale("Suggestion details changed. Preview this group again.")
 
     def mark(store, batch):
         store.executemany(
