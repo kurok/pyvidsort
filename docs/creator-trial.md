@@ -367,6 +367,9 @@ observed before the pass ended.
 1. Start the review when ready. The manual list follows filename order.
    The assisted list includes the cost of generating the storage queue.
    Read the reason, inspect both recordings and listen to the audio.
+   A visual version suggestion opens both clips at the first pair of
+   matching sample times. These times can differ. Scrub before and after
+   the match to check for unique material, especially near the ends.
    **Pin for comparison** keeps a reference beside the next clip.
 2. Mark Keep, Protect, Later or Reject. Use **Mark In** and **Mark Out**
    to retain a range. A complete range also keeps the clip. **Undo mark**

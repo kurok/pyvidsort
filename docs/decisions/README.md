@@ -52,6 +52,10 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 22 December 2026 · [Paired visual playback](0037-timed-review.md#paired-visual-playback)
+  uses both timestamps from the assisted queue. The manual pass,
+  storage credit and first-frame timing rules stay the same.
+
 - 22 December 2026 · [VideoToolbox](0041-videotoolbox.md) extends
   [adaptive screening](0039-adaptive-sampling.md) independently of
   [Rust acceleration](0040-native-visual.md). The [camera measurements](../accuracy.md#videotoolbox-on-macos)

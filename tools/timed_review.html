@@ -146,7 +146,7 @@ function begin({clips,cues,elapsed}) {
   function finish(end) {
     if (window.answer) return;
     clearInterval(timer);
-    for (const v of [player,side]) { v.pause(); v.removeAttribute("src"); v.load(); }
+    for (const v of [player,side]) { v.pause(); clearSource(v); }
     window.answer = {picks,feedback,end,failed,firstFrameSeconds};
     $("study").hidden = true;
     $("welcome").hidden = false;
@@ -211,14 +211,29 @@ function begin({clips,cues,elapsed}) {
     $("range").textContent = p.ranges.map(r=>r.map(t=>t.toFixed(2)).join("–")+" s").join(", ") +
       (mark === null ? "" : "  In at " + mark.toFixed(2) + " s");
   }
-  function pin(i) {
+  function clearSource(v) {
+    v.onloadedmetadata = null;
+    v.removeAttribute("src");
+    v.load();
+  }
+  function setSource(v, url, seek) {
+    v.src = url;
+    const source = v.src;
+    v.onloadedmetadata = seek > 0 ? function seekOnMetadata() {
+      if (v.onloadedmetadata !== seekOnMetadata || v.currentSrc !== source ||
+          v.readyState < HTMLMediaElement.HAVE_METADATA) return;
+      v.onloadedmetadata = null;
+      v.currentTime = seek;
+    } : null;
+  }
+  function pin(i, seek) {
     pinned = i;
     side.pause();
     side.hidden = i < 0;
     $("reference").textContent = i < 0 ? "" : "Reference · " + clips[i].name;
     $("pin").textContent = i < 0 ? "Pin for comparison" : "Close reference";
-    if (i < 0) { side.removeAttribute("src"); side.load(); }
-    else side.src = clips[i].url;
+    if (i < 0) clearSource(side);
+    else setSource(side, clips[i].url, seek);
   }
   function select(i) {
     player.pause();
@@ -230,18 +245,17 @@ function begin({clips,cues,elapsed}) {
     cue = cues.findIndex(c => c.index === i);
     $("cue").hidden = cue < 0;
     $("name").textContent = clips[i].name;
-    if (cue >= 0) {
-      const c = cues[cue];
+    const c = cues[cue];
+    if (c) {
       $("reason").textContent = (c.kind === "exact" ? "Exact copy" : c.kind) + " · " + c.reasons.join(" ");
-      if (c.reference !== null) pin(c.reference);
+      if (c.reference !== null) pin(c.reference, c.reference_seek);
     }
     player.onloadeddata = () => {
       if (current !== i || !player.currentSrc.endsWith(clips[i].url)) return;
       ready = picks[i].viewed = true;
       update();
     };
-    player.onloadedmetadata = () => { if (cue >= 0 && cues[cue].seek) player.currentTime = cues[cue].seek; };
-    player.src = clips[i].url;
+    setSource(player, clips[i].url, c?.seek);
     if (!labeling) watchFrame(i);
     update();
   }

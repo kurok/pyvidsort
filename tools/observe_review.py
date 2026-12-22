@@ -79,16 +79,18 @@ def queue(home, volume, goal, items, evidence="auto"):
         evidence,
     )
     positions = {item["id"]: i for i, item in enumerate(items)}
-    cues = [
-        {
+    cues = []
+    for row in result["queue"]:
+        cue = {
             "index": positions[row["clip"]["id"]],
             "reference": positions[row["survivor"]["id"]] if row["survivor"] else None,
             "kind": row["kind"],
             "reasons": row["reasons"],
             "seek": row["seek"],
         }
-        for row in result["queue"]
-    ]
+        if row["kind"] == "version":
+            cue["reference_seek"] = row["evidence"][0]["reference_at"]
+        cues.append(cue)
     return cues, len(result["warnings"])
 
 

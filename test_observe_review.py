@@ -144,6 +144,32 @@ class TimedReviewTests(unittest.TestCase):
             self.assertEqual(result["suggestions_reviewed"], 2)
             self.assertEqual(result["wrong_suggestions"], 1)
 
+    def test_cue_maps_version_reference_seek(self):
+        items = [{"id": key} for key in ("keeper", "copy", "other")]
+        keeper, copy, other = items
+        rows = [
+            priority.row(
+                "version",
+                copy,
+                keeper,
+                ["Matched"],
+                evidence=[
+                    {"at": 10.2, "reference_at": 10, "agreement": 1},
+                    {"at": 12.2, "reference_at": 12, "agreement": 1},
+                ],
+                seconds=10.2,
+            ),
+            priority.row("exact", other, keeper, ["Exact"]),
+            priority.row("technical", other, None, ["Picture"], seconds=4),
+        ]
+        with patch.object(study, "invoke", return_value={"queue": rows, "warnings": []}):
+            cues, warnings = study.queue(None, "Trial", 10, items, evidence="all")
+        self.assertEqual(warnings, 0)
+        self.assertEqual(
+            [(c["index"], c["reference"], c["seek"], c.get("reference_seek")) for c in cues],
+            [(1, 0, 10.2, 10), (2, 0, 0, None), (2, None, 4, None)],
+        )
+
     def test_unseen_and_invalid_claims(self):
         for field, value in [
             ("viewed", False),
@@ -226,6 +252,161 @@ class TimedReviewTests(unittest.TestCase):
                     )
                     self.assertEqual(result, expected)
                     page.close()
+            finally:
+                browser.close()
+
+    @unittest.skipUnless(
+        sync_playwright and os.environ.get("CHROME_PATH") and shutil.which("ffmpeg"),
+        "Chrome, Playwright and FFmpeg required",
+    )
+    def test_browser_seeks_both_version_clips_and_ignores_stale_seeks(self):
+        html = Path(study.__file__).with_name("timed_review.html").read_text()
+        with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
+            clip = Path(folder) / "synthetic.mp4"
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-nostdin",
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=s=64x48:r=10:d=5",
+                    "-c:v",
+                    "libx264",
+                    str(clip),
+                ],
+                check=True,
+            )
+            browser = pw.chromium.launch(headless=True, executable_path=os.environ["CHROME_PATH"])
+            try:
+                page = browser.new_page()
+                content = clip.read_bytes()
+
+                def media(route):
+                    requested = route.request.headers.get("range")
+                    if not requested:
+                        return route.fulfill(content_type="video/mp4", body=content)
+                    first, last = requested.removeprefix("bytes=").split("-", 1)
+                    first, last = int(first), int(last) if last else len(content) - 1
+                    route.fulfill(
+                        status=206,
+                        content_type="video/mp4",
+                        body=content[first : last + 1],
+                        headers={"Content-Range": f"bytes {first}-{last}/{len(content)}"},
+                    )
+
+                page.route("http://review.test/*.mp4", media)
+                page.route(
+                    "http://review.test/",
+                    lambda route: route.fulfill(content_type="text/html", body=html),
+                )
+                page.goto("http://review.test/")
+                clips = [{"name": name, "url": f"/{name}.mp4", "bytes": 10} for name in "abcde"]
+                cues = [
+                    {
+                        "index": 1,
+                        "reference": 0,
+                        "kind": "version",
+                        "reasons": [],
+                        "seek": 2.4,
+                        "reference_seek": 1.3,
+                    },
+                    {
+                        "index": 2,
+                        "reference": 1,
+                        "kind": "version",
+                        "reasons": [],
+                        "seek": 1.2,
+                        "reference_seek": 3.1,
+                    },
+                    {
+                        "index": 3,
+                        "reference": None,
+                        "kind": "technical",
+                        "reasons": [],
+                        "seek": 0.8,
+                    },
+                    {"index": 4, "reference": 0, "kind": "exact", "reasons": [], "seek": 0},
+                ]
+                page.evaluate(
+                    """data => {
+                        intro({mode:"assisted", limit:30, goal:10, count:5});
+                        begin(data);
+                        window.oldPlayerSeek = player.onloadedmetadata;
+                        window.oldSideSeek = side.onloadedmetadata;
+                    }""",
+                    {"clips": clips, "cues": cues, "elapsed": 0},
+                )
+
+                def check(video, name, at):
+                    page.wait_for_function(
+                        """([id, name, at]) => {
+                            const v = $(id);
+                            return v.currentSrc.endsWith("/" + name + ".mp4") &&
+                                v.readyState >= 2 && !v.seeking &&
+                                Math.abs(v.currentTime - at) < 0.05;
+                        }""",
+                        arg=[video, name, at],
+                        timeout=3000,
+                    )
+
+                check("player", "b", 2.4)
+                check("side", "a", 1.3)
+                page.evaluate("""() => {
+                    $("clip2").click();
+                    $("clip1").click();
+                    $("clip2").click();
+                }""")
+                check("player", "c", 1.2)
+                check("side", "b", 3.1)
+                page.evaluate("() => { oldPlayerSeek.call(player); oldSideSeek.call(side); }")
+                check("player", "c", 1.2)
+                check("side", "b", 3.1)
+                page.click("#pin")
+                self.assertTrue(page.locator("#side").is_hidden())
+                page.click("#pin")
+                check("side", "c", 0)
+                page.evaluate("() => oldSideSeek.call(side)")
+                check("side", "c", 0)
+                page.click("#clip3")
+                check("player", "d", 0.8)
+                check("side", "c", 0)
+                page.click("#clip4")
+                check("player", "e", 0)
+                check("side", "a", 0)
+                # Reusing a source must not revive its previous cue.
+                page.evaluate("() => oldSideSeek.call(side)")
+                check("side", "a", 0)
+                page.evaluate("""() => {
+                    $("clip1").click();
+                    const pendingSeek = side.onloadedmetadata;
+                    $("pin").click();
+                    pendingSeek.call(side);
+                    $("pin").click();
+                }""")
+                check("side", "b", 0)
+
+                page.reload()
+                page.evaluate(
+                    """data => {
+                        intro({mode:"manual", limit:30, goal:10, count:5});
+                        begin(data);
+                    }""",
+                    {"clips": clips, "cues": [], "elapsed": 0},
+                )
+                check("player", "a", 0)
+                self.assertTrue(page.locator("#cue").is_hidden())
+                self.assertTrue(page.locator("#side").is_hidden())
+                page.click("#pin")
+                check("side", "a", 0)
+                page.click("#clip1")
+                check("player", "b", 0)
+                check("side", "a", 0)
+                page.click("#clip0")
+                check("player", "a", 0)
+                check("side", "b", 0)
             finally:
                 browser.close()
 

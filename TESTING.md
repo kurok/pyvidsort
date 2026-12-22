@@ -1542,6 +1542,12 @@ and timeouts. Run `python -m unittest -v test_label_player` with Chrome
 to verify that an unfinished In mark survives navigation and prevents
 claiming the goal until completed or undone.
 
+The Chrome test in [test_observe_review.py](test_observe_review.py)
+opens a generated visual comparison at 2.4 s in the main player and
+1.3 s in the reference. Switch pairs quickly, close and pin a reference,
+then deliver an old metadata callback. Neither player should jump back.
+Exact copies and manual pins still open at the start.
+
 The generated sets have three clips each with one verified duplicate
 and one protected moment. Check that only the assisted player presents
 a queue. Each pass must credit one eligible copy with the preferred
