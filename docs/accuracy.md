@@ -5,6 +5,108 @@ when you have recordings with independently known relationships. It
 measures detection. The [creator comparison](creator-trial.md) covers
 review time, retrieval and rescues. Neither test authorizes cleanup.
 
+## Changed endings on camera previews
+
+**Check both endings before deciding which version to keep.** A high
+visual match can include a different final shot. The following tests
+used camera frames with known changes. Their counts describe those
+changes only. Independent labels on unmodified footage remain open.
+
+On 22 December 2026 we used the [same Mac](walkthrough.md#preparing-a-second-camera-sample-for-gemma),
+FFmpeg 9.0.2 and pyvidsort at `280a041`. We sorted 98 local LRFs of
+18–60 MB by size and selected the middle recording in each of eight
+equal-count groups. Disposable files used internal storage. All original
+file stamps were unchanged. Cold and repeat runs gave identical counts.
+
+### Exact copies
+
+Each source supplied an unmodified file, a renamed copy and two copies
+with a 65,545-byte MP4 padding box. The padded files differed in one byte
+outside both 32 KiB edges. A separate full byte comparison labeled all
+496 pairs across 32 files. Exact mode found **8 of 8 copies** with no
+misses or false positives, including zero alarms on the eight matching-edge
+decoys. Each pass read 1,129,729,864 bytes directly. Exact verification
+repeats its reads.
+
+### Visual matches
+
+For each source, convert six seconds to 144 frames at 24 fps and encode
+a silent H.264 reference at 384×216, GOP 24 and CRF 16. Make a matching
+320×180 transcode at GOP 37 and CRF 26. For a third version, replace
+the final 18 reference frames with another recording's ending and encode
+again. Check the decoded prefixes and endings independently using
+96×54 grayscale grids. Count only the complete matching sequence as a
+positive. The 276 pairs include 8 positives, 16 partial overlaps and 252
+pairs from different sources. Each mode sampled three frames per file.
+
+| Mode | Complete hits | Changed endings flagged | Other false positives | Precision | Recall |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Default keyframes | 0/8 | 8/16 | 0/252 | 0% | 0% |
+| Aligned timestamps | 8/8 | 16/16 | 0/252 | 33.3% | 100% |
+
+There were no weak pairs or insufficient samples. The changed endings
+share 87.5% of the timeline. They are useful suggestions for comparison
+and count as false positives under the stricter whole-sequence question.
+Excluding those 16 pairs would make the aligned result look perfect.
+
+### One late frame can still miss an edit
+
+After seeing those errors, we tested one extra grayscale frame at 5.75 s
+per proposed clip. We took the mean absolute difference of 96×54 pixels
+on a 0–255 scale. We fitted no threshold. On the original 24 variants,
+all 8 re-encodes scored 1.62–3.49 and the 16 changed endings scored
+43.12–68.69. The extra pass cost 0.779 s wall and 0.779 s CPU.
+
+We repeated the check on eight different recordings and added an edit
+limited to the last three frames of each. Aligned mode proposed all
+8 re-encodes and 40 partial overlaps, including 8 comparisons between
+the two edited versions. It proposed none of the other 448 pairs.
+The extra pass used 1.030 s wall and 1.033 s CPU for 32 decodes. All
+56 seeks across the two trials agreed with sequential decoding.
+
+| Second set | Pairs | Difference range | Comparisons ranked above a re-encode |
+| --- | ---: | ---: | ---: |
+| Re-encode | 8 | 1.04–2.77 | Reference |
+| Last 18 frames changed | 16 | 34.32–55.22 | 128/128 |
+| Last 3 frames changed | 16 | 0.31–2.68 | 26/128 |
+
+Each row of 16 edited pairs is compared with each of the 8 re-encodes.
+These comparisons reuse clips. They are correlated and cannot establish
+population accuracy. The probe saw frame 138. The three-frame change
+started at 141, so even an accurate seek missed it. The
+[comparison decision](decisions/0035-aligned-comparison.md#short-changes-at-the-end)
+keeps both modes advisory.
+
+### Technical controls and cost
+
+Use the first eight references and five variants per reference. Compress
+luma toward black or white to 8% of its original range, apply a Gaussian
+blur with sigma 2.8, repeat the first frame losslessly, or replace every
+picture with black. Count a signal if any measured window reports it.
+Each of the five injected signals was detected **8/8** times. Among
+independently measurable negative controls there were zero false alarms
+for underexposure (8), overexposure (7), near blank (8) and frozen
+picture (8). We checked decoded brightness, contrast and frame changes
+before assigning those negatives. Unknown labels stayed outside the
+denominators.
+
+Blur also appeared on 6 of 8 unmodified references and shake on 1 of 8.
+Natural focus and camera motion lacked independent labels. Those flags
+cannot be scored as mistakes. The injected blur result alone says little
+about how often a creator would want to discard a shot.
+
+| Operation | First wall / CPU s | Repeat wall / CPU s |
+| --- | ---: | ---: |
+| Exact, 32 files | 0.0574 / 0.0576 | 0.0576 / 0.0579 |
+| Keyframes, 24 files | 1.7355 / 1.7353 | 0.0390 / 0.0381 |
+| Aligned, 24 files | 1.8056 / 1.8176 | 0.0386 / 0.0379 |
+| Quality, 48 files | 5.0065 / 5.1867 | 0.0391 / 0.0385 |
+
+The table excludes fixture construction, scans and the extra frame
+experiment. Quality sampled 1,152 frames initially. Both visual modes
+and quality decoded zero frames on repeat. No file action followed
+these measurements.
+
 ## Make a private worksheet
 
 Install the [quality extra and FFmpeg](../README.md#quick-start). Choose a

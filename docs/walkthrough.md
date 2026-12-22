@@ -75,6 +75,37 @@ Both runs decoded zero new frames on repeat ranking. The first checked
 LRF JPEG took 42.7 and 43.8 ms. There were zero changed source stamps,
 errors, incomplete stages or exact groups. No cleanup was requested.
 
+## Preparing a second camera sample for Gemma
+
+On 22 December 2026 we used a new local work directory on the same
+Mac with 128 GiB and Python 3.14.10. The 16 paired HEVC MP4 recordings
+were 3840×2160, totaled 22,575,430,719 bytes and ran for 1,614.8 seconds.
+The [selection and model comparison](local-tags.md#can-tags-find-the-source-clip)
+used three JPEGs per LRF. This table covers preparation before inference.
+The first inventory began with an empty catalog. The light scan extended
+it. We repeated each stage immediately and left the OS cache enabled.
+
+| Stage | First wall / CPU s | Repeat wall / CPU s | Catalog bytes per clip |
+| --- | ---: | ---: | ---: |
+| Inventory | 0.0226 / 0.0223 | 0.0165 / 0.0164 | 2,048 |
+| Light scan | 0.4930 / 0.4792 | 0.0605 / 0.0598 | 6,144 |
+| Analyze with sample caching | 3.3439 / 3.3281 | 0.0455 / 0.0458 | 7,936 |
+
+The first decoded LRF preview took 51.9 ms. Analysis decoded 48 frames
+on the first pass and zero on repeat. CPU includes completed children.
+The larger of the process and child high-water marks was 43,122,688
+bytes. A 10 ms monitor saw up to 598,150 bytes of work files, including
+405,638 bytes of images. Temporary files peaked at 66,176 bytes during
+the repeat light scan. Peaks from separate stages cannot be summed.
+The 126,976-byte final catalog excludes the review database and images.
+
+The first light scan charged 22,575,430,719 bytes and analysis charged
+6,760,995,900. These are conservative budget charges. The direct byte
+counter excludes FFmpeg reads. Physical device traffic was unavailable
+on this internal-storage run. Input and existing work-directory file
+stamps were unchanged. See the [controlled detection trial](accuracy.md#changed-endings-on-camera-previews)
+for accuracy on disposable variants.
+
 ## Matching the worksheet to the benchmark
 
 For [#31](https://github.com/kurok/pyvidsort/issues/31), prepare a

@@ -230,6 +230,10 @@ that leave the design intact. Link superseded records in both directions.
   against temporary directory probes.
   The [full-folder check](../walkthrough.md#full-folder-exact-comparison)
   separates size-based negative controls from eligible byte comparisons.
+  [Changed endings](0035-aligned-comparison.md#short-changes-at-the-end)
+  show why an additional timestamp cannot certify full equivalence.
+  [Technical controls](../accuracy.md#technical-controls-and-cost)
+  leave unlabeled blur and shake outside false-alarm rates under 0003.
   The default image cache in 0033 and the review and cleanup boundaries
   remain unchanged.
 - Different takes on the same background. Record 0017 now checks shared

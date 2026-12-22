@@ -56,6 +56,21 @@ list misses that write. Check ancestors by directory identity, including
 the shared worker location from [0026](0026-shared-worker.md), and pass
 the verified directory explicitly. Stop if that directory is unavailable.
 
+## Short changes at the end
+
+Keep [whole-sequence precision](../accuracy.md#changed-endings-on-camera-previews)
+separate from overlap discovery. Report partial edits in the negative
+set when asking if two versions contain the same sequence. Show how
+many of the proposed pairs are partial edits so a reviewer can judge
+what the measurement means.
+
+A late-frame experiment separated controlled 0.75-second replacements
+on two samples but missed 0.125-second edits after the probe. A fixed
+extra seek would add CPU and leave blind intervals. Keep the current
+sampling budget and thresholds. Recommend replay of both endings.
+Neither aligned agreement nor a matching final frame establishes that it
+is safe to discard a version. Exact verification remains independent.
+
 ## Alternatives and consequences
 
 Relaxing the time or distance thresholds would accept more differences
