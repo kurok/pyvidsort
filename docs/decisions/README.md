@@ -80,6 +80,8 @@ that leave the design intact. Link superseded records in both directions.
   See `test_library.py` and `tools/check_web.py`.
 - Interrupted inventory. Records 0001 and 0012 now cover directory
   identity during traversal and offline access to incomplete inventories.
+  A failed metadata probe must still pass source identity checks before
+  the failure is attributed to a clip. Device errors stop the scan.
   Record 0024 still governs refresh. The scan keeps the existing schema
   and cleanup confirmations. [Read-only image trials](../macos-validation.md#interrupted-inventory)
   cover a temporary unmount and a partial traversal.

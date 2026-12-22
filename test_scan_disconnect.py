@@ -1,5 +1,6 @@
 """Exercise inventory races with disposable directories and no external media."""
 
+import errno
 import io
 import json
 import os
@@ -140,6 +141,75 @@ class DisconnectTests(unittest.TestCase):
             self.assertEqual(report["files"], 1)
         finally:
             folder.chmod(mode)
+        self.verify_interruption()
+
+    def test_stable_decoder_failure_is_local_and_only_corruption_is_cached(self):
+        with (
+            patch.object(media, "tool", return_value="test fd"),
+            patch.object(
+                media,
+                "probe",
+                side_effect=[media.UnsupportedMedia("broken"), media.ProbeTimeout("deadline")],
+            ),
+        ):
+            report = self.scan("--profile", "light", code=1)
+        self.assertTrue(report["complete"])
+        self.assertEqual(
+            report["recording_issues"], {"a/take.mp4": "broken", "b/take.mp4": "deadline"}
+        )
+        with (
+            patch.object(media, "tool", return_value="test fd"),
+            patch.object(media, "probe", return_value={"duration": 4}) as probe,
+        ):
+            repeat = self.scan("--profile", "light", code=1)
+        self.assertEqual(probe.call_count, 1)
+        self.assertTrue(repeat["complete"])
+        self.assertEqual(repeat["recording_issues"], {"a/take.mp4": "broken"})
+
+    def test_unplug_while_probing_is_not_a_broken_recording(self):
+        for fault in (errno.EIO, errno.ENODEV, errno.ETIMEDOUT):
+            with (
+                self.subTest(errno=fault),
+                patch.object(media, "tool", return_value="test fd"),
+                patch.object(
+                    media, "probe", side_effect=OSError(fault, "drive unavailable")
+                ) as probe,
+            ):
+                report = self.scan("--profile", "light", code=1)
+                self.assertFalse(report["complete"])
+                self.assertEqual(probe.call_count, 1)
+                self.assertEqual(report["recording_issues"], {})
+                self.verify_interruption()
+
+    def test_disappearance_in_decoder_error_still_checks_the_open_file(self):
+        first = self.root / "a" / "take.mp4"
+        away = self.base / "temporarily-away"
+
+        def failed(*args):
+            first.rename(away)
+            raise media.UnsupportedMedia("decoder exited")
+
+        try:
+            with (
+                patch.object(media, "tool", return_value="test fd"),
+                patch.object(media, "probe", side_effect=failed) as probe,
+            ):
+                report = self.scan("--profile", "deep", code=1)
+                self.assertFalse(report["complete"])
+                self.assertEqual(report["recording_issues"], {})
+                self.assertEqual(probe.call_count, 1)
+        finally:
+            away.rename(first)
+        self.verify_interruption()
+
+    def test_disappearing_path_before_open_does_not_drop_prior_rows(self):
+        with (
+            patch.object(media, "tool", return_value="test fd"),
+            patch.object(media, "open_checked", side_effect=FileNotFoundError("lost path")),
+        ):
+            report = self.scan("--profile", "light", "--exclude", "b", code=1)
+        self.assertFalse(report["complete"])
+        self.assertEqual(report["recording_issues"], {})
         self.verify_interruption()
 
     def test_time_limit_requires_a_full_rescan(self):
