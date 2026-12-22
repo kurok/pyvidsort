@@ -528,6 +528,18 @@ def restore(session, record, journal, progress, *, preview=False, keep_both=Fals
         return reconcile(session, record, journal, progress, preview, keep_both)
 
 
+def check_restore_target(session, record, parent, path, original, keep_both):
+    in_place = info_at(parent, path.name)
+    if keep_both and not record.get("restore_target"):
+        occupied = info_at(parent, Path(record["path"]).name)
+        if not original or not occupied or not stat.S_ISREG(occupied.st_mode) or in_place:
+            raise Stale("Keep both requires an occupied regular file and a free recovery name.")
+        if occupied.st_nlink != 1 or occupied.st_dev != session.root["device"]:
+            raise Stale("Inspect the linked or cross-device conflict manually.")
+    if bool(original) == bool(in_place):
+        raise Stale("Original path occupied or missing. Resolve the conflict before Undo.")
+
+
 def reconcile(session, record, journal, progress, preview, keep_both):
     path = restore_path(record, keep_both)
     with directory(session, path.parent) as parent, directory(session, record["archive"]) as vault:
@@ -538,15 +550,7 @@ def reconcile(session, record, journal, progress, preview, keep_both):
 
             name = locate(vault, record, name)
         original = info_at(vault, name)
-        in_place = info_at(parent, path.name)
-        if keep_both and not record.get("restore_target"):
-            occupied = info_at(parent, Path(record["path"]).name)
-            if not original or not occupied or not stat.S_ISREG(occupied.st_mode) or in_place:
-                raise Stale("Keep both requires an occupied regular file and a free recovery name.")
-            if occupied.st_nlink != 1 or occupied.st_dev != session.root["device"]:
-                raise Stale("Inspect the linked or cross-device conflict manually.")
-        if bool(original) == bool(in_place):
-            raise Stale("Original path occupied or missing. Resolve the conflict before Undo.")
+        check_restore_target(session, record, parent, path, original, keep_both)
         original_fd, original_name = (vault, name) if original else (parent, path.name)
         original_stamp = verify(original_fd, original_name, record["original"])
         published = False

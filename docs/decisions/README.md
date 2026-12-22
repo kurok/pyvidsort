@@ -102,6 +102,10 @@ that leave the design intact. Link superseded records in both directions.
   A change of queue or an incomplete journal snapshot cannot grant
   permission. See [regression checks](../../TESTING.md#saved-marks-across-queues)
   and [native measurements](../macos-validation.md#saved-marks-across-queues).
+- Recovery after a staged purge. Records 0009, 0010 and 0025 require
+  an occupied destination to stop cancellation before the staged file
+  moves. [Recovery checks](../macos-validation.md#late-recovery-collision)
+  verify a fresh ticket and byte-identical restoration.
 - Independent survivors. The [cross-operation check](0016-frozen-plans.md#survivors-across-operations)
   applies 0009, 0010, 0016 and 0025 to overlapping approvals. One move
   can invalidate another preview. The journal identifies required live

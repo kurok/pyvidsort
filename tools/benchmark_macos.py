@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 from contextlib import ExitStack, closing, contextmanager, redirect_stdout
+from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
@@ -394,6 +395,22 @@ def interruptions(image, file, home, original):
         fresh = Cleanup(call(home, "web", "--restore-only"), restore_only=True)
         entry = fresh.preview()["history"][0]
         assert entry["state"] == ("prepared" if phase == "apply" else "purging")
+        if phase == "purge":
+            # A different take arrives after preview at the expected restore name.
+            record = fresh.journal.records()[0]
+            staged = session.directory / record["archive"] / record["purge"]["staged"]
+            assert staged.read_bytes() == original
+            with file.open("xb") as conflict:
+                conflict.write(b"new arrival")
+            body = {"ticket": entry["ticket"], "confirm": "RESTORE"}
+            must_block(partial(fresh.commit, body))
+            assert fresh.journal.records()[0] == record and staged.read_bytes() == original
+            assert file.read_bytes() == b"new arrival"
+            assert (file.parent / "keeper.mp4").read_bytes() == original
+            file.unlink()
+            must_block(partial(fresh.commit, body))
+            entry = fresh.preview()["history"][0]
+            show(collision="refused", staged="unchanged", recovery="new ticket")
         measure(
             image.mount,
             "recover " + phase,

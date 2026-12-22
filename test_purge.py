@@ -159,6 +159,31 @@ class PurgeTests(ReviewFixture):
         self.assertEqual(result["logical_bytes"], 10)
         self.assertEqual(self.reference.read_bytes(), self.original)
 
+    def test_late_collision_preserves_staged_purge_until_a_new_restore(self):
+        body = confirmation(self.preview())
+        with patch("pyvidsort.purge.os.unlink", side_effect=OSError("unplug")):
+            self.assertTrue(self.purge.commit(body)["errors"])
+        service = Cleanup(Session.recovery(self.db, self.home, "Test"), restore_only=True)
+        ticket = service.preview()["history"][0]["ticket"]
+        record = service.journal.records()[0]
+        staged = self.archive / record["purge"]["staged"]
+        self.assertEqual(staged.read_bytes(), self.original)
+        self.target.write_bytes(b"other take")
+        with self.assertRaisesRegex(Stale, "occupied"):
+            service.commit({"ticket": ticket, "confirm": "RESTORE"})
+        self.assertEqual(self.target.read_bytes(), b"other take")
+        self.assertEqual(self.reference.read_bytes(), self.original)
+        self.assertEqual(service.journal.records()[0], record)
+        self.assertEqual(staged.read_bytes(), self.original)
+        self.assertFalse(self.stored.exists())
+        self.target.rename(self.root / "other.mp4")
+        with self.assertRaises(Stale):
+            service.commit({"ticket": ticket, "confirm": "RESTORE"})
+        fresh = service.preview()["history"][0]["ticket"]
+        service.commit({"ticket": fresh, "confirm": "RESTORE"})
+        self.assertEqual(self.target.read_bytes(), self.original)
+        self.assertEqual((self.root / "other.mp4").read_bytes(), b"other take")
+
     def test_restore_after_interrupted_purge(self):
         body = confirmation(self.preview())
         with patch("pyvidsort.purge.os.unlink", side_effect=OSError("unplug")):

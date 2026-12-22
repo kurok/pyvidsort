@@ -200,6 +200,25 @@ class PlanTests(ReviewFixture):
         self.approve(*self.undo, self.entry["id"], "--apply")
         self.assertEqual(self.target.read_bytes(), self.original)
 
+    def test_keep_both_after_interrupted_purge(self):
+        self.reject()
+        self.freeze()
+        self.approve(*self.q, "--apply")
+        uid = self.entry["id"]
+        purge = Purge(Session.recovery(self.db, self.home, "Test"))
+        body = confirmation(purge.preview({"ids": [uid], "goal_bytes": 0}))
+        with patch("pyvidsort.purge.os.unlink", side_effect=OSError("unplug")):
+            self.assertTrue(purge.commit(body)["errors"])
+        self.target.write_bytes(b"newer")
+        both = [*self.undo, uid, "--keep-both"]
+        preview = self.invoke(*both, "--preview")
+        restored = self.root / preview["entries"][0]["restore_target"]
+        self.approve(*both, "--apply")
+        self.assertEqual(self.target.read_bytes(), b"newer")
+        self.assertEqual(restored.read_bytes(), self.original)
+        self.assertEqual(self.reference.read_bytes(), self.original)
+        self.assertEqual(self.invoke(*self.undo)["entries"], [])
+
     def test_keep_both_persists_destination_across_restore_interruption(self):
         self.reject()
         self.freeze()

@@ -102,6 +102,11 @@ a retained edit. A collision stops the operation. Inspect both files, keep
 the interloper under a different unused name after backing it up, then
 preview again. No recovery action overwrites a file.
 
+If a new file occupies the destination after previewing Undo for an
+interrupted purge, recovery leaves the staged original and its
+`purging` state intact. Inspect the new file and request a fresh
+preview. For one explicit operation, use `--keep-both` to retain both files.
+
 The journal records each operation before the source moves. Processing
 stops at the first failure. Earlier members can already be quarantined.
 After interruption, stop writers. Run `pyvidsort restore --volume Trial --history`

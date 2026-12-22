@@ -625,7 +625,7 @@ def restore(index, home, args):
             if row not in journal.records():
                 raise Stale("Recovery record changed.")
             if row["state"] == "purging":
-                purge.recover_pending(session, row, journal)
+                purge.recover_pending(session, row, journal, keep_both=args.keep_both)
             storage.restore(session, row, journal, lambda message: None, keep_both=args.keep_both)
             result["entries"].append(summary(row))
             result["applied"] = True
