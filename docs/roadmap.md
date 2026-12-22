@@ -72,6 +72,12 @@ pair purge gained 9,388,032 image bytes. Native FAT32 blocked cleanup.
 Tests also cover lost survivors and renamed folders during a journal
 write. Physical unplug and power loss still require disposable hardware.
 
+The [final purge tests](../TESTING.md#changes-during-final-purge-checks)
+now cover late changes to folders, survivor decisions and paired files.
+[Native Undo](macos-validation.md#late-hold-after-purge-staging) restored
+the staged original with a new hold still in place. Cleanup remains
+experimental pending the physical checks in #19.
+
 For [#16](https://github.com/kurok/pyvidsort/issues/16), another registered
 root covering the selected recording [blocks cleanup](../TESTING.md#saved-marks-across-queues).
 Review and recovery remain available. For #17–#19 and #23,

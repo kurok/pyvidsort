@@ -16,7 +16,7 @@ from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
-from pyvidsort import catalog, duplicates, quarantine
+from pyvidsort import catalog, duplicates, purge, quarantine
 from pyvidsort.cleanup import Cleanup
 from pyvidsort.cli import parser, run
 from pyvidsort.purge import Purge, terminal
@@ -535,7 +535,7 @@ def cli_rehearsal(base, source, image=None):
         assert file.read_bytes() == (root / "keeper.mp4").read_bytes() == original
         return
 
-    for n in (1, 2):
+    for n in (1, 2, 3):
         path, plan = measure(root, f"cli plan {n}", lambda n=n: prepare(n))
         run_id = plan["recordings"][0]["id"]
 
@@ -548,7 +548,37 @@ def cli_rehearsal(base, source, image=None):
 
         result = measure(root, f"cli quarantine {n}", quarantine_copy)
         assert result["immediate_bytes"] == 0 and not result["errors"] and not file.exists()
-        if n == 1:
+        if n == 2:
+            args = parser().parse_args(
+                ["purge", run_id, "--volume", "Demo", "--apply", "--work-dir", str(home)]
+            )
+            vault = root / quarantine.VAULT / run_id
+            hold = vault / "review.keep"
+            check = purge.check_holds
+
+            def late_hold(session, record, prior, db, check=check, hold=hold):
+                paths = check(session, record, prior, db)
+                if record["state"] == "purging":
+                    hold.touch(exist_ok=False)
+                return paths
+
+            with patch.object(purge, "check_holds", late_hold):
+                status = measure(
+                    root,
+                    "cli late hold",
+                    lambda args=args: simulated(lambda: terminal(run(args), args)),
+                )
+            assert status == 1 and hold.exists() and not file.exists()
+            (staged,) = vault.glob(".purge-*")
+            assert staged.read_bytes() == original
+            recovered = measure(
+                root,
+                "cli recover late hold",
+                lambda run_id=run_id: simulated(lambda: call(home, "restore", run_id, "--apply")),
+            )
+            assert recovered["applied"] and not recovered["errors"]
+            assert file.read_bytes() == original and hold.exists() and not staged.exists()
+        elif n == 1:
             rehearse_upgrade(home)
             if image:
                 with image.offline():

@@ -514,6 +514,24 @@ untested. The exFAT results above apply only to the tested macOS driver. Simulat
 recovery paths. Keep [the USB release gate](https://github.com/kurok/pyvidsort/issues/19)
 open until validation on disposable hardware is complete.
 
+### Changes during final purge checks
+
+Run `python -m unittest -v test_purge test_live_survivors`. The tests
+use generated files and a real operation journal. They change the
+mount path, archive, hold markers, live or archived LRF, master keeper
+or decision after staging. Check zero removals, no credited logical
+bytes, consumed confirmation and byte-identical Undo of the staged
+item. For a replaced folder, return the original folder before Undo.
+An already purged master stays purged when recovering its LRF.
+Rejecting the master keeper during the LRF checks must block LRF removal
+even when a third identical master exists.
+
+The quick browser path can reach purge without a frozen survivor. Test
+the only matching peer marked Reject, another eligible live copy and
+a late rejection that requires a new approval. The automated macOS
+driver also adds a [late hold](docs/macos-validation.md#late-hold-after-purge-staging)
+to its disposable quarantine and verifies recovery before a new run.
+
 ### Changes during a journal write
 
 Run `python -m unittest -v test_cleanup test_plans test_purge` on

@@ -162,6 +162,11 @@ that leave the design intact. Link superseded records in both directions.
   its optional paired preview are excluded from prior quarantine history.
   [Regression tests](../../TESTING.md#changes-during-a-journal-write)
   cover late holds, missing survivors, low space and folder replacement.
+- [Final purge checks](0010-permanent-purge.md#last-checks-before-unlink)
+  extend 0010 and 0025 to recheck live paths and paired files after
+  content verification. The survivor rule from 0016 also applies to
+  exact copies chosen during purge. A fresh approval is required if
+  a different candidate is needed.
 - Aligned comparison. Record 0035 extends 0002 and 0017. The private
   [accuracy worksheet](../accuracy.md) evaluates byte matches, visual
   candidates and 0003 signals separately. Both modes now check sidecar

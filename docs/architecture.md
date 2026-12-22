@@ -207,6 +207,13 @@ an interrupted unlink requires inspection. Only a completed operation
 contributes to the logical total. Free-space deltas are independent
 measurements on the volume.
 
+The verifier retains a small set of directory and file stamps for
+one item at a time. After checking holds and reading the paired content,
+it reopens dependent paths beneath the same volume and compares the live
+names to the pinned directories before unlink. A rejected exact copy
+cannot serve as the survivor, including for a quick browser quarantine
+without a frozen keeper. See [ADR 0010](decisions/0010-permanent-purge.md#last-checks-before-unlink).
+
 [macOS volume checks](decisions/0011-volume-capabilities.md) query the
 kernel through an open directory descriptor. A valid exclusive rename
 capability is required for cleanup plans, purge and recovery moves.

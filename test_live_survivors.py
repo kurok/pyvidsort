@@ -9,7 +9,7 @@ from pyvidsort.cleanup import Cleanup
 from pyvidsort.purge import Purge
 from pyvidsort.resources import Budget, BudgetReached
 from pyvidsort.review import Session, Stale
-from test_purge import confirmation
+from test_purge import confirmation, interrupt_final_check
 from test_web import ReviewFixture
 
 
@@ -88,6 +88,102 @@ class SurvivorTests(ReviewFixture):
         service = Cleanup(Session.recovery(self.db, self.home, "Test"), restore_only=True)
         entry = next(r for r in service.preview()["history"] if r["id"] == uid)
         service.commit({"ticket": entry["ticket"], "confirm": "RESTORE"})
+
+    def reject_reference(self):
+        with library.connect(self.home) as review:
+            item = next(
+                i for i in library.records(self.db, review) if i["path"] == self.reference.name
+            )
+            library.save(
+                self.db,
+                self.home,
+                review,
+                [(item, library.edit(item, {"choice": "reject"}))],
+                "test",
+            )
+
+    def test_quick_purge_requires_a_nonrejected_survivor(self):
+        self.reject_reference()
+        uid = self.move(self.queue(self.target))
+        purge = Purge(Session.recovery(self.db, self.home, "Test"))
+        preview = purge.preview({"ids": [uid], "goal_bytes": 0})
+        self.assertTrue(preview["blocked"])
+        self.assertNotIn("ticket", preview)
+        self.restore(uid)
+        self.assertEqual(self.target.read_bytes(), self.original)
+
+    def test_quick_purge_skips_rejected_peer_and_verifies_another(self):
+        third = self.third()
+        self.reject_reference()
+        uid = self.move(self.queue(self.target))
+        purge = Purge(Session.recovery(self.db, self.home, "Test"))
+        preview = purge.preview({"ids": [uid], "goal_bytes": 0})
+        self.assertEqual(preview["items"][0]["survivor"], third.name)
+        self.assertFalse(purge.commit(confirmation(preview))["errors"])
+        self.assertEqual(third.read_bytes(), self.original)
+        self.assertEqual(self.reference.read_bytes(), self.original)
+
+    def test_rejected_after_staging_requires_new_survivor_approval(self):
+        third = self.third()
+        uid = self.move(self.queue(self.target))
+        # Model a completed rescan after the first recording left the live folder.
+        with self.db:
+            self.db.execute("DELETE FROM clips WHERE path=?", (self.target.name,))
+        purge = Purge(Session.recovery(self.db, self.home, "Test"))
+        selection = {"ids": [uid], "goal_bytes": 0}
+        self.assertEqual(purge.preview(selection)["items"][0]["survivor"], self.reference.name)
+        interrupt_final_check(self, purge, uid, self.reject_reference)
+        self.assertEqual(purge.preview(selection)["items"][0]["survivor"], third.name)
+        self.restore(uid)
+        self.assertEqual(self.target.read_bytes(), self.original)
+
+    def late_pair_change(self, change, *, after_master=False):
+        entry = self.frozen_move(pair=True)
+        pair = entry["paired_lrf"]
+        service = Purge(Session.recovery(self.db, self.home, "Test"))
+        if after_master:
+            ticket = confirmation(service.preview({"ids": [entry["id"]], "goal_bytes": 0}))
+            self.assertFalse(service.commit(ticket)["errors"])
+        member = pair if after_master else entry
+        archive = self.root / member["archive"]
+        staged = interrupt_final_check(
+            self, service, member["id"], lambda: change(self.root / pair["archive"])
+        )
+        expected = b"preview" if after_master else self.original
+        self.assertEqual((archive.parent / staged).read_bytes(), expected)
+        self.restore(member["id"])
+        restored = self.proxy if after_master else self.target
+        self.assertEqual(restored.read_bytes(), expected)
+
+    def test_lrf_keeper_changed_during_final_master_checks(self):
+        keeper = self.reference.with_suffix(".LRF")
+        self.late_pair_change(lambda _: keeper.write_bytes(b"changed"))
+        self.assertEqual(keeper.read_bytes(), b"changed")
+
+    def test_master_keeper_changed_during_final_lrf_checks(self):
+        self.late_pair_change(
+            lambda _: self.reference.write_bytes(b"012345678x"), after_master=True
+        )
+        self.assertEqual(self.reference.read_bytes(), b"012345678x")
+
+    def test_master_rejected_during_final_lrf_checks(self):
+        third = self.third()
+
+        def reject(_):
+            with self.db:
+                self.db.execute("DELETE FROM clips WHERE path=?", (self.target.name,))
+            self.reject_reference()
+
+        self.late_pair_change(reject, after_master=True)
+        self.assertEqual(third.read_bytes(), self.original)
+
+    def test_paired_hold_during_final_master_checks(self):
+        self.late_pair_change(lambda archive: (archive.parent / ".protect").touch())
+
+    def test_paired_archive_moved_during_final_master_checks(self):
+        moved = self.root / "moved.LRF"
+        self.late_pair_change(lambda archive: archive.rename(moved))
+        self.assertEqual(moved.read_bytes(), b"preview")
 
     def test_frozen_keeper_cannot_become_a_second_isolation(self):
         entry = self.frozen_move()

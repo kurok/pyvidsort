@@ -6,7 +6,7 @@ import os
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
-from pyvidsort import catalog, quarantine
+from pyvidsort import catalog, purge, quarantine
 from pyvidsort.cleanup import Cleanup
 from pyvidsort.cli import main
 from pyvidsort.purge import Purge
@@ -20,6 +20,31 @@ def confirmation(preview):
         "confirm": preview["phrase"],
         "acknowledgments": [e["ack"] for e in preview["items"] if e["ack"]],
     }
+
+
+def interrupt_final_check(case, service, uid, change):
+    """Change real files after staging and hold verification, before the final checks."""
+    body = confirmation(service.preview({"ids": [uid], "goal_bytes": 0}))
+    check = purge.check_holds
+    triggered = []
+
+    def after_checks(session, record, prior, db):
+        result = check(session, record, prior, db)
+        if record["state"] == "purging":
+            triggered.append(record["id"])
+            change()
+        return result
+
+    with patch.object(purge, "check_holds", after_checks):
+        outcome = service.commit(body)
+    case.assertEqual(triggered, [uid])
+    case.assertTrue(outcome["errors"])
+    case.assertEqual((outcome["removed"], outcome["logical_bytes"]), ([], 0))
+    with case.assertRaises(Stale):
+        service.commit(body)
+    record = next(r for r in service.journal.records() if r["id"] == uid)
+    case.assertEqual(record["state"], "purging")
+    return record["purge"]["staged"]
 
 
 class PurgeTests(ReviewFixture):
@@ -183,6 +208,54 @@ class PurgeTests(ReviewFixture):
             self.purge.commit(body)
         self.assertFalse(self.purge.commit(confirmation(self.preview()))["errors"])
         self.assertEqual(self.reference.read_bytes(), self.original)
+
+    def check_late_restore(self, staged):
+        self.assertEqual((self.archive / staged).read_bytes(), self.original)
+        service = Cleanup(Session.recovery(self.db, self.home, "Test"), restore_only=True)
+        ticket = service.preview()["history"][0]["ticket"]
+        service.commit({"ticket": ticket, "confirm": "RESTORE"})
+        self.assertEqual(self.target.read_bytes(), self.original)
+        self.assertEqual(self.reference.read_bytes(), self.original)
+
+    def test_mount_replaced_during_final_checks(self):
+        offline = self.root.with_name("offline")
+
+        def replace():
+            self.root.rename(offline)
+            self.root.mkdir()
+
+        staged = interrupt_final_check(self, self.purge, self.run_id, replace)
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.root.rmdir()
+        offline.rename(self.root)
+        self.check_late_restore(staged)
+
+    def test_archive_replaced_during_final_checks(self):
+        detached = self.archive.with_name("detached")
+
+        def swap():
+            self.archive.rename(detached)
+            self.archive.mkdir()
+
+        staged = interrupt_final_check(self, self.purge, self.run_id, swap)
+        self.assertEqual(list(self.archive.iterdir()), [])
+        self.archive.rmdir()
+        detached.rename(self.archive)
+        self.check_late_restore(staged)
+
+    def test_new_archive_hold_during_final_checks(self):
+        hold = self.archive / "late.KEEP"
+        staged = interrupt_final_check(self, self.purge, self.run_id, hold.touch)
+        self.assertTrue(self.preview()["blocked"])
+        self.check_late_restore(staged)
+        self.assertTrue(hold.exists())
+
+    def test_changed_live_companion_during_final_checks(self):
+        staged = interrupt_final_check(
+            self, self.purge, self.run_id, lambda: self.proxy.write_bytes(b"changed")
+        )
+        self.check_late_restore(staged)
+        self.assertEqual(self.proxy.read_bytes(), b"changed")
 
     def test_late_collision_preserves_staged_purge_until_a_new_restore(self):
         body = confirmation(self.preview())
