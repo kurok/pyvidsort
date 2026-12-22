@@ -75,6 +75,88 @@ Both runs decoded zero new frames on repeat ranking. The first checked
 LRF JPEG took 42.7 and 43.8 ms. There were zero changed source stamps,
 errors, incomplete stages or exact groups. No cleanup was requested.
 
+## Matching the worksheet to the benchmark
+
+For [#31](https://github.com/kurok/pyvidsort/issues/31), prepare a
+[private worksheet](accuracy.md#make-a-private-worksheet) with
+`--prepare --limit 16` and use the same folder for
+`python -m tools.benchmark_readonly "$root" --limit 16 --rank --sample-storage --device-reads`.
+Keep the worksheet outside the source and check the sample before
+labeling. A later addition or removal can shift the selected paths.
+
+On the Mac described above, all six scans matched the worksheet's 16
+paths and lengths, selected from 215 nonempty recordings. One empty
+file was excluded. Only aggregate measurements are published.
+
+| Stage | First wall / CPU seconds | Repeat wall / CPU seconds | First whole-disk read delta in bytes |
+| --- | ---: | ---: | ---: |
+| Inventory | 0.0363 / 0.0306 | 0.0189 / 0.0181 | 0 |
+| Light | 0.5384 / 0.5055 | 0.0657 / 0.0631 | 171,331,584 |
+| Deep | 0.5312 / 0.5117 | 0.0606 / 0.0598 | 0 |
+| Visual analysis | 3.1868 / 3.1110 | 0.0433 / 0.0424 | 250,720,256 |
+| Ranking | 20.8164 / 22.0745 | 0.0731 / 0.0729 | 2,569,195,520 |
+
+All repeat disk deltas were zero. These counters cover the **internal**
+disk, including other processes, and can reflect filesystem caching.
+All 16 LRFs were used. Ranking sampled 1,716 frames on the first pass
+and zero on repeat. The catalog reached 425,984 bytes (26,624 per clip).
+Peak observed journal space was 62,072 bytes, preview cache size was
+zero and peak process RSS reached 155,648,000 bytes. The first LRF JPEG
+took 53.9 ms after ranking. All measured stages completed without errors.
+Source names and file stamps matched. Two items were ranked and zero
+exact groups were found. No deletion or space recovery was attempted.
+The blank worksheet supplies no independent accuracy or human timing
+evidence.
+
+## Full-folder exact comparison
+
+The same Mac also ran three fresh catalogs over all 216 MP4 entries
+on internal storage. Each profile ran twice with the filesystem cache
+enabled. An independent directory walk compared every relative path and
+length against each inventory. The 215 nonempty files totaled
+250,318,684,861 bytes. All 215 lengths were different. This rules out
+identical bytes across all 23,005 nonempty pairs without opening the
+recordings for comparison. Similar pictures are still possible.
+
+| Profile | First wall / CPU s | Repeat wall / CPU s | Catalog bytes first / repeat | First whole-disk read delta |
+| --- | ---: | ---: | ---: | ---: |
+| Inventory | 0.0079 / 0.0077 | 0.0091 / 0.0086 | 143,360 / 155,648 | 0 B |
+| Light | 7.0343 / 6.6158 | 0.0497 / 0.0485 | 741,376 / 753,664 | 2,446,942,208 B |
+| Deep | 6.7980 / 6.6256 | 0.0546 / 0.0533 | 741,376 / 753,664 | 33,726,464 B |
+
+All scans found 211 LRF companions. Inventory protected 83 entries
+with companions and one empty file. Light and deep each attempted
+215 probes, collected metadata for 214 and protected one additional
+failed recording. Both repeat passes reused all 215 results, including
+that failure. The first light pass ran before deep. Cached pages and
+other processes affect the device counter, so these numbers cannot
+rank the profiles by physical reads. Repeat inventory recorded 4,096
+disk bytes. Both other repeats recorded zero.
+
+For a reproduction, use an empty work directory per profile. Run
+`scan` recursively with `--details --profile inventory`, then
+`duplicates --exact --max-bytes 0` on the same named volume. Repeat both
+commands and do the same with the light and deep profiles. Check the
+complete roster independently before interpreting a no-read result.
+If two eligible files share a length the zero-byte budget can stop
+verification. An incomplete job is inconclusive.
+
+The six exact checks completed. The scanner considered 132 eligible
+entries (8,646 pairs) after inventory and 131 (8,515 pairs) after
+probing. The other entries remained excluded. Each exact pass used
+0.0005–0.0008 CPU seconds and zero media bytes. There were zero groups,
+false matches, missed pairs or savings. With no true pairs, recall is
+undefined. The [positive controls](accuracy.md#re-encodes-and-changed-sound)
+exercise byte verification separately.
+
+Across the six scans and six exact passes, peak process RSS was
+57,573,376 bytes. Peak temporary space observed at 10 ms intervals
+was 698,192 bytes. No frames were decoded or previews cached.
+The final light catalog used about 3,489 bytes per entry. All source
+and original working-directory file stamps matched after each stage.
+The test created separate disposable catalogs. No human decisions,
+USB results or cleanup operations are implied.
+
 ## Shared worker recheck
 
 After [ADR 0026](decisions/0026-shared-worker.md), the same monitored

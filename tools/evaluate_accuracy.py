@@ -7,13 +7,19 @@ import io
 import itertools
 import json
 import os
-import tempfile
 from contextlib import closing, redirect_stderr
 from pathlib import Path
 
 from pyvidsort import catalog
 from pyvidsort.cli import parser, run
 from pyvidsort.exchange import read_file
+from tools.benchmark_readonly import (
+    TrialDirectoryError,
+    roster,
+    sample_paths,
+    trial_directory,
+    within_source,
+)
 
 SIGNALS = (
     "underexposure",
@@ -154,7 +160,7 @@ def invoke(home, *args, seconds=90):
     return data
 
 
-def snapshot(home):
+def snapshot(home, entries):
     with closing(catalog.connect(home)) as db:
         head = db.execute("SELECT * FROM roots WHERE name='Trial'").fetchone()
         require(head and head["complete"] and catalog.online(head))
@@ -171,6 +177,13 @@ def snapshot(home):
                 row["companions"],
                 row["protections"],
             ]
+            # The catalog stores sidecar names only. Bind their observed stamps
+            # without changing the worksheet format or tokens for other clips.
+            if row["path"] in entries:
+                for name in json.loads(row["companions"]):
+                    sibling = Path(row["path"]).with_name(name).as_posix()
+                    require(sibling in entries)
+                    identity.append(entries[sibling])
             result[row["path"]] = {
                 "version": hashlib.sha256(json.dumps(identity).encode()).hexdigest(),
                 "bytes": row["size"],
@@ -219,24 +232,29 @@ def read_labels(path, inventory):
     return clips
 
 
-def measure(root, path, *, create=False, originals=False, aligned=False, seconds=90):
+def measure(root, path, *, create=False, originals=False, aligned=False, seconds=90, limit=None):
+    require(limit is None or (create and type(limit) is int and 2 <= limit <= 64))
     require(type(seconds) is int and 1 <= seconds <= 600)
     require(not root.is_symlink() and not path.is_symlink())
     root = root.resolve(strict=True)
     path = path.parent.resolve(strict=True) / path.name
-    require(root.is_dir() and not path.is_relative_to(root))
-    require(not Path(tempfile.gettempdir()).resolve().is_relative_to(root))
-    with tempfile.TemporaryDirectory(prefix="pyvidsort-check-") as tmp:
+    require(root.is_dir() and not within_source(root, path.parent))
+    with trial_directory(root) as tmp:
         base = Path(tmp)
         scout = base / "scout"
+        initial = roster(root)
         invoke(scout, "scan", root, "-r", seconds=seconds)
-        inventory = snapshot(scout)
+        inventory = snapshot(scout, initial)
         if create:
             require(
                 not originals
                 and not aligned
                 and not path.is_relative_to(Path(__file__).resolve().parents[1])
             )
+            require(roster(root) == initial)
+            if limit is not None:
+                names = sample_paths((p for p, c in inventory.items() if c["bytes"]), limit)
+                inventory = {p: inventory[p] for p in names}
             return prepare(path, inventory)
 
         labels = read_labels(path, inventory)
@@ -245,15 +263,16 @@ def measure(root, path, *, create=False, originals=False, aligned=False, seconds
         home = base / "trial"
         exclude = ["--exclude=" + glob.escape(p) for p in inventory if p not in labels]
         scan = invoke(home, "scan", root, "-r", "--profile", "light", *exclude, seconds=seconds)
-        require(snapshot(home) == selected and scan["files"] == len(labels))
+        require(snapshot(home, initial) == selected and scan["files"] == len(labels))
         exact = invoke(home, "duplicates", "--exact", seconds=seconds)
         sampling = ["--aligned"] if aligned else []
         visual = invoke(home, "duplicates", "--similar", *sampling, *options, seconds=seconds)
         quality = invoke(home, "quality", *options, seconds=seconds)
         result = score(labels, exact, visual, quality)
-        # Re-enumerate the full source after reading, including companions and previews.
+        # Also check files outside the catalog, including unpaired previews and notes.
         invoke(scout, "scan", root, "-r", seconds=seconds)
-        require(snapshot(scout) == inventory)
+        final = roster(root)
+        require(final == initial and snapshot(scout, final) == inventory)
         stages = {"scan": scan, "exact": exact, "visual": visual, "quality": quality}
         result.update(
             mode=visual["mode"],
@@ -287,6 +306,13 @@ def main():
         action="store_true",
         help="decode to the requested timestamps for visual comparison",
     )
+    p.add_argument(
+        "--limit",
+        type=int,
+        choices=range(2, 65),
+        metavar="2-64",
+        help="with --prepare, select evenly spaced clips as in the read-only benchmark",
+    )
     options = p.add_mutually_exclusive_group()
     options.add_argument(
         "--prepare",
@@ -303,8 +329,9 @@ def main():
             originals=args.originals,
             aligned=args.aligned,
             seconds=args.max_seconds,
+            limit=args.limit,
         )
-    except Interrupted as exc:
+    except (Interrupted, TrialDirectoryError) as exc:
         raise SystemExit(f"No score. {exc}") from None
     except Exception as exc:  # noqa: BLE001 - keep paths, labels and decoder diagnostics private.
         raise SystemExit(

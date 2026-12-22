@@ -16,10 +16,45 @@ from pathlib import Path
 
 from pyvidsort import catalog, media
 from pyvidsort.cli import parser, run
-from pyvidsort.resources import Budget, BudgetReached, media_job
+from pyvidsort.resources import WORKER, Budget, BudgetReached, media_job
 from pyvidsort.review import Stale
 from pyvidsort.suggestions import picture
 from tools.device_reads import DeviceReads, Unavailable
+
+
+class TrialDirectoryError(ValueError):
+    """Path-free diagnostic for an unsafe or unavailable scratch directory."""
+
+
+def within_source(root, folder):
+    # Compare identities as well as spelling on case-insensitive filesystems.
+    if folder.is_relative_to(root):
+        return True
+    source = root.stat()
+    return any(os.path.samestat(source, p.stat()) for p in (folder, *folder.parents))
+
+
+def trial_directory(root):
+    """Choose a private parent without tempfile's create-and-unlink discovery probe."""
+    location = os.getenv("TMPDIR") or os.getenv("TEMP") or os.getenv("TMP") or "/tmp"
+    try:
+        parent = Path(location).resolve(strict=True)
+        if within_source(root, parent) or within_source(root, WORKER.parent.resolve(strict=True)):
+            raise TrialDirectoryError(
+                "Keep temporary files and the worker lock outside the video source."
+            )
+        return tempfile.TemporaryDirectory(prefix="pyvidsort-check-", dir=parent)
+    except (OSError, RuntimeError):
+        raise TrialDirectoryError(
+            "Set TMPDIR to a writable directory outside the video source."
+        ) from None
+
+
+def sample_paths(paths, count):
+    """Select the midpoint of each equally sized slice of sorted nonempty paths."""
+    paths = sorted(paths)
+    limit = min(len(paths), count)
+    return [paths[((2 * i + 1) * len(paths)) // (2 * limit)] for i in range(limit)]
 
 
 def storage(home):
@@ -214,11 +249,11 @@ def measure(
     scout = execute(folder / "scout", "scan", str(root), "-r", "--details")
     if not scout["complete"] or scout["errors"]:
         raise ValueError("Inventory incomplete.")
-    paths = sorted(row["path"] for row in scout["clips"] if row["size"] > 0)
-    limit = min(len(paths), count)
+    paths = [row["path"] for row in scout["clips"] if row["size"] > 0]
+    selected = set(sample_paths(paths, count))
+    limit = len(selected)
     if not limit:
         raise ValueError("No videos.")
-    selected = {paths[int((i + 0.5) * len(paths) / limit)] for i in range(limit)}
     exclude = [
         "--exclude=" + glob.escape(r["path"]) for r in scout["clips"] if r["path"] not in selected
     ]
@@ -318,13 +353,9 @@ def main():
     try:
         source = args.input.expanduser()
         root = source.resolve(strict=True)
-        if (
-            not root.is_dir()
-            or source.is_symlink()
-            or Path(tempfile.gettempdir()).resolve().is_relative_to(root)
-        ):
+        if not root.is_dir() or source.is_symlink():
             raise ValueError("Use a dedicated input directory.")
-        with tempfile.TemporaryDirectory() as temp:
+        with trial_directory(root) as temp:
             report = measure(
                 root,
                 Path(temp).resolve(),
@@ -347,6 +378,8 @@ def main():
             "Disk read counter unavailable, reset or replaced. Check the source disk. "
             "Omit --device-reads to run without disk counters."
         ) from None
+    except TrialDirectoryError as exc:
+        raise SystemExit(str(exc)) from None
     except Exception as exc:  # noqa: BLE001 - suppress private media paths in diagnostics
         raise SystemExit(
             "Measurement stopped. Check scan and input privately. " + type(exc).__name__

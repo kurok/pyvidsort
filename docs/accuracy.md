@@ -15,17 +15,34 @@ computer. From the checkout, with the virtual environment active, run
 ```sh
 root="$HOME/Movies/pyvidsort-test/input"
 sheet="$HOME/Movies/pyvidsort-test/work/accuracy.json"
-python -m tools.evaluate_accuracy "$root" "$sheet" --prepare
+python -m tools.evaluate_accuracy "$root" "$sheet" --prepare --limit 16
 ```
+
+With `--prepare`, the optional `--limit` accepts 2–64 clips. Use the
+same root and limit as the [read-only benchmark](walkthrough.md#matching-the-worksheet-to-the-benchmark)
+to label its sample. Both tools sort nonempty paths and take the midpoint
+of each equally sized slice. A shorter collection contributes every
+nonempty recording. Use an unchanged folder between runs. A new path
+can change the selection. The limit applies only to preparation. Scoring
+always checks every row in the supplied worksheet.
+
+Both tools use the first nonempty setting among `TMPDIR`, `TEMP` and
+`TMP`, with `/tmp` as the default. Choose a writable local directory
+outside the source. Both commands check the resolved directory and
+worker lock location before creating a temporary file. A directory
+inside the source, including a symlink to it, stops the run.
 
 Preparation uses file statistics. It creates a new file with owner-only
 permissions on a filesystem that supports them. It refuses to overwrite a
-prior worksheet. Keep the file private. It lists relative paths for up to
-10,000 nonempty clips. A version token ties each row to the root, master,
-paired preview and catalog protections. A token cannot prove byte equality.
+prior worksheet. Keep the file private. Without `--limit`, preparation
+lists relative paths for up to 10,000 nonempty clips. A version token ties each row to the root, master,
+paired preview and catalog protections. It also includes file stamps for
+recognized sidecars such as `.xmp` in the folders checked below. The
+worksheet still uses schema 1. If an older worksheet includes a selected
+clip with such a sidecar, prepare a new worksheet and recheck its labels.
 
 Have someone label the recordings before seeing the detector results.
-Choose **2 to 64 clips** by removing the other rows from the worksheet.
+For a larger worksheet, retain **2 to 64 clips** and remove the other rows.
 Keep the original path keys, `version` and `bytes`. For every remaining row
 fill in these fields.
 
@@ -58,10 +75,18 @@ default preview preference enabled for low CPU use. The
 originals option can cost much more on long groups of pictures. Each
 stage has a 128 GiB input charge limit and a 90-second time limit by
 default. `--max-seconds` accepts 1 to 600 per stage. FFmpeg still has
-independent timeouts. The report excludes initial and final inventories
-from the four stage timings. The selected catalog size excludes the
-temporary inventory database. File-length charges and direct byte reads
-are separate. Neither measures physical USB traffic.
+independent timeouts. The four stage timings exclude the initial and
+final inventories and the extra file checks. The selected catalog size
+excludes the temporary inventory database. File-length charges and direct
+byte reads are separate. Neither measures physical USB traffic.
+
+`source_stat_changes` is zero when the catalog versions, file names and
+file stamps agree before and after the run. The extra check covers
+sidecars, unpaired previews, unselected clips and unrelated files. It
+skips dot-prefixed subdirectories and other mounts and does not follow
+symbolic links. A new, removed or changed entry stops the report. These
+checks use metadata only. They cannot prove byte equality or detect
+every change between observations.
 
 - **Exact** compares unordered pairs from full byte verification. Excluded
   clips and expected pairs involving them are counted separately. Any

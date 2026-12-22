@@ -115,12 +115,68 @@ class WorksheetTests(unittest.TestCase):
         self.source.write_bytes(b"sample")
         self.proxy = self.source.with_suffix(".LRF")
         self.proxy.write_bytes(b"preview")
+        self.sidecar = self.source.with_suffix(".xmp")
+        self.sidecar.write_bytes(b"private")
         (self.root / "another.mp4").write_bytes(b"sample")
         self.assertEqual(trial.measure(self.root, self.path, create=True), {"prepared": 2})
         self.sheet = json.loads(self.path.read_text())
         for c in self.sheet["clips"].values():
             c.update(group("copy", "same"))
         self.path.write_text(json.dumps(self.sheet))
+
+    def test_limit_matches_read_only_benchmark_and_keeps_labels_blank(self):
+        from tools import benchmark_readonly as benchmark
+
+        for folder in ("b", "c"):
+            (self.root / folder).mkdir()
+            (self.root / folder / "take.mp4").write_bytes(b"take")
+        (self.root / "empty.mp4").touch()
+        sheet = self.base / "sample.json"
+        with (
+            patch(
+                "sys.argv", ["accuracy", str(self.root), str(sheet), "--prepare", "--limit", "2"]
+            ),
+            patch("pyvidsort.media.probe", side_effect=AssertionError("decoded")),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+        ):
+            trial.main()
+        self.assertEqual(json.loads(out.getvalue()), {"prepared": 2})
+        clips = json.loads(sheet.read_text())["clips"]
+        self.assertEqual(list(clips), ["b/take.mp4", "personal.mp4"])
+        for entry in clips.values():
+            self.assertIsNone(entry["picture"])
+            self.assertIsNone(entry["exact"])
+            self.assertTrue(all(v is None for v in entry["flags"].values()))
+        actual = []
+        execute = benchmark.execute
+
+        def capture(*args, **kwargs):
+            data = execute(*args, **kwargs)
+            if "--profile" in args:
+                actual.append(sorted(c["path"] for c in data["clips"]))
+            return data
+
+        home = self.base / "benchmark"
+        home.mkdir()
+        with (
+            patch.object(benchmark, "execute", side_effect=capture),
+            patch("pyvidsort.media.tool", return_value="ffprobe fd"),
+            patch("pyvidsort.media.probe", return_value={"duration": 2, "streams": []}),
+        ):
+            benchmark.measure(self.root, home, 2, scans_only=True)
+        self.assertEqual(actual, [list(clips)] * 6)
+
+    def test_limit_only_applies_to_preparation_and_changes_stop_publication(self):
+        sheet = self.base / "sample.json"
+        for create, limit in ((False, 2), (True, 1), (True, 65), (True, True)):
+            with self.assertRaises(ValueError):
+                trial.measure(self.root, sheet, create=create, limit=limit)
+        with (
+            patch.object(trial, "roster", side_effect=[trial.roster(self.root), {}]),
+            self.assertRaises(ValueError),
+        ):
+            trial.measure(self.root, sheet, create=True, limit=16)
+        self.assertFalse(sheet.exists())
 
     def test_worksheet_is_exclusive_and_separate(self):
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
@@ -147,6 +203,16 @@ class WorksheetTests(unittest.TestCase):
                     self.assertRaises(ValueError),
                 ):
                     trial.measure(self.root, self.path)
+
+    def test_same_size_sidecar_replacement_invalidates_the_worksheet(self):
+        replacement = self.base / "replacement"
+        replacement.write_bytes(b"updated")
+        replacement.replace(self.sidecar)
+        with (
+            patch("pyvidsort.media.probe", side_effect=AssertionError),
+            self.assertRaises(ValueError),
+        ):
+            trial.measure(self.root, self.path)
 
     def test_refuse_missing_ambiguous_or_unknown_labels(self):
         for change in (
@@ -202,25 +268,49 @@ class WorksheetTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 trial.measure(self.root, self.path, seconds=invalid)
 
-    def test_late_preview_replacement_discards_the_result(self):
+    def assert_late_change_rejected(self, path):
         real = trial.invoke
 
         def stage(home, *args, **kwargs):
             if args[0] == "scan":
                 return real(home, *args, **kwargs)
             if args[0] == "quality":
-                self.proxy.write_bytes(b"changed during scoring")
-            return {}
+                path.write_bytes(b"changed during scoring")
+            return {
+                "mode": "auto",
+                "aligned": False,
+                "sources": {},
+                "fallbacks": {},
+                "comparisons": 0,
+                "metrics": {},
+                "cache_bytes": 0,
+            }
 
         with (
             patch.object(trial, "invoke", side_effect=stage),
             patch.object(trial, "score", return_value={}) as score,
             patch("pyvidsort.media.tool", return_value="version fd"),
             patch("pyvidsort.media.probe", return_value={"duration": 6, "streams": []}),
-            self.assertRaises(ValueError),
+            patch("sys.argv", ["accuracy", str(self.root), str(self.path)]),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+            contextlib.redirect_stderr(io.StringIO()) as err,
+            self.assertRaises(SystemExit) as stop,
         ):
-            trial.measure(self.root, self.path)
+            trial.main()
         score.assert_called_once()
+        self.assertEqual(out.getvalue() + err.getvalue(), "")
+        self.assertIn("No score", str(stop.exception))
+        self.assertNotIn(path.name, str(stop.exception))
+        self.assertNotIn(str(self.root), str(stop.exception))
+
+    def test_late_preview_replacement_discards_the_result(self):
+        self.assert_late_change_rejected(self.proxy)
+
+    def test_late_sidecar_edit_discards_the_result(self):
+        self.assert_late_change_rejected(self.sidecar)
+
+    def test_new_unrelated_file_discards_the_result(self):
+        self.assert_late_change_rejected(self.root / "private-notes.txt")
 
     def test_false_exact_causes_nonzero_exit_after_aggregate_report(self):
         r = {"exact": {"false_positives": 1, "misses": 0}}
@@ -250,6 +340,8 @@ class WorksheetTests(unittest.TestCase):
         shutil.copyfile(root / "main.mp4", root / "copy.mp4")
         shutil.copyfile(root / "small.mp4", root / "main.LRF")
         (root / "private[0]?.mp4").write_bytes(b"broken")
+        (root / "private[0]?.xmp").write_bytes(b"private sidecar")
+        (root / "notes.txt").write_bytes(b"private notes")
         before = {p.name: p.read_bytes() for p in root.iterdir()}
         path = self.base / "labels.json"
         trial.measure(root, path, create=True)
@@ -269,6 +361,7 @@ class WorksheetTests(unittest.TestCase):
         for original, aligned in ((False, False), (True, False), (False, True)):
             with self.subTest(original=original, aligned=aligned):
                 report = trial.measure(root, path, originals=original, aligned=aligned)
+                self.assertEqual(report["source_stat_changes"], 0)
                 self.assertEqual(report["aligned"], aligned)
                 self.assertTrue(report["exact_agreement"])
                 self.assertEqual(report["exact"]["hits"], 1)
