@@ -14,6 +14,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 
 from . import local_model as model
 from .local_model import MIB, Unavailable
@@ -32,30 +33,56 @@ PROMPT = (
 )
 
 
+class _ValidatedInventory(tuple):
+    """A read-only inventory returned after successful bundle validation."""
+
+    __slots__ = ()
+
+
+def _file_metadata(info):
+    if not stat.S_ISREG(info.st_mode) or not info.st_size:
+        raise ValueError()
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _scan_bundle(root):
+    return {
+        path.name: _file_metadata(path.lstat())
+        for path in root.iterdir()
+        if path.suffix in (".json", ".safetensors", ".jinja", ".model", ".txt")
+    }
+
+
 def bundle(root, variant=None):
     """Bind this job to a local installation without hashing gigabytes per picture."""
+    return _check_bundle(root, variant=variant)
+
+
+def _check_bundle(root, *, variant=None, previous=None):
     try:
-        files = {}
-        for path in root.iterdir():
-            if path.suffix not in (".json", ".safetensors", ".jinja", ".model", ".txt"):
-                continue
-            info = path.lstat()
-            if not stat.S_ISREG(info.st_mode) or not info.st_size:
-                raise ValueError()
-            files[path.name] = (
-                info.st_dev,
-                info.st_ino,
-                info.st_size,
-                info.st_mtime_ns,
-                info.st_ctime_ns,
-            )
+        files = _scan_bundle(root)
+        size = sum(item[2] for item in files.values())
+        if type(previous) is _ValidatedInventory and (size, files) == previous:
+            return previous
         if not {"tokenizer.json", "tokenizer_config.json", "processor_config.json"} <= files.keys():
             raise ValueError()
 
+        def open_model_file(path, flags):
+            return os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK)
+
         def read(name):
-            if files[name][2] > 4 * MIB:
+            metadata = files[name]
+            length = metadata[2]
+            if length > 4 * MIB:
                 raise ValueError()
-            return json.loads((root / name).read_bytes())
+            # Bind the validated contents to the inventory even if the path changes.
+            with open(root / name, "rb", opener=open_model_file) as file:
+                if _file_metadata(os.fstat(file.fileno())) != metadata:
+                    raise ValueError()
+                contents = file.read(length + 1)
+                if len(contents) != length or _file_metadata(os.fstat(file.fileno())) != metadata:
+                    raise ValueError()
+            return json.loads(contents)
 
         config = read("config.json")
         if variant:
@@ -78,7 +105,7 @@ def bundle(root, variant=None):
             or set(weights.values()) != shards
         ):
             raise ValueError()
-        return sum(item[2] for item in files.values()), files
+        return _ValidatedInventory((size, MappingProxyType(files)))
     except Unavailable:
         raise
     except (OSError, KeyError, ValueError, AttributeError, TypeError, RecursionError):
@@ -165,13 +192,13 @@ class Installation:
 
 
 def verify_bundle(root, inventory):
-    if bundle(root) != inventory:
+    if _check_bundle(root, previous=inventory) != inventory:
         raise Unavailable("Local MLX files changed during tagging. Check them and retry.")
 
 
 def describe(name, inventory, version, max_mib):
     size, files = inventory
-    digest = hashlib.sha256(json.dumps([version, files], sort_keys=True).encode()).hexdigest()
+    digest = hashlib.sha256(json.dumps([version, dict(files)], sort_keys=True).encode()).hexdigest()
     needed = (size + MIB - 1) // MIB + 1536
     available = model.available_mib()
     return {
