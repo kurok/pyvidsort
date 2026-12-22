@@ -684,7 +684,22 @@ def display_edit_windows(check, *, adaptive=False):
 
 
 def display(args, data, status):
-    if args.redact:
+    if args.redact and args.command == "doctor":
+        allowed = {
+            "ffmpeg_available": bool,
+            "ffprobe_available": bool,
+            "ffmpeg_fd_input": bool,
+            "ffprobe_fd_input": bool,
+            "video_decoders_count": int,
+            "writable": bool,
+            "free_bytes": int,
+            "native_visual": bool,
+        }
+        summary = {key: data[key] for key, kind in allowed.items() if type(data.get(key)) is kind}
+        if isinstance(data.get("errors"), list):
+            summary["errors_count"] = len(data["errors"])
+        data = summary
+    elif args.redact:
         # Allow-list only aggregate values. Never include arbitrary filenames or errors.
         summary = {
             k: data[k]

@@ -37,6 +37,21 @@ checks even when the decoder reports unsupported content. Only record a
 clip-specific failure after those checks pass. Retry a decoder timeout
 on the next metadata pass. An OS timeout still ends the scan.
 
+### Shareable capability checks
+
+The redacted diagnostic previously reported only whether the command
+ran. It gave the same response with and without FFmpeg. Return a
+fixed set of booleans and counts for the work area, executable
+availability, input protocols, decoder count and [native visual
+backend](0040-native-visual.md). Keep paths, executable output and
+decoder names private. Only check the advertised input protocols
+when the matching version probe succeeds. An output protocol alone
+cannot establish support for the read-only media path.
+
+Keep these probes in `doctor`. Inventory still works without codecs,
+an installed accelerator or access to the media library. An advertised
+capability cannot guarantee successful decoding of a particular video.
+
 ### Sample selection in large folders
 
 Build a temporary set of literal exclusions once per inventory.

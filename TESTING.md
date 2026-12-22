@@ -24,6 +24,30 @@ keeper, protected status, useful and bad ranges in seconds and tags. This is
 test ground truth, not an input that changes protection policy. Mount the source
 read-only where practical. Do any write tests on disposable scratch copies.
 
+## Check local capabilities
+
+From the environment you plan to use for scanning, run
+
+```sh
+python -m pyvidsort doctor --redact
+PYVIDSORT_NATIVE=0 python -m pyvidsort doctor --redact
+python -m pyvidsort doctor --json
+```
+
+With a compatible Rust extension installed, `native_visual` changes
+from true to false in the second command. Otherwise both report false.
+The check loads no footage. The redacted output includes the work
+disk's free byte count, which may change between commands.
+
+The [inventory tests](test_inventory.py) check unavailable tools,
+input versus output protocols and report privacy. Expect
+`ffmpeg_available` and `ffprobe_available` to reflect the version
+probes. If either build lists `fd` only for output, its
+`ffmpeg_fd_input` or `ffprobe_fd_input` flag must remain false.
+Compare `video_decoders_count` with the private list. Check that
+paths, version strings and decoder names stay out of the redacted
+report, including when the work directory cannot be opened.
+
 ## Verify the GitHub roadmap
 
 From the checkout, use an authenticated GitHub CLI with read access.

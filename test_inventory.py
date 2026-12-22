@@ -13,7 +13,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from pyvidsort import catalog, duplicates, media, references
+from pyvidsort import catalog, duplicates, media, native, references
 from pyvidsort.cli import main
 from pyvidsort.duplicates import Clip, report_group
 from tools.fixtures import generate, labeled
@@ -378,6 +378,110 @@ class InventoryTests(unittest.TestCase):
         self.assertNotIn("personal", str(data))
         self.assertNotIn(str(self.home), str(data))
         self.assertNotIn("clips", data)
+
+    def test_doctor_redacted_reports_missing_tools(self):
+        with (
+            patch.object(media, "tool", return_value="") as tool,
+            patch.object(native, "backend", None),
+        ):
+            data = self.invoke("doctor", "--redact")
+        self.assertIs(type(data.pop("free_bytes", None)), int)
+        self.assertEqual(
+            data,
+            {
+                "schema": 1,
+                "command": "doctor",
+                "status": "ok",
+                "ffmpeg_available": False,
+                "ffprobe_available": False,
+                "ffmpeg_fd_input": False,
+                "ffprobe_fd_input": False,
+                "video_decoders_count": 0,
+                "writable": True,
+                "native_visual": False,
+            },
+        )
+        self.assertCountEqual(
+            [call.args for call in tool.call_args_list],
+            [("ffmpeg", "-version"), ("ffprobe", "-version")],
+        )
+
+    def test_doctor_reports_only_advertised_fd_input_support(self):
+        self.work = self.home / "personal work dir"
+        version = " custom version with personal build path /private/example"
+        reports = {
+            ("ffmpeg", "-version"): version + "\nmore configuration",
+            ("ffprobe", "-version"): version + "\nmore configuration",
+            ("ffmpeg", "-hide_banner", "-protocols"): "Supported file protocols:\n"
+            "   Input: \n  file\n\t fd   \n  Output:\n  file\n",
+            ("ffprobe", "-hide_banner", "-protocols"): "Supported file protocols:\n"
+            "  Input:\n  fd_extra\n  Output:\n  fd\n",
+            ("ffmpeg", "-hide_banner", "-decoders"): " V..... = Video\n"
+            " V..... decoder_private_one   Description with spaces\n"
+            " A..... decoder_private_audio\n\tVFS..D\tdecoder_private_two\n",
+        }
+        with (
+            patch.object(media, "tool", side_effect=lambda *args: reports[args]),
+            patch.object(native, "backend", object()),
+        ):
+            private = self.invoke("doctor")
+            redacted = self.invoke("doctor", "--redact")
+        self.assertEqual(private["work_dir"], str(self.work))
+        self.assertEqual(private["ffprobe"], version)
+        self.assertEqual(private["ffmpeg"], version)
+        self.assertEqual(private["video_decoders"], ["decoder_private_one", "decoder_private_two"])
+        self.assertEqual(
+            set(private) - {"work_dir", "ffprobe", "ffmpeg", "video_decoders"}, set(redacted)
+        )
+        self.assertIs(type(redacted.pop("free_bytes", None)), int)
+        self.assertEqual(
+            redacted,
+            {
+                "schema": 1,
+                "command": "doctor",
+                "status": "ok",
+                "ffmpeg_available": True,
+                "ffprobe_available": True,
+                "ffmpeg_fd_input": True,
+                "ffprobe_fd_input": False,
+                "video_decoders_count": 2,
+                "writable": True,
+                "native_visual": True,
+            },
+        )
+        for field, value in redacted.items():
+            self.assertEqual(private[field], value)
+
+    def test_doctor_redacted_omits_unexpected_fields_and_wrong_types(self):
+        with patch.object(
+            media,
+            "doctor",
+            return_value={
+                "ffmpeg_available": 1,
+                "ffprobe_fd_input": "personal info",
+                "free_bytes": True,
+                "video_decoders_count": ["personal decoder"],
+                "native_visual": {"path": "personal info"},
+                "warnings": ["personal info"],
+                "files": "personal info from another command",
+            },
+        ):
+            data = self.invoke("doctor", "--redact", code=1)
+        self.assertEqual(data, {"schema": 1, "command": "doctor", "status": "partial"})
+
+    def test_doctor_redacted_error_omits_work_dir_and_exception(self):
+        self.work = self.home / "personal work dir"
+        self.work.touch()
+        private = self.invoke("doctor", code=2)
+        self.assertIn(str(self.work), private["errors"][0]["error"])
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            self.assertEqual(main(["doctor", "--work-dir", str(self.work), "--redact"]), 2)
+        self.assertEqual(
+            json.loads(out.getvalue()),
+            {"schema": 1, "command": "doctor", "status": "error", "errors_count": 1},
+        )
+        self.assertEqual(err.getvalue(), "")
 
     def test_probe_checkpoints_and_invalidation(self):
         self.video("one.mp4")
