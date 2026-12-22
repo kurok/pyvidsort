@@ -10,7 +10,7 @@ import zlib
 from contextlib import closing
 from pathlib import Path
 
-from . import catalog
+from . import catalog, visual
 from .exchange import read_file
 from .library import held_paths
 from .resources import BudgetReached, usage
@@ -149,12 +149,20 @@ def save(db, job, name, stage, version, result):
 
 
 def status(db, job):
-    return {
-        (row[0], row[1]): (row[2], json.loads(zlib.decompress(row[3])))
-        for row in db.execute(
-            "SELECT root,stage,version,data FROM steps WHERE job=? ORDER BY rowid", (job,)
-        )
-    }
+    current = {}
+    for root, stage, version, payload in db.execute(
+        "SELECT root,stage,version,data FROM steps WHERE job=? ORDER BY rowid", (job,)
+    ):
+        result = json.loads(zlib.decompress(payload))
+        # Match policy can change independently of the stored frame fingerprints.
+        if (
+            stage in ("similar", "aligned")
+            and "report" in result
+            and result["report"].get("comparison_version") != visual.COMPARISON_VERSION
+        ):
+            continue
+        current[root, stage] = (version, result)
+    return current
 
 
 def invocation(parser, home, entry, stage, budget):

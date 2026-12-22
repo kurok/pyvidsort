@@ -308,6 +308,53 @@ def features(
     return data, False
 
 
+# Each horizontal difference fingerprint is a 16 by 16 grid of edge directions.
+COMPARISON_VERSION = 2
+GRID = (1 << 256) - 1
+FIRST_COLUMN = int("8000" * 16, 16)
+LAST_COLUMN = int("0001" * 16, 16)
+
+
+def neighbours(bits):
+    """Include the eight adjacent cells without crossing a row or grid boundary."""
+    rows = bits | ((bits & ~FIRST_COLUMN) << 1) | ((bits & ~LAST_COLUMN) >> 1)
+    return (rows | (rows >> 16) | (rows << 16)) & GRID
+
+
+def change_regions(aligned):
+    """Check the locations of changes on directly matched frames only."""
+    transitions = []
+    for i, ((a, b), (c, d)) in enumerate(zip(aligned, aligned[1:])):
+        left, right = a ^ c, b ^ d
+        size_a, size_b = bin(left).count("1"), bin(right).count("1")
+        if min(size_a, size_b) >= 8:
+            transitions.append((i, left, right, size_a, size_b, bin(left & right).count("1")))
+    shared = [row[-1] for row in transitions]
+    # Weight intervals by the number of locations that could coincide. A
+    # few incidental matches can cluster in one interval on a noisy preview.
+    possible = sum(min(x, y) for _, _, _, x, y, _ in transitions)
+    if len(shared) < 2 or sum(shared) * 8 > possible:
+        return shared, None, []
+    # Preserve the strict disjoint case. When a few edge locations coincide,
+    # give nearby movement the benefit of the doubt for shifted encodes.
+    disjoint = not any(shared)
+    evidence = []
+    for i, left, right, x, y, common in transitions:
+        nearby_a = bin(left & neighbours(right)).count("1")
+        nearby_b = bin(right & neighbours(left)).count("1")
+        if not disjoint and (nearby_a * 2 >= x or nearby_b * 2 >= y):
+            return shared, None, []
+        evidence.append(
+            {
+                "from_match": i,
+                "changed": [x, y],
+                "shared": common,
+                "nearby": [nearby_a, nearby_b],
+            }
+        )
+    return shared, "disjoint_changes" if disjoint else "separate_regions", evidence
+
+
 def match_pairs(records, samples):
     """Use a sliding duration window with bounded work, never a dense pair matrix."""
     previous = deque(maxlen=65)
@@ -338,20 +385,14 @@ def match_pairs(records, samples):
                         next_index = index + 1
                         break
             if len(hits) >= minimum:
-                # Compare locations of changing edges between already aligned frames.
-                changes = []
-                for (a, b), (c, d) in zip(aligned, aligned[1:]):
-                    left, right = a ^ c, b ^ d
-                    if min(bin(left).count("1"), bin(right).count("1")) >= 8:
-                        changes.append(bin(left & right).count("1"))
-                weak = len(changes) >= 2 and not any(changes)
+                changes, reason, movement = change_regions(aligned)
                 pairs.append(
                     {
                         "paths": [label, path],
                         "sources": [other_source, source],
                         "matched": len(hits),
                         "samples": samples,
-                        "disjoint_changes": weak,
+                        "disjoint_changes": reason == "disjoint_changes",
                         "shared_edge_changes": changes,
                         "mean_similarity": round(sum(h[2] for h in hits) / len(hits), 3),
                         "evidence": hits,
@@ -359,6 +400,8 @@ def match_pairs(records, samples):
                         "audio_verified": False,
                     }
                 )
+                if reason:
+                    pairs[-1].update(weak_reason=reason, change_evidence=movement)
         previous.append((length, path, frames, audio, source))
     return sorted(pairs, key=lambda p: -p["mean_similarity"]), tested, truncated
 
@@ -572,6 +615,7 @@ def similar(
     result["eligible"] = len(records)
     if not compare:
         return result
+    result["comparison_version"] = COMPARISON_VERSION
     result["pairs"], result["comparisons"], result["truncated"] = match_pairs(records, samples)
     for pair in result["pairs"]:
         a, b = [streams[path] for path in pair["paths"]]
@@ -581,12 +625,10 @@ def similar(
         pair["uncertainty"] = (
             "Only sampled pictures matched. Audio, edits between frames and unique endings are unverified."
         )
-    result["weak_pairs"] = [p for p in result["pairs"] if p["disjoint_changes"]]
+    result["weak_pairs"] = [p for p in result["pairs"] if p.get("weak_reason")]
     for pair in result["weak_pairs"]:
-        pair["uncertainty"] = (
-            "Similar backgrounds with changes in different regions. Treat as separate takes."
-        )
-    result["pairs"] = [p for p in result["pairs"] if not p["disjoint_changes"]]
+        pair["uncertainty"] = "Sampled changes have little overlap. These may be separate takes."
+    result["pairs"] = [p for p in result["pairs"] if not p.get("weak_reason")]
     if result["truncated"]:
         result["warnings"].append("Candidate window exceeded 64. Some pairs were not tested.")
     return result

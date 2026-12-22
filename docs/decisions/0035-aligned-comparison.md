@@ -33,7 +33,11 @@ No database migration or new dependency is needed. Older clients should
 use jobs without the new stage. Reverting leaves unused cached signatures.
 
 Retain the same duration limit, candidate bound, ordered match threshold,
-weak-pair rule and unverified audio status. A visual match cannot reduce
+weak-pair rule and unverified audio status in both modes. Apply the
+[change comparison](0017-storage-review.md) to ordered frame matches
+only, using the same thresholds for originals and previews. See the
+[generated trials](../accuracy.md#similar-backgrounds).
+A visual match cannot reduce
 a storage goal, choose a survivor or approve an operation. No score or
 worksheet enters the cleanup workflow.
 

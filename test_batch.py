@@ -58,6 +58,50 @@ class BatchTests(unittest.TestCase):
             self.assertTrue(again[2]["report"]["aligned"])
             self.assertEqual(seek.call_count, 12)
 
+    def test_old_visual_checkpoints_recompute_without_decoding_or_repeating_exact(self):
+        self.spec["stages"] = ["scan", "exact", "similar", "aligned"]
+        self.spec["roots"][0]["profile"] = "light"
+        live = cli.run
+
+        def previous_version(args):
+            result = live(args)
+            if args.command == "duplicates" and args.similar:
+                result["pairs"] = [{"paths": ["old", "recommendation"]}]
+                if args.aligned:
+                    result["comparison_version"] = 1
+                else:
+                    result.pop("comparison_version", None)
+            return result
+
+        with (
+            patch("pyvidsort.media.tool", return_value="version fd"),
+            patch("pyvidsort.media.probe", return_value={"duration": 6, "streams": []}),
+            patch.object(catalog, "coarse_stamp", return_value=False),
+            patch(
+                "pyvidsort.visual.sample", side_effect=lambda f, t, b, **kw: (t, str(int(t)) * 64)
+            ) as seek,
+        ):
+            with patch.object(cli, "run", side_effect=previous_version):
+                first = self.invoke()
+            self.assertIn("recommendation", json.dumps(first))
+            self.assertEqual(seek.call_count, 12)
+            pending = self.invoke(mode="status", code=1)
+            self.assertEqual(
+                [s["state"] for s in pending["stages"]], ["ok", "ok", "pending", "pending"]
+            )
+            self.assertNotIn("recommendation", json.dumps(pending))
+            with patch("pyvidsort.cli.duplicates", side_effect=AssertionError):
+                refreshed = self.invoke("--resume")["stages"]
+            self.assertTrue(refreshed[1]["resumed"])
+            self.assertNotIn("recommendation", json.dumps(refreshed))
+            for stage in refreshed[2:]:
+                self.assertEqual(stage["attempts"], 1)
+                self.assertEqual(stage["report"]["reused"], 2)
+                self.assertEqual(stage["report"]["comparison_version"], 2)
+            for stage in self.invoke("--resume")["stages"][2:]:
+                self.assertTrue(stage["resumed"])
+            self.assertEqual(seek.call_count, 12)
+
     def test_resume_rechecks_roster_and_skips_unchanged_exact(self):
         before = snapshot(self.root)
         first = self.invoke()

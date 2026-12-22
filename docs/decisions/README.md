@@ -113,6 +113,10 @@ that leave the design intact. Link superseded records in both directions.
   [accuracy worksheet](../accuracy.md) evaluates byte matches, visual
   candidates and 0003 signals separately. The default image cache in
   0033 and the review and cleanup boundaries remain unchanged.
+- Different takes on the same background. Record 0017 now checks shared
+  and nearby changes on the fingerprints from both modes of 0035.
+  Record 0013 requires compatible visual reports for resume. See the
+  [generated tests](../accuracy.md#similar-backgrounds) and `test_change_regions.py`.
 - Technical flags. Record 0022 extends the interpretation of 0003 and
   0017. Dismissals leave raw measurements, clip metadata and authorization
   boundaries intact. See `test_evidence.py`.

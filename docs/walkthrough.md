@@ -134,7 +134,7 @@ incorrect or missed exact pairs. Comparing all four versions yields
 six pairs. Removing the exact pair leaves five expected visual pairs
 among the original, its copy, a re-encode and a stereo dub.
 
-**Visual matches.** Both modes made 55 comparisons across 11 eligible
+**Original visual matches.** Both modes made 55 comparisons across 11 eligible
 clips. Both recovered all five expected visual pairs and added one
 false positive, for 83.3% precision and 100% recall. The two takes
 called `upper` and `lower` move the subject through different parts
@@ -142,6 +142,10 @@ of the same background. Both still reached the main list. Five clips
 were inconclusive because of flat or repeated frames. These were
 `covered`, `white`, `freeze`, `tripod` and `late`. All soundtracks
 remained unverified by visual matching.
+
+**Follow-up.** [Comparing where edges change](accuracy.md#similar-backgrounds)
+moved `upper` and `lower` to weak resemblances. All five expected pairs
+stayed in the main list with both sources and both seek methods.
 
 **Technical signals.** A clip contributes at most once per signal across
 its three sampled windows. A label records an intended physical condition,

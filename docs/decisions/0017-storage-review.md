@@ -28,23 +28,45 @@ within four seconds. Each gets a three-second timeout and a separate byte
 charge. Leave uncertain timestamps and decoder failures visible. Quality
 and audio measurements keep their own sample requirements.
 
-On directly aligned frames, compare which fingerprint positions change.
-If at least two transitions change eight or more bits on each side and
-none of those transitions share a changed bit, retain a weak resemblance
-record only. Never infer a match by chaining through a third recording.
+Compare consecutive directly matched frames. Count a transition only
+when at least eight fingerprint bits change in each clip. With fewer than
+two such transitions, leave the candidate alone. Never infer a match by
+chaining through a third recording.
+
+Comparison version 2 keeps two kinds of weak resemblance outside the
+storage queue. Both use the existing 16 × 16 grid, without decoding more
+frames or saving additional fingerprints.
+
+* `disjoint_changes` keeps the original rule when no changed positions
+  coincide in any informative transition.
+* `separate_regions` allows incidental overlap. Sum shared changes across
+  the transitions and divide by the sum of the smaller changed count
+  from each transition. Require at most one eighth. Also require fewer
+  than half the changes on **each** side of **every** such transition to
+  fall on or next to a changed position in the other clip. Include the
+  eight adjacent cells without wrapping at borders. Nearby motion can
+  indicate a slight shift between encodes.
+
+Return the reason, interval indices and counts with weak pairs.
+[Batch resume](0013-batches-and-exchange.md) checks the report version
+independently of the sampler.
 
 ## Alternatives and consequences
 
 Ranking solely by file size risks discarding unique audio and preferred
 originals. Crediting predicted ranges against the verified target inflates
 savings. Reserving both sides can omit other related takes from the short
-queue. The full pair report remains available. The disjoint-change rule
-can miss reframed footage. The [generated trial](../../TESTING.md#labeled-visual-and-storage-review)
+queue. The full pair report remains available. A zero-overlap check
+alone can promote different takes when just one edge coincides. The
+expanded rule can demote reframed footage or miss motion in the same
+area. Neither rule checks audio. The [generated trial](../../TESTING.md#labeled-visual-and-storage-review)
 informed the rule and cannot estimate accuracy on unseen footage.
 
 ## Validation
 
-See [test_priority.py](../../test_priority.py) and
+See the [region trial](../accuracy.md#similar-backgrounds),
+[test_change_regions.py](../../test_change_regions.py),
+[test_priority.py](../../test_priority.py) and
 [the generated trial](../../tools/benchmark_similarity.py) for low-detail
 frames, sparse keyframes, variable frame rate, orientation, HDR markers,
 sound conflicts, locked paths, queue overlap and report consistency.

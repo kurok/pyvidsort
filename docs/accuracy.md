@@ -170,11 +170,94 @@ pairs without false matches. Each set had seven positive flags across
 The selected catalog occupied 77,824 bytes per run. A separate check
 verified temporary file contents before and after scoring.
 
-The [16 generated examples](walkthrough.md#generated-signal-trial)
-provide a counterexample. Both methods found all five visual pairs
-and flagged the two takes with the same backdrop, for 83.3% precision
-and 100% recall. This happened with automatic preview selection and
-with originals. Matching playback positions cannot distinguish all
-similar scenes. Keep the fast first pass and reserve aligned sampling
-for suspected re-encodes. Broader, human-labeled accuracy and creator
-review times remain open.
+At [acd800f](https://github.com/kurok/pyvidsort/commit/acd800f83522e69a156bb03ce87aa634ff52b281)
+the [16 generated examples](walkthrough.md#generated-signal-trial)
+exposed a limitation. Both seek methods found all five visual pairs
+but also flagged two different takes with a common backdrop. That
+gave 83.3% precision with both automatic previews and originals.
+
+## Similar backgrounds
+
+The two takes called `upper` and `lower` followed different paths in
+front of the same scene. In the default three-sample run, 24 and 16
+edge positions changed in the first interval. Only one position was
+common to both. In the next interval the counts were 21 and 15, again
+with one in common. In a genuine re-encode of another clip, 18 of 19
+and then 15 of 15 possible changes coincided.
+
+[Comparison version 2](decisions/0017-storage-review.md) checks where
+changes occur. On the two different takes, just 2 of 31 possible
+changes coincided, and most were far apart in both clips. The pair now
+appears in `weak_pairs` with `weak_reason` set to `separate_regions`.
+All five expected pairs stayed in the main list with either source and
+seek method. A weak pair contributes zero verified bytes.
+
+To inspect a weak pair, use `change_evidence`. Each `from_match` is a
+zero-based index into `evidence`. That row and the next give the start
+and end times for each video. `changed` counts edge changes in each
+clip, `shared` counts positions common to both and `nearby` counts the
+changes on each side with a counterpart within one grid cell, including
+the same position. Watch both intervals and listen for different sound.
+
+### Trials on generated backgrounds
+
+Each [trial](../TESTING.md#different-takes-on-the-same-background)
+produced 16 clips and four previews. Each of the four backgrounds has
+two takes and two smaller exports. Among 120 pairs, eight are true
+re-encodes and 16 are different takes against the same backdrop.
+Seed 771 informed the rule. We ran seed 1771 after choosing the rule.
+It changes textures but uses the same motion paths.
+
+| Seek and source | False recommendations, 771 before → after | False recommendations, 1771 before → after | CPU seconds, 771 cold / repeat | Catalog bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Keyframes, auto | 10 → 0 | 8 → 0 | 1.242 / 0.043 | 45,056 |
+| Keyframes, originals | 9 → 0 | 5 → 0 | 1.195 / 0.045 | 57,344 |
+| Aligned, auto | 10 → 0 | 10 → 0 | 1.245 / 0.043 | 77,824 |
+| Aligned, originals | 9 → 0 | 8 → 0 | 1.164 / 0.042 | 90,112 |
+
+Both versions found all eight re-encodes in every row. The new rule
+moved all 16 unrelated same-background pairs into weak resemblances.
+On Docker Desktop, the Linux amd64 full test image reproduced the
+three-sample counts for the new rule on both seeds. It ran with two
+virtual CPUs, 2 GiB RAM and no network or host volumes.
+
+The baseline used the matcher at acd800f with the same generator.
+CPU times are for the updated visual pass on macOS including children.
+The earlier default pass on seed 771 used 1.186 CPU seconds cold and
+0.043 on repeat. These single runs can vary with concurrent workloads.
+Catalog sizes are cumulative in table order and agreed across versions
+and seeds. Each new mode sampled 48 frames. Repeating it with a zero-byte
+budget decoded none. Source hashes and modification times agreed.
+
+For the default pass on seed 771, cold and repeat wall times were
+1.204 and 0.044 seconds before, 1.259 and 0.044 after. Peak RSS was
+93.5 and 93.7 MiB before, 90.6 and 90.7 MiB after. These are process
+high-water marks including the fixture generator, with the larger of
+the parent and child readings reported. Both runs charged 6,500,494
+bytes cold and zero on repeat. Read charges are budget estimates.
+
+**More samples can still give false matches.** With four samples on
+seed 1771, all four modes retained eight true pairs and no false
+recommendations. With five, both automatic preview passes also suggested
+two unrelated pairs. In one interval at least half the changes on one
+side were near changes on the other, so both pairs stayed visible.
+The five-sample originals passes found eight true and zero false pairs.
+Default keyframe CPU time on that seed rose from 1.25 seconds at three
+samples to 1.64 at four and 2.04 at five. Try `--originals` on selected
+clips before relying on additional preview samples.
+
+### Recheck on camera previews
+
+The [two camera-derived sets](#re-encodes-and-changed-sound) retained
+8/20 visual pairs by default and 20/20 aligned, with no false matches
+or weak pairs. Visual CPU seconds were 2.20 and 4.67 on A, 2.08 and
+3.68 on B, respectively. Exact comparison still agreed with the labels.
+On the twelve separate camera recordings, visual comparison used 1.93
+CPU seconds by default and 3.95 aligned with all twelve LRFs. Neither
+pass found a candidate. Source stamps stayed unchanged throughout.
+
+These small controls cannot establish accuracy on unseen scenes. Cropping
+or a camera move can separate corresponding changes. Different subjects
+can cross the same part of the frame. Keep the fast first pass, reserve
+aligned sampling for suspected re-encodes and check the original before
+acting. Human review times and broader labeled accuracy remain open.

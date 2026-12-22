@@ -21,6 +21,7 @@ tools/**
 !tools/check_web.py
 !tools/benchmark_purge.py
 !tools/benchmark_readonly.py
+!tools/benchmark_regions.py
 !tools/benchmark_signals.py
 !tools/benchmark_similarity.py
 !tools/benchmark_samples.py

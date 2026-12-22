@@ -635,6 +635,27 @@ labels were set before comparing the two modes. This set is separate
 from the seven examples used to develop the changing-edge rule. See the
 [results and limitations](docs/walkthrough.md#generated-signal-trial).
 
+## Different takes on the same background
+
+Use the same dependencies or the full test image above. The
+[region benchmark](tools/benchmark_regions.py) needs no input folder.
+
+```sh
+python -m unittest -q test_change_regions test_batch
+python -m tools.benchmark_regions
+python -m tools.benchmark_regions --seed 1771
+```
+
+Each seed generates four textured backgrounds, two motion paths per
+background, a smaller export per take and four LRFs. The benchmark
+compares every mode on the same files. It checks source selection,
+unchanged inputs and identical results with zero new frames on a
+zero-byte repeat. Compare `primary`, `weak_true` and `weak_other`
+against the [recorded results](docs/accuracy.md#similar-backgrounds).
+The default is three samples per clip. Repeat with `--samples 4` or
+`--samples 5` to measure the effect of extra observations. Accuracy
+counts can vary with FFmpeg and sampling position.
+
 ## Optional local vision model
 
 Run `python -m unittest -v test_model_memory test_model_runtime test_suggestions test_shared_samples` on

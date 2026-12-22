@@ -700,6 +700,7 @@ def display(args, data, status):
                 "sampled_seconds",
                 "scoring_version",
                 "comparisons",
+                "comparison_version",
                 "aligned",
                 "truncated",
                 "lrf",
@@ -905,6 +906,14 @@ def display(args, data, status):
             print(f"  Used original for {path}: {why}")
         for pair in data["weak_pairs"]:
             print("Weak resemblance", pair["paths"], pair["uncertainty"])
+            for change in pair["change_evidence"]:
+                a, b = change["changed"]
+                index = change["from_match"]
+                start, end = pair["evidence"][index : index + 2]
+                print(
+                    f"  {start[0]:.2f}–{end[0]:.2f}s vs {start[1]:.2f}–{end[1]:.2f}s · "
+                    f"Changed edges {a} and {b} · shared {change['shared']}"
+                )
         for pair in data["pairs"]:
             print(f"{pair['mean_similarity']:.1%} fingerprint agreement: {pair['paths']}")
             print(f"  Matched timestamps (seconds) and agreement: {pair['evidence']}")

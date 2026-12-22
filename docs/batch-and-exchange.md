@@ -65,7 +65,12 @@ continue. A pause file in the work directory stops new work. Remove it
 and resume. Interrupted jobs exit 130. Partial jobs return 1 and invalid
 configurations return 2. A complete job returns 0.
 
-Status shows the last checkpoint of each stage. Resume rescans the roots
+Status shows the last compatible checkpoint of each stage. Older
+`similar` and `aligned` reports without the current `comparison_version`
+appear as pending. Use `--resume` to apply the current matching rules
+to valid cached samples. Exact checkpoints are independent.
+
+Resume rescans the roots
 and reads current tags. Successful analysis can reuse a previous report
 if the job, roster, identity, metadata, protections, holds and catalog refresh
 counter still match. A forced rescan, a confirmed change of root or coarse
