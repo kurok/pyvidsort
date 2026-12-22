@@ -187,6 +187,25 @@ sampling, setup of the two playback catalogs and the review passes
 outside this interval. Report these totals with or without counters.
 Preserve the narrower comparison metrics for diagnosing file reads.
 
+### Replaying agent decisions
+
+Measure browser playback of independently chosen agent decisions using
+the scripted trial and a private Playwright callback. Freeze the
+decisions for each set and mode before replay and reuse them across starting
+orders. Start each pair with fresh scans and keep shared preparation
+outside the playback timer. Include assisted queue construction and
+confirm playback of the specified intervals before submitting the
+choices. Use the agent's ratings when the replay presents suggestions.
+
+Summarize replay wall time, first-frame latency and CPU by mode. Report
+the largest measured single-process high-water mark, sampled working
+space and catalog size. Keep the time spent deciding on contact sheets
+separate. Leave the human time to goal, time savings and resource
+deltas unset. Count each eligible exact copy once and grant no cleanup
+authority. The [internal-storage replay](../walkthrough.md#browser-replay-of-agent-decisions)
+exercises this protocol. Human review and creator USB measurements
+remain open.
+
 ## Alternatives and consequences
 
 The existing [export protocol](../creator-trial.md#run-the-two-methods)

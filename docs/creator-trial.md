@@ -388,8 +388,8 @@ bytes when counted once each. The simulation reclaimed no disk space.
 
 Agent wall time runs from the first marker to the saved answer. It
 includes agent tool latency and excludes contact-sheet preparation,
-queue construction and browser replay. The separate [scripted replay](walkthrough.md#matched-playback-in-both-orders)
-exercises the browser controls without cleanup authority. Each cell
+queue construction and browser replay. The [Chrome replay](walkthrough.md#browser-replay-of-agent-decisions)
+applied these choices in temporary catalogs without cleanup authority. Each cell
 has one reviewer, and the organizer and reviewers used related models.
 These results leave the creator review, ratings and timing checks open.
 
