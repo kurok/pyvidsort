@@ -24,6 +24,33 @@ keeper, protected status, useful and bad ranges in seconds and tags. This is
 test ground truth, not an input that changes protection policy. Mount the source
 read-only where practical. Do any write tests on disposable scratch copies.
 
+## Verify the GitHub roadmap
+
+From the checkout, use an authenticated GitHub CLI with read access.
+The checker reads one JSON array on standard input and prints counts,
+issue numbers and discrepancies. It makes no network requests or edits.
+
+```sh
+gh issue list --repo kurok/pyvidsort --state all --limit 1000 \
+  --json number,state,body,milestone | python3 -m tools.check_roadmap
+python3 -m unittest -v test_roadmap
+```
+
+Supply the full issue list, including closed issues. The checker treats
+every issue except #1 as roadmap work. Each needs one checkbox under
+its numbered milestone link on #1 and one section titled
+`Acceptance criteria` or `Questions for a real-footage trial`. Use
+`- [ ] #2` for open work and check the box when the issue closes.
+Fenced examples and tasks outside the named sections do not count.
+
+Exit 0 means the checklists agree. Open work can remain. Exit 1 flags
+discrepancies such as a missing reference, a closed issue with unchecked
+criteria or a milestone mismatch. Exit 2 means the export or tracker
+could not be read, including an export that reaches the 1,000-item cap.
+Revisit the export limit before the repository reaches that size.
+An issue absent from both a filtered export and the tracker cannot
+be detected. The checker cannot establish whether test evidence is valid.
+
 ## Reproducible check
 
 ```sh

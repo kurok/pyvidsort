@@ -7,6 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
 RUN python -m pip install --no-cache-dir 'numpy>=1.24'
 
 FROM base AS core
+COPY tools/check_roadmap.py ./tools/
 COPY tools/observe_review.py tools/label_review.py tools/timed_review.html ./tools/
 COPY tools/observe_lookup.py tools/benchmark_reconnect.py ./tools/
 COPY tools/observe_tags.py tools/tag_trial.js ./tools/
@@ -37,6 +38,7 @@ RUN python -m pip install --no-cache-dir --only-binary=:all: 'silero-vad-lite>=0
 COPY pyproject.toml README.md ./
 COPY pyvidsort ./pyvidsort
 RUN python -m pip install --no-cache-dir '.[audio]'
+COPY tools/check_roadmap.py ./tools/
 COPY tools/benchmark_reconnect.py tools/observe_lookup.py tools/lookup.js ./tools/
 COPY tools/observe_tags.py tools/tag_trial.js ./tools/
 COPY pyvidsort.py test_*.py ./

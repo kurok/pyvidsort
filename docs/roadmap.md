@@ -213,6 +213,29 @@ times. Real creator timings and independent labels remain open.
 
 ## Latest merge verification
 
+On 22 December 2026 we verified the merge parents and file trees through
+[`d2b140e`](https://github.com/kurok/pyvidsort/commit/d2b140e4c2f92ae69b349755bb45303026f38015).
+The [roadmap check](../TESTING.md#verify-the-github-roadmap) counted
+27 of 30 implementation issues complete and 114 of 119 criteria checked.
+Two criteria remain on #2, one on #30 and two on #31. Scripted reviews
+cannot establish how much time a creator saves or which moments matter.
+
+| Change | Automated verification |
+| --- | --- |
+| [#74](https://github.com/kurok/pyvidsort/pull/74) · Adaptive LRF checks | Located 28 of 28 known short insert occurrences across two sets, compared with 4 of 28 using fixed windows. [Folder measurements](accuracy.md#original-recordings-and-resource-costs) include the additional first-pass CPU cost. |
+| [#75](https://github.com/kurok/pyvidsort/pull/75) · Private benchmark | Incomplete stages return a failure status. The eight-clip rehearsal found one exact group with no false exact matches, protected losses or source changes. The offline selection replayed at 2 s. |
+| [#76](https://github.com/kurok/pyvidsort/pull/76) · Timed review | A pending In mark survives navigation and blocks a premature finish. Interrupted or mismatched reviews earn no time advantage. The organizer and [timed player](creator-trial.md#use-the-timed-player) passed generated checks. |
+| [#77](https://github.com/kurok/pyvidsort/pull/77) · Guided tags | Consecutive roster and clip failures recovered without replaying a write. Both [local Gemma checks](../TESTING.md#guided-tagging-checks) verified search with the test media offline. |
+
+With the roadmap checker included, macOS Python 3.14 discovered 539
+tests, passed 534 and skipped five optional metadata tests. Chrome
+passed the review, recovery and purge checks. Docker Desktop core
+passed 516 of 539 with 23 skips. Its separate metadata image passed
+all eight tests, including the five skipped on macOS. The suites
+overlap. All seven roadmap checks also passed on macOS Python 3.9.
+
+### Earlier verification at c6727b5
+
 On 2026-12-22, [`c6727b5`](https://github.com/kurok/pyvidsort/commit/c6727b51bca1b2f5e6eda7f6b55735024311b293)
 on `main` matched the files tested together. We verified the source and
 target commits for each merge.

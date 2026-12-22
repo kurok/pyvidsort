@@ -50,6 +50,12 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 22 December 2026 · The [roadmap check](../../TESTING.md#verify-the-github-roadmap)
+  compares a read-only GitHub export with the issue checklists. It
+  neither reads catalogs nor submits observations. [Tag trials](0030-tag-trials.md)
+  and [timed reviews](0037-timed-review.md) still require independent
+  evidence. This contributor tool changes no storage or runtime decisions.
+
 - 22 December 2026 · [Tag trial corrections and recovery](0030-tag-trials.md#corrections-and-uncertain-saves)
   keep confirmation tied to a refreshed roster. A failed request
   cannot cause an automatic second write. The guided trial still uses
