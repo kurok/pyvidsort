@@ -112,6 +112,14 @@ JSON keys and check supplied schema and batch fields. Older comparison
 reports can omit optional provenance fields. Suppress private argument
 values in usage errors.
 
+Share current prompt, vocabulary and frame validation between the
+comparison and retrieval scorers. One inference pass uses a single
+picture source per clip and at most three distinct frame times.
+Each proposed term occurs once per sampled time within its category
+limit. Do not apply model vocabulary restrictions to a human correction.
+Only the earlier MLX prompt can omit current category evidence. An
+unrecognized prompt requires explicit support before scoring.
+
 ## Source clip retrieval
 
 Use a separate [aggregate scorer](../../tools/evaluate_tag_retrieval.py)

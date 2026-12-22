@@ -440,6 +440,15 @@ scorer also rejects multiple clip IDs at the same path. A rename
 equivalent to the original after keyword normalization is counted as
 an acceptance when scoring an existing report.
 
+For current local Gemma reports, each proposed word must belong to
+the model's vocabulary and category. The comparison rejects unknown
+prompt versions, mixed picture sources on one clip, repeated moments
+for a proposal, more than three frame times per clip and category
+counts above the model limit. Human corrections can use any valid
+library keyword. The first MLX prompt (`visible-mlx-v1`) has a legacy
+format without the current category checks. These checks test report
+consistency. They cannot authenticate a reference or a reviewer.
+
 The scorer checks that every accepted or renamed word is a whole-clip
 keyword on the corresponding clip. Include inference in the assisted
 wall time. A negative `seconds_saved` means the assisted pass took longer.

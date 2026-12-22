@@ -4,9 +4,10 @@ import argparse
 import json
 import math
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
+from pyvidsort import local_model, mlx_runtime
 from pyvidsort.exchange import read_file
 from pyvidsort.library import key, keywords, tagset
 from tools.evaluate_accuracy import unique
@@ -107,6 +108,40 @@ def completed_pass(run):
     return completed, expected
 
 
+def require_current_prompt(run):
+    model = run["model"]
+    if model in mlx_runtime.MODELS:
+        require(run["prompt_version"] == mlx_runtime.PROMPT_VERSION)
+    else:
+        require(re.fullmatch(r"gemma[0-9]+(?:\.[0-9]+)?:[a-zA-Z0-9_.-]+", model))
+        require(
+            "cloud" not in model.lower() and run["prompt_version"] == local_model.PROMPT_VERSION
+        )
+
+
+def proposal_moments(row, run, category_counts=None):
+    evidence = row["evidence"]
+    require(evidence["digest"] == run["digest"] and evidence["model"] == run["model"])
+    require(evidence["prompt"] == run["prompt_version"])
+    moments = evidence["moments"]
+    require(isinstance(moments, list) and 1 <= len(moments) <= 3)
+    if category_counts is not None:
+        category = row.get("category")
+        require(isinstance(category, str) and row["label"] in local_model.VOCAB.get(category, ()))
+        limit = local_model.SCHEMA["properties"][category]["maxItems"]
+    times = set()
+    for moment in moments:
+        source, at = moment["source"], measured(moment["at"])
+        require(source in ("original", "lrf"))
+        if category_counts is not None:
+            require(at not in times)
+            times.add(at)
+            frame_category = (row["clip"], at, category)
+            category_counts[frame_category] += 1
+            require(category_counts[frame_category] <= limit)
+        yield source, at
+
+
 def checked_proposals(review, run, identities, assisted):
     completed, expected = completed_pass(run)
     require(completed == identities.keys())
@@ -115,6 +150,13 @@ def checked_proposals(review, run, identities, assisted):
     require(review.get("applied", False) is False and "batch" not in review)
     rows = review["proposals"]
     require(isinstance(rows, list) and len(rows) == len(expected))
+    # Only the original MLX reports predate the current category checks.
+    current = not (run["model"] in mlx_runtime.MODELS and run["prompt_version"] == "visible-mlx-v1")
+    if current:
+        require_current_prompt(run)
+    category_counts = Counter() if current else None
+    sources = {}
+    times = defaultdict(set)
     seen = set()
     for row in rows:
         clip = expected.pop(row["id"], None)
@@ -137,14 +179,12 @@ def checked_proposals(review, run, identities, assisted):
             require(key(row["resolved"]) in assisted[row["path"]])
             if row["state"] == "accepted":
                 require(key(row["label"]) == key(row["resolved"]))
-        evidence = row["evidence"]
-        require(evidence["digest"] == run["digest"] and evidence["model"] == run["model"])
-        require(evidence["prompt"] == run["prompt_version"])
-        moments = evidence["moments"]
-        require(isinstance(moments, list) and 1 <= len(moments) <= 3)
-        for moment in moments:
-            require(moment["source"] in ("original", "lrf"))
-            measured(moment["at"])
+        for source, at in proposal_moments(row, run, category_counts):
+            if current:
+                # A failed LRF extraction falls back to the original for the whole clip.
+                require(sources.setdefault(clip, source) == source)
+                times[clip].add(at)
+                require(len(times[clip]) <= 3)
     return rows
 
 

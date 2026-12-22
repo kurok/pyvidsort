@@ -5,20 +5,19 @@ Use the JSON reports from suggest-tags --frames 3 --apply and suggestions list
 """
 
 import json
-import re
 from collections import Counter, defaultdict
 from fractions import Fraction
 from pathlib import Path
 
-from pyvidsort import local_model, mlx_runtime
 from pyvidsort.library import key
 from tools.evaluate_tags import (
     PrivateArgumentParser,
     completed_pass,
     costs,
-    measured,
+    proposal_moments,
     read_report,
     require,
+    require_current_prompt,
     require_schema,
 )
 
@@ -41,14 +40,7 @@ def terms_by_clip(run, review):
     clips, expected = completed_pass(run)
     require(2 <= len(clips) <= 100)
     costs(run)
-    model = run["model"]
-    if model in mlx_runtime.MODELS:
-        require(run["prompt_version"] == mlx_runtime.PROMPT_VERSION)
-    else:
-        require(re.fullmatch(r"gemma[0-9]+(?:\.[0-9]+)?:[a-zA-Z0-9_.-]+", model))
-        require(
-            "cloud" not in model.lower() and run["prompt_version"] == local_model.PROMPT_VERSION
-        )
+    require_current_prompt(run)
     require(review["command"] == "suggestions" and review["status"] == "ok")
     require(review["applied"] is False and "batch" not in review)
     rows = review["proposals"]
@@ -67,27 +59,11 @@ def terms_by_clip(run, review):
         require(path_owners.setdefault(path, clip) == clip)
         require(row["state"] == "pending" and row["resolved"] is None and row["batch"] is None)
         require("resolution" not in row)
-        label = row["label"]
-        category = row["category"]
-        require(label in local_model.VOCAB[category])
-        limit = local_model.SCHEMA["properties"][category]["maxItems"]
-        term = key(label)
+        term = key(row["label"])
         require(term not in labels[clip])
         labels[clip].add(term)
-        evidence = row["evidence"]
-        require(evidence["digest"] == run["digest"] and evidence["model"] == model)
-        require(evidence["prompt"] == run["prompt_version"])
-        moments = evidence["moments"]
-        require(isinstance(moments, list) and 1 <= len(moments) <= 3)
-        seen = set()
-        for moment in moments:
-            require(moment["source"] == "lrf")
-            at = measured(moment["at"])
-            require(at not in seen)
-            seen.add(at)
-            frame_category = (clip, at, category)
-            category_counts[frame_category] += 1
-            require(category_counts[frame_category] <= limit)
+        for source, at in proposal_moments(row, run, category_counts):
+            require(source == "lrf")
             by_clip[clip][at].add(term)
     return by_clip
 

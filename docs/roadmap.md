@@ -154,6 +154,12 @@ also check duplicate originals selected for multiple trims.
 
 ## M6 · Optional model and field trials
 
+For [#30](https://github.com/kurok/pyvidsort/issues/30), the
+[tag comparison](../TESTING.md#guided-tagging-checks) rejects proposals
+that the current runtime could not produce. Both local Gemma models
+passed the generated rehearsal. Independent labels and timed manual
+and assisted passes remain outstanding.
+
 For [#31](https://github.com/kurok/pyvidsort/issues/31), the
 [private detection checks](accuracy.md) cover 12 short recordings
 and two controlled sets of re-encodes. Technical measurements and known
