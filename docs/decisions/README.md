@@ -50,6 +50,12 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 22 December 2026 · [Tag trial evidence](0030-tag-trials.md#corrections-and-uncertain-saves)
+  now follows the vocabulary, category and frame limits of each
+  current local runtime. [Human corrections](../local-tags.md#guided-browser-trial)
+  remain unrestricted by the model vocabulary. No inference or storage
+  format changed.
+
 - 22 December 2026 · [Offline lookup](0023-offline-reference.md#observing-an-offline-lookup)
   now tests the rendered pictures. A failed APFS remount cannot cause
   automatic removal of a still-attached test image. [Rehearsals](../../TESTING.md#timed-offline-lookup)

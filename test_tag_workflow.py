@@ -194,6 +194,95 @@ class TagTrialTests(unittest.TestCase):
         self.row = {"id": "a" * 32, "volume": "Trial", "path": "a.mp4", "bytes": 1, "keywords": []}
         self.export = {"kind": "tags", "schema": 1, "rows": [self.row]}
 
+    def compare_proposals(self, run, review):
+        rows = review["proposals"]
+        self.row.update(id=rows[0]["clip"], path=rows[0]["path"])
+        words = [row["resolved"] for row in rows if row["resolved"] is not None]
+        self.truth["clips"]["a"] = {"path": self.row["path"], "tags": words}
+        assisted = {**self.export, "rows": [{**self.row, "keywords": words}]}
+        return score(self.truth, self.export, assisted, review, run, 5, 7)
+
+    def test_comparison_rejects_impossible_current_proposal_labels(self):
+        from test_tag_retrieval import PAIR, reports
+
+        for ollama in (False, True):
+            for label, category in (
+                ("impossible keyword 111", "subjects"),
+                ("boat", "actions"),
+                ("boat", None),
+            ):
+                run, review = reports(PAIR[0])
+                proposal = review["proposals"][0]
+                if ollama:
+                    for field in ("runtime", "runtime_released", "mlx_peak_bytes"):
+                        del run[field]
+                    run.update(model=NAME, prompt_version="visible-v1")
+                    proposal["evidence"].update(model=NAME, prompt="visible-v1")
+                proposal.update(
+                    label=label, category=category, state="accepted", resolved=label, batch="b" * 24
+                )
+                with (
+                    self.subTest(ollama=ollama, label=label, category=category),
+                    self.assertRaises(ValueError),
+                ):
+                    self.compare_proposals(run, review)
+
+    def test_comparison_rejects_mismatched_current_backend_prompt(self):
+        from test_tag_retrieval import PAIR, reports
+
+        for prompt in ("visible-v1", "visible-mlx-v999", "unknown"):
+            run, review = reports(PAIR[0])
+            run["prompt_version"] = prompt
+            proposal = review["proposals"][0]
+            proposal["evidence"]["prompt"] = prompt
+            proposal.update(state="accepted", resolved="boat", batch="b" * 24)
+            with self.subTest(prompt=prompt), self.assertRaises(ValueError):
+                self.compare_proposals(run, review)
+
+    def test_comparison_rejects_impossible_current_sampling_evidence(self):
+        from test_tag_retrieval import reports
+
+        frames = (("boat", "dog", "cat"), "bird", "boat")
+        for changes in (
+            [{"source": "lrf", "at": 0}, {"source": "lrf", "at": 0}],  # repeated time
+            [{"source": "original", "at": 1}],  # inconsistent source on this clip
+            [{"source": "lrf", "at": 0}, {"source": "original", "at": 1}],  # mixed sources
+            [{"source": "lrf", "at": 0}],  # fourth subject at time 0
+            [{"source": "lrf", "at": 1}, {"source": "lrf", "at": 3}],  # fourth time
+        ):
+            run, review = reports(frames)
+            for proposal in review["proposals"]:
+                proposal.update(state="dismissed", batch="b" * 24)
+            self.assertEqual(self.compare_proposals(run, review)["dismissed"], 4)
+            review["proposals"][-1]["evidence"]["moments"] = changes
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.compare_proposals(run, review)
+
+    def test_comparison_allows_original_frames_and_arbitrary_human_rename(self):
+        from test_tag_retrieval import PAIR, reports
+
+        run, review = reports(PAIR[0])
+        proposal = review["proposals"][0]
+        proposal.update(state="renamed", resolved="café terrace", batch="b" * 24)
+        for moment in proposal["evidence"]["moments"]:
+            moment["source"] = "original"
+        counts = self.compare_proposals(run, review)
+        self.assertEqual((counts["edited"], counts["assisted"]["correct"]), (1, 1))
+
+    def test_comparison_preserves_legacy_report_without_category(self):
+        from test_tag_retrieval import PAIR, reports
+
+        run, review = reports(PAIR[0])
+        run["prompt_version"] = "visible-mlx-v1"
+        proposal = review["proposals"][0]
+        proposal["evidence"]["prompt"] = run["prompt_version"]
+        proposal.update(state="accepted", resolved="boat")
+        for field in ("category", "batch"):
+            del proposal[field]
+        for report in (run, review):
+            del report["schema"]
+        self.assertEqual(self.compare_proposals(run, review)["accepted"], 1)
+
     def test_comparison_rejects_contradictory_reports(self):
         from test_tag_retrieval import PAIR, reports
 

@@ -1125,6 +1125,10 @@ a successful write response. Each retry must read the roster and
 reopen the clip without duplicating the write. Check that
 the corrected keyword is searchable offline. The scorer tests also
 cover malformed reports, repeated proposals and private diagnostics.
+Exercise both current model formats with an unknown prompt, an
+impossible word or category, mixed LRF and original evidence, repeated
+times and an overfull frame. A reviewer can still rename a term to a
+word outside the suggestion vocabulary.
 
 The [guided browser trial](docs/local-tags.md#guided-browser-trial)
 collects independent reference labels first and measures two fresh
