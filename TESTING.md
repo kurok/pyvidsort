@@ -1,5 +1,8 @@
 # Private test workflow
 
+See the [latest checks on main](docs/roadmap.md#latest-merge-verification)
+for platform coverage, skips and the remaining field trials.
+
 Use three sibling directories outside the repository. Keep private manifests,
 reports and any future thumbnails there too. Never commit customer footage.
 

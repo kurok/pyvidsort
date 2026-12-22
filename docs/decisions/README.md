@@ -48,6 +48,15 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- The [integration tests at `c6727b5`](../roadmap.md#latest-merge-verification)
+  exercise the inventory transaction in [0001](0001-local-catalog.md)
+  and the paired recovery checks in [0025](0025-paired-recovery.md).
+  The metadata container verifies the copy-only export rules in
+  [0015](0015-copy-only-keywords.md).
+  The study rules in [0030](0030-tag-trials.md) and
+  [0037](0037-timed-review.md) still require independent judgments.
+  Scripted review results confer no permission to move or purge media.
+
 - [Padded Matroska tag targets](0015-copy-only-keywords.md#padded-matroska-tag-targets)
   clarify how to verify a change in ExifTool's display against unchanged
   numeric targets. The copy-only rules in [0015](0015-copy-only-keywords.md)
