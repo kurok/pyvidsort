@@ -306,6 +306,26 @@ extension loads automatically. Set `PYVIDSORT_NATIVE=0` before starting
 a command to use Python, or uninstall with `python -m pip uninstall pyvidsort-native`.
 Both versions use the same catalogs, review rules and resource controls.
 
+#### Faster adaptive decoding on macOS
+
+To reduce CPU use during a long edit check, request Apple VideoToolbox
+for one command. Use an existing light or deep scan and substitute its
+volume name for `Trial`. This works with or without Rust.
+
+```sh
+PYVIDSORT_VIDEOTOOLBOX=1 python -m pyvidsort duplicates --volume Trial --similar --adaptive
+```
+
+In the [six-clip camera test](docs/accuracy.md#videotoolbox-on-macos),
+elapsed time fell from 26.33 to 17.73 seconds. Peak RSS rose from
+37.3 to 51.0 MiB. The option applies only to the adaptive second pass
+on macOS. It uses the same selected LRF or original. FFmpeg support
+varies by build and format. Check `edit_checks.decoder_request` in
+JSON and review any errors. A failed decode leaves affected pairs
+inconclusive. Omit the setting to use software decoding again.
+Switching modes can require screening again. Compare originals before
+making a decision.
+
 #### How comparison works
 
 * A scan counts paired LRF bytes separately from master videos. Pairing needs

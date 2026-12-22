@@ -1,6 +1,8 @@
 import io
 import json
+import os
 import sqlite3
+import sys
 import unittest
 from contextlib import closing, nullcontext, redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -145,6 +147,65 @@ class AdaptiveCliTests(unittest.TestCase):
         self.assertNotIn(".mp4", output)
         self.assertNotIn("fixture diagnostic", output)
 
+    def test_adaptive_display_shows_videotoolbox_request(self):
+        self.report["edit_checks"]["decoder_request"] = "videotoolbox"
+        with patch.object(cli, "similar", side_effect=self.similarity):
+            output = self.duplicates("--similar", "--adaptive")
+        self.assertIn("requested VideoToolbox", output)
+
+    def test_redaction_only_includes_known_decoder_requests(self):
+        for request in ("software", "videotoolbox", "/private/decoder", ["private"]):
+            self.report["edit_checks"]["decoder_request"] = request
+            with (
+                self.subTest(request=request),
+                patch.object(cli, "similar", side_effect=self.similarity),
+            ):
+                output = self.duplicates("--similar", "--adaptive", "--redact")
+            checks = json.loads(output)["edit_checks"]
+            if request in ("software", "videotoolbox"):
+                self.assertEqual(checks.get("decoder_request"), request)
+            else:
+                self.assertNotIn("decoder_request", checks)
+                self.assertNotIn("private", output)
+
+    def test_batch_status_reuses_only_the_current_decoder_request(self):
+        with (
+            closing(sqlite3.connect(":memory:")) as db,
+            patch.object(sys, "platform", "darwin"),
+            patch.dict(os.environ),
+        ):
+            db.execute("CREATE TABLE steps(job,root,stage,version,data, UNIQUE(job,root,stage))")
+            for root, request in (
+                ("legacy", None),
+                ("software", "software"),
+                ("vt", "videotoolbox"),
+            ):
+                report = {
+                    "comparison_version": visual.COMPARISON_VERSION,
+                    "edit_checks": {"decoder_request": request} if request else {},
+                }
+                batch.save(db, "job", root, "adaptive", "stamp", {"state": "ok", "report": report})
+            os.environ.pop("PYVIDSORT_VIDEOTOOLBOX", None)
+            self.assertEqual(
+                set(batch.status(db, "job")), {("legacy", "adaptive"), ("software", "adaptive")}
+            )
+            os.environ["PYVIDSORT_VIDEOTOOLBOX"] = "1"
+            self.assertEqual(set(batch.status(db, "job")), {("vt", "adaptive")})
+
+    def test_batch_status_keeps_an_adaptive_failure_without_a_report(self):
+        with (
+            closing(sqlite3.connect(":memory:")) as db,
+            patch.object(sys, "platform", "darwin"),
+            patch.dict(os.environ, PYVIDSORT_VIDEOTOOLBOX="1"),
+        ):
+            db.execute("CREATE TABLE steps(job,root,stage,version,data, UNIQUE(job,root,stage))")
+            failure = {"state": "error", "error": "Volume offline"}
+            batch.save(db, "job", "Fixture", "adaptive", "stamp", failure)
+            self.assertEqual(
+                batch.status(db, "job").get(("Fixture", "adaptive")), ("stamp", failure)
+            )
+
+    @patch.dict(os.environ, PYVIDSORT_VIDEOTOOLBOX="0")
     def test_batch_adaptive_requires_probe_profile_and_rejects_stale_results(self):
         job = self.base / "job.json"
         spec = {
@@ -230,9 +291,11 @@ class AdaptiveCliTests(unittest.TestCase):
 
     def test_evaluation_scores_changed_pairs_separately_and_prints_aggregates(self):
         names = self.report["weak_pairs"][0]["paths"]
+        self.report["edit_checks"]["decoder_request"] = "videotoolbox"
         payload = self.evaluate_adaptive(names)
         result = json.loads(payload)
         self.assert_edit_aggregates(result)
+        self.assertEqual(result["edit_checks"]["decoder_request"], "videotoolbox")
         self.assertEqual(result["visual"]["misses"], 1)
         self.assertEqual(result["weak"]["hits"], 1)
         for private in (str(self.root), *names, "fixture picture label", "ranges"):

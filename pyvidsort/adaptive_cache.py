@@ -3,6 +3,8 @@
 import hashlib
 import json
 
+from .edit_windows import SOFTWARE
+
 MODE = "adaptive:1"
 MAX_BYTES = 1 << 20
 
@@ -11,10 +13,12 @@ def digest(value):
     return hashlib.sha256(value.encode("ascii")).hexdigest()
 
 
-def key(records, pairs):
+def key(records, pairs, *, decoder_request=SOFTWARE):
     # The order of the pairs binds each stored report to its endpoints. A
     # rescan can remove individual signatures, so require a row for every clip.
     fingerprint = hashlib.sha256()
+    if decoder_request != SOFTWARE:
+        fingerprint.update(f"decoder_request={decoder_request}\0".encode("ascii"))
     for path, row in records.items():
         identity = [
             path,

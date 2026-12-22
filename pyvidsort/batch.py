@@ -10,7 +10,7 @@ import zlib
 from contextlib import closing
 from pathlib import Path
 
-from . import catalog, visual
+from . import catalog, edit_windows, visual
 from .exchange import read_file
 from .library import held_paths
 from .resources import BudgetReached, usage
@@ -152,6 +152,7 @@ def save(db, job, name, stage, version, result):
 
 def status(db, job):
     current = {}
+    decoder_request = edit_windows.adaptive_decoder_request()
     for root, stage, version, payload in db.execute(
         "SELECT root,stage,version,data FROM steps WHERE job=? ORDER BY rowid", (job,)
     ):
@@ -163,6 +164,10 @@ def status(db, job):
             and result["report"].get("comparison_version") != visual.COMPARISON_VERSION
         ):
             continue
+        if stage == "adaptive" and "report" in result:
+            checks = result["report"].get("edit_checks", {})
+            if checks.get("decoder_request", edit_windows.SOFTWARE) != decoder_request:
+                continue
         current[root, stage] = (version, result)
     return current
 

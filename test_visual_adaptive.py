@@ -1,10 +1,12 @@
 """Adaptive evidence on synthetic, checked catalog entries."""
 
+import os
+import sys
 import unittest
 from unittest.mock import patch
 
 import test_visual_edits as fixed
-from pyvidsort import visual
+from pyvidsort import adaptive_cache, visual
 from pyvidsort.resources import Budget
 
 
@@ -64,6 +66,57 @@ class AdaptiveChecks(unittest.TestCase):
         self.reads.clear()
         self.check(originals=True)
         self.assertEqual({name for name, *_ in self.reads}, {"a.mp4", "b.mp4"})
+
+    def test_only_darwin_and_exact_opt_in_can_request_videotoolbox(self):
+        for platform, value, expected in (
+            ("darwin", None, "software"),
+            ("darwin", "enabled", "software"),
+            ("linux", "1", "software"),
+            ("darwin", "1", "videotoolbox"),
+        ):
+            with self.subTest(platform=platform, value=value):
+                with patch.object(sys, "platform", platform), patch.dict(os.environ):
+                    if value is None:
+                        os.environ.pop("PYVIDSORT_VIDEOTOOLBOX", None)
+                    else:
+                        os.environ["PYVIDSORT_VIDEOTOOLBOX"] = value
+                    result = self.check()
+                self.assertEqual(result["edit_checks"].get("decoder_request"), expected)
+
+    def test_decoder_request_is_captured_once_for_all_slices(self):
+        requests = []
+        regular_decode = self.decode
+
+        def decode(f, start, end, budget, **options):
+            requests.append(options.get("decoder_request"))
+            os.environ.pop("PYVIDSORT_VIDEOTOOLBOX", None)
+            return regular_decode(f, start, end, budget)
+
+        with (
+            patch.object(sys, "platform", "darwin"),
+            patch.dict(os.environ, PYVIDSORT_VIDEOTOOLBOX="1"),
+            patch.object(self, "decode", side_effect=decode),
+        ):
+            result = self.check()
+        self.assertEqual(result["edit_checks"].get("decoder_request"), "videotoolbox")
+        self.assertEqual(requests, ["videotoolbox"] * 10)
+
+    def test_adaptive_cache_cannot_reuse_another_decoder_request(self):
+        with patch.object(sys, "platform", "darwin"), patch.dict(os.environ):
+            os.environ.pop("PYVIDSORT_VIDEOTOOLBOX", None)
+            self.assertEqual(self.check()["edit_checks"]["reused_clips"], 0)
+            self.assertEqual(self.check()["edit_checks"]["reused_clips"], 2)
+            os.environ["PYVIDSORT_VIDEOTOOLBOX"] = "1"
+            self.assertEqual(self.check()["edit_checks"]["reused_clips"], 0)
+            self.assertEqual(self.check()["edit_checks"]["reused_clips"], 2)
+            os.environ.pop("PYVIDSORT_VIDEOTOOLBOX")
+            self.assertEqual(self.check()["edit_checks"]["reused_clips"], 0)
+
+    def test_software_fingerprint_retains_legacy_identity(self):
+        self.assertEqual(
+            adaptive_cache.key({}, [], decoder_request="software"),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        )
 
     def test_failed_decode_and_budget_stop_cannot_reuse_or_promote(self):
         self.damaged.add("b.lrf")

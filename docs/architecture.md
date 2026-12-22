@@ -334,6 +334,12 @@ encoding interchangeable between Python and Rust. Python retains the
 duration window, source checks, comparison policy, evidence and storage.
 FFmpeg continues to decode and resize frames through checked descriptors.
 
+[ADR 0041](decisions/0041-videotoolbox.md) lets a macOS process request
+VideoToolbox for adaptive slices. The captured decoder request travels
+with the adaptive report and separates its cache and batch checkpoint
+from software-only evidence. The preview and master selection rules
+remain shared.
+
 `tools/benchmark_readonly.py` restricts private input to the scan, exact
 comparison, visual analysis, ranking and in-memory frame readers. It checks
 source stamps between passes and emits aggregate counters. An opt-in worker

@@ -183,6 +183,77 @@ small and changes direction between workloads. These runs establish
 faster in-memory matching and lower retained slice memory. They do
 not establish a consistent speedup for video decoding.
 
+## VideoToolbox on macOS
+
+On the same M5 Max, we compared software decoding with an explicit
+[VideoToolbox request](../README.md#faster-adaptive-decoding-on-macos)
+for the adaptive slices. Both paths used Rust for signature processing.
+FFmpeg 9.0.2 received the same checked file descriptors, seeks, filters
+and limits. Reported CPU covers the command and its children. It does
+not include all system services or measure energy use.
+
+### Decoder check
+
+We used the first 16 seconds of three LRFs, four passes per mode with
+alternating order. All sampled 8×8 grids were byte-identical, and all
+five reports agreed per pass. Median CPU fell from 6.721 to 1.693 s
+and median elapsed time from 6.322 to 4.392 s. The [generated H.264
+test](../TESTING.md#videotoolbox-checks) found the three-frame insert
+across the 16-second boundary in both comparisons with the edited copy.
+These checks cannot guarantee identical output across codecs or machines.
+
+### Camera copy check
+
+Each mode had a separate fresh light catalog for the same six APFS
+clones of camera files and their LRFs. Four distinct recordings and
+two extra copies supplied two known copy pairs. One adaptive command
+and a cached repeat per mode ran in fresh processes. The table excludes
+clone preparation and inventory. Peak RSS is the larger of the command
+and largest child high-water marks. OS file caching remained enabled.
+
+| Requested decoder | First wall / CPU s | Repeat wall / CPU s | Peak MiB, first / repeat | Catalog KiB, scan → final |
+| --- | ---: | ---: | ---: | ---: |
+| Software | 26.326 / 31.173 | 0.043 / 0.042 | 37.3 / 36.7 | 32 → 40 |
+| VideoToolbox | 17.733 / 10.140 | 0.042 / 0.041 | 51.0 / 36.7 | 32 → 40 |
+
+Both found both known pairs and returned the same pair evidence.
+The first passes sampled 4,640 frames each. The repeats reused all
+four screened clips without decoding additional frames. In this run
+VideoToolbox used 67.5% less CPU time and 32.6% less elapsed time,
+with 13.7 MiB higher peak RSS. Source, control and existing work
+directory stamps stayed unchanged. The observations cover these
+inputs and this machine. [ADR 0041](decisions/0041-videotoolbox.md)
+explains the opt-in and cache behavior.
+
+### Switching decoders on 216 recordings
+
+We also ran the full camera folder read-only with a new 724 KiB
+light catalog. VideoToolbox ran first. We repeated it, switched to
+software and repeated software. All four comparison processes found
+the same 513 comparisons and identical pair evidence. The first
+software request reused the 214 aligned clips and screened again.
+The first requests below therefore measure different amounts of work.
+
+| Request | Elapsed s | CPU s | Peak MiB | New samples | Catalog KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| VideoToolbox, fresh | 122.746 | 88.896 | 136.4 | 6,060 | 1,368 |
+| VideoToolbox, cached | 0.063 | 0.062 | 38.1 | 0 | 1,368 |
+| Software, aligned samples reused | 125.204 | 129.621 | 64.4 | 5,418 | 1,368 |
+| Software, cached | 0.073 | 0.071 | 38.3 | 0 | 1,368 |
+
+The [earlier software run](#original-recordings-and-resource-costs)
+from a fresh light catalog took 194.671 seconds and 201.337 CPU
+seconds for 6,060 samples. That baseline predates the Rust changes.
+Use the separate camera copy test above to isolate the decoder setting.
+
+Two recordings had probe issues. Of the 214 aligned recordings, 209
+used LRFs and five used masters. One lacked sufficient evidence. Of
+the two candidate pairs, one showed five change ranges and the other
+had incompatible timelines. Neither was a strong match. The two
+compatible clips used one LRF and one master. Source and existing
+work directory stamps remained unchanged. No independent accuracy
+labels were available for the folder.
+
 ## Bounded edit checks
 
 Use `duplicates --similar --check-edits` to investigate a likely

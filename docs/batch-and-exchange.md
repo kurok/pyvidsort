@@ -74,6 +74,13 @@ of interrupted screening starts at the beginning and can reuse
 aligned samples. Compare [timing and catalog size](accuracy.md#adaptive-checks-on-long-recordings)
 before applying this to a large volume.
 
+On macOS, set `PYVIDSORT_VIDEOTOOLBOX=1` for the process to request
+[VideoToolbox](../README.md#faster-adaptive-decoding-on-macos) for
+adaptive slices. Use the same setting for `batch run`, `batch status`
+and `batch run --resume`. A different decoder request makes the saved
+adaptive report ineligible for reuse. Older reports used software.
+Aligned samples and other stages keep their usual reuse rules.
+
 The job shares byte and elapsed budgets across stages. Limits are
 best-effort checkpoints. Use 0–3 retries for transient I/O exceptions.
 An unavailable drive produces a partial job while independent drives
