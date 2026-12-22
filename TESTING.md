@@ -1311,6 +1311,7 @@ Follow [local browser setup](#local-browser-review). From the checkout run
 python -m unittest -v test_observe_review test_review_sets test_review_trial
 python -m tools.observe_review --check --first manual
 python -m tools.observe_review --check --first assisted
+python -m tools.observe_review --check --first assisted --evidence all
 ```
 
 The generated sets have three clips each with one verified duplicate
@@ -1319,6 +1320,13 @@ a queue. Each pass must credit one eligible copy with the preferred
 keeper, record one rescued clip and cover the entire labeled range.
 The early stop test earns zero bytes. Expect `scripted: true` and null
 time and cost differences. Browser tests skip without the dependencies.
+
+The all-evidence unit test uses generated clips with one exact copy,
+two visually similar clips with different sound, and one dark clip.
+It checks the default exact-only queue at a reached goal and the
+additional version and technical cues under `--evidence all`. It verifies
+counts by kind, warning counts and exact-copy-only storage credit.
+The test needs FFmpeg with fd support, FFprobe and NumPy.
 
 Check that each completed generated pass reports `first_preview_seconds`
 within its scripted time. The browser test switches from A to B and

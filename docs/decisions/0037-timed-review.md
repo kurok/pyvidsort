@@ -24,6 +24,16 @@ when the observer receives the final choices. Include seeking, comparing,
 marking and the storage monitor. Measure USB reads around this interval
 only when requested and verified for both roots.
 
+For [#2](https://github.com/kurok/pyvidsort/issues/2), allow the organizer
+to opt into broader analysis in the assisted pass via `--evidence all`.
+Use the existing review queue to sample additional visual and technical
+evidence even when verified copies cover the storage goal. Default to
+the queue's conditional `auto` analysis. Keep the manual pass blind and
+award storage credit only for verified exact copies with retained
+keepers. Report available, rated and wrong suggestions by kind and
+count queue warnings. Keep individual suggestions, warning text and
+decisions private.
+
 Measure shared preflight USB reads separately around both light scans
 and comparison. Count each whole disk once using its private lifetime
 identifier. Retain only the number of disks and total read delta.
@@ -63,7 +73,9 @@ concurrent change. Keep the test sets stable.
 
 [Player tests](../../test_observe_review.py) exercise the two passes,
 stops, rescues, explicit ratings, range validation, temporary locations
-and missing USB counters. [Matched-set tests](../../test_review_sets.py)
+and missing USB counters. A generated case reaches the exact target
+with one verified copy, then confirms that visual and technical cues
+can be evaluated without crediting their bytes. [Matched-set tests](../../test_review_sets.py)
 check missing keepers, withheld comparisons and source replacement.
 Use the [generated check](../../TESTING.md#timed-browser-review) before a
 private study. The [camera rehearsal](../walkthrough.md#timed-review-rehearsal)
