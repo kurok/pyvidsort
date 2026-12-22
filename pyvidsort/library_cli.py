@@ -276,11 +276,14 @@ def display(data):
     print(data.get("files", 0), "matches")
     for i in data.get("items", []):
         d = i["data"]
+        status = "offline" if i.get("online") is False else ""
+        if i.get("complete") is False:
+            status = "scan incomplete"
         print(
             i["id"],
             repr(i["volume"]),
             repr(i["path"]),
-            "offline" if i.get("online") is False else "",
+            status,
             "revision",
             i["revision"],
             "seek",

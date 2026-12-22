@@ -592,6 +592,66 @@ def check_library(browser, args):
             thread.join()
 
 
+def check_incomplete_scan(browser, original):
+    """An unfinished scan leaves text and saved moments available without playback."""
+    with tempfile.TemporaryDirectory() as folder:
+        home = Path(folder).resolve()
+        root = home / "clips"
+        root.mkdir()
+        shutil.copyfile(original, root / "take.mp4")
+        args = ["--volume", "Trial", "--work-dir", str(home / "work")]
+
+        def invoke(*cmd):
+            return run(parser().parse_args([*cmd, *args]))
+
+        invoke("scan", str(root), "--profile", "light")
+        uid = invoke("find")["items"][0]["id"]
+        invoke("tag", "add", uid, "--in", "1", "--out", "2", "--tag", "coast")
+        assert not invoke("scan", str(root), "--max-seconds", "0")["complete"]
+
+        def visit(online):
+            with Server(invoke("web", "--library"), library_only=True) as server:
+                thread = threading.Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                page = browser.new_page()
+                requested = []
+                page.on(
+                    "request",
+                    lambda req: requested.append(req.url) if "/media/" in req.url else None,
+                )
+                try:
+                    page.goto(f"{server.origin}/#{server.token}")
+                    if online:
+                        expect(page.locator(".clip small")).to_contain_text("Online")
+                        page.fill("#filterTags", "coast")
+                        page.locator("#searchForm .primary").click()
+                        expect(page.locator("video")).to_have_js_property("currentTime", 1)
+                        page.locator("#selects button").click()
+                        page.wait_for_function(
+                            "() => document.querySelector('video').currentTime > 1"
+                        )
+                        assert requested
+                        return
+                    expect(page.locator(".clip small")).to_contain_text("Scan incomplete")
+                    expect(page.locator(".clip input")).to_be_disabled()
+                    expect(page.locator("#offline")).to_contain_text("finish a scan")
+                    expect(page.locator("#selects button")).to_contain_text("coast")
+                    expect(page.locator("#selects button")).to_be_disabled()
+                    expect(page.locator("#editor")).to_be_hidden()
+                    expect(page.locator("#openPlayer")).to_be_hidden()
+                    assert not requested
+                finally:
+                    page.close()
+                    server.shutdown()
+                    thread.join()
+
+        visit(False)
+        assert invoke("scan", str(root))["complete"]
+        (match,) = invoke("find", "--tag", "coast")["items"]
+        assert match["online"] and match["id"] == uid and match["seek"] == 1
+        visit(True)
+
+
 def check_takes(browser, original):
     """Two-at-a-time review of three related takes, damaged media and intentional darkness."""
     with tempfile.TemporaryDirectory() as folder:
@@ -769,6 +829,7 @@ def main():
                 check_batch(browser, root / "master.mp4")
                 check_batch(browser, root / "master.mp4", refresh=True)
                 check_takes(browser, root / "master.mp4")
+                check_incomplete_scan(browser, root / "master.mp4")
                 check_library(browser, args)
                 check(browser.new_page(), server)
             finally:

@@ -78,6 +78,11 @@ that leave the design intact. Link superseded records in both directions.
 - Creator library. Record 0012 extends 0008 with searchable metadata and
   adds holds to 0009–0011. The media inspection boundary remains intact.
   See `test_library.py` and `tools/check_web.py`.
+- Interrupted inventory. Records 0001 and 0012 now cover directory
+  identity during traversal and offline access to incomplete inventories.
+  Record 0024 still governs refresh. The scan keeps the existing schema
+  and cleanup confirmations. [Read-only image trials](../macos-validation.md#interrupted-inventory)
+  cover a temporary unmount and a partial traversal.
 - Batch and exchange. Record 0013 reuses the catalog and review boundaries
   of 0001 and 0012. Reports and metadata cannot grant permissions under
   0009–0011. See `test_batch.py` and `test_exchange.py`.

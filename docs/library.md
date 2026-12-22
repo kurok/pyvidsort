@@ -136,6 +136,33 @@ and checks drive availability without opening videos. The library creates
 no reference thumbnails during a search. Keep JSON reports private. Use `--redact` for
 aggregate counts.
 
+## Interrupted scans
+
+After an interrupted inventory, the mount can be present while some
+recordings still have old catalog entries. The library labels these
+results **Scan incomplete**. Use the offline filter to see them. The
+terminal's default search omits them until the scan completes.
+
+```sh
+pyvidsort catalog stats
+pyvidsort find --volume Travel --offline-only --tag coast
+pyvidsort find --volume Travel --include-offline --json
+```
+
+For an incomplete scan, both `online` and `complete` are false in search
+results. A disconnected drive with a completed inventory can still have
+`complete` set to true. You can read saved tags and ranges in either case.
+Playback and metadata changes require the expected drive and a completed
+scan. Reconnect it, repeat your original scan with the same volume name,
+folder and filters, and restart any open library or cleanup session.
+Review a new cleanup preview before confirming an action. If you try to
+apply an earlier browser preview while the scan is incomplete, the browser
+discards that approval and leaves the files in place.
+
+If the drive looks different, check its identity before changing the
+mapping. See [recovery](macos-validation.md) for a pending quarantine.
+Never use a partial list to decide which recordings are missing.
+
 ## Rank a storage review
 
 ```sh

@@ -34,6 +34,41 @@ H.264/AAC. Only the test driver creates synthetic review decisions.
 Scanning, comparison, validation, moves, confirmation checks and purge
 use the application services. The browser workflow is tested separately.
 
+## Interrupted inventory
+
+With the same prerequisites, run `python -m tools.benchmark_scan_disconnect`
+from the checkout. The [driver](../tools/benchmark_scan_disconnect.py)
+takes no arguments. It creates two 256 MiB images, places identical
+generated clips in separate folders under the same filename and reattaches
+each image read-only. Only the local catalog receives the tag.
+
+The driver interrupts traversal in two ways on each filesystem.
+
+1. Unmount during enumeration so the scanner opens the empty host mount
+   point. Restore the volume before the final path check.
+2. Stop the walker after the first recording folder, close its descriptors
+   and unmount and remount the image. The second folder remains unvisited.
+
+All four scans reported an error and stayed incomplete. Both recordings
+were searchable offline, including the tagged clip in the second folder.
+Exact comparison refused the incomplete inventory. Each full rescan
+restored the same tagged ID online. Final byte comparison verified one
+duplicate group per image. Source bytes and modification times matched
+throughout. The duplicate represented 108,590 logical bytes per image.
+The test reclaimed **0 bytes** and performed no cleanup.
+
+| Read-only image | First scan wall / CPU ms | Repeat wall / CPU ms | CPU ms for rescans after cases 1 / 2 | Catalog bytes |
+| --- | ---: | ---: | ---: | ---: |
+| APFS | 1.0 / 0.9 | 1.0 / 0.9 | 1.2 / 1.2 | 24,576 |
+| exFAT | 1.8 / 1.1 | 1.7 / 1.2 | 1.1 / 1.1 | 24,576 |
+
+These single-run scanner measurements exclude setup, mounting, exact
+comparison and independent content checks. Inventory measured zero video
+bytes, probes and decoded frames. See the [larger timing comparison](../TESTING.md#interrupted-inventory).
+The driver controls when the walker yields and uses normal unmounts.
+Physical USB removal, controller errors and sudden power loss remain
+untested. The exFAT cleanup restriction still applies.
+
 ## Compatibility and safety checks
 
 | Environment or format | Observed behavior |

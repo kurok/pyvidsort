@@ -100,7 +100,7 @@ function list() {
         "small",
         [
           item.volume,
-          item.online ? "Online" : "Offline",
+          !item.complete ? "Scan incomplete" : item.online ? "Online" : "Offline",
           item.data.choice,
           item.protections.length ? "Protected" : "",
           item.data.rating ? "★ " + item.data.rating : "",
@@ -369,9 +369,11 @@ async function choose(item) {
   $("drive").textContent = item?.volume || "";
   $("state").textContent = item?.data.choice || "";
   $("offline").hidden = !!item?.editable;
-  $("offline").textContent = item
-    ? "Connect " + item.volume + " and start its library session to play or edit this recording."
-    : "Change your search to see more clips.";
+  $("offline").textContent = !item
+    ? "Change your search to see more clips."
+    : !item.complete
+      ? "Reconnect " + item.volume + ", finish a scan and restart its library session to play or edit."
+      : "Connect " + item.volume + " and start its library session to play or edit this recording.";
   if (!item) return;
   const d = item.data;
   $("facts").textContent = [
