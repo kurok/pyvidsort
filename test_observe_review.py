@@ -87,6 +87,48 @@ class TimedReviewTests(unittest.TestCase):
         scan.assert_not_called()
 
     @unittest.skipUnless(
+        sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required"
+    )
+    def test_frame_clock_includes_queue_and_ignores_stale_callbacks(self):
+        html = Path(study.__file__).with_name("timed_review.html").read_text()
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True, executable_path=os.environ["CHROME_PATH"])
+            try:
+                for case, expected in (("switch", 1.5), ("missing", None), ("unsupported", None)):
+                    page = browser.new_page()
+                    page.set_content(html)
+                    # No actual sources. Deliver callbacks out of order on A -> B -> A.
+                    result = page.evaluate(
+                        """test => {
+                        const frames = [];
+                        Object.defineProperty(performance, "now", {value: () => 100});
+                        Object.defineProperty(player, "src", {value: "", writable: true});
+                        Object.defineProperty(player, "currentSrc", {get: () => player.src});
+                        player.requestVideoFrameCallback =
+                            test === "unsupported" ? undefined : cb => frames.push(cb);
+                        const clips = ["a","b"].map(name => ({name, url:"/"+name, bytes:10}));
+                        intro({mode:"assisted", limit:30, goal:10, count:2});
+                        begin({clips, cues:[], elapsed:1.25});
+                        if (test === "switch") {
+                            $("clip1").click();
+                            $("clip0").click();
+                            frames[0](101, {presentationTime:101});
+                            frames[2](110, {presentationTime:90});
+                            frames[3](360, {presentationTime:350});
+                            $("clip1").click();
+                        }
+                        $("stop").click();
+                        if (test === "missing") frames[0](400, {presentationTime:400});
+                        return window.answer.firstFrameSeconds;
+                    }""",
+                        case,
+                    )
+                    self.assertEqual(result, expected)
+                    page.close()
+            finally:
+                browser.close()
+
+    @unittest.skipUnless(
         sync_playwright and os.environ.get("CHROME_PATH") and shutil.which("ffmpeg"),
         "Chrome, Playwright and FFmpeg required",
     )
@@ -100,10 +142,13 @@ class TimedReviewTests(unittest.TestCase):
                 result = study.trial(base, browser, labels, roots, "assisted", 90, scripted=True)
                 self.assertTrue(result["scripted"])
                 self.assertIsNone(result["seconds_saved"])
+                self.assertIsNone(result["preflight_usb"])
                 self.assertNotIn(".mp4", json.dumps(result))
                 for mode in study.MODES:
                     arm = result[mode]
                     self.assertEqual(arm["end"], "claimed")
+                    self.assertGreater(arm["first_preview_seconds"], 0)
+                    self.assertLessEqual(arm["first_preview_seconds"], arm["scripted_seconds"])
                     self.assertEqual(arm["rescued"], 1)
                     self.assertEqual(arm["shortfall_bytes"], 0)
                     self.assertEqual(arm["moments_without_full_mark"], 0)
@@ -116,10 +161,31 @@ class TimedReviewTests(unittest.TestCase):
                     self.assertTrue(page.is_disabled("#claim"))
                     page.click("#stop")
 
-                with patch.object(study, "exercise", side_effect=stop):
+                ticks = iter([0, 0, 100, 612, 2000, 2000, 3000, 4024])
+                with (
+                    patch.object(study, "exercise", side_effect=stop),
+                    patch(
+                        "tools.device_reads.reader",
+                        return_value=("sysfs", "usb", lambda: ("hidden", next(ticks))),
+                    ),
+                ):
                     stopped = study.trial(
-                        base / "retry", browser, labels, roots, "manual", 90, scripted=True
+                        base / "retry",
+                        browser,
+                        labels,
+                        roots,
+                        "manual",
+                        90,
+                        usb_reads=True,
+                        scripted=True,
                     )
+                self.assertEqual(
+                    stopped["preflight_usb"],
+                    {"scope": "whole_disk", "disks": 1, "usb_read_bytes": 512},
+                )
+                self.assertEqual(stopped["manual"]["resources"]["usb_read_bytes"], 0)
+                self.assertEqual(stopped["assisted"]["resources"]["usb_read_bytes"], 1024)
+                self.assertNotIn("hidden", json.dumps(stopped))
                 for mode in study.MODES:
                     self.assertEqual(stopped[mode]["end"], "stopped")
                     self.assertEqual(stopped[mode]["reviewed_logical_bytes"], 0)

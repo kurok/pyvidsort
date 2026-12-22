@@ -221,6 +221,24 @@ to each pass. Add `--usb-reads` only if both roots are on verified USB
 storage with working whole-disk counters. Keep the temporary directory
 on the computer. A failed counter stops the trial.
 
+The top-level `preflight_usb` field covers the two light scans and the
+shared comparison before timing. With `--usb-reads`, `disks` counts the
+physical USB disks and `usb_read_bytes` sums their whole-disk deltas.
+Two folders or partitions on the same disk contribute one delta.
+Each pass reports its own `resources.usb_read_bytes`. Preparation can
+warm the OS cache, so a measured zero during review can follow a large
+preflight read. Keep preparation separate from the difference between
+passes. Without counters, `preflight_usb` and both read deltas are null.
+
+For each pass, `first_preview_seconds` measures the time to the first
+main-player video frame submitted to the browser compositor. This includes
+building the assisted queue. The clock adds the observer's setup time
+through queue creation to the browser's elapsed time since player setup.
+It excludes the handoff between those clocks. A pinned reference,
+metadata event or extracted JPEG cannot satisfy this check. The field
+stays null when frame callbacks are unavailable or no valid frame was
+observed before the pass ended.
+
 1. Start the review when ready. The manual list follows filename order.
    The assisted list includes the cost of generating the storage queue.
    Read the reason, inspect both recordings and listen to the audio.

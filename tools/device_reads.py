@@ -158,6 +158,21 @@ class DeviceReads:
             result["device_read_bytes"] = delta
         return result
 
+    @staticmethod
+    def measure_usb(counters, operation):
+        """Bracket shared work once per USB disk, even across partitions."""
+        # The token identifies the whole disk (IORegistry driver/media IDs or
+        # Linux diskseq). Never publish it, a mount path or an absolute count.
+        disks = {}
+        for counter in counters:
+            require(counter.connection == "usb")
+            disks.setdefault((counter.method, counter.token), counter)
+        require(disks)
+        before = [(disk, disk._sample()) for disk in disks.values()]
+        result = operation()
+        total = sum(disk._sample() - start for disk, start in before)
+        return result, {"scope": "whole_disk", "disks": len(disks), "usb_read_bytes": total}
+
     def summary(self):
         return {
             "scope": "whole_disk",

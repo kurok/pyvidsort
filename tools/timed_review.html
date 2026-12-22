@@ -90,7 +90,24 @@ function intro(data) {
   };
 }
 function begin({clips,cues,elapsed}) {
-  const deadline = performance.now() + 1000 * (config.limit - elapsed);
+  const began = performance.now(), deadline = began + 1000 * (config.limit - elapsed);
+  let firstFrameSeconds = null, selection = 0;
+  function watchFrame(i) {
+    const ticket = ++selection, selectedAt = performance.now();
+    if (firstFrameSeconds !== null || typeof player.requestVideoFrameCallback !== "function") return;
+    function presented(_, frame) {
+      if (window.answer || ticket !== selection || firstFrameSeconds !== null) return;
+      const at = frame.presentationTime;
+      if (!Number.isFinite(at) || at > deadline) return;
+      // The previous movie may still have a frame in the compositor.
+      if (at < selectedAt || !player.currentSrc.endsWith(clips[i].url)) {
+        player.requestVideoFrameCallback(presented);
+        return;
+      }
+      firstFrameSeconds = elapsed + (at - began) / 1000;
+    }
+    player.requestVideoFrameCallback(presented);
+  }
   const picks = clips.map(() => ({choice:"undecided", rejected:false, ranges:[], viewed:false}));
   const feedback = cues.map(() => "unrated");
   const order = [...new Set([...cues.map(c => c.index), ...clips.map((_,i) => i)])];
@@ -103,7 +120,7 @@ function begin({clips,cues,elapsed}) {
     if (window.answer) return;
     clearInterval(timer);
     for (const v of [player,side]) { v.pause(); v.removeAttribute("src"); v.load(); }
-    window.answer = {picks,feedback,end,failed};
+    window.answer = {picks,feedback,end,failed,firstFrameSeconds};
     $("study").hidden = true;
     $("welcome").hidden = false;
     $("welcome").textContent = "Pass finished. Validating the recordings…";
@@ -164,6 +181,7 @@ function begin({clips,cues,elapsed}) {
     };
     player.onloadedmetadata = () => { if (cue >= 0 && cues[cue].seek) player.currentTime = cues[cue].seek; };
     player.src = clips[i].url;
+    watchFrame(i);
     update();
   }
   for (const i of order) {

@@ -1320,6 +1320,18 @@ keeper, record one rescued clip and cover the entire labeled range.
 The early stop test earns zero bytes. Expect `scripted: true` and null
 time and cost differences. Browser tests skip without the dependencies.
 
+Check that each completed generated pass reports `first_preview_seconds`
+within its scripted time. The browser test switches from A to B and
+back to A, then delivers stale frame callbacks. Only the current frame
+earns credit. A missing callback or unavailable API leaves the value
+null. Without `--usb-reads`, `preflight_usb` is also null.
+
+Run `python -m unittest -v test_device_reads test_observe_review` to check
+shared and separate USB counters. The scripted stop case simulates two
+folders on one USB disk. It reports 512 bytes during shared preparation,
+zero during manual review and 1,024 during assisted review. These are
+injected counter deltas. They do not establish physical USB performance.
+
 For a private study use the [timed player](docs/creator-trial.md#use-the-timed-player).
 Check the time limit, end reason, shortfall and uncredited rejections.
 Read the [measurement scope](docs/walkthrough.md#timed-review-rehearsal)

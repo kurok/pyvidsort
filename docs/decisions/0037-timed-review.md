@@ -24,6 +24,21 @@ when the observer receives the final choices. Include seeking, comparing,
 marking and the storage monitor. Measure USB reads around this interval
 only when requested and verified for both roots.
 
+Measure shared preflight USB reads separately around both light scans
+and comparison. Count each whole disk once using its private lifetime
+identifier. Retain only the number of disks and total read delta.
+Do not charge shared preparation to the first reviewer. Cached footage
+may cost zero extra disk reads during playback.
+
+For first preview latency, add the elapsed preparation inside the timer
+to the first main-player frame's browser presentation time relative to
+player setup. Match the selected source and selection sequence so that
+switching away and back cannot credit an obsolete callback. Ignore the
+comparison pane. Report null if the browser offers no frame callback or
+the pass ends before a frame. This measures submission for composition.
+The observer-to-player handoff and physical display latency are outside
+the measurement.
+
 Freeze [decision rows](0013-batches-and-exchange.md) in memory. Recheck
 both source rosters and identities and require the scorer to match every
 clip version and keeper. An incomplete pass retains its observations but

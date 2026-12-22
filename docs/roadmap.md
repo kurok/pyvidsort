@@ -128,8 +128,10 @@ transformations establish the reference labels. Human judgments remain open.
 The [timed browser trial](creator-trial.md#use-the-timed-player) checks a
 creator's claimed goal against the labeled keeper and exact copies.
 [Scripted camera passes](walkthrough.md#timed-review-rehearsal) verified
-the controls and recording costs. Independent timing, label accuracy
-and offline retrieval remain open.
+the controls and recording costs. The [USB rehearsal](walkthrough.md#first-frame-and-usb-reads)
+measured 7,418,880 bytes during preparation and 2,310,144 bytes across
+the first two passes. Independent timing, label accuracy and offline
+retrieval remain open.
 
 | Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |

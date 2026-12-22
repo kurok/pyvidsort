@@ -437,6 +437,45 @@ and observer latency. USB counter samples, setup and final scoring
 are outside that timer. The report withholds human time savings and
 cost differences for scripted passes.
 
+### First frame and USB reads
+
+With [first-frame timing](creator-trial.md#use-the-timed-player) enabled,
+the same six local camera copies reached the main player's first frame in
+0.2124 seconds for the manual controls and 0.0548 seconds for the assisted
+controls. The observer used 0.0426 and 0.0884 CPU seconds respectively.
+Both runs credited the same logical bytes as above. All six hashes and
+the original folder's file stamps stayed unchanged.
+
+For the USB run we used the same Mac and the [FAT32 drive](#read-only-fat32-usb-results).
+The read-only drive held six generated H.264/AAC clips totaling
+9,726,940 bytes. From the [repeatable sample](../TESTING.md#repeat-the-usb-workload),
+copy masters 00, 00, 01 into the manual folder and 04, 04, 05 into
+the assisted folder as `a.mp4`, `b.mp4` and `c.mp4`. Each set has a
+six-second exact pair and a separate seven-second clip. Protect the
+first copy and seconds 1–3 of the third clip. Use a 1,500,000-byte
+target and a 4,096-byte tolerance for differences in eligible bytes.
+
+| Scripted pass in execution order | First frame seconds | Observer CPU seconds | Whole-disk bytes read | Logical bytes credited |
+| --- | ---: | ---: | ---: | ---: |
+| First run, manual | 0.1767 | 0.0398 | 1,130,496 | 1,555,694 |
+| First run, assisted | 0.0244 | 0.0485 | 1,179,648 | 1,555,106 |
+| Repeat, assisted | 0.0231 | 0.0543 | 0 | 1,555,106 |
+| Repeat, manual | 0.0186 | 0.0398 | 0 | 1,555,694 |
+
+Before the first two passes, light scans and comparison read another
+7,418,880 bytes. Both folders shared one device, counted once.
+Including preparation brings the total to 9,729,024 bytes. The repeat
+used fresh catalogs and recorded zero additional disk reads, consistent
+with caching. Zero reads at the device can coexist with video playback.
+Each catalog occupied 24,576 bytes. The largest observed work folder
+was 77,824 bytes. The observer high-water mark reached 56,492,032 bytes,
+excluding the browser and its driver.
+
+Each pass retained the labeled interval and verified the target.
+All test files matched their hashes. No footage was deleted and no
+human speed or accuracy comparison is implied. Playback order, cache
+state and unrelated activity on the device can affect these results.
+
 ## Offline replay on disposable camera previews
 
 A separate trial used two private 1280 × 720 H.264/AAC camera previews.

@@ -19,7 +19,7 @@ from tools import prepare_review
 from tools.benchmark_readonly import observe_storage, roster, trial_directory
 from tools.benchmark_samples import generate
 from tools.device_reads import DeviceReads
-from tools.evaluate_review import require, score, span
+from tools.evaluate_review import require, score, seconds, span
 
 MODES = ("manual", "assisted")
 
@@ -179,7 +179,9 @@ def timed(page, home, volume, mode, items, clips, goal, limit, scripted):
         spent, rss = usage()
         answer = page.evaluate("() => window.answer")
     require(answer["end"] in ("claimed", "stopped", "timeout") and not answer["failed"])
+    preview = answer["firstFrameSeconds"]
     return {
+        "first_preview_seconds": round(seconds(preview), 4) if preview is not None else None,
         "answer": answer,
         "suggestions": cues,
         "elapsed_seconds": round(end - start, 4),
@@ -236,6 +238,7 @@ def observe(browser, home, labels, mode, limit, scripted, usb):
     )
     stats = {k: result[k] for k in ("process_high_water_bytes", "storage", "end")}
     stats.update(
+        first_preview_seconds=result["first_preview_seconds"],
         presented_suggestions=len(result["suggestions"]),
         clips_loaded=sum(p["viewed"] for p in result["answer"]["picks"]),
     )
@@ -269,7 +272,13 @@ def trial(base, browser, labels, roots, first, limit, usb_reads=False, scripted=
         require(all(c.connection == "usb" for c in counters.values()))
     before = {m: roster(roots[m]) for m in MODES}
     source = base / "preflight"
-    sets = preflight(source, labels, roots)
+    preparation = None
+    if usb_reads:
+        sets, preparation = DeviceReads.measure_usb(
+            counters.values(), lambda: preflight(source, labels, roots)
+        )
+    else:
+        sets = preflight(source, labels, roots)
     runs = {}
     for mode in MODES if first == "manual" else MODES[::-1]:
         # Isolate cache changes. Each arm starts with the same checked light scans.
@@ -282,6 +291,7 @@ def trial(base, browser, labels, roots, first, limit, usb_reads=False, scripted=
         duplicates.checked_roots(index, [labels[m]["volume"] for m in MODES])
     require(all(roster(roots[m]) == before[m] for m in MODES))
     report = summarize(labels, sets, runs, first, scripted)
+    report["preflight_usb"] = preparation
     report["limit_seconds"] = limit
     return report
 
