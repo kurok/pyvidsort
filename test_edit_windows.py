@@ -10,6 +10,69 @@ from pyvidsort import edit_windows, media
 from pyvidsort.resources import Budget, BudgetReached
 
 
+class EditWindowDecoderTests(unittest.TestCase):
+    def fixture(self):
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        path = Path(home.name)
+        return path, Budget(path)
+
+    def test_videotoolbox_is_an_adaptive_input_option(self):
+        home, budget = self.fixture()
+        frames = bytes(64)
+        diagnostics = (
+            b"[Parsed_showinfo_0] config in time_base: 1/1000\n"
+            b"[Parsed_showinfo_0] pts: 0 pts_time:0 duration: 1000 \n"
+        )
+        with (
+            (home / "clip").open("w+b") as stream,
+            patch.object(edit_windows, "_read", return_value=(frames, diagnostics)) as read,
+        ):
+            for options in (
+                {},
+                {"adaptive": True},
+                {
+                    "adaptive": True,
+                    "decoder_request": "videotoolbox",
+                },
+            ):
+                with self.subTest(options=options):
+                    self.assertEqual(
+                        edit_windows.decode(stream, 0, 1, budget, **options), frames * 16
+                    )
+                    args, fd, *_ = read.call_args.args
+                    position = args.index("-i")
+                    self.assertEqual(args[position + 1], "fd:")
+                    self.assertEqual(fd, stream.fileno())
+                    if "decoder_request" in options:
+                        self.assertEqual(
+                            args[position - 2 : position], ["-hwaccel", "videotoolbox"]
+                        )
+                    else:
+                        self.assertNotIn("-hwaccel", args)
+
+    def test_videotoolbox_failure_has_unset_hint_and_does_not_retry(self):
+        home, budget = self.fixture()
+        for failure in (
+            FileNotFoundError("ffmpeg"),
+            OSError("Edit window decode failed"),
+            subprocess.TimeoutExpired("ffmpeg", 1),
+            None,
+        ):
+            with self.subTest(failure=failure), (home / "clip").open("w+b") as stream:
+                with (
+                    patch.object(
+                        edit_windows, "_read", side_effect=failure, return_value=(b"", b"")
+                    ) as read,
+                    self.assertRaisesRegex(OSError, "unset PYVIDSORT_VIDEOTOOLBOX"),
+                ):
+                    edit_windows.decode(
+                        stream, 0, 1, budget, adaptive=True, decoder_request="videotoolbox"
+                    )
+                self.assertEqual(read.call_count, 1)
+                self.assertEqual(budget.sampled, 0)
+
+
 class EditWindowBoundsTests(unittest.TestCase):
     def test_short_clips_use_the_whole_duration(self):
         self.assertEqual(edit_windows.windows(6.25), [(0.0, 6.25)])

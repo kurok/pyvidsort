@@ -88,6 +88,11 @@ for edit signatures. The [camera checks](accuracy.md#rust-comparison-costs)
 show why decoder cost still matters on a fresh catalog.
 [ADR 0040](decisions/0040-native-visual.md) keeps both paths compatible.
 
+For long adaptive checks on macOS, the [VideoToolbox option](../README.md#faster-adaptive-decoding-on-macos)
+reduced first-pass CPU by 67.5% on the [camera copy test](accuracy.md#camera-copy-check).
+Peak RSS increased by 13.7 MiB. [ADR 0041](decisions/0041-videotoolbox.md)
+keeps the default software decoder and separates cached reports by request.
+
 | Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
 | [#9](https://github.com/kurok/pyvidsort/issues/9) | [Sample coverage](decisions/0017-storage-review.md), timestamped features, checked LRF fallback and [optional cached pictures](decisions/0033-shared-samples.md) | Tests include variable rate, orientation, HDR markers, missing samples and reuse. |
@@ -236,7 +241,7 @@ times. Real creator timings and independent labels remain open.
 ## Latest merge verification
 
 On 22 December 2026 we verified the merge parents and file trees through
-[`f86f98e`](https://github.com/kurok/pyvidsort/commit/f86f98e3b6e6ea79c78c2fba89ec60056a8dd3d7).
+[`3708aef`](https://github.com/kurok/pyvidsort/commit/3708aef1798d8c863337995bcbd2678520feda68).
 The [roadmap check](../TESTING.md#verify-the-github-roadmap) counted
 27 of 30 implementation issues complete and 114 of 119 criteria checked.
 Two criteria remain on #2, one on #30 and two on #31. Scripted reviews
@@ -252,8 +257,9 @@ cannot establish how much time a creator saves or which moments matter.
 | [#79](https://github.com/kurok/pyvidsort/pull/79) · Sample inventory | Selecting 16 of 216 recordings used [0.00694 CPU seconds](walkthrough.md#selecting-a-small-sample), down from 0.01738, with a 32 KiB inventory. |
 | [#80](https://github.com/kurok/pyvidsort/pull/80) · Automated lookup | The [rendered-frame check](../TESTING.md#timed-offline-lookup) selected and replayed all six camera controls without requesting offline media. |
 | [#81](https://github.com/kurok/pyvidsort/pull/81) · Evidence validation | Both [local model checks](../TESTING.md#guided-tagging-checks) passed with vocabulary and frame-count checks on proposal reports. |
+| [#82](https://github.com/kurok/pyvidsort/pull/82) · Visual processing | Matching 61,920 five-anchor candidates used 35.677 ms of median CPU in optimized Python and 1.835 ms in Rust. Both produced the same 50 pairs and evidence. |
 
-With the [Rust extension](decisions/0040-native-visual.md), macOS
+For #82 with the [Rust extension](decisions/0040-native-visual.md), macOS
 Python 3.14 discovered 558 tests, passed 553 and skipped five optional
 metadata tests. Docker Desktop core used Python alone, passing 533 of
 558 with 25 skips. Its separate metadata image passed all eight tests,
@@ -261,6 +267,16 @@ including the five skipped on macOS. The suites overlap. All eight
 extension integration tests passed on macOS Python 3.9 and 3.14, and
 all seven Rust tests passed. The [measurements](accuracy.md#rust-comparison-costs)
 cover matching, edit signatures, memory and the full adaptive command.
+
+The [VideoToolbox checks](../TESTING.md#videotoolbox-checks) passed
+the generated boundary edit and repeat on macOS. The 51 focused
+tests passed with each setting. All 98 integration and regression
+tests passed with the option enabled and the generated edit check
+also passed without Rust. The [216-recording trial](accuracy.md#switching-decoders-on-216-recordings)
+returned identical pair evidence after changing decoder requests
+and on both cached repeats. Docker Desktop's ARM64 Python suite
+passed 543 of 568 with 25 skips and the metadata image passed all
+eight tests. The Linux checks exercise the software path.
 
 ### Earlier verification at c6727b5
 

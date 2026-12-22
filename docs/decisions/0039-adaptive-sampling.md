@@ -69,7 +69,8 @@ Keep one set of completed reports per volume in the existing signatures
 table, with a 1 MiB JSON payload limit plus a membership row for each
 participant. No schema migration is required. Bind the ordered reports
 to candidate identities, source stamps and modes, durations, matching
-anchor counts, algorithm revision and FFmpeg version. Validate the
+anchor counts, algorithm revision, FFmpeg version and the
+[adaptive decoder request](0041-videotoolbox.md). Validate the
 payload digest and every membership row on reuse. Replace the set
 atomically. Skip caching oversized or incomplete sets. A forced run
 bypasses previous results. A forced or coarse-time inventory refresh

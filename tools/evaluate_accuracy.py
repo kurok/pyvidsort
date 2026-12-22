@@ -12,6 +12,7 @@ from pathlib import Path
 
 from pyvidsort import catalog
 from pyvidsort.cli import parser, run
+from pyvidsort.edit_windows import SOFTWARE, VIDEOTOOLBOX
 from pyvidsort.exchange import read_file
 from tools.benchmark_readonly import (
     TrialDirectoryError,
@@ -326,6 +327,8 @@ def measure(
                 },
             }
             if adaptive:
+                if edits.get("decoder_request") in (SOFTWARE, VIDEOTOOLBOX):
+                    result["edit_checks"]["decoder_request"] = edits["decoder_request"]
                 result["edit_checks"].update(
                     (key, edits[key])
                     for key in (

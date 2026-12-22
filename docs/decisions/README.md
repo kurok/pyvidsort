@@ -42,6 +42,7 @@
 | [0038](0038-edit-windows.md) | Accepted | Check short edits and different endings in bounded windows on aligned candidates |
 | [0039](0039-adaptive-sampling.md) | Accepted | Screen long candidate videos and refine possible edits without storing a timeline index |
 | [0040](0040-native-visual.md) | Accepted | Accelerate fingerprint matching and edit signatures with an optional Rust extension |
+| [0041](0041-videotoolbox.md) | Accepted | Request VideoToolbox for adaptive decoding on macOS and separate reports by decoder request |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -50,6 +51,11 @@ or record the applicable decisions and validation impact here for changes
 that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
+
+- 22 December 2026 · [VideoToolbox](0041-videotoolbox.md) extends
+  [adaptive screening](0039-adaptive-sampling.md) independently of
+  [Rust acceleration](0040-native-visual.md). The [camera measurements](../accuracy.md#videotoolbox-on-macos)
+  include process CPU, elapsed time, memory and catalog size.
 
 - 22 December 2026 · [Optional Rust acceleration](0040-native-visual.md)
   preserves aligned evidence, fixed-window cache bytes and adaptive

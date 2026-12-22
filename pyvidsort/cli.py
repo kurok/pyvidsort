@@ -11,6 +11,7 @@ from pathlib import Path
 
 from . import archive, batch, catalog, exchange, library_cli, media, organize, plans, suggestions
 from .duplicates import duplicates
+from .edit_windows import SOFTWARE, VIDEOTOOLBOX
 from .resources import Budget, BudgetReached, media_job
 from .scan import scan
 from .visual import similar
@@ -760,6 +761,8 @@ def display(args, data, status):
                 )
                 if k in edits
             }
+            if edits.get("decoder_request") in (SOFTWARE, VIDEOTOOLBOX):
+                summary["edit_checks"]["decoder_request"] = edits["decoder_request"]
             summary["edit_checks"]["sources"] = {
                 k: edits["sources"][k] for k in ("lrf", "original") if k in edits["sources"]
             }
@@ -963,6 +966,8 @@ def display(args, data, status):
                 f"with {checks['reused_clips']} cached results reused."
             )
             if adaptive:
+                if checks.get("decoder_request") == VIDEOTOOLBOX:
+                    print("Adaptive edit checks requested VideoToolbox decoding.")
                 print(
                     f"Adaptive checks screen the clip timeline at {checks['screen_hz']} Hz "
                     f"and refine flagged ranges at {checks['rate_hz']} Hz. "

@@ -5,6 +5,7 @@ import os
 import re
 import selectors
 import subprocess
+import sys
 import time
 
 RATE = 16
@@ -13,12 +14,21 @@ MAX_WINDOW = 8
 SLICE_SECONDS = 16
 MAX_SOURCE_RATE = 240
 DECODE_SECONDS = 6
+SOFTWARE = "software"
+VIDEOTOOLBOX = "videotoolbox"
+VIDEOTOOLBOX_ENV = "PYVIDSORT_VIDEOTOOLBOX"
 # A 16-second seek on a 4K master can take more than 12 seconds with
 # one thread. The remaining job time still bounds each invocation.
 SLICE_TIMEOUT = 24
 
 TIME_BASE = re.compile(rb"Parsed_showinfo[^\n]+?config in time_base: (\d+)/(\d+)")
 FRAME_TIME = re.compile(rb"Parsed_showinfo[^\n]+?\bpts:\s*(-?\d+)\s[^\n]*?\bduration:\s*(\d+)\s")
+
+
+def adaptive_decoder_request():
+    if sys.platform == "darwin" and os.environ.get(VIDEOTOOLBOX_ENV) == "1":
+        return VIDEOTOOLBOX
+    return SOFTWARE
 
 
 def windows(duration):
@@ -114,7 +124,7 @@ def _resample(frames, diagnostics, start, end):
     return bytes(output)
 
 
-def decode(file, start, end, budget, *, adaptive=False):
+def decode(file, start, end, budget, *, adaptive=False, decoder_request=SOFTWARE):
     """Return consecutive 8-by-8 gray frames sampled at 16 Hz."""
     limit = SLICE_SECONDS if adaptive else MAX_WINDOW
     if not math.isfinite(end) or not 0 <= start < end or end - start > limit:
@@ -127,6 +137,7 @@ def decode(file, start, end, budget, *, adaptive=False):
     seek = round(max(0.0, start - 1), 6)
     stop = end - seek
     frame_limit = math.ceil((stop + 0.125) * MAX_SOURCE_RATE)
+    use_videotoolbox = adaptive and decoder_request == VIDEOTOOLBOX
     args = [
         "ffmpeg",
         "-nostdin",
@@ -145,6 +156,7 @@ def decode(file, start, end, budget, *, adaptive=False):
         "fd",
         "-fd",
         str(fd),
+        *(["-hwaccel", VIDEOTOOLBOX] if use_videotoolbox else []),
         "-i",
         "fd:",
         "-map",
@@ -167,6 +179,15 @@ def decode(file, start, end, budget, *, adaptive=False):
         budget.sampled += len(output) // FRAME_BYTES
         return output
     except subprocess.SubprocessError as exc:
-        raise OSError("Edit window decode failed or timed out") from exc
+        message = "Edit window decode failed or timed out"
+        if use_videotoolbox:
+            message += f". To use software decoding, unset {VIDEOTOOLBOX_ENV} and rerun."
+        raise OSError(message) from exc
+    except OSError as exc:
+        if use_videotoolbox:
+            raise OSError(
+                f"{exc}. To use software decoding, unset {VIDEOTOOLBOX_ENV} and rerun."
+            ) from exc
+        raise
     finally:
         budget.throttle(started)

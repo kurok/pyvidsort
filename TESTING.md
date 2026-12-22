@@ -119,6 +119,36 @@ with separate fresh light catalogs and repeat each command for a cache
 hit. Compare the reports, bytes, child CPU and peak RSS as in the
 [camera run](docs/accuracy.md#rust-comparison-costs).
 
+## VideoToolbox checks
+
+On a Mac with FFmpeg, run the [generated edit check](test_adaptive_generated.py)
+with each decoder request. It compares a reference, a copy, a short
+edit across a slice boundary and an unrelated clip. Confirm both edited
+pairs are flagged, the clean pair stays together and the cached repeat
+needs no new frames. Check the tests ran without a skip.
+
+```sh
+ffmpeg -hide_banner -hwaccels
+PYVIDSORT_VIDEOTOOLBOX=0 python -m unittest -v test_adaptive_generated
+PYVIDSORT_VIDEOTOOLBOX=1 python -m unittest -v test_adaptive_generated
+python -m unittest -v test_edit_windows test_visual_adaptive test_adaptive_cli test_batch
+```
+
+The synthetic tests also exercise an unavailable decoder, a timeout,
+missing timestamps and a change of mode between runs. A failed seek
+must keep affected comparisons inconclusive. Check that the request
+survives redaction and appears in the private accuracy report. On other
+platforms the environment setting leaves software decoding selected.
+
+For a [private comparison](docs/accuracy.md#videotoolbox-on-macos),
+use two new work directories outside the footage and identical light
+scans of the same disposable files. Run `duplicates --similar --adaptive`
+twice in each, once with a fresh catalog and once for reuse. Set
+`PYVIDSORT_VIDEOTOOLBOX=1` for both commands in the second directory.
+Record CPU including child processes, elapsed time, peak RSS, catalog
+bytes, aligned sources, pair decisions and exact ranges. Changing the
+decoder in a single catalog shares the first pass and can skew timings.
+
 ## Inventory and comparison at scale
 
 Run `python3 -m tools.benchmark_inventory` from the checkout with FFmpeg

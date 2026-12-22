@@ -127,7 +127,7 @@ def source(directory, row):
             yield original
 
 
-def screen(directory, records, pairs, budget, progress, errors):
+def screen(directory, records, pairs, budget, progress, errors, *, decoder_request):
     lengths = {}
     for path, row in records.items():
         budget.check()
@@ -156,7 +156,9 @@ def screen(directory, records, pairs, budget, progress, errors):
             if end > start:
                 try:
                     with source(directory, records[path]) as f:
-                        data = edit_windows.decode(f, start, end, budget, adaptive=True)
+                        data = edit_windows.decode(
+                            f, start, end, budget, adaptive=True, decoder_request=decoder_request
+                        )
                     slices[path] = Slice(data, end - start)
                 except (OSError, ValueError) as exc:
                     errors.append({"path": path, "error": str(exc)})
@@ -190,11 +192,13 @@ def screen(directory, records, pairs, budget, progress, errors):
 
 
 def check(db, name, budget, result, observations, *, force, progress):
+    decoder_request = edit_windows.adaptive_decoder_request()
     pairs = result["pairs"]
     wanted = {p for pair in pairs for p in pair["paths"]}
     records = {r["path"]: r for r in observations if r["path"] in wanted}
     summary = result["edit_checks"] = {
         "adaptive": True,
+        "decoder_request": decoder_request,
         "screen_hz": SCREEN_HZ,
         "rate_hz": RATE,
         "candidate_clips": len(records),
@@ -213,14 +217,22 @@ def check(db, name, budget, result, observations, *, force, progress):
     directory = Path(root["path"])
     try:
         budget.check()
-        fingerprint = adaptive_cache.key(records, pairs)
+        fingerprint = adaptive_cache.key(records, pairs, decoder_request=decoder_request)
         evidence = None if force else adaptive_cache.read(db, name, records, fingerprint)
         reused = evidence is not None
         if not reused:
             if force:
                 with db:
                     adaptive_cache.clear(db, name)
-            evidence = screen(directory, records, pairs, budget, progress, result["errors"])
+            evidence = screen(
+                directory,
+                records,
+                pairs,
+                budget,
+                progress,
+                result["errors"],
+                decoder_request=decoder_request,
+            )
             result["complete"] &= not result["errors"]
         checked = {
             p
