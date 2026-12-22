@@ -12,9 +12,146 @@ from unittest.mock import patch
 from pyvidsort import local_model
 from pyvidsort.cli import main
 from test_suggestions import DETAILS, NAME
+from tools.evaluate_tags import inference_cost, manual_baseline, score
 from tools.evaluate_tags import main as evaluate
-from tools.evaluate_tags import manual_baseline, score
 from tools.fixtures import generate
+
+
+class InferenceCostTests(unittest.TestCase):
+    def setUp(self):
+        self.report = {
+            "command": "suggest-tags",
+            "status": "ok",
+            "applied": True,
+            "fits": True,
+            "selected": 1,
+            "analyzed": 1,
+            "proposed": 0,
+            "reused": 0,
+            "errors": [],
+            "analyzed_clips": [{"id": "c" * 32, "proposal_ids": []}],
+            "model": "gemma4-fast",
+            "prompt_version": "visible-mlx-v2",
+            "digest": "a" * 64,
+            "runtime": "mlx-vlm",
+            "runtime_released": True,
+            "mlx_peak_bytes": 3 << 20,
+            "runtime_memory": {"samples": 3, "peak_rss_bytes": 2 << 20, "limit_exceeded": False},
+            "max_mib": 3,
+            "model_bytes": 1 << 20,
+            "review_growth_bytes": 0,
+            "metrics": {"cpu_seconds": 1.1, "elapsed_seconds": 0.8, "peak_rss_bytes": 4 << 20},
+            "private": "sensitive",
+        }
+
+    def test_both_reports_require_worker_exit_and_separate_peaks(self):
+        truth = {"clips": {"one": {"path": "private.mp4", "tags": ["coast"]}}}
+        export = {
+            "kind": "tags",
+            "schema": 1,
+            "rows": [
+                {
+                    "id": "c" * 32,
+                    "volume": "Trial",
+                    "path": "private.mp4",
+                    "bytes": 100,
+                    "keywords": [],
+                }
+            ],
+        }
+        review = {"command": "suggestions", "status": "ok", "proposals": []}
+
+        def scored(run):
+            return score(truth, export, export, review, run, 5, 7)
+
+        with self.assertRaises(ValueError):
+            scored({**self.report, "runtime_released": False})
+        costs = inference_cost(self.report)
+        result = scored(self.report)
+        self.assertEqual(costs["mlx_peak_bytes"], 3 << 20)
+        self.assertTrue(costs["runtime_released"])
+        self.assertEqual(costs["peak_rss_bytes"], 4 << 20)
+        self.assertEqual(costs["runtime_memory"]["peak_rss_bytes"], 2 << 20)
+        self.assertIsNone(costs["gpu_usage"])
+        for key, value in costs.items():
+            self.assertEqual(result[key], value)
+        for invalid in (
+            {"runtime_released": 1},
+            {"runtime_released": False},
+            {"runtime": "other"},
+            {"model": NAME},
+            {"mlx_peak_bytes": 0},
+            {"mlx_peak_bytes": True},
+            {"mlx_peak_bytes": 1.5},
+            {"mlx_peak_bytes": (3 << 20) + 1},
+            {"max_mib": 1},
+        ):
+            for check in (scored, inference_cost):
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    check({**self.report, **invalid})
+        for name in ("runtime_memory", "runtime_released", "mlx_peak_bytes", "runtime"):
+            with self.subTest(missing=name), self.assertRaises(ValueError):
+                inference_cost({k: v for k, v in self.report.items() if k != name})
+
+    def test_inference_only_requires_a_fresh_complete_pass(self):
+        one = {"id": "d" * 32, "proposal_ids": ["e" * 24]}
+        pair = {
+            "selected": 2,
+            "analyzed": 2,
+            "proposed": 1,
+            "analyzed_clips": [self.report["analyzed_clips"][0], one],
+        }
+        costs = inference_cost({**self.report, **pair})
+        self.assertEqual((costs["clips"], costs["proposed"]), (2, 1))
+        for invalid in (
+            {"selected": 2},
+            {"proposed": 1},
+            {"reused": 1},
+            {"applied": False},
+            {"skipped": "not run"},
+            {"errors": ["failure"]},
+            {"status": "partial"},
+            {"analyzed": 0, "selected": 0, "analyzed_clips": []},
+            {"analyzed_clips": [{"id": "invalid", "proposal_ids": []}]},
+            {**pair, "analyzed_clips": [one, one], "proposed": 2},
+            {**pair, "analyzed_clips": [one, {**one, "id": "b" * 32}], "proposed": 2},
+            {**pair, "analyzed_clips": [one, {**one, "proposal_ids": []}]},
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                inference_cost({**self.report, **invalid})
+
+    def test_cli_returns_costs_without_labels_timings_or_private_fields(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp) / "sensitive.json"
+            args = ["evaluate", "--inference-only", str(report)]
+            report.write_text(json.dumps(self.report))
+            with patch("sys.argv", args), redirect_stdout(io.StringIO()) as out:
+                evaluate()
+            data = json.loads(out.getvalue())
+            self.assertEqual(data["inference_elapsed_seconds"], 0.8)
+            self.assertEqual(data["proposed"], 0)
+            for name in (
+                "accepted",
+                "manual",
+                "assisted",
+                "seconds_saved",
+                "missed",
+                "analyzed_clips",
+            ):
+                self.assertNotIn(name, data)
+            for value in ("sensitive", self.report["model"], "c" * 32, "a" * 64):
+                self.assertNotIn(value, out.getvalue())
+            for extra in (["--manual-only"], ["--manual-seconds", "10"], [str(report)], []):
+                report.write_text(json.dumps({**self.report, "mlx_peak_bytes": "sensitive"}))
+                with (
+                    patch("sys.argv", args + extra),
+                    redirect_stdout(io.StringIO()) as out,
+                    redirect_stderr(io.StringIO()) as errors,
+                    self.assertRaises(SystemExit) as error,
+                ):
+                    evaluate()
+                self.assertEqual(out.getvalue(), "")
+                self.assertNotIn("sensitive", errors.getvalue() + str(error.exception))
 
 
 class TagTrialTests(unittest.TestCase):

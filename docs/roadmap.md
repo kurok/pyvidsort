@@ -90,7 +90,9 @@ For [#30](https://github.com/kurok/pyvidsort/issues/30), the browser can
 review one suggestion across checked clips. The [trial scorer](local-tags.md#measure-usefulness-privately)
 accepts a standalone manual baseline and verifies approved labels in a
 paired export. Offline searches on generated clips agree with the scorer.
-A creator comparison with an installed model remains open.
+The [inference cost report](../TESTING.md#measuring-inference-before-review)
+measured both Gemma 4 models on four recordings. Manual and assisted
+review still need independent labels and a timed creator comparison.
 
 ## Verification snapshot
 

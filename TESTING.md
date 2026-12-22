@@ -816,6 +816,38 @@ media byte budget, one image per request and process exit. Damaged or
 linked pictures, changed sources, pruning, forced refresh and batch
 resume are covered. No model quality claim follows from these tests.
 
+### Measuring inference before review
+
+Use [the cost report](docs/local-tags.md#measure-usefulness-privately)
+on one completed job before interpreting any manual or assisted timings.
+`python -m unittest test_tag_workflow.InferenceCostTests` checks incomplete
+rosters, repeated IDs, failed shutdown, nonpositive or excessive allocation
+peaks and the omission of private fields.
+
+The following local measurement used the MLX worker in
+[PR #45](https://github.com/kurok/pyvidsort/pull/45) with `visible-mlx-v2`,
+mlx-vlm 0.8.6 and llguidance 1.11.0 on an Apple M5 Max with 128 GiB.
+Four recordings were selected outside the independent labeling sample.
+Both models used copies of the same disposable catalog, including
+scripted Keep decisions confined to the trial. Each model saw the
+same two cached LRF frames per clip with a zero-byte media budget.
+The catalog occupied 49,152 bytes and the 12 cached JPEGs took
+97,221 bytes. Preparation and human review are excluded from timing.
+
+| Model | Clips | Proposals | Wall s | CPU s | Peak group RSS bytes | Peak MLX bytes | Repeat wall s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| E4B | 4 | 40 | 6.5792 | 6.1430 | 6,452,363,264 | 5,981,406,715 | 0.5753 |
+| 31B | 4 | 35 | 23.4752 | 10.5299 | 19,661,914,112 | 19,610,339,600 | 0.5937 |
+
+Each review database grew by 12,288 bytes. Both jobs decoded zero
+additional frames, released their workers and reused all four results
+on repeat. GPU utilization was unavailable. All proposals stayed pending
+and keyword searches returned none of them. The models suggested 48 distinct combinations of
+clip and term, with 27 in common. Agreement cannot establish
+correctness. No manual timing or human labels were collected. Source
+and existing work file stamps matched after the trial. No footage,
+labels or private paths were published.
+
 ### Private tagging comparison
 
 For a private comparison use an existing local model and the

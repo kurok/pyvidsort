@@ -61,27 +61,38 @@ def roster(export, gold):
     return identities, whole, searchable
 
 
-def checked_proposals(review, run, identities, assisted):
+def completed_pass(run):
     """Match the exact proposal IDs saved by a single, fresh inference pass."""
+    if not run.get("analyzed") or run.get("skipped") or run.get("errors"):
+        raise ValueError("No complete local inference trial. Do not infer model performance.")
     require(run["command"] == "suggest-tags" and run["status"] == "ok")
-    require(run["applied"] is True and run["fits"] is True and not run.get("skipped"))
+    require(run["applied"] is True and run["fits"] is True)
     require(all(type(run[k]) is int for k in ("reused", "selected", "analyzed", "proposed")))
     require(run["errors"] == [] and run["reused"] == 0)
-    require(run["analyzed"] == run["selected"] == len(identities))
+    require(1 <= run["analyzed"] == run["selected"] <= 100)
     require(re.fullmatch(r"(?:sha256:)?[0-9a-f]{64}", run["digest"]))
     require(all(isinstance(run[k], str) and run[k] for k in ("model", "prompt_version")))
     analyzed = run["analyzed_clips"]
-    require(isinstance(analyzed, list) and len(analyzed) == len(identities))
-    require({c["id"] for c in analyzed} == identities.keys())
+    require(isinstance(analyzed, list) and len(analyzed) == run["analyzed"])
+    completed = set()
     expected = {}
     for clip in analyzed:
+        require(re.fullmatch("[0-9a-f]{32}", clip["id"]) and clip["id"] not in completed)
+        completed.add(clip["id"])
         require(isinstance(clip["proposal_ids"], list))
         for uid in clip["proposal_ids"]:
             require(re.fullmatch("[0-9a-f]{24}", uid) and uid not in expected)
             expected[uid] = clip["id"]
+    require(run["proposed"] == len(expected))
+    return completed, expected
+
+
+def checked_proposals(review, run, identities, assisted):
+    completed, expected = completed_pass(run)
+    require(completed == identities.keys())
     require(review["command"] == "suggestions" and review["status"] == "ok")
     rows = review["proposals"]
-    require(isinstance(rows, list) and len(rows) == run["proposed"] == len(expected))
+    require(isinstance(rows, list) and len(rows) == len(expected))
     for row in rows:
         clip = expected.pop(row["id"], None)
         require(clip is not None and row["clip"] == clip and row["path"] == identities[clip][1])
@@ -146,63 +157,100 @@ def manual_baseline(truth, manual, seconds):
     return {"clips": len(gold), "manual": results(gold, baseline, searchable, seconds)}
 
 
+def inference_cost(run):
+    """Summarize only resource use for a fresh run without claiming human review."""
+    completed_pass(run)
+    return costs(run)
+
+
+def costs(run):
+    require(type(run["model_bytes"]) is int and run["model_bytes"] > 0)
+    require(type(run["review_growth_bytes"]) is int)
+    gpu = run.get("gpu_usage")
+    memory = runtime_memory(run)
+    result = {
+        "clips": run["analyzed"],
+        "proposed": run["proposed"],
+        "inference_elapsed_seconds": measured(run["metrics"]["elapsed_seconds"]),
+        "cpu_seconds": measured(run["metrics"]["cpu_seconds"]),
+        "peak_rss_bytes": measured(run["metrics"]["peak_rss_bytes"]),
+        "runtime_memory": memory,
+        "model_bytes": run["model_bytes"],
+        "review_growth_bytes": run["review_growth_bytes"],
+        "gpu_usage": None if gpu is None else measured(gpu),
+    }
+    # Ollama reports predate the MLX allocation and shutdown fields.
+    mlx = run["model"] in ("gemma4-fast", "gemma4")
+    if mlx or any(name in run for name in ("runtime", "runtime_released", "mlx_peak_bytes")):
+        require(mlx and run.get("runtime") == "mlx-vlm" and run.get("runtime_released") is True)
+        peak = run.get("mlx_peak_bytes")
+        require(
+            memory is not None and type(peak) is int and 0 < peak <= memory["max_mib"] * (1 << 20)
+        )
+        result.update(mlx_peak_bytes=peak, runtime_released=True)
+    return result
+
+
 def score(truth, manual, assisted, review, run, manual_s, assisted_s):
-    if not run.get("analyzed") or run.get("skipped") or run.get("errors"):
-        raise ValueError("No complete local inference trial. Do not infer model performance.")
     gold = reference(truth)
     identities, baseline, manual_search = roster(manual, gold)
     compared, assisted_labels, assisted_search = roster(assisted, gold)
     require(identities == compared)
     rows = checked_proposals(review, run, identities, assisted_labels)
-    runtime = measured(run["metrics"]["elapsed_seconds"])
-    require(measured(manual_s) > 0 and measured(assisted_s) > 0 and assisted_s >= runtime)
-    require(type(run["model_bytes"]) is int and run["model_bytes"] > 0)
-    require(type(run["review_growth_bytes"]) is int)
-    gpu = run.get("gpu_usage")
+    usage = costs(run)
+    require(measured(manual_s) > 0 and measured(assisted_s) > 0)
+    require(assisted_s >= usage["inference_elapsed_seconds"])
     return {
-        "clips": len(gold),
+        **usage,
         "manual": results(gold, baseline, manual_search, manual_s),
         "assisted": results(gold, assisted_labels, assisted_search, assisted_s),
-        "inference_elapsed_seconds": runtime,
         "seconds_saved": round(manual_s - assisted_s, 4),
         "accepted": sum(r["state"] == "accepted" for r in rows),
         "edited": sum(r["state"] == "renamed" for r in rows),
         "dismissed": sum(r["state"] == "dismissed" for r in rows),
         "incorrect_proposals": sum(key(r["label"]) not in gold[r["path"]] for r in rows),
-        "cpu_seconds": measured(run["metrics"]["cpu_seconds"]),
-        "peak_rss_bytes": measured(run["metrics"]["peak_rss_bytes"]),
-        "runtime_memory": runtime_memory(run),
-        "model_bytes": run["model_bytes"],
-        "review_growth_bytes": run["review_growth_bytes"],
-        "gpu_usage": None if gpu is None else measured(gpu),
     }
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     files = ("truth", "manual", "assisted", "review", "run")
-    for name in files[:2]:
-        p.add_argument(name, type=Path)
-    for name in files[2:]:
+    for name in files:
         p.add_argument(name, type=Path, nargs="?")
-    p.add_argument(
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--inference-only",
+        type=Path,
+        metavar="RUN",
+        help="report only inference costs from a completed suggest-tags JSON report",
+    )
+    mode.add_argument(
         "--manual-only",
         action="store_true",
         help="score only the timed manual tag export without inference",
     )
-    p.add_argument("--manual-seconds", required=True, type=float)
+    p.add_argument("--manual-seconds", type=float)
     p.add_argument("--assisted-seconds", type=float)
     args = p.parse_args()
     extra = [args.assisted, args.review, args.run, args.assisted_seconds]
-    if args.manual_only:
+    paths = files
+    if args.inference_only:
+        paths = ("inference_only",)
+        if any(v is not None for v in [args.truth, args.manual, args.manual_seconds, *extra]):
+            p.error("Use --inference-only with just the run report.")
+    elif None in (args.truth, args.manual, args.manual_seconds):
+        p.error("Supply the reference, manual export and --manual-seconds.")
+    elif args.manual_only:
+        paths = files[:2]
         if any(v is not None for v in extra):
             p.error("Use only the reference, manual export and manual timing with --manual-only.")
     elif any(v is None for v in extra):
         p.error("Supply all comparison reports and both timings or use --manual-only.")
     try:
-        paths = files[:2] if args.manual_only else files
         reports = [json.loads(read_file(getattr(args, name))) for name in paths]
-        if args.manual_only:
+        if args.inference_only:
+            result = inference_cost(*reports)
+        elif args.manual_only:
             result = manual_baseline(*reports, args.manual_seconds)
         else:
             result = score(*reports, args.manual_seconds, args.assisted_seconds)

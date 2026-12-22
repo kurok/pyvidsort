@@ -158,6 +158,26 @@ Use [the evaluation protocol](../TESTING.md#optional-local-vision-model)
 before adopting this workflow. Missing inference, a test double and
 an unlabeled collection cannot establish real performance.
 
+To measure a model before review, save the private JSON from one
+`suggest-tags --apply --json` pass as `run.json`. Run this command
+from the checkout.
+
+```sh
+python -m tools.evaluate_tags --inference-only run.json
+```
+
+The report includes clip and proposal counts, inference time, CPU time,
+memory, model size and review database growth. It requires a fresh,
+complete pass. A skipped clip, a repeated run that reused results or a
+failed request invalidates the measurement. It omits labels, paths and
+IDs. It makes no claims about accuracy, acceptance or time saved.
+
+For MLX reports, check `mlx_peak_bytes` and
+`runtime_memory.peak_rss_bytes` separately. They may overlap. The
+evaluator also checks `runtime_released`. GPU utilization can be
+unavailable even when MLX reports allocated bytes. See
+[measurements on camera clips](../TESTING.md#measuring-inference-before-review).
+
 You can score a timed manual pass before installing a model. From a
 checkout, use the private label manifest and the JSON `tags export`
 for the same set of clips.

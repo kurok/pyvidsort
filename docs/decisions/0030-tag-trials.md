@@ -44,6 +44,18 @@ whole-clip count as `whole_clip_exact_retrievals`. A range can change
 search results without changing correct, wrong or missed keyword counts
 or proving that a proposal was applied.
 
+### Resource measurements before human review
+
+A fresh, complete inference pass can establish cost before a creator
+reviews anything. Share the clip roster, proposal ID, completion and
+metric checks between this report and the full comparison. The cost
+report cannot infer manual effort or accuracy from proposal counts.
+Require MLX reports to confirm process group exit and include a positive
+allocation peak within the configured limit in addition to the group RSS
+check in [0034](0034-runtime-memory.md). These measurements may overlap.
+Keep GPU utilization unknown when unavailable. Earlier Ollama reports
+do not supply MLX fields. Preserve their existing validation.
+
 ## Alternatives and consequences
 
 Inferring coverage from the number of labels would drop clips that
