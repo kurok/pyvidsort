@@ -276,7 +276,15 @@ comparison, visual analysis, ranking and in-memory frame readers. It checks
 source stamps between passes and emits aggregate counters. An opt-in worker
 samples only the current temporary profile. It reads directory entries and
 file sizes without following links. The main thread checks sampler errors
-before publishing the counters. The separate
+before publishing the counters. The first in-memory preview takes the
+[shared media slot](decisions/0026-shared-worker.md).
+
+For a requested whole-disk measurement, [device_reads.py](../tools/device_reads.py)
+checks the root and disk identity and measures changes in the OS counter
+around each stage. Only aggregate deltas leave the benchmark. These
+observations have no effect on read budgets, cache validity, review or
+cleanup. A [scan-only run](../TESTING.md#whole-disk-read-measurements)
+omits comparison, visual analysis, ranking and preview. The separate
 `tools/benchmark_walkthrough.py` creates its own fixtures before exercising
 decisions, offline lookup and checked playback. See [measurements](walkthrough.md).
 

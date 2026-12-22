@@ -820,6 +820,11 @@ byte-range playback and cached frames remain available subject to
 source checks. Each browser session limits pending and active preview
 requests to eight and runs one decoder at a time.
 
+To measure a drive from a checkout, run the
+[private scan comparison](TESTING.md#whole-disk-read-measurements).
+It checks inventory, light and deep scans twice on the same clips.
+The optional whole-disk counter includes other activity on that disk.
+
 - `--max-bytes` charges the entire input length per probe, visual seek or
   audio chunk, plus each requested read for byte comparisons. File statistics
   are free. Measured read bytes include direct comparison reads only. `--max-seconds` and

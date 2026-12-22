@@ -96,6 +96,49 @@ The small differences in CPU between trials are within ordinary run
 variation. This trial measures an uncontended job. Separate
 [process tests](../test_workers.py) verify exclusion under load.
 
+## Whole-disk reads
+
+Two [instrumented trials](../TESTING.md#whole-disk-read-measurements)
+used the same 16 recordings and the internal SSD of the Mac above. Both
+used fresh catalogs, `--rank --sample-storage --device-reads` and all
+16 LRFs. The OS cache remained enabled. These figures describe activity
+on the entire backing disk during each stage. Other processes, filesystem
+metadata, the local work directory and read-ahead can contribute.
+
+| Stage | First trial wall / CPU s | First trial disk bytes | Second trial disk bytes | First trial catalog bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Inventory | 0.0201 / 0.0200 | 0 | 0 | 32,768 |
+| Light | 0.4913 / 0.4590 | 171,151,360 | 0 | 73,728 |
+| Deep | 0.4640 / 0.4484 | 0 | 0 | 73,728 |
+| Exact | 0.0002 / 0.0002 | 0 | 0 | 73,728 |
+| Visual | 2.8759 / 2.8100 | 256,929,792 | 0 | 106,496 |
+| Ranking | 19.6446 / 20.8958 | 2,547,056,640 | 0 | 425,984 |
+| First JPEG from LRF | 0.0435 / 0.0438 | 0 | 0 | 425,984 |
+
+Ranking used 20.8961 CPU seconds in the second trial and sampled 1,716
+frames again. The zero disk delta is compatible with cached reads.
+Both trials charged 57,068,948,740 bytes for ranking. This figure counts
+repeated passes over the same files at full length. Repeating ranking
+with the catalog populated needed 0.0677 and 0.0693 CPU seconds and
+decoded zero frames. All same-catalog repeats recorded zero disk bytes.
+Run order matters. The deep scan followed both light scans, so the first
+table gives no basis to claim that deep scans require fewer reads.
+
+The first trial used a maximum observed 425,984 bytes of work files
+and a largest process high-water mark of 153,223,168 bytes. Cached
+preview storage was zero. Collecting 25 disk readings took an additional
+0.6678 wall and 0.4816 CPU seconds in trial one, then 0.6657 and 0.4784
+in trial two. One intervening attempt stopped on a busy media slot and
+produced no report. Both completed runs returned two ranked items,
+zero exact groups, zero changed source stamps and zero reclaimed bytes.
+
+A separate `--scans-only` run with the same files used 0.0197 / 0.0147
+CPU seconds for first / repeat inventory. Light used 0.4541 / 0.0517
+and deep used 0.4587 / 0.0516. Each probing profile reused all 16 results.
+Inventory required zero probes, frames and charged bytes. This shorter
+trial stopped after six scans. Physical USB throughput and behavior
+during a cable pull still require a dedicated test drive.
+
 ## Known answers on generated clips
 
 Run `python -m tools.benchmark_walkthrough` with the quality extra and

@@ -21,6 +21,7 @@ from pyvidsort.cli import parser, run
 from pyvidsort.purge import Purge, terminal
 from pyvidsort.review import Stale
 
+from . import benchmark_readonly, device_reads
 from .benchmark_purge import apply, benchmark, generate, marked, measure, reviewed
 
 MIB = 1 << 20
@@ -179,6 +180,38 @@ def inventory(root, home, source):
             show(matches=1, wrong_matches=0, predicted=report["logical_potential_bytes"])
     assert before == state()
     return working
+
+
+def read_only_profiles(base, image, root):
+    """Run the same bounded scan trial without attributing image I/O to the host."""
+    assert not image.verify()["WritableVolume"]
+    home = base / (image.fs + "-profiles")
+    home.mkdir()
+    try:
+        device_reads.DeviceReads(root)
+    except device_reads.Unavailable:
+        pass
+    else:
+        raise AssertionError("Unexpected physical disk attribution for a disk image")
+    report = benchmark_readonly.measure(root, home, 4, scans_only=True)
+    assert report["selected"] == report["inventory_count"] == 4
+    assert report["source_stat_changes"] == 0
+    assert "first_jpeg" not in report and "exact" not in report
+    for name, stage in report["scans"].items():
+        metrics = stage["metrics"]
+        assert stage["complete"] and not stage["errors"] and not stage["warnings"]
+        assert not metrics["sampled_frames"] and stage["cache_bytes"] == 0
+        expected = 0 if name.startswith("inventory") else 3  # the locked master stays excluded
+        assert metrics["probes"] + stage["reused"] == expected
+        show(
+            profile=name,
+            probes=metrics["probes"],
+            reused=stage["reused"],
+            catalog=stage["catalog_bytes"],
+            cpu_seconds=metrics["cpu_seconds"],
+            wall_seconds=metrics["elapsed_seconds"],
+        )
+    show(read_only_profiles=image.fs, device_counter="unavailable", source_stat_changes=0)
 
 
 def named_keeper(base, image, root):
@@ -645,6 +678,7 @@ def main():
             assert not plan["files"] and "read-only" in plan["blocked"][0]["reason"]
             assert file.read_bytes() == original
             show(read_only="blocked", protected="unchanged", survivor="verified")
+            read_only_profiles(base, image, root)
             named_keeper(base, image, root)
         finally:
             if image.attached:

@@ -161,7 +161,8 @@ took 0.17 s for these tiny one-byte placeholders. These timings measure
 directory and catalog work only. The six-file fixture set used zero preview
 bytes. A deep scan launched five probes, then zero on repeat.
 
-To measure USB performance, use the same representative clips and a separate
+For an automated comparison see [whole-disk reads](#whole-disk-read-measurements).
+To measure USB performance manually, use the same representative clips and a separate
 empty work directory for each profile. Run each scan twice with `--redact`.
 Record drive type, filesystem, clip counts, sizes, elapsed and CPU seconds,
 peak RSS, probe counts and catalog size. Peak RSS is the larger high-water
@@ -881,6 +882,51 @@ purge took 0.01111 CPU seconds and released 9,166,848 bytes. In the edit
 scenario the measured gain from before rendering to after purge was
 6,483,968 bytes against 5,727,528 projected. These figures describe
 the disposable Docker filesystem only.
+
+## Whole-disk read measurements
+
+Use the [private review setup](#private-review-measurements) below.
+For [#7](https://github.com/kurok/pyvidsort/issues/7), choose a folder
+on the test drive and a system temporary directory on another disk.
+Stop other transfers on that drive. From the checkout run
+
+```sh
+python -m tools.benchmark_readonly "$HOME/Movies/pyvidsort-test/input" --limit 16 --scans-only --device-reads
+```
+
+Replace the example path with the local test folder. This compares the
+same clips on inventory, light and deep profiles. Each profile starts
+with an empty catalog and repeats immediately. Filesystem caches stay
+enabled. `--scans-only` stops before byte comparison, frame sampling and
+the JPEG preview. For the full trial replace it with `--rank` and add
+`--sample-storage` if needed.
+
+Check the six entries under `scans`. Record the computer, drive type,
+connection and filesystem separately without sharing identifying labels.
+Check `complete`, errors, warnings, probes, reuse and sampled frames
+before interpreting timings. Inventory must report zero probes, sampled
+frames, application reads and charges. A warm scan can probe again on a
+filesystem with coarse timestamps. See [read-only image results](docs/macos-validation.md#read-only-profile-comparison).
+
+| Value | Interpretation |
+| --- | --- |
+| `device_read_bytes` | Change in the whole disk's read counter during a stage, including other processes and read-ahead. Cached data can give zero. |
+| `metrics.measured_read_bytes` | Bytes read directly by the application during byte comparison. Decoder activity is outside this figure. |
+| `metrics.charged_bytes` | Read budget consumed. A seek can charge an entire file even when only part is read. |
+| `device_reads` | Method, connection class, sample count and time spent collecting counters, outside stage timings. |
+
+Do not sum these three byte figures. The benchmark requires one identifiable
+disk with a stable counter. macOS uses `diskutil` and `ioreg`. Linux needs
+a direct block device with readable sysfs statistics and `diskseq`.
+A missing, ambiguous, replaced or reset counter stops the requested trial.
+Omit `--device-reads` for unsupported storage, disk images and containers.
+No system cache flush, administrative privileges or raw disk access are
+part of the procedure.
+
+Run `python -m unittest -q test_device_reads test_benchmark_readonly`
+for generated tests, including changed disk identity and a busy preview
+worker. The [two internal SSD trials](docs/walkthrough.md#whole-disk-reads)
+explain why even an empty catalog can produce a zero disk delta.
 
 ## Private review measurements
 
