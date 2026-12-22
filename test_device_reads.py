@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 from tools import benchmark_readonly as trial
 from tools import device_reads as device
+from tools import fixtures
 
 
 def driver(total=500, uid=13, disk="disk8"):
@@ -224,6 +225,30 @@ class CounterTests(unittest.TestCase):
         self.assertNotIn("mp4", out.getvalue())
         self.assertEqual(result["scans"]["inventory_cold"]["device_read_bytes"], 0)
 
+    def test_usb_sample_copies_pairs_and_refuses_reuse(self):
+        sample = self.root / "sample"
+
+        def encode(command, *, check):
+            self.assertTrue(check)
+            self.assertIn("-n", command)
+            path = Path(command[-1])
+            path.write_bytes(path.name.encode())
+
+        with patch("subprocess.run", side_effect=encode) as run:
+            fixtures.usb_sample(sample)
+            with self.assertRaises(FileExistsError):
+                fixtures.usb_sample(sample)
+            self.assertEqual(run.call_count, 16)
+        for suffix in ("mp4", "LRF"):
+            files = list((sample / "A").glob(f"*.{suffix}"))
+            self.assertEqual(len(files), 8)
+            for path in files:
+                self.assertEqual(path.read_bytes(), (sample / "B" / path.name).read_bytes())
+        report = trial.execute(self.root / "catalog", "scan", str(sample), "-r")
+        self.assertEqual((report["files"], report["lrf"]["paired"]), (16, 16))
+        groups = trial.execute(self.root / "catalog", "duplicates", "--exact")["groups"]
+        self.assertEqual(len(groups), 8)
+
     def test_inventory_and_scans_only_skip_payload_work(self):
         source = self.root / "media"
         source.mkdir()
@@ -234,14 +259,16 @@ class CounterTests(unittest.TestCase):
         with (
             patch("subprocess.Popen", side_effect=AssertionError("external media tools")),
             patch("pyvidsort.media.open_checked", side_effect=AssertionError("payload")),
+            patch("socket.socket", side_effect=AssertionError("network")),
             patch("pyvidsort.local_model.Runtime.call", side_effect=AssertionError("model")),
             patch("pyvidsort.cli.duplicates", side_effect=AssertionError("hash")),
         ):
-            data = trial.execute(self.root / "catalog", "scan", str(source))
-            self.assertEqual(data["files"], 2)
-            self.assertTrue(data["complete"])
-            for k in ("sampled_frames", "probes", "charged_bytes", "measured_read_bytes"):
-                self.assertEqual(data["metrics"][k], 0)
+            for _ in range(2):
+                data = trial.execute(self.root / "catalog", "scan", str(source))
+                self.assertEqual(data["files"], 2)
+                self.assertTrue(data["complete"])
+                for k in ("sampled_frames", "probes", "charged_bytes", "measured_read_bytes"):
+                    self.assertEqual(data["metrics"][k], 0)
         numbers = iter(range(1000000, 2000000, 512))
         with (
             patch.object(

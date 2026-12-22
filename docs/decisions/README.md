@@ -27,7 +27,7 @@
 | [0023](0023-offline-reference.md) | Accepted | Opt-in offline JPEGs, spelling correction and verified metadata relinking |
 | [0024](0024-catalog-refresh.md) | Accepted | Forced rechecks, coarse clocks and invalidating batch reports |
 | [0025](0025-paired-recovery.md) | Accepted | Explicit paired LRF moves, separate purge approvals, remounted recovery and collisions |
-| [0026](0026-shared-worker.md) | Accepted | One media job across catalogs, bounded browser requests and process-exit recovery |
+| [0026](0026-shared-worker.md) | Accepted | One media job across catalogs, bounded browser requests, process-exit recovery and USB scan measurement |
 | [0027](0027-original-soundtracks.md) | Accepted | Audition a checked original track with the selected picture in a bounded preview |
 | [0028](0028-named-keepers.md) | Accepted | Named keeper preference, target-only estimates and invalidation on disconnect |
 | [0029](0029-preview-eviction.md) | Accepted | Managed preview names, explicit access times and checked eviction |

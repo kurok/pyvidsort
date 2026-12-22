@@ -55,6 +55,63 @@ def generate(dest):
     (dest / "empty.mp4").touch()
 
 
+def usb_sample(dest):
+    """Create eight different takes and their exact copies in a fresh directory."""
+    dest.mkdir(mode=0o700)
+    first, second = dest / "A", dest / "B"
+    first.mkdir()
+    second.mkdir()
+    for n in range(8):
+        seconds = 6 + n % 4
+        for suffix, size in (("mp4", "1280x720"), ("LRF", "320x180")):
+            path = first / f"take-{n:02d}.{suffix}"
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-hide_banner",
+                    "-nostdin",
+                    "-loglevel",
+                    "error",
+                    "-n",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    f"testsrc2=size={size}:rate=24:duration={seconds},hue=h={n * 37}",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    f"sine=frequency={400 + n * 60}:sample_rate=48000:duration={seconds}",
+                    "-map",
+                    "0:v:0",
+                    "-map",
+                    "1:a:0",
+                    "-filter_threads",
+                    "1",
+                    "-threads:v",
+                    "1",
+                    "-g",
+                    "24",
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "veryfast",
+                    "-crf",
+                    "25",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-c:a",
+                    "aac",
+                    "-b:a",
+                    "64k",
+                    "-f",
+                    "mp4",
+                    str(path),
+                ],
+                check=True,
+            )
+            shutil.copyfile(path, second / path.name)
+
+
 def generate_pairs(root):
     root.mkdir()
 
@@ -173,6 +230,11 @@ def labeled(dest):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dest", type=Path)
-    parser.add_argument("--labeled", action="store_true", help="include short review examples")
+    kind = parser.add_mutually_exclusive_group()
+    kind.add_argument("--labeled", action="store_true", help="include short review examples")
+    kind.add_argument("--usb", action="store_true", help="16 MP4s and paired LRFs for scan trials")
     args = parser.parse_args()
-    (labeled if args.labeled else generate)(args.dest)
+    if args.usb:
+        usb_sample(args.dest)
+    else:
+        (labeled if args.labeled else generate)(args.dest)

@@ -17,12 +17,13 @@ and worker exit in [PR #45](https://github.com/kurok/pyvidsort/pull/45).
 The [matched worksheet run](https://github.com/kurok/pyvidsort/blob/17dd2dcadaf3fcfcdbcff621b2de86f6a3649547/docs/walkthrough.md#matching-the-worksheet-to-the-benchmark)
 in [PR #47](https://github.com/kurok/pyvidsort/pull/47) verified all six
 scans against the same 16 recordings on internal storage. Only aggregate
-numbers are published. Six issues still need field observations.
+numbers are published. The [physical USB benchmark](walkthrough.md#read-only-fat32-usb-results)
+completes #7. Five issues still need field observations.
 The cleanup release remains experimental.
 
 | What is needed | Issues | Next verification |
 | --- | --- | --- |
-| Disposable physical USB drive | [#5](https://github.com/kurok/pyvidsort/issues/5), [#7](https://github.com/kurok/pyvidsort/issues/7), [#19](https://github.com/kurok/pyvidsort/issues/19) | Run read-only and nearly full drive trials. Measure cold and warm reads, verify interruption recovery and check protected files and survivors. |
+| Dedicated disposable USB drive | [#5](https://github.com/kurok/pyvidsort/issues/5), [#19](https://github.com/kurok/pyvidsort/issues/19) | Test native low space and abrupt disconnection. Check recovery, protected files and survivors. |
 | Independent creator observations | [#2](https://github.com/kurok/pyvidsort/issues/2), [#31](https://github.com/kurok/pyvidsort/issues/31) | Compare manual and assisted review on matched sets. Record missed moments, offline retrieval, USB cost and time to the storage goal. |
 | Independently labeled clips | [#30](https://github.com/kurok/pyvidsort/issues/30) | Measure manual and assisted tagging on the same labeled set, including corrections, missed terms, retrieval and resource costs. |
 
@@ -41,7 +42,7 @@ Abrupt physical removal still needs a dedicated test drive.
 | [#4](https://github.com/kurok/pyvidsort/issues/4) | [CLI installation and diagnostics](../README.md#quick-start), shared services and legacy copy preview | macOS and Linux tests. Native Windows unsupported. |
 | [#5](https://github.com/kurok/pyvidsort/issues/5) | [Named volumes](../README.md#scan-a-usb-drive), repeated paths, RAW, card, companion and LRF handling | [Edit exclusions](../README.md#scan-after-a-trim), changed roots and [interrupted APFS and exFAT scans](macos-validation.md#interrupted-inventory) tested. [Earlier tags survive interrupted replacements](../TESTING.md#changed-recordings-at-a-checkpoint). Physical removal open. |
 | [#6](https://github.com/kurok/pyvidsort/issues/6) | [Local catalog and refresh](decisions/0024-catalog-refresh.md), [bounded preview cache](decisions/0029-preview-eviction.md) | 1,708 bytes per basic entry in the [10k trial](../TESTING.md#inventory-and-comparison-at-scale). Detailed timelines cost more. |
-| [#7](https://github.com/kurok/pyvidsort/issues/7) | [Shared worker](decisions/0026-shared-worker.md), pause, limits and resume | [Whole-disk measurements](walkthrough.md#whole-disk-reads) on internal storage and [read-only image profiles](macos-validation.md#read-only-profile-comparison) passed. Physical USB throughput remains unknown. |
+| [#7](https://github.com/kurok/pyvidsort/issues/7) | [Shared worker](decisions/0026-shared-worker.md), pause, limits and resume | [Read-only FAT32 USB](walkthrough.md#read-only-fat32-usb-results) passed all six scans. Inventory used 0.0017 and 0.0016 CPU seconds with a 24 KiB catalog. Light and deep each probed 16 files per pass. [Repeat the test](../TESTING.md#repeat-the-usb-workload). |
 | [#8](https://github.com/kurok/pyvidsort/issues/8) | [Full byte comparison](decisions/0002-comparison.md), [named keeper roots](../README.md#prefer-a-keeper-on-another-volume) and backup exclusions | Three 2 GiB copies yielded 4 GiB logical potential together or 2 GiB for one target. [Unmounting the keeper](macos-validation.md#read-only-keeper-images) invalidated the report. |
 
 The [matched review checks](../TESTING.md#matching-the-two-media-sets)
