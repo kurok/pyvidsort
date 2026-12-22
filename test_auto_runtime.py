@@ -5,7 +5,8 @@ import os
 import shutil
 import subprocess
 import sys
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stderr
+from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -181,28 +182,62 @@ class AutoTests(ReviewFixture):
         self.assertNotIn(self.slow, [root for _, _, root in self.children[launched:]])
         self.frames.assert_called_once()
 
-    def test_legacy_warm_completion_is_reanalyzed_under_coverage_policy(self):
+    def test_explicit_policy_is_only_available_with_auto_model(self):
+        for model in (routing.FAST, routing.SLOW, "gemma4:local"):
+            with (
+                self.subTest(model=model),
+                self.assertRaisesRegex(ValueError, "--auto-policy requires"),
+            ):
+                self.invoke(
+                    "suggest-tags", "--model", model, "--auto-policy", routing.LEGACY_POLICY
+                )
+        self.assertEqual(self.children, [])
+
+    def test_unknown_auto_policy_is_rejected(self):
+        errors = StringIO()
+        with redirect_stderr(errors), self.assertRaises(SystemExit) as raised:
+            self.invoke(*self.args, "--auto-policy", "unknown")
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("invalid choice: 'unknown'", errors.getvalue())
+
+    def test_switching_auto_policy_reanalyzes_and_matching_policy_reuses(self):
         self.modes[self.fast] = "sparse"
         self.modes[self.slow] = "review"
-        # Sparse sailing agreed across the frames and had all required v1 groups.
-        with (
-            patch.object(routing, "POLICY", "clip-disagreement-v1"),
-            patch.object(routing, "reasons", return_value=[]),
-        ):
-            old = self.invoke(*self.args, "--apply")
-            self.assertEqual(old["analyzed_clips"][0]["producer"], routing.FAST)
-            self.assertEqual(self.invoke(*self.args, "--apply")["reused"], 1)
+        legacy = [*self.args, "--auto-policy", "clip-disagreement-v1"]
+        preview = self.invoke(*legacy, "--preview")
+        self.assertEqual(preview["policy"], "clip-disagreement-v1")
+        self.assertEqual(
+            preview["digest"], routing.digest(preview["digests"], policy="clip-disagreement-v1")
+        )
+        self.frames.assert_not_called()
+
+        old = self.invoke(*legacy, "--apply")
+        self.assertEqual(old["digest"], preview["digest"])
+        self.assertEqual(old["analyzed_clips"][0]["producer"], routing.FAST)
+        self.assertEqual(old["analyzed_clips"][0]["reasons"], [])
+        self.assertEqual({row["evidence"]["policy"] for row in self.proposals()}, {old["policy"]})
+        self.assertEqual(self.invoke(*legacy, "--apply")["reused"], 1)
+        self.assertNotIn(self.slow, [root for _, _, root in self.children])
 
         report = self.invoke(*self.args, "--apply")
         self.assertEqual(report["reused"], 0)
+        self.assertEqual(report["policy"], "clip-coverage-v2")
         self.assertNotEqual(report["digest"], old["digest"])
         self.assertEqual(report["digests"], old["digests"])
         self.assertEqual(report["analyzed_clips"][0]["reasons"], ["sparse_context"])
         self.assertEqual(report["analyzed_clips"][0]["producer"], routing.SLOW)
         self.assertEqual([row["label"] for row in self.proposals()], ["ship"])
         self.assertEqual(self.proposals()[0]["evidence"]["policy"], "clip-coverage-v2")
-        self.assertEqual(self.invoke(*self.args, "--apply")["reused"], 1)
-        self.assertEqual(self.frames.call_count, 2)
+        explicit = self.invoke(*self.args, "--auto-policy", "clip-coverage-v2", "--apply")
+        self.assertEqual(explicit["reused"], 1)
+        self.assertEqual(explicit["digest"], report["digest"])
+
+        switched_back = self.invoke(*legacy, "--apply")
+        self.assertEqual(switched_back["reused"], 0)
+        self.assertEqual(switched_back["digest"], old["digest"])
+        self.assertEqual(switched_back["analyzed_clips"][0]["producer"], routing.FAST)
+        self.assertEqual(self.invoke(*legacy, "--apply")["reused"], 1)
+        self.assertEqual(self.frames.call_count, 3)
 
     def test_motion_scale_handoff_uses_review_worker_evidence(self):
         self.modes[self.fast] = "motion"

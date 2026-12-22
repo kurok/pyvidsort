@@ -30,8 +30,17 @@ MOTION_ACTIONS = {
 SCALE_SHOTS = {"wide shot", "medium shot", "close up"}
 
 
-def reasons(predictions):
+def resolve_policy(policy):
+    if policy is None:
+        return POLICY
+    if policy not in (LEGACY_POLICY, POLICY):
+        raise ValueError(f"Unknown auto tagging policy: {policy!r}.")
+    return policy
+
+
+def reasons(predictions, *, policy=None):
     """Explain which observable signals warrant a second opinion on this clip."""
+    policy = resolve_policy(policy)
     if not predictions:
         raise ValueError("Tag routing requires at least one frame.")
 
@@ -55,7 +64,7 @@ def reasons(predictions):
         for a, b in combinations(predictions, 2)
     ):
         flags.append("low_overlap")
-    if flags:
+    if flags or policy == LEGACY_POLICY:
         return flags
 
     words = set().union(*predictions)
@@ -71,9 +80,5 @@ def digest(digests, *, policy=None):
     """Bind both local model identities, even when the second worker can be skipped."""
     if digests[FAST] == digests[SLOW]:
         raise ValueError("Auto tagging requires two distinct local model identities.")
-    if policy is None:
-        policy = POLICY
-    elif policy not in (LEGACY_POLICY, POLICY):
-        raise ValueError(f"Unknown auto tagging policy: {policy!r}.")
-    payload = [policy, mlx_runtime.PROMPT_VERSION, digests[FAST], digests[SLOW]]
+    payload = [resolve_policy(policy), mlx_runtime.PROMPT_VERSION, digests[FAST], digests[SLOW]]
     return hashlib.sha256(json.dumps(payload).encode()).hexdigest()

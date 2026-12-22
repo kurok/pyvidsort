@@ -86,6 +86,21 @@ class TagRoutingTests(unittest.TestCase):
         active = dict(self.frame, sailing="actions")
         self.assertEqual(routing.reasons([active, dict(active, aerial="shot_type")]), ["shot_type"])
 
+    def test_explicit_legacy_policy_only_routes_original_signals(self):
+        sparse = dict(self.frame, sailing="actions")
+        motion = dict(sparse, sky="subjects", water="subjects")
+        self.assertEqual(routing.reasons([sparse], policy=routing.LEGACY_POLICY), [])
+        self.assertEqual(routing.reasons([motion], policy=routing.LEGACY_POLICY), [])
+        disagreement = [sparse, dict(sparse, swimming="actions", aerial="shot_type")]
+        self.assertEqual(
+            routing.reasons(disagreement, policy=routing.LEGACY_POLICY), ["actions", "shot_type"]
+        )
+        self.assertEqual(routing.reasons([sparse], policy=routing.POLICY), ["sparse_context"])
+
+    def test_unknown_policy_cannot_route_frames(self):
+        with self.assertRaisesRegex(ValueError, "Unknown auto tagging policy"):
+            routing.reasons([self.frame], policy="unknown")
+
     def test_legacy_fingerprint_preserves_the_archived_recipe(self):
         ids = {routing.FAST: "a" * 64, routing.SLOW: "b" * 64}
         with patch.object(routing.mlx_runtime, "PROMPT_VERSION", "visible-mlx-v2"):

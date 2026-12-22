@@ -39,6 +39,11 @@ def add_commands(commands, common):
         required=True,
         help="installed Ollama tag or local MLX alias gemma4-fast, gemma4 or gemma4-auto",
     )
+    suggest.add_argument(
+        "--auto-policy",
+        choices=(routing.POLICY, routing.LEGACY_POLICY),
+        help=f"routing policy for gemma4-auto (default {routing.POLICY})",
+    )
     suggest.add_argument("--mlx-python", type=Path, help="local Python with mlx-vlm installed")
     suggest.add_argument("--mlx-model-dir", type=Path, help="local Gemma 4 MLX weights directory")
     suggest.add_argument("--mlx-review-dir", type=Path, help="local 31B weights for gemma4-auto")
@@ -393,6 +398,7 @@ def check_auto_sources(index, db, item, proxy):
 def auto_infer(index, db, home, args, items, budget, report):
     deadline = budget.start + args.max_seconds
     fast, slow = mlx_runtime.prepare_pair(args)
+    policy = report["policy"]
 
     def check(runtime, item, proxy):
         budget.check()
@@ -407,7 +413,7 @@ def auto_infer(index, db, home, args, items, budget, report):
             "model": alias,
             "digest": report["digests"][alias],
             "prompt": report["prompt_version"],
-            "policy": routing.POLICY,
+            "policy": policy,
             "signature": key,
         }
         created = publish(db, item, key, found, evidence, lambda: check(runtime, item, proxy))
@@ -426,7 +432,7 @@ def auto_infer(index, db, home, args, items, budget, report):
             report.update(
                 first,
                 model=routing.AUTO,
-                digest=routing.digest(digests),
+                digest=routing.digest(digests, policy=policy),
                 digests=digests,
                 model_bytes=first["model_bytes"] + second["model_bytes"],
                 estimated_mib=max(first["estimated_mib"], second["estimated_mib"]),
@@ -465,7 +471,7 @@ def auto_infer(index, db, home, args, items, budget, report):
                     predictions, found = predict_frames(
                         runtime, routing.FAST, frames, partial(check, runtime, item, proxy)
                     )
-                    reasons = routing.reasons(predictions)
+                    reasons = routing.reasons(predictions, policy=policy)
                     stage["clips"] += 1
                     if reasons:
                         report["escalated"] += 1
@@ -505,6 +511,9 @@ def auto_infer(index, db, home, args, items, budget, report):
 def infer(index, db, home, args, review_before):
     auto = args.model == routing.AUTO
     mlx = auto or args.model in mlx_runtime.MODELS
+    policy = getattr(args, "auto_policy", None)
+    if not auto and policy is not None:
+        raise ValueError("--auto-policy requires --model gemma4-auto.")
     if not auto and getattr(args, "mlx_review_dir", None):
         raise ValueError("--mlx-review-dir requires --model gemma4-auto.")
     if not mlx and (args.mlx_python or args.mlx_model_dir):
@@ -536,7 +545,7 @@ def infer(index, db, home, args, review_before):
         report.update(
             model=routing.AUTO,
             runtime="mlx-vlm",
-            policy=routing.POLICY,
+            policy=routing.resolve_policy(policy),
             stages={},
             escalated=0,
             runtime_released=False,
