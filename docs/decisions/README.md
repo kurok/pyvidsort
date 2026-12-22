@@ -179,8 +179,9 @@ that leave the design intact. Link superseded records in both directions.
 - Matched creator review. The [private study](../creator-trial.md)
   connects the full byte comparisons in 0002 to clip IDs and decision
   exports under 0012 and 0013. The scorer withholds the time difference
-  for mismatched workloads. It uses local reports without reading a catalog
-  or footage. Records 0016 and 0017 keep reviewed logical bytes separate
+  and [observed cost changes](../creator-trial.md#record-the-cost-of-each-review)
+  for mismatched workloads, including unequal counts of labeled moments.
+  Records 0016 and 0017 keep reviewed logical bytes separate
   from authorization and physical free space.
 - Worker coordination. Record 0026 extends the per-catalog lock in 0001
   and limits outstanding decodes under 0008. Existing identity, journal

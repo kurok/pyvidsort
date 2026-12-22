@@ -54,3 +54,10 @@ before comparing times. Matching clip counts alone allowed a comparison
 of 200 eligible bytes with two billion. The evaluator can still
 report each review separately when the joint comparison is withheld.
 Study results cannot be imported as approvals.
+
+The [creator cost comparison](../creator-trial.md#record-the-cost-of-each-review)
+checks the number of labeled moments as well. A mismatched pair can show
+each method's totals but cannot produce a time saving or a cost delta.
+Keep optional review observations separate from exact preflight metrics.
+Unknown USB reads remain null and reviewed logical bytes confer no
+cleanup permission. See [trial tests](../../test_review_trial.py).

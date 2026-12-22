@@ -73,7 +73,7 @@ python -m tools.evaluate_review "$trial/labels.json" \
 ```
 
 Check that `mismatches` is empty. Both sets need the same number of clips,
-exact groups and eligible copies. They also need the same minimum number
+labeled moments, exact groups and eligible copies. They also need the same minimum number
 of rejections to reach the byte goal, calculated largest eligible copy
 first. This is a lower bound on work. Reviewers choose their own order.
 A set with too few eligible bytes cannot be scored.
@@ -154,6 +154,37 @@ and `other`.
   }
 }
 ```
+
+## Record the cost of each review
+
+For [#2](https://github.com/kurok/pyvidsort/issues/2), add an optional
+`resources` object inside each method in `observations.json`. The example
+numbers illustrate the fields.
+
+```json
+{
+  "cpu_seconds": 19.4,
+  "catalog_bytes": 425984,
+  "usb_read_bytes": null
+}
+```
+
+Use the same timer boundaries and process scope on both passes. Record
+user and system CPU seconds including completed child processes, the
+final catalog size in bytes and a whole-disk USB read delta for that
+review. Use `null` when the drive counter is unavailable. A measured
+zero is valid. Keep exact preflight costs separate. Do not substitute
+logical input bytes, cache hits or an internal disk counter for USB
+traffic. A shared disk counter may include unrelated reads.
+
+For each method, `usb_bytes_per_reviewed_byte` divides the observed read
+delta by the logical bytes credited to eligible reviewed copies. No
+credit or an unavailable counter leaves this ratio undefined. It does
+not measure reclaimed space. When both resource observations are present
+and the timing comparison is valid, `resource_change` gives **assisted
+minus manual** for each cost. A negative change means lower cost with
+assistance. If either USB measurement is unavailable, the USB difference
+stays null. Unlike costs, `seconds_saved` uses manual minus assisted.
 
 ## Interpret the comparison
 
