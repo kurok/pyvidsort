@@ -68,6 +68,36 @@ def check_exact(report, volume, expected, rows):
     }
 
 
+def resources(data, credited):
+    """Keep USB counter gaps distinct from a measured zero or a logical estimate."""
+    require(
+        isinstance(data, dict) and set(data) == {"cpu_seconds", "catalog_bytes", "usb_read_bytes"}
+    )
+    reads = data["usb_read_bytes"]
+    if reads is not None:
+        count(reads)
+    return {
+        "cpu_seconds": seconds(data["cpu_seconds"]),
+        "catalog_bytes": count(data["catalog_bytes"]),
+        "usb_read_bytes": reads,
+        "usb_bytes_per_reviewed_byte": (
+            round(reads / credited, 6) if credited and reads is not None else None
+        ),
+    }
+
+
+def resource_change(manual, assisted):
+    a, b = manual.get("resources"), assisted.get("resources")
+    if a is None or b is None:
+        return None
+    before, after = a["usb_read_bytes"], b["usb_read_bytes"]
+    return {
+        "cpu_seconds": round(b["cpu_seconds"] - a["cpu_seconds"], 6),
+        "catalog_bytes": b["catalog_bytes"] - a["catalog_bytes"],
+        "usb_read_bytes": after - before if None not in (before, after) else None,
+    }
+
+
 def evaluate(labels, log, rows, goal, exact):
     clips = labels["clips"]
     require(isinstance(clips, dict) and 1 <= len(clips) <= 10000)
@@ -153,6 +183,8 @@ def evaluate(labels, log, rows, goal, exact):
         }
     unsafe = rejected & protected
     reached = confirmed >= goal and rejected <= credited
+    if "resources" in log:
+        workload["resources"] = resources(log["resources"], confirmed)
     return {
         **workload,
         "review_seconds": elapsed,
@@ -204,7 +236,7 @@ def score(labels, observations=None, manual=None, assisted=None, *, exact=None):
     require(left["clips"] == right["clips"])
     mismatches = [
         key
-        for key in ("exact_groups", "eligible_copies", "minimum_copies_to_goal")
+        for key in ("exact_groups", "eligible_copies", "minimum_copies_to_goal", "labeled_moments")
         if left[key] != right[key]
     ]
     if abs(left["eligible_logical_bytes"] - right["eligible_logical_bytes"]) > tolerance:
@@ -219,7 +251,10 @@ def score(labels, observations=None, manual=None, assisted=None, *, exact=None):
     if observations is not None:
         a, b = left["seconds_to_goal"], right["seconds_to_goal"]
         result["first"] = observations["first"]
-        result["seconds_saved"] = round(a - b, 4) if not mismatches and None not in (a, b) else None
+        matched = not mismatches and None not in (a, b)
+        result["seconds_saved"] = round(a - b, 4) if matched else None
+        if "resources" in left or "resources" in right:
+            result["resource_change"] = resource_change(left, right) if matched else None
     return result
 
 

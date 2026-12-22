@@ -73,6 +73,63 @@ class TrialTests(unittest.TestCase):
         self.assertFalse(result["manual"]["retrieval"]["replayed_in_range"])
         self.assertNotIn(".mp4", json.dumps(result))
 
+    def test_comparison_requires_matching_labeled_moment_counts(self):
+        self.truth["manual"]["clips"]["c"]["good_seconds"].append([7, 8])
+        result = self.result()
+        self.assertEqual(result["mismatches"], ["labeled_moments"])
+        self.assertIsNone(result["seconds_saved"])
+        self.assertEqual(result["manual"]["moments_without_full_mark"], 1)
+
+    def test_review_costs_separate_observations_from_credited_bytes(self):
+        self.assertNotIn("resources", self.result()["manual"])
+        self.notes["manual"]["resources"] = {
+            "cpu_seconds": 0.25,
+            "catalog_bytes": 256,
+            "usb_read_bytes": 600,
+        }
+        self.notes["assisted"]["resources"] = {
+            "cpu_seconds": 0.125,
+            "catalog_bytes": 512,
+            "usb_read_bytes": 0,
+        }
+        result = self.result()
+        self.assertEqual(result["manual"]["resources"]["usb_bytes_per_reviewed_byte"], 3)
+        self.assertEqual(result["assisted"]["resources"]["usb_bytes_per_reviewed_byte"], 0)
+        self.assertEqual(
+            result["resource_change"],
+            {
+                "cpu_seconds": -0.125,
+                "catalog_bytes": 256,
+                "usb_read_bytes": -600,
+            },
+        )
+        self.notes["manual"]["resources"]["usb_read_bytes"] = None
+        self.assertIsNone(self.result()["resource_change"]["usb_read_bytes"])
+        self.manual[0]["choice"] = "later"
+        result = self.result()
+        self.assertIsNone(result["resource_change"])
+        self.assertIsNone(result["manual"]["resources"]["usb_bytes_per_reviewed_byte"])
+        self.assertEqual(result["manual"]["resources"]["catalog_bytes"], 256)
+        self.manual[0]["choice"] = "keep"
+        self.truth["assisted"]["expected_exact"][0]["bytes"] = 250
+        self.assertIsNone(self.result()["resource_change"])
+        del self.notes["assisted"]["resources"]
+        self.assertIsNone(self.result()["resource_change"])
+
+    def test_invalid_or_identifying_resource_observations_are_rejected(self):
+        values = {"cpu_seconds": 1, "catalog_bytes": 40, "usb_read_bytes": None}
+        for change in (
+            {"cpu_seconds": True},
+            {"cpu_seconds": float("nan")},
+            {"usb_read_bytes": -1},
+            {"usb_read_bytes": 1.2},
+            {"catalog_bytes": False},
+            {"volume": "private"},
+        ):
+            self.notes["manual"]["resources"] = {**values, **change}
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.result()
+
     def test_comparison_requires_matched_duplicate_opportunities(self):
         self.truth["assisted"]["expected_exact"][0]["bytes"] = 2_000_000_000
         result = self.result()
@@ -220,6 +277,12 @@ class TrialTests(unittest.TestCase):
             root = Path(tmp).resolve()
             args = ["evaluate_review", str(root / "truth.json"), str(root / "obs.json")]
             (root / "truth.json").write_text(json.dumps(self.truth))
+            for i, mode in enumerate(("manual", "assisted")):
+                self.notes[mode]["resources"] = {
+                    "cpu_seconds": i + 10,
+                    "catalog_bytes": 40000,
+                    "usb_read_bytes": None,
+                }
             (root / "obs.json").write_text(json.dumps(self.notes))
             exact = ["--exact"]
             for volume in ("manual", "assisted"):
@@ -268,7 +331,10 @@ class TrialTests(unittest.TestCase):
                 self.assertNotIn(".mp4", stdout.getvalue())
             with patch("sys.argv", [*args, *exact]), redirect_stdout(io.StringIO()) as stdout:
                 trial.main()
-                self.assertEqual(json.loads(stdout.getvalue())["seconds_saved"], 6)
+                scored = json.loads(stdout.getvalue())
+                self.assertEqual(scored["seconds_saved"], 6)
+                self.assertEqual(scored["resource_change"]["cpu_seconds"], 1)
+                self.assertIsNone(scored["resource_change"]["usb_read_bytes"])
                 self.assertNotIn(".mp4", stdout.getvalue())
                 self.assertNotIn(items[0]["id"], stdout.getvalue())
                 # A rescan of replacement files can preserve names and sizes.

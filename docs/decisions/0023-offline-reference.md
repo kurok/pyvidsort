@@ -25,6 +25,20 @@ metadata from [0013](0013-batches-and-exchange.md). Require one
 content-verified target and human selection for ambiguous matches.
 No stale-path remapping or transfer of destructive authority is allowed.
 
+### Observing an offline lookup
+
+The [private task](../creator-trial.md#try-an-offline-lookup-by-itself)
+runs against a separate local library of bounded copies. The task
+controls load only in a disposable Playwright session. The normal
+library collects no timings or choices for this study. An explicit
+start and stop separate search time from preparation, feedback,
+reconnection and playback. Reject any media request while offline.
+Capture the aids the reviewer chooses to report, without logging
+search terms or inferring preferences from clicks. Verify a presented
+frame on the selected clip after reconnection. Report a wrong clip,
+a failed search and an unverified replay separately. A scripted run
+always carries a marker and provides no evidence about a human.
+
 ## Alternatives and consequences
 
 Automatic thumbnails add decoder work, retain private pictures and grow

@@ -161,6 +161,9 @@ that leave the design intact. Link superseded records in both directions.
   portable transfers from 0013. A saved frame is disposable. Eviction
   cannot remove a label or hold. See `test_references.py` and the
   [offline browser trial](../../TESTING.md#offline-replay-in-a-browser).
+  The [timed lookup](../creator-trial.md#try-an-offline-lookup-by-itself)
+  uses a disposable library and reports user-selected aids separately
+  from automatically verified replay. The ordinary UI adds no tracking.
   Replaying a matching range after remount preserves the existing
   separation between library search and cleanup approval.
 - Catalog refresh. Record 0024 extends 0001, 0002 and 0013. Version 3
@@ -196,8 +199,9 @@ that leave the design intact. Link superseded records in both directions.
 - Matched creator review. The [private study](../creator-trial.md)
   connects the full byte comparisons in 0002 to clip IDs and decision
   exports under 0012 and 0013. The scorer withholds the time difference
-  for mismatched workloads. It uses local reports without reading a catalog
-  or footage. Records 0016 and 0017 keep reviewed logical bytes separate
+  and [observed cost changes](../creator-trial.md#record-the-cost-of-each-review)
+  for mismatched workloads, including unequal counts of labeled moments.
+  Records 0016 and 0017 keep reviewed logical bytes separate
   from authorization and physical free space.
 - Worker coordination. Record 0026 extends the per-catalog lock in 0001
   and limits outstanding decodes under 0008. Existing identity, journal
