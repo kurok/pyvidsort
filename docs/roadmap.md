@@ -147,7 +147,14 @@ For [#31](https://github.com/kurok/pyvidsort/issues/31), the
 and two controlled sets of re-encodes. Technical measurements and known
 transformations establish the reference labels. Human judgments remain open.
 
-The [additional camera controls](accuracy.md#changed-endings-on-camera-previews)
+The [bounded edit check](accuracy.md#bounded-edit-checks) is available
+in the CLI, batch jobs and the private evaluator. Both new-source trials
+kept eight of eight full re-encodes and located 16 of 16 short edits.
+On native DJI copies the extra pass increased cold CPU from 5.98 to
+14.96 seconds. The repeat used 0.076 CPU seconds. Keep this optional
+and review both originals. Human judgments and creator timing remain open.
+
+The [earlier camera controls](accuracy.md#changed-endings-on-camera-previews)
 found all eight exact copies without false positives. Aligned sampling
 found all eight re-encodes and also flagged all 16 pairs with changed
 endings. A second sample confirmed that a single late frame can miss

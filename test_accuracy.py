@@ -103,6 +103,129 @@ class ScoreTests(unittest.TestCase):
                 self.score()
 
 
+class EditWorksheetTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name).resolve()
+        self.root = self.base / "recordings"
+        self.root.mkdir()
+        self.path = self.base / "private.json"
+        self.paths = ["private-a.mp4", "private-b.mp4", "private-c.mp4"]
+        for name in self.paths:
+            (self.root / name).write_text(name)
+        # These stages use synthetic bytes and never start FFmpeg.
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(patch("pyvidsort.cli.media_job", return_value=contextlib.nullcontext()))
+        stack.enter_context(patch("pyvidsort.media.tool", return_value="ffprobe fd"))
+        stack.enter_context(
+            patch("pyvidsort.media.probe", return_value={"duration": 6, "streams": []})
+        )
+        trial.measure(self.root, self.path, create=True)
+        sheet = json.loads(self.path.read_text())
+        for name, clip in sheet["clips"].items():
+            clip.update(group(name, "private-picture-label"))
+        self.path.write_text(json.dumps(sheet))
+        self.run_stage = trial.run
+        self.edits = {
+            "candidate_clips": 3,
+            "checked_clips": 3,
+            "reused_clips": 1,
+            "sources": {"original": 3, str(self.root): 1},
+            "changed_pairs": 1,
+            "inconclusive_pairs": 1,
+            "sampled_seconds": 13.5,
+            "fallbacks": {self.paths[0]: str(self.root)},
+        }
+
+    def stage(self, args):
+        common = {"complete": True, "errors": [], "metrics": {}, "sources": {}, "fallbacks": {}}
+        if args.command == "duplicates" and args.similar:
+            a, b, c = self.paths
+            pairs = [{"paths": [a, b]}, {"paths": [b, c]}, {"paths": [a, c]}]
+            visual = {
+                **common,
+                "pairs": pairs,
+                "weak_pairs": [],
+                "mode": "auto",
+                "aligned": args.aligned or args.check_edits,
+                "coverage": dict.fromkeys(self.paths),
+                "insufficient": [],
+                "truncated": 0,
+                "comparisons": 3,
+            }
+            if args.check_edits:
+                visual.update(pairs=pairs[:1], weak_pairs=pairs[1:], edit_checks=self.edits)
+                pairs[1]["edit_check"] = {"ranges": [{"start": 1.25, "end": 2.5}]}
+            return visual
+        if args.command == "quality":
+            return {
+                **common,
+                "clips": [{"path": name, "windows": [{"penalties": {}}]} for name in self.paths],
+                "cache_bytes": 0,
+            }
+        return self.run_stage(args)
+
+    def test_opt_in_scores_primary_pairs_and_prints_only_edit_aggregates(self):
+        with (
+            patch.object(trial, "run", side_effect=self.stage),
+            patch("sys.argv", ["accuracy", str(self.root), str(self.path), "--check-edits"]),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+        ):
+            trial.main()
+            baseline = trial.measure(self.root, self.path)
+        payload = out.getvalue()
+        result = json.loads(payload)
+        self.assertTrue(result["aligned"])
+        self.assertEqual(result["visual"]["recall"], 1 / 3)
+        self.assertEqual(result["visual"]["precision"], 1)
+        self.assertEqual(result["weak"]["hits"], 2)
+        self.assertEqual(baseline["visual"]["hits"], 3)
+        self.assertNotIn("edit_checks", baseline)
+        self.assertFalse(baseline["aligned"])
+        self.assertEqual(
+            result["edit_checks"],
+            {
+                "checked_clips": 3,
+                "reused_clips": 1,
+                "sources": {"original": 3},
+                "changed_pairs": 1,
+                "inconclusive_pairs": 1,
+            },
+        )
+        for private in (str(self.base), *self.paths, "private-picture-label", "ranges"):
+            self.assertNotIn(private, payload)
+
+    def test_incomplete_edit_coverage_never_prints_a_score(self):
+        self.edits["checked_clips"] = 2
+        with (
+            patch.object(trial, "run", side_effect=self.stage),
+            patch("sys.argv", ["accuracy", str(self.root), str(self.path), "--check-edits"]),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+            self.assertRaisesRegex(SystemExit, "No score") as stop,
+        ):
+            trial.main()
+        self.assertEqual(out.getvalue(), "")
+        self.assertNotIn(str(self.root), str(stop.exception))
+
+    def test_edit_checks_cannot_prepare_a_worksheet(self):
+        unused = self.base / "unused.json"
+        with self.assertRaises(ValueError):
+            trial.measure(self.root, unused, create=True, check_edits=True)
+        with (
+            patch(
+                "sys.argv", ["accuracy", str(self.root), str(unused), "--prepare", "--check-edits"]
+            ),
+            contextlib.redirect_stderr(io.StringIO()) as err,
+            self.assertRaises(SystemExit) as stop,
+        ):
+            trial.main()
+        self.assertEqual(stop.exception.code, 2)
+        self.assertIn("--check-edits cannot be used with --prepare", err.getvalue())
+        self.assertFalse(unused.exists())
+
+
 class WorksheetTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

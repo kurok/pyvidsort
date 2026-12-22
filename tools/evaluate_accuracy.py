@@ -232,8 +232,19 @@ def read_labels(path, inventory):
     return clips
 
 
-def measure(root, path, *, create=False, originals=False, aligned=False, seconds=90, limit=None):
+def measure(
+    root,
+    path,
+    *,
+    create=False,
+    originals=False,
+    aligned=False,
+    check_edits=False,
+    seconds=90,
+    limit=None,
+):
     require(limit is None or (create and type(limit) is int and 2 <= limit <= 64))
+    require(not (create and check_edits))
     require(type(seconds) is int and 1 <= seconds <= 600)
     require(not root.is_symlink() and not path.is_symlink())
     root = root.resolve(strict=True)
@@ -266,9 +277,26 @@ def measure(root, path, *, create=False, originals=False, aligned=False, seconds
         require(snapshot(home, initial) == selected and scan["files"] == len(labels))
         exact = invoke(home, "duplicates", "--exact", seconds=seconds)
         sampling = ["--aligned"] if aligned else []
+        if check_edits:
+            sampling.append("--check-edits")
         visual = invoke(home, "duplicates", "--similar", *sampling, *options, seconds=seconds)
+        if check_edits:
+            edits = visual["edit_checks"]
+            require(visual["aligned"] and edits["checked_clips"] == edits["candidate_clips"])
         quality = invoke(home, "quality", *options, seconds=seconds)
         result = score(labels, exact, visual, quality)
+        if check_edits:
+            result["edit_checks"] = {
+                "changed_pairs": edits["changed_pairs"],
+                "inconclusive_pairs": edits["inconclusive_pairs"],
+                "checked_clips": edits["checked_clips"],
+                "reused_clips": edits["reused_clips"],
+                "sources": {
+                    key: edits["sources"][key]
+                    for key in ("lrf", "original")
+                    if key in edits["sources"]
+                },
+            }
         # Also check files outside the catalog, including unpaired previews and notes.
         invoke(scout, "scan", root, "-r", seconds=seconds)
         final = roster(root)
@@ -307,6 +335,11 @@ def main():
         help="decode to the requested timestamps for visual comparison",
     )
     p.add_argument(
+        "--check-edits",
+        action="store_true",
+        help="check aligned visual candidates for short edits and report aggregate counts",
+    )
+    p.add_argument(
         "--limit",
         type=int,
         choices=range(2, 65),
@@ -321,6 +354,8 @@ def main():
     )
     options.add_argument("--originals", action="store_true", help="bypass LRF sampling")
     args = p.parse_args()
+    if args.prepare and args.check_edits:
+        p.error("--check-edits cannot be used with --prepare")
     try:
         result = measure(
             args.root,
@@ -328,6 +363,7 @@ def main():
             create=args.prepare,
             originals=args.originals,
             aligned=args.aligned,
+            check_edits=args.check_edits,
             seconds=args.max_seconds,
             limit=args.limit,
         )

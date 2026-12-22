@@ -78,7 +78,7 @@ class UnsupportedMedia(OSError):
     """Stable probe failure, reusable until the file, profile or tool changes."""
 
 
-def probe(file, profile, threads, budget):
+def probe(file, profile, threads, budget, *, stream_duration=False):
     deep = profile == "deep"
     # Charge the entire source length since ffprobe can seek outside its probe window.
     budget.check(os.fstat(file.fileno()).st_size)
@@ -98,7 +98,7 @@ def probe(file, profile, threads, budget):
         "-show_entries",
         (
             "format=duration,format_name:format_tags=creation_time:"
-            "stream=codec_type,codec_name,width,height,avg_frame_rate,channels,sample_rate,color_transfer,color_primaries:"
+            f"stream={'duration,' if stream_duration else ''}codec_type,codec_name,width,height,avg_frame_rate,channels,sample_rate,color_transfer,color_primaries:"
             "stream_disposition=attached_pic:stream_tags=creation_time,rotate,language:stream_side_data=rotation"
         ),
         "-of",

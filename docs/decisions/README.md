@@ -39,6 +39,7 @@
 | [0035](0035-aligned-comparison.md) | Accepted | Compare corresponding playback positions when keyframe spacing differs |
 | [0036](0036-offline-mlx.md) | Accepted | Run local Gemma 4 through a network-isolated MLX worker on Apple silicon |
 | [0037](0037-timed-review.md) | Accepted | Time matched reviews, first presented frames and shared USB preparation with temporary catalogs |
+| [0038](0038-edit-windows.md) | Accepted | Check short edits and different endings in bounded windows on aligned candidates |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -47,6 +48,12 @@ or record the applicable decisions and validation impact here for changes
 that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
+
+- 22 December 2026 · [Candidate edit checks](0038-edit-windows.md) extend
+  [aligned comparison](0035-aligned-comparison.md) without changing the
+  default. [Private trials](../accuracy.md#bounded-edit-checks) distinguish
+  a located edit from a pair that needs more evidence. The storage and
+  confirmation boundaries of 0017 and 0016 remain in force.
 
 - [Recovery across USB reconnection](../macos-validation.md#recovery-across-a-physical-usb-reconnect)
   verified a fresh restore under [0009](0009-reversible-cleanup.md).
