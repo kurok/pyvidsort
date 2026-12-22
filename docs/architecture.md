@@ -88,7 +88,7 @@ flowchart LR
 | [static/](../pyvidsort/static/) | Render the queue and evidence, align players, collect marks and export JSON in the browser. |
 | [local_model.py](../pyvidsort/local_model.py) | Manage a private, short-lived loopback model process, verify capability, constrain responses and stop the group at the time or memory limit. |
 | [mlx_runtime.py](../pyvidsort/mlx_runtime.py) and [mlx_worker.py](../pyvidsort/mlx_worker.py) | Validate local Gemma 4 files and send single JPEGs over private pipes to an offline Apple silicon worker. See [ADR 0036](decisions/0036-offline-mlx.md). |
-| [routing.py](../pyvidsort/routing.py) | Check for conflicting labels and [gaps in stable descriptions](decisions/0043-gemma-coverage.md). Bind the review policy to both installed models. |
+| [routing.py](../pyvidsort/routing.py) | Check for conflicting labels and [gaps in stable descriptions](decisions/0043-gemma-coverage.md). Bind the policy to both installed models and the [matching prompt](decisions/0045-gemma-evidence.md). |
 | [model_memory.py](../pyvidsort/model_memory.py) | Sample resident bytes for the private server group on macOS and Linux. See [ADR 0034](decisions/0034-runtime-memory.md). |
 | [suggestions.py](../pyvidsort/suggestions.py) | Decode bounded pictures for eligible Keep clips and review proposals independently of approved labels. |
 | [priority.py](../pyvidsort/priority.py) | Build a storage review with separate exact, visual and technical evidence and consistent JSON and CSV ordering. |
@@ -271,6 +271,10 @@ job deadline across two sequential workers. After E4B exits, 31B can
 recheck the same pictures on flagged clips. The final worker for each
 clip supplies all its pending labels. A failed handoff preserves
 the previous proposals on that clip.
+[Prompt selection](decisions/0045-gemma-evidence.md) happens before
+checking for reusable results. Both workers get the same instructions
+for a given policy. The scorer checks the policy, prompt and paired
+model identity against the reported producer and source moments.
 [MLX setup and shutdown](decisions/0044-mlx-worker-lifecycle.md) keeps
 one validated inventory per installation and a rendered prompt and
 grammar template per worker. Auto mode can request a larger Metal

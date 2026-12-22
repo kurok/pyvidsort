@@ -2,6 +2,10 @@
 
 Status — Accepted
 
+[ADR 0045](0045-gemma-evidence.md) uses these same rules with a
+different prompt on both workers. The v2 combination described here
+remains available for earlier catalogs and comparisons.
+
 ## Context
 
 The [first selective review trial](../local-tags.md#selective-review-results)

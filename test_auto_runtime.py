@@ -1,6 +1,7 @@
 """Exercise auto routing with synthetic clips and isolated protocol workers."""
 
 import errno
+import hashlib
 import json
 import os
 import shutil
@@ -22,7 +23,9 @@ WORKER = (
     STAND_IN.replace(
         'assert request["schema"] == EXPECTED_SCHEMA',
         'assert request["schema"] == EXPECTED_SCHEMA\n'
-        '    assert request["image"] in {"YWJj", "YWJk"}',
+        '    assert request["image"] in {"YWJj", "YWJk"}\n'
+        '    with open(REQUEST_LOG, "a") as log:\n'
+        '        print(json.dumps([root, request["prompt"]]), file=log)',
     )
     .replace(' and request["image"]=="YWJj"', "")
     .replace(
@@ -97,6 +100,7 @@ class AutoTests(ReviewFixture):
         self.modes = {self.fast: "ok", self.slow: "empty"}
         self.children = []
         self.buffers = []
+        self.requests = self.home.parent / "worker-requests.jsonl"
         launch = subprocess.Popen
 
         def serve(cmd, **kwargs):
@@ -114,7 +118,7 @@ class AutoTests(ReviewFixture):
                             "-B",
                             "-u",
                             "-c",
-                            WORKER,
+                            f"REQUEST_LOG = {str(self.requests)!r}\n" + WORKER,
                             self.modes[weights],
                             str(weights),
                         ],
@@ -205,6 +209,11 @@ class AutoTests(ReviewFixture):
     def test_preview_and_warm_runs_avoid_the_second_worker(self):
         preview = self.invoke(*self.args)
         self.assertFalse(preview["applied"])
+        self.assertEqual(preview["policy"], routing.POLICY)
+        self.assertEqual(
+            preview["prompt_version"],
+            "visible-mlx-v3" if routing.POLICY == "clip-evidence-v3" else "visible-mlx-v2",
+        )
         self.assertEqual(set(preview["digests"]), {routing.FAST, routing.SLOW})
         self.frames.assert_not_called()
         self.assertNotIn(self.slow, [root for _, _, root in self.children])
@@ -237,10 +246,22 @@ class AutoTests(ReviewFixture):
         self.modes[self.fast] = "sparse"
         self.modes[self.slow] = "review"
         legacy = [*self.args, "--auto-policy", "clip-disagreement-v1"]
+        coverage = [*self.args, "--auto-policy", "clip-coverage-v2"]
         preview = self.invoke(*legacy, "--preview")
         self.assertEqual(preview["policy"], "clip-disagreement-v1")
+        self.assertEqual(preview["prompt_version"], "visible-mlx-v2")
         self.assertEqual(
-            preview["digest"], routing.digest(preview["digests"], policy="clip-disagreement-v1")
+            preview["digest"],
+            hashlib.sha256(
+                json.dumps(
+                    [
+                        "clip-disagreement-v1",
+                        "visible-mlx-v2",
+                        preview["digests"][routing.FAST],
+                        preview["digests"][routing.SLOW],
+                    ]
+                ).encode()
+            ).hexdigest(),
         )
         self.frames.assert_not_called()
 
@@ -252,7 +273,7 @@ class AutoTests(ReviewFixture):
         self.assertEqual(self.invoke(*legacy, "--apply")["reused"], 1)
         self.assertNotIn(self.slow, [root for _, _, root in self.children])
 
-        report = self.invoke(*self.args, "--apply")
+        report = self.invoke(*coverage, "--apply")
         self.assertEqual(report["reused"], 0)
         self.assertEqual(report["policy"], "clip-coverage-v2")
         self.assertNotEqual(report["digest"], old["digest"])
@@ -261,7 +282,7 @@ class AutoTests(ReviewFixture):
         self.assertEqual(report["analyzed_clips"][0]["producer"], routing.SLOW)
         self.assertEqual([row["label"] for row in self.proposals()], ["ship"])
         self.assertEqual(self.proposals()[0]["evidence"]["policy"], "clip-coverage-v2")
-        explicit = self.invoke(*self.args, "--auto-policy", "clip-coverage-v2", "--apply")
+        explicit = self.invoke(*coverage, "--apply")
         self.assertEqual(explicit["reused"], 1)
         self.assertEqual(explicit["digest"], report["digest"])
 
@@ -271,6 +292,60 @@ class AutoTests(ReviewFixture):
         self.assertEqual(switched_back["analyzed_clips"][0]["producer"], routing.FAST)
         self.assertEqual(self.invoke(*legacy, "--apply")["reused"], 1)
         self.assertEqual(self.frames.call_count, 3)
+
+    def test_policy_switch_binds_the_prompt_in_both_workers_and_reuse(self):
+        self.modes[self.fast] = "sparse"
+        self.modes[self.slow] = "review"
+        coverage = [*self.args, "--auto-policy", "clip-coverage-v2"]
+        evidence = [*self.args, "--auto-policy", "clip-evidence-v3"]
+        for args, version, prompt_name in (
+            (coverage, "visible-mlx-v2", "PROMPT"),
+            (evidence, "visible-mlx-v3", "EVIDENCE_PROMPT"),
+            (coverage, "visible-mlx-v2", "PROMPT"),
+        ):
+            with self.subTest(policy=args[-1]):
+                self.requests.unlink(missing_ok=True)
+                preview = self.invoke(*args, "--preview")
+                self.assertEqual(preview["prompt_version"], version)
+                self.assertFalse(self.requests.exists())
+                report = self.invoke(*args, "--apply")
+                self.assertEqual(report["prompt_version"], version)
+                self.assertEqual(report["digest"], preview["digest"])
+                self.assertEqual(report["reused"], 0)
+                self.assertEqual(report["analyzed_clips"][0]["producer"], routing.SLOW)
+                proposal = self.proposals()[0]["evidence"]
+                self.assertEqual(proposal["prompt"], version)
+                self.assertEqual(proposal["policy"], args[-1])
+                self.assertEqual(
+                    report["digest"],
+                    hashlib.sha256(
+                        json.dumps(
+                            [
+                                args[-1],
+                                version,
+                                report["digests"][routing.FAST],
+                                report["digests"][routing.SLOW],
+                            ]
+                        ).encode()
+                    ).hexdigest(),
+                )
+                prompt = getattr(mlx_runtime, prompt_name)
+                self.assertEqual(
+                    [json.loads(line) for line in self.requests.read_text().splitlines()],
+                    [[str(self.fast), prompt]] * 2 + [[str(self.slow), prompt]] * 2,
+                )
+                self.requests.unlink()
+                warm = self.invoke(*args, "--apply")
+                self.assertEqual(warm["reused"], 1)
+                self.assertEqual(warm["prompt_version"], version)
+                self.assertFalse(self.requests.exists())
+
+    def test_evidence_policy_reports_its_prompt_without_selected_clips(self):
+        with patch.object(suggestions, "candidates", return_value=[]):
+            report = self.invoke(*self.args, "--auto-policy", "clip-evidence-v3", "--preview")
+        self.assertEqual(report["selected"], 0)
+        self.assertEqual(report["prompt_version"], "visible-mlx-v3")
+        self.assertEqual(self.children, [])
 
     def test_handoff_waits_for_group_exit_after_denied_cleanup_and_probe(self):
         killpg = os.killpg

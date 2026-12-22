@@ -10,7 +10,10 @@ AUTO = "gemma4-auto"
 FAST = "gemma4-fast"
 SLOW = "gemma4"
 LEGACY_POLICY = "clip-disagreement-v1"
-POLICY = "clip-coverage-v2"
+COVERAGE_POLICY = "clip-coverage-v2"
+EVIDENCE_POLICY = "clip-evidence-v3"
+POLICY = EVIDENCE_POLICY
+POLICIES = (EVIDENCE_POLICY, COVERAGE_POLICY, LEGACY_POLICY)
 LEGACY_REASONS = ("missing_category", "actions", "shot_type", "low_overlap")
 COVERAGE_REASONS = ("sparse_context", "motion_scale_only")
 REASONS = LEGACY_REASONS + COVERAGE_REASONS
@@ -33,9 +36,15 @@ SCALE_SHOTS = {"wide shot", "medium shot", "close up"}
 def resolve_policy(policy):
     if policy is None:
         return POLICY
-    if policy not in (LEGACY_POLICY, POLICY):
+    if policy not in POLICIES:
         raise ValueError(f"Unknown auto tagging policy: {policy!r}.")
     return policy
+
+
+def prompt_version(policy):
+    if resolve_policy(policy) == EVIDENCE_POLICY:
+        return mlx_runtime.EVIDENCE_PROMPT_VERSION
+    return mlx_runtime.PROMPT_VERSION
 
 
 def reasons(predictions, *, policy=None):
@@ -80,5 +89,5 @@ def digest(digests, *, policy=None):
     """Bind both local model identities, even when the second worker can be skipped."""
     if digests[FAST] == digests[SLOW]:
         raise ValueError("Auto tagging requires two distinct local model identities.")
-    payload = [resolve_policy(policy), mlx_runtime.PROMPT_VERSION, digests[FAST], digests[SLOW]]
+    payload = [resolve_policy(policy), prompt_version(policy), digests[FAST], digests[SLOW]]
     return hashlib.sha256(json.dumps(payload).encode()).hexdigest()

@@ -46,6 +46,7 @@
 | [0042](0042-gemma-routing.md) | Accepted | Recheck uncertain E4B clips with a separate 31B worker and preserve one final producer per clip |
 | [0043](0043-gemma-coverage.md) | Accepted | Check stable E4B descriptions for sparse context or missing viewpoint information |
 | [0044](0044-mlx-worker-lifecycle.md) | Accepted | Reuse validated MLX setup and confirm process group exit after transient macOS permission errors |
+| [0045](0045-gemma-evidence.md) | Accepted | Ask for visible evidence behind search terms and pair each auto policy with its prompt |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -54,6 +55,13 @@ or record the applicable decisions and validation impact here for changes
 that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
+
+- 22 December 2026 · [Gemma evidence](0045-gemma-evidence.md) adds a
+  prompt for both [selective workers](0042-gemma-routing.md) and
+  preserves [coverage checks](0043-gemma-coverage.md). The
+  [scorers](0030-tag-trials.md) verify historical prompt pairs.
+  [Memory and isolation](0044-mlx-worker-lifecycle.md) and
+  [keyword approval](0018-local-proposals.md) remain unchanged.
 
 - 22 December 2026 · [MLX setup and shutdown](0044-mlx-worker-lifecycle.md)
   clarifies [worker isolation](0036-offline-mlx.md) and the

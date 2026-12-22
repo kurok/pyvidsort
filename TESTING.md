@@ -1262,6 +1262,40 @@ check each full result set against the stored tags and the reference,
 then restore the copies and verify their hashes. Preserve the originals,
 their existing catalog and pending proposals throughout.
 
+### Gemma evidence checks
+
+Run `python -m unittest -v test_tag_routing test_auto_runtime test_auto_scores`
+on synthetic inputs. Check both private workers' request text and the
+version reported on empty, preview, apply and warm runs. V1 and v2
+must keep their existing fingerprints. Switching between v2 and v3
+must run inference once per eligible clip even with the same weights
+and JPEGs. Reject reports with an unknown policy, a missing policy
+or the wrong policy and prompt combination. Include reports whose
+proposal rows agree with a forged prompt. Standalone Gemma must reject
+the auto-only prompt in the evaluation tools.
+
+For a [private comparison](docs/local-tags.md#evidence-prompt-comparison),
+keep previously inspected examples separate. Select new eligible
+recordings before looking at predictions. Start each policy with a
+copy of the same closed catalog and use the [cached picture procedure](#selective-gemma-checks)
+below. Compare `--auto-policy clip-coverage-v2` with
+`--auto-policy clip-evidence-v3`. Alternate which policy runs first.
+Freeze the prompt before scoring the new set. Ask independent raters
+to label the same pictures using the original vocabulary, without
+predictions or filenames. Combine each rater's terms per recording
+and require two of three votes. Compare both recovered and newly
+missed terms, removed and new extras, and the number of 31B reviews.
+
+Preview and accept all raw proposals only on **disposable copies**
+of the test catalogs. Capture the resulting words, undo the batch
+and verify the original pending state. Replay the words on numbered
+camera preview copies. With only those copies offline, query every
+reference term with `find --offline-only --tag`. Verify the full result
+sets against saved words. Separately count exact matches to the
+reference and queries with at least one correct clip. Restore the
+copies and check hashes. Never use automatic acceptance in the
+creator's real catalog.
+
 ### Selective Gemma checks
 
 Run these tests with synthetic pictures and protocol workers. They

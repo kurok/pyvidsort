@@ -1,7 +1,8 @@
+import hashlib
 import unittest
 from unittest.mock import patch
 
-from pyvidsort import routing
+from pyvidsort import local_model, mlx_runtime, routing
 
 
 class TagRoutingTests(unittest.TestCase):
@@ -110,7 +111,10 @@ class TagRoutingTests(unittest.TestCase):
                 "403ddc71282261ac53eef2004f74e65e933c7da028756ae82c21ce5ec78bcb7b",
             )
             self.assertNotEqual(legacy, routing.digest(ids))
-            self.assertEqual(routing.digest(ids), routing.digest(ids, policy="clip-coverage-v2"))
+            self.assertEqual(
+                routing.digest(ids, policy="clip-coverage-v2"),
+                "b08edb6079256f68198076b40a5d34ef54589aec0800ff28487f45b2fc9fc069",
+            )
         with self.assertRaises(ValueError):
             routing.digest(ids, policy="unknown")
         with self.assertRaises(ValueError):
@@ -127,5 +131,45 @@ class TagRoutingTests(unittest.TestCase):
             self.assertNotEqual(value, routing.digest({**ids, model: "c" * 64}))
         with patch.object(routing, "POLICY", "next"):
             self.assertNotEqual(value, routing.digest(ids))
-        with patch.object(routing.mlx_runtime, "PROMPT_VERSION", "future"):
-            self.assertNotEqual(value, routing.digest(ids))
+        with patch.object(mlx_runtime, "EVIDENCE_PROMPT_VERSION", "future"):
+            self.assertNotEqual(routing.digest(ids, policy=routing.EVIDENCE_POLICY), value)
+        with patch.object(mlx_runtime, "PROMPT_VERSION", "future"):
+            self.assertEqual(value, routing.digest(ids))
+
+    def test_evidence_policy_preserves_coverage_rules_with_a_distinct_prompt(self):
+        ids = {routing.FAST: "a" * 64, routing.SLOW: "b" * 64}
+        self.assertEqual(routing.resolve_policy(None), "clip-evidence-v3")
+        self.assertEqual(routing.prompt_version(None), "visible-mlx-v3")
+        self.assertEqual(
+            routing.digest(ids), "515cb859125d60e52af5df5e54169907905dd999c9bb72a2f35169a5a1af9514"
+        )
+        for policy in ("clip-coverage-v2", "clip-disagreement-v1"):
+            self.assertEqual(routing.prompt_version(policy), "visible-mlx-v2")
+        for frames in ([self.frame], [dict(self.frame, sailing="actions")], [self.frame, {}]):
+            self.assertEqual(
+                routing.reasons(frames, policy="clip-evidence-v3"),
+                routing.reasons(frames, policy="clip-coverage-v2"),
+            )
+        with self.assertRaises(ValueError):
+            routing.prompt_version("typo")
+
+    def test_prompt_lookup_preserves_schema_and_rejects_unknown_versions(self):
+        self.assertEqual(mlx_runtime.prompt_text("visible-mlx-v2"), mlx_runtime.PROMPT)
+        text = mlx_runtime.prompt_text("visible-mlx-v3")
+        self.assertNotEqual(text, mlx_runtime.PROMPT)
+        self.assertIn(local_model.PROMPT, text)
+        for terms in local_model.VOCAB.values():
+            for term in terms:
+                self.assertIn(f'"{term}"', text)
+        with self.assertRaises(ValueError):
+            mlx_runtime.prompt_text("unknown")
+
+    def test_published_prompt_versions_still_mean_the_same_instructions(self):
+        # Reusing a version for different text would silently reuse old predictions.
+        for version, checksum in (
+            ("visible-mlx-v2", "33dd104419b867a21d99d355fa05548b28c7deecf4d00b1218c178597c081fc5"),
+            ("visible-mlx-v3", "302701974066f58c93c5b14711a20261af0c7744308b3a2b4e4e9cde0f9227cb"),
+        ):
+            with self.subTest(version=version):
+                text = mlx_runtime.prompt_text(version)
+                self.assertEqual(hashlib.sha256(text.encode()).hexdigest(), checksum)

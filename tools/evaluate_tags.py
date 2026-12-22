@@ -110,7 +110,7 @@ def completed_pass(run):
     auto = run["model"] == routing.AUTO
     if auto:
         policy = run.get("policy")
-        require(policy in (routing.LEGACY_POLICY, routing.POLICY))
+        require(policy in routing.POLICIES)
         allowed_reasons = (
             routing.LEGACY_REASONS if policy == routing.LEGACY_POLICY else routing.REASONS
         )
@@ -155,10 +155,7 @@ def require_supported_prompt(run):
     model, prompt = run["model"], run["prompt_version"]
     if model == routing.AUTO:
         policy = run.get("policy")
-        require(
-            prompt == mlx_runtime.PROMPT_VERSION
-            and policy in (routing.LEGACY_POLICY, routing.POLICY)
-        )
+        require(policy in routing.POLICIES and prompt == routing.prompt_version(policy))
         digests = run.get("digests")
         require(isinstance(digests, dict) and digests.keys() == {routing.FAST, routing.SLOW})
         require(

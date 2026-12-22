@@ -18,7 +18,10 @@ model and human review. On Apple silicon, [try an installed MLX model](docs/loca
 in a short-lived offline worker. With both models installed,
 [`gemma4-auto`](docs/local-tags.md#e4b-first-with-selective-31b-review)
 starts with E4B and asks 31B to recheck conflicting or sparse descriptions.
-It also checks moving scenes tagged only with a shot size. Budget for
+The [evidence prompt](docs/local-tags.md#evidence-prompt-comparison)
+asks both workers to distinguish visible actions from context and
+describe framing as well as viewpoint. Check proposed tags before
+accepting them into offline search. Budget for
 31B peak memory even if only one clip needs review.
 [Set a memory budget](docs/local-tags.md#control-the-cost)
 before running either backend. Manual tagging works independently.

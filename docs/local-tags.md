@@ -80,9 +80,10 @@ use, cancellation and repeat costs.
 
 Use this mode when you can fit 31B and want to limit how often it runs.
 The extra pass can cost more than using 31B alone if many clips need
-review. For the smallest memory footprint use `gemma4-fast`. For the best
-raw agreement on our [new recordings](#checking-stable-e4b-labels), use
-`gemma4`. All three modes leave suggestions pending for you to review.
+review. For the smallest memory footprint use `gemma4-fast`. Standalone
+`gemma4` had the highest raw agreement in the [v1 and v2 trial](#checking-stable-e4b-labels).
+The [v2 and v3 comparison](#evidence-prompt-comparison) tested only
+auto mode. All three modes leave suggestions pending for you to review.
 
 Use the same work directory as the light scan and Keep decisions.
 Preview checks both local installations and starts the isolated E4B
@@ -141,17 +142,24 @@ pass leaves that clip's old proposals intact. Inspect `errors` and
 keywords and resolved review decisions survive. Pending terms only enter
 the library and offline search after [review](#review-before-adding-keywords).
 
-**Upgrading from the first auto version** changes the default policy to
-`clip-coverage-v2`. To keep the original behavior and its existing
-completions, add `--auto-policy clip-disagreement-v1` to both commands.
-That policy uses only the first four checks. The option is exclusive
-to `gemma4-auto`.
+**Choosing a policy.** The default `clip-evidence-v3` asks both models to
+look for specific objects, distinguish visible actions from plausible
+ones and consider framing separately from perspective. For instance, a
+road alone cannot show driving. A wide shot can also show the rider's
+viewpoint. The [measured comparison](#evidence-prompt-comparison) includes
+mistakes that remain.
+
+| Option for both preview and apply | MLX prompt | When to use it |
+| --- | --- | --- |
+| `--auto-policy clip-evidence-v3` | `visible-mlx-v3` | New default. Uses all six checks and the visual evidence instructions. |
+| `--auto-policy clip-coverage-v2` | `visible-mlx-v2` | Keep the previous default and its cached completions. Uses the same six checks on the earlier prompt's labels. |
+| `--auto-policy clip-disagreement-v1` | `visible-mlx-v2` | Keep the first auto behavior and its completions. Uses the first four checks only. |
 
 Switching policies causes one fresh inference per eligible clip when
 you apply. Preview first and finish any pending review you want to
 preserve. Cached JPEGs can still be reused. The standalone modes keep
-their existing cache keys. The trial scorers accept both versions
-with their original evidence.
+their existing cache keys. The trial scorers require the matching
+prompt for each policy. See [ADR 0045](decisions/0045-gemma-evidence.md).
 
 The job shares one deadline and input byte budget. Allow temporary space
 in the work directory for flagged pictures, at most 150 MiB at the
@@ -561,8 +569,8 @@ Independent creator labels and timed human review remain open in
 ## Selective review results
 
 These historical results use `clip-disagreement-v1`. The
-[current comparison](#checking-stable-e4b-labels) tests both policies
-on the same new sample.
+[coverage comparison](#checking-stable-e4b-labels) tests v1 and v2.
+The [prompt comparison](#evidence-prompt-comparison) tests v2 and v3.
 
 On 22 December 2026 we selected **16 different recordings** at evenly
 spaced positions in 100 eligible master and LRF pairs. We excluded the
@@ -639,7 +647,7 @@ repeat. The [creator trial](#guided-browser-trial) remains open.
 
 ## Checking stable E4B labels
 
-The revised auto mode caught **one additional reference term** on a
+The v2 coverage policy caught **one additional reference term** on a
 fresh 16-clip sample. It lost none and added no extra terms. It also
 required 13.16 more seconds and 9.94 more CPU seconds than the original
 auto mode. For this batch, 31B alone gave the highest raw agreement and
@@ -814,6 +822,86 @@ native settings completed. Both final four-clip runs also completed.
 Their CPU cost was close to the single successful baseline. The
 [test protocol](../TESTING.md#mlx-worker-regression-checks)
 keeps exploratory runs separate from the final comparison.
+
+## Evidence prompt comparison
+
+On **16 new clips**, the evidence prompt recovered ten missing
+clip and tag pairs and lost five that v2 had found. It removed twelve
+extra suggestions and introduced eight. These counts compare raw
+model output to an independent agent reference.
+
+| Sample | Policy | Correct | Extra | Missed | Precision | Recall | F1 | Exact searches | At least one correct hit |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 new | v2 | 109 | 21 | 20 | 0.838 | 0.845 | 0.842 | 6/20 | 19/20 |
+| 16 new | v3 | 114 | 17 | 15 | 0.870 | 0.884 | 0.877 | 7/20 | 18/20 |
+| 20 earlier | v2 | 124 | 38 | 27 | 0.765 | 0.821 | 0.792 | 2/19 | 19/19 |
+| 20 earlier | v3 | 136 | 24 | 15 | 0.850 | 0.901 | 0.875 | 5/19 | 19/19 |
+
+**What changed in search.** On the new clips, `bicycle` found all
+12 expected recordings, up from ten, without adding any extra
+recordings. `street` lost one false match and kept all seven expected
+clips. `water` lost its only correct hit. Neither policy recovered the
+one expected `trail` result. The new prompt found 14 of 16 expected
+`wide shot` clips, up from ten. It also added six new `landscape`
+matches absent from the reference and missed two more `point of view`
+terms. Review these tags against the pictures before relying on them.
+
+For each reference word, an **exact search** must return every
+expected recording and no others. A search with one correct hit may
+still miss clips or include extras. We confirmed pending suggestions
+stayed out of search, previewed and accepted all proposals in disposable
+catalogs, captured their keywords and undid the batches. We replayed
+the resulting keyword sets on numbered preview copies and ran
+`find --offline-only --tag` with the copies disconnected. Results
+matched the saved keywords. Every preview hash matched after restoration.
+
+**How we chose the prompt.** We tested two revisions on the 20 earlier
+clips using their existing reference. The first improved F1 to 0.854
+but added six incorrect viewpoint tags. The selected version asks for
+visible first-person cues and checks for vehicles in the middle distance.
+It recovered 19 missed terms, lost seven, removed 25 extras and
+introduced eleven on those clips. The earlier four-clip handoff subset
+was a weaker result. Its F1 fell from 0.831 to 0.820. Exact searches
+on those four alone fell from eight to seven of 14.
+
+**Independent check.** We excluded the 36 recordings used in the last
+two policy comparisons. That left 92 unprotected masters larger than
+15,000,000 bytes with a matching LRF. Before looking at predictions,
+we chose the first 16 after sorting by the SHA-256 digest of the UTF-8
+prefix `pyvidsort97:` followed by each relative path.
+Two Astra agents and one Sol agent labeled the same 32 LRF pictures
+separately, without predictions or original filenames. We combined
+each agent's two lists per clip and required two of three votes. We
+selected the final prompt using the earlier clips before scoring the
+new sample. This small sample includes many similar scenes. Agent
+agreement cannot establish creator accuracy or review time.
+
+### Evidence prompt costs
+
+| Sample | Policy | Clips sent to 31B | CPU s by run | Mean CPU s | Mean wall s | CPU load | Peak group GiB | Peak MLX GiB |
+| --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 16 new | v2 | 13 | 61.87, 45.59 | 53.73 | 107.91 | 49.8% | 18.39 | 19.16 |
+| 16 new | v3 | 13 | 61.02, 51.88 | 56.45 | 120.67 | 46.8% | 18.34 | 19.28 |
+| 20 earlier | v2 | 15 | 72.82 | 72.82 | 137.93 | 52.8% | 17.94 | 19.16 |
+| 20 earlier | v3 | 13 | 50.79 | 50.79 | 117.46 | 43.2% | 18.34 | 19.28 |
+
+On the new sample, both versions sent 13 clips to 31B. The new prompt
+used 2.72 more CPU seconds on average (+5.1%) and took 12.76 seconds
+longer (+11.8%). Its lower CPU load reflects the longer elapsed time.
+Peak group RSS fell by 0.05 GiB while peak MLX allocation rose by
+0.12 GiB. On the earlier sample, v3 sent two fewer clips to 31B and
+used 30.3% less CPU time. Two paired runs on the new sample and one
+on the earlier sample are too few to predict a speedup.
+
+The 16-clip test used two fresh catalogs per policy in v2, v3, v3, v2
+order. We measured one completed run per policy on the 20 earlier clips.
+Each clip used the same two cached LRF pictures, with no additional
+video decoding during inference. The M5 Max ran the installed 4-bit
+models sequentially with mlx-vlm 0.8.6, a 24,576 MiB job limit and
+the same Metal setting. CPU includes waited children. Load uses
+100% for one core. Peak worker group RSS is sampled and can overlap
+MLX allocations. GPU utilization was unavailable. Timings vary with
+system load. See the [test protocol](../TESTING.md#gemma-evidence-checks).
 
 ## Measure usefulness privately
 
