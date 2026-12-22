@@ -280,6 +280,10 @@ that leave the design intact. Link superseded records in both directions.
   independent labels to the clip IDs in the full comparison under
   0002. Version checks cover recordings outside exact groups and leave
   storage credit and cleanup permissions unchanged.
+- The [independent organizer](0037-timed-review.md#independent-organizer)
+  uses the matched sets from 0002 to create a private worksheet before
+  the timed passes. Group membership is visible during labeling, while
+  preferred keepers and reference ranges stay out of reviewer sessions.
 - [Playback and device timing](0037-timed-review.md) records the first
   main-player frame and separates preparation from each review.
   The [USB rehearsal](../walkthrough.md#first-frame-and-usb-reads) uses

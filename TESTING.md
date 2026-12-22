@@ -1382,6 +1382,25 @@ Read the [measurement scope](docs/walkthrough.md#timed-review-rehearsal)
 before comparing CPU or storage. Never publish individual clip names,
 study worksheets, screenshots of private material or session URLs.
 
+## Independent review labels
+
+Use the [browser environment](#local-browser-review) and run
+`python -m tools.label_review --check` without other arguments.
+This generates two sets, exercises the organizer in headless Chromium
+and validates both sets without publishing a worksheet.
+
+Run `python -m unittest -v test_label_player test_label_review test_observe_review`.
+The [player tests](test_label_player.py) exercise incomplete labels,
+unfinished ranges and timed controls. The [organizer tests](test_label_review.py)
+cover invalid workloads, changed inputs and a redirected output folder.
+An injected partial write or sync failure must leave no final worksheet.
+Concurrent destination files and unrelated staging replacements survive.
+The [browser rehearsal](test_observe_review.py) uses the generated
+organizer answers for the two timed passes, then checks the legacy
+worksheet on an early stop. The comparison must omit clip names and
+versions. The [real study](docs/creator-trial.md#label-both-sets-in-the-browser)
+requires separate people.
+
 ## Matched creator review
 
 Follow the [private protocol](docs/creator-trial.md) for the two real

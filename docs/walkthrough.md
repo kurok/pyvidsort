@@ -437,6 +437,29 @@ and observer latency. USB counter samples, setup and final scoring
 are outside that timer. The report withholds human time savings and
 cost differences for scripted passes.
 
+### Independent labeling rehearsal
+
+On the same Mac, we used eight read-only APFS clones of six DJI
+previews on internal storage. Each set had one exact pair and two
+other recordings. The largest matched duration difference was 85.334 ms.
+The 18,000,000-byte goal allowed a 180,000-byte difference in eligible
+copies and 100 ms per paired duration.
+
+The [organizer](creator-trial.md#label-both-sets-in-the-browser) ran
+in a scripted browser session. It took 3.2942 seconds wall time and
+0.5640 observer CPU seconds including preparation. The worksheet stayed
+in memory. Both timed passes checked the recorded clip versions.
+
+| Scripted pass in execution order | First frame seconds | Observer CPU seconds | Catalog bytes | Logical bytes credited |
+| --- | ---: | ---: | ---: | ---: |
+| Assisted with all evidence | 1.1324 | 1.2409 | 32,768 | 20,635,462 |
+| Manual | 0.0519 | 0.0694 | 32,768 | 20,744,806 |
+
+The assisted queue offered one exact copy and no additional visual or
+technical cues. Both passes loaded all four clips. All eight hashes
+matched afterward. Browser costs are excluded. No storage was reclaimed
+and no human judgments or timing differences were recorded.
+
 ### First frame and USB reads
 
 With [first-frame timing](creator-trial.md#use-the-timed-player) enabled,
