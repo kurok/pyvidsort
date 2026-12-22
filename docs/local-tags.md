@@ -275,6 +275,12 @@ words. Confirm each clip. Finish the pass to continue. Closing the window
 cancels the comparison. A running model call may take time to finish.
 The start screen allows ten minutes and each review allows twenty.
 
+If **Undo last edit** restores a dismissed suggestion on a confirmed
+clip, the trial reopens that clip and clears its confirmation. Review
+the suggestion and confirm the clip again. The assisted pass checks all
+clips for pending suggestions before finishing. If that check fails,
+the timer keeps running and you can retry by confirming the clip again.
+
 Use `--model gemma4 --first assisted` for the larger model with the
 assisted pass first. The worker takes one midpoint sample per copy,
 with a 120-second inference budget and an 8,192 MiB E4B or 24,576 MiB

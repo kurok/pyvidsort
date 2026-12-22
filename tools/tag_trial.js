@@ -47,9 +47,12 @@
     for (const [i, card] of document.querySelectorAll(".clip").entries()) {
       card.querySelector("input").hidden = true;
       const label = card.querySelector("small");
-      if (current(items[i]) && !label.dataset.reviewed) {
-        label.prepend("Reviewed · ");
-        label.dataset.reviewed = "true";
+      const marker = label.querySelector(".reviewed");
+      if (!current(items[i])) marker?.remove();
+      else if (!marker) {
+        const prefix = node("span", "Reviewed · ");
+        prefix.className = "reviewed";
+        label.prepend(prefix);
       }
     }
   };
@@ -62,6 +65,40 @@
         notice("Apply your keywords first, or clear the input.");
       }
     }, true);
+  }
+  // Undoing a dismissal restores a pending proposal without changing the tag
+  // revision. Recheck the whole trial, including clips no longer on screen.
+  const reopened = async () => {
+    if (mode !== "Assisted") return;
+    const result = await request("find", { pending: true });
+    const pending = new Set(result.items.map((item) => item.id));
+    if (items.filter((item) => pending.has(item.id)).length !== result.pending_clips)
+      throw new Error("Incomplete trial roster");
+    const restored = items.find((item) => checked.has(item.id) && pending.has(item.id));
+    for (const id of pending) checked.delete(id);
+    return restored;
+  };
+  const show = async (item) => {
+    await choose(item);
+    $("detail").scrollTop = 0;
+  };
+  for (const id of ["apply", "undo"]) {
+    const edit = $(id).onclick;
+    $(id).onclick = async () => {
+      if (done.disabled) return;
+      done.disabled = true;
+      try {
+        await edit();
+        if (id === "undo") {
+          const restored = await reopened();
+          if (restored) await show(restored);
+        }
+      } catch {
+        notice("Could not verify the edit. Review the clips again before finishing.");
+      } finally {
+        done.disabled = false;
+      }
+    };
   }
   done.onclick = async () => {
     if (!active?.editable || video.readyState < 2 || video.error)
@@ -76,17 +113,20 @@
         items.every((item) => current(item) || item.id === active.id))
       return notice("The reference set needs at least one keyword to test search.");
     video.pause();
-    checked.set(active.id, active.revision);
-    const next = items.find((i) => !current(i));
-    if (next) {
-      done.disabled = true;
-      await choose(next);
-      $("detail").scrollTop = 0;
-      done.disabled = false;
-    } else {
-      done.disabled = true;
+    const submitted = active;
+    checked.set(submitted.id, submitted.revision);
+    done.disabled = true;
+    try {
+      const next = items.find((i) => !current(i)) || (await reopened());
+      if (next) return await show(next);
       window.tagTrial = Object.fromEntries(checked);
       document.querySelector("main").hidden = true;
+    } catch {
+      checked.delete(submitted.id);
+      refresh();
+      notice("Could not verify pending suggestions. Confirm " + submitted.path + " again to retry.");
+    } finally {
+      done.disabled = !!window.tagTrial;
     }
   };
 }

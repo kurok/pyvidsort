@@ -148,7 +148,9 @@ measured both Gemma 4 models on four recordings. The
 [guided trial](local-tags.md#guided-browser-trial) collects independent
 labels separately and measures both methods. The
 [scripted checks](../TESTING.md#guided-tagging-checks) exercise the
-workflow. Real creator timings and independent labels remain open.
+workflow, including Undo on a previously confirmed clip. The trial
+reopens clips with restored proposals before accepting the final pass.
+Real creator timings and independent labels remain open.
 
 ## Latest merge verification
 

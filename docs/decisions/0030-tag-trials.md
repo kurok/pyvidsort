@@ -69,7 +69,15 @@ library's proposal, keyword, preview, approval and undo actions.
 Count a reference term absent from the original proposals as a miss
 even if the reviewer later adds or corrects it. Compute final keyword
 errors separately. Bind every clip confirmation to the exported
-revision. After the timed passes, move only the disposable folder offline
+revision. Undoing a dismissal can reopen a suggestion without changing
+that revision. After Undo and before finishing the assisted pass, use
+the library's pending filter across the full trial roster. Withdraw
+confirmation for any reopened clip and return to its suggestions.
+Keep the timer running through corrections and retries. If the final
+check fails, leave the pass open. The scorer independently rejects
+unresolved proposals.
+
+After the timed passes, move only the disposable folder offline
 and compare the paths returned for each expected keyword with that
 catalog's export. A disagreement invalidates the comparison.
 

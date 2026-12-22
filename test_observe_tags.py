@@ -143,11 +143,59 @@ class BrowserTests(unittest.TestCase):
             browser = pw.chromium.launch(headless=True, executable_path=os.environ["CHROME_PATH"])
             try:
                 review = trial.review
+                rehearse = trial.rehearse
                 order = []
+
+                def undo_dismissal(page, count):
+                    # A dismissal changes the proposal, but leaves the tag revision alone.
+                    revision = page.evaluate("() => active.revision")
+                    page.locator(".proposal").get_by_text("Dismiss", exact=True).click()
+                    page.click("#apply")
+                    page.wait_for_function("() => $('suggestions').hidden && video.readyState >= 2")
+                    page.click("#reviewed")
+                    page.wait_for_function("() => active === items[1] && video.readyState >= 2")
+                    self.assertIn("Reviewed", page.locator(".clip small").first.inner_text())
+                    page.click("#undo")
+                    page.wait_for_function(
+                        "() => $('undo').disabled && !$('reviewed').disabled && video.readyState >= 2"
+                    )
+                    self.assertTrue(page.evaluate("() => active === items[0]"))
+                    self.assertEqual(page.evaluate("() => active.revision"), revision)
+                    self.assertNotIn("Reviewed", page.locator(".clip small").first.inner_text())
+                    self.assertEqual(page.locator(".proposal").count(), 1)
+                    page.click("#reviewed")
+                    self.assertIn("pending", page.locator("#status").inner_text())
+                    self.assertFalse(page.evaluate("() => !!window.tagTrial"))
+
+                    # Change the active clip while the submitted clip is still being checked.
+                    def interrupt_check(route):
+                        body = route.request.post_data_json
+                        if body["action"] == "find" and body.get("pending"):
+                            page.locator(".clip button").first.click()
+                            return route.abort()
+                        return route.fallback()
+
+                    page.route("**/api/library", interrupt_check)
+                    rehearse(page, count)
+                    page.wait_for_function(
+                        "() => !$('reviewed').disabled && $('status').textContent.includes('retry')"
+                    )
+                    self.assertFalse(page.evaluate("() => !!window.tagTrial"))
+                    self.assertTrue(page.evaluate("() => active === items[0]"))
+                    cards = page.locator(".clip small").all_inner_texts()
+                    self.assertEqual(["Reviewed" in text for text in cards], [True] * 3 + [False])
+                    self.assertIn("3 of 4 reviewed", page.locator("#searchForm").inner_text())
+                    page.unroute("**/api/library", interrupt_check)
+                    page.locator(".clip button").last.click()
+                    page.wait_for_function("() => active === items[3] && video.readyState >= 2")
+                    self.assertEqual(page.locator("#reviewed").inner_text(), "Finish this pass")
+                    page.click("#reviewed")
 
                 def interact(browser, root, home, stage, model, count, scripted):
                     order.append(stage)
-                    return review(browser, root, home, stage, model, count, True)
+                    script = undo_dismissal if stage == "assisted" else rehearse
+                    with patch.object(trial, "rehearse", script):
+                        return review(browser, root, home, stage, model, count, True)
 
                 key = base / "private.json"
                 for mode in ("label", "compare"):
