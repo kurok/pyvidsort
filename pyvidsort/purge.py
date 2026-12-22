@@ -256,14 +256,23 @@ def locate(folder, record, name):
     return name if a else staged
 
 
-def recover_pending(session, record, journal):
+def recover_pending(session, record, journal, *, keep_both=False):
     """Cancel an interrupted purge before Undo. Only the verified original may move."""
     prior, name, expected = describe(record)
     if prior != "applied":
         raise Stale("A restored edit has no original to recover.")
     with storage.directory(session, record["archive"]) as vault:
         found = locate(vault, record, name)
-        storage.verify(vault, found, expected)
+        stamp = storage.verify(vault, found, expected)
+        # A collision after confirmation must not move a staged original or
+        # change the pending operation to applied. Restore checks again.
+        path = storage.restore_path(record, keep_both)
+        with storage.directory(session, path.parent) as parent:
+            storage.check_restore_target(session, record, parent, path, True, keep_both)
+        session.check_volume()
+        current = storage.info_at(vault, found)
+        if not current or catalog.stamp(current) != stamp:
+            raise Stale("Staged original changed during recovery.")
         if found != name:
             storage.require_moves(vault)
             storage.move(vault, found, vault, name)

@@ -252,6 +252,18 @@ pyvidsort purge RUN_ID_ONE RUN_ID_TWO --volume Trial --preview
 pyvidsort purge RUN_ID_ONE RUN_ID_TWO --volume Trial --apply
 ```
 
+## Late recovery collision
+
+For [#19](https://github.com/kurok/pyvidsort/issues/19), the image
+driver now creates an unrelated file at the original path after the
+restore preview for an interrupted purge. On APFS the request failed
+before the staged original moved. The new file, exact keeper and staged
+original retained their bytes and the journal stayed in `purging`.
+After clearing only the generated conflict, replay of the old ticket
+failed. The fresh restore took 0.01220 seconds elapsed and 0.01202 CPU
+seconds. The driver verified the restored bytes. The tested exFAT
+driver blocked cleanup before staging. Physical removal remains open.
+
 ## Recovery runbook
 
 1. Stop all writers. Reconnect the same volume at its original location.

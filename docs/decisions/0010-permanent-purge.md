@@ -65,6 +65,13 @@ unlink and journal completion may leave neither name. Block retry and
 require inspection in this case or if both names exist. Never infer a
 successful removal or credit its logical size from an absent file.
 
+Before cancelling a staged purge for Undo, check the intended recovery
+path under the same rules as the final restore. Honor an explicit
+`--keep-both` destination. A late conflict must leave the pending
+operation and staged name intact. Recheck the source stamp after the
+destination check. Restore repeats its own checks and retains exclusive
+moves because another writer can still race the operation.
+
 ## Alternatives and consequences
 
 A timed purge, a reusable approval file or a generic yes flag could
