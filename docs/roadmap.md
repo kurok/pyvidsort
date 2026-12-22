@@ -99,6 +99,12 @@ For [#31](https://github.com/kurok/pyvidsort/issues/31), the
 and two controlled sets of re-encodes. Technical measurements and known
 transformations establish the reference labels. Human judgments remain open.
 
+The [timed browser trial](creator-trial.md#use-the-timed-player) checks a
+creator's claimed goal against the labeled keeper and exact copies.
+[Scripted camera passes](walkthrough.md#timed-review-rehearsal) verified
+the controls and recording costs. Independent timing, label accuracy
+and offline retrieval remain open.
+
 | Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
 | [#29](https://github.com/kurok/pyvidsort/issues/29) | [Local-only suggestions](local-tags.md), opt-in model checks and budgets | [Eight tag frames reused](../TESTING.md#shared-sample-benchmark) without new video decoding. [Sampled memory limit](../TESTING.md#model-memory-guard) interrupted six blocked requests on macOS and Linux. [Live Gemma 4 on MLX](../TESTING.md#live-mlx-check) passed with both models. With [constrained output](../TESTING.md#constrained-mlx-output), both completed four camera clips and reused all four on repeat. Live Ollama remains untested. |

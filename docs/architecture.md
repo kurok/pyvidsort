@@ -318,6 +318,13 @@ duration and cross-set byte match without reopening the recordings.
 No new tables, media indexes, model requests or write permissions
 are needed.
 
+The [timed player](creator-trial.md#use-the-timed-player) combines these
+checks in one private process. It starts each pass with its own snapshot
+of the same fresh catalog. The browser sees short-lived playback URLs
+and the current set. Labels and the exact preflight remain in Python.
+Choices use the decision export structure in memory. They never enter
+the library, cleanup journal or approval flow. See [ADR 0037](decisions/0037-timed-review.md).
+
 ## Selected pair inspection
 
 `overlap.py` reads ordered pairs from the same fingerprint store as
