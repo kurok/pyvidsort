@@ -1,5 +1,12 @@
 # What a local review costs
 
+For a new [private measurement](../TESTING.md#private-review-measurements),
+check `complete` before comparing costs. If `incomplete_stages` lists
+an interrupted comparison or a metadata downgrade, resolve it and repeat
+the measurement. The benchmark reports catalog bytes per selected clip
+and restricts the first picture to sources covered by visual analysis.
+Scan-only measurements finish without requesting a picture.
+
 ## A private sample on macOS
 
 Two runs used the same 16 evenly spaced nonempty recordings in path order

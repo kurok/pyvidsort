@@ -1335,8 +1335,14 @@ python -m tools.benchmark_readonly "$HOME/Movies/pyvidsort-test/input" --limit 1
 ```
 
 Select 1–20 evenly spaced nonempty clips. The 90 second limit applies to
-each stage separately. Inspect completion, errors, source mix, budget and
-reuse counters before comparing results. Omit `--rank` for a lighter run.
+each stage separately. Check the top-level `complete` flag before
+comparing runs. A partial stage, an error, a warning or a missing
+requested first image puts the stage in `incomplete_stages` and makes
+the command exit 1 with aggregate diagnostics. Invalid invocations
+exit 2. A failed source, inventory or device check can withhold the
+report entirely. Each stage with a catalog reports
+`catalog_bytes_per_clip` using the selected count as the denominator.
+Inspect source mix, budgets and reuse. Omit `--rank` for a lighter run.
 The source snapshot covers entries in visible directories on the same
 device and checks catalog stamps, without hashing the media. Inspect any
 report for privacy before sharing. See the [measured walkthrough](docs/walkthrough.md).
@@ -1354,8 +1360,10 @@ profile are excluded.
 
 `first_jpeg` records time to one in-memory JPEG from a checked LRF or
 master, including any earlier failed attempts within a shared ten-second
-budget. A missing image gives `null`. No frame is saved. Run
-`python -m unittest -v test_benchmark_readonly` to check a master without
+budget. Only clips covered by warm visual analysis participate. A
+separate ranking pass cannot reenable a rejected preview. A missing
+image gives `null`. No frame is saved. Run
+`python -m unittest -v test_benchmark_readonly test_benchmark_coverage` to check a master without
 a proxy, transient journal and cache sizes, symlink exclusion and error
 propagation using only generated fixtures.
 

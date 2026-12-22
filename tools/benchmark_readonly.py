@@ -174,15 +174,17 @@ def roster(root):
 
 
 @media_job()
-def first_preview(home, root, clips, initial, fallbacks):
+def first_preview(home, root, clips, initial, coverage):
     b = Budget(home, seconds=10)
-    candidates = [c for c in clips if c.get("metadata")]
-    # Try a validated companion first. The master is also available on proxy-free cards.
-    for proxy in (True, False):
-        for clip in candidates:
-            if proxy and (not clip.get("lrf") or clip["path"] in fallbacks):
+    # Try validated companions first. Never change a clip's selected source.
+    for selected in ("lrf", "original"):
+        for clip in clips:
+            observed = coverage.get(clip["path"], {}).get("source")
+            if not clip.get("metadata") or observed != selected:
                 continue
-            name = clip["lrf"] if proxy else clip["path"]
+            name = clip.get("lrf") if selected == "lrf" else clip["path"]
+            if not name:
+                continue
             try:
                 with media.open_checked(root, name, initial[name]) as f:
                     _at, image = picture(f, 0, b)
@@ -192,7 +194,7 @@ def first_preview(home, root, clips, initial, fallbacks):
                 return None
             return {
                 **b.metrics(),
-                "source": "lrf" if proxy else "master",
+                "source": "lrf" if selected == "lrf" else "master",
                 "encoded_bytes": len(image),
             }
     return None
@@ -245,6 +247,19 @@ def measure(
 
     def finish():
         check()
+        stages = dict(report["scans"])
+        for key in ("exact", "analyze_cold", "analyze_warm", "rank_cold", "rank_warm"):
+            if key in report:
+                stages[key] = report[key]
+        incomplete = []
+        for key, stats in stages.items():
+            stats["catalog_bytes_per_clip"] = round(stats["catalog_bytes"] / limit, 2)
+            if not stats["complete"] or stats["errors"] or stats["warnings"]:
+                incomplete.append(key)
+        if not scans_only and report["first_jpeg"] is None:
+            incomplete.append("first_jpeg")
+        report["incomplete_stages"] = incomplete
+        report["complete"] = not incomplete
         report["source_stat_changes"] = 0
         if counter:
             report["device_reads"] = counter.summary()
@@ -312,6 +327,7 @@ def measure(
         "groups": len(copies["groups"]),
         "logical_potential_bytes": copies["logical_potential_bytes"],
     }
+    coverage = {}
     for command in ["analyze", "rank"] if rank else ["analyze"]:
         for attempt in ("cold", "warm"):
             data = stage(home, command, "--max-bytes", str(128 << 30))
@@ -319,18 +335,24 @@ def measure(
             stats["sources"] = dict(data["sources"])
             if command == "analyze":
                 stats["insufficient"] = len(data["insufficient"])
+                # Ranking has separate coverage and can omit a rejected LRF.
+                # Only the visual pass can establish its eligibility here.
+                coverage = data["coverage"]
             else:
                 stats["ranked"] = data["ranked"]
             report[command + "_" + attempt] = stats
             check()
-    report["first_jpeg"] = observed(
-        lambda: first_preview(home, root, clips, initial, data.get("fallbacks", {}))
-    )
+    report["first_jpeg"] = observed(lambda: first_preview(home, root, clips, initial, coverage))
     return finish()
 
 
+class PrivateArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        super().error("Invalid measurement input or options. Use --help for usage.")
+
+
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = PrivateArgumentParser(prog="python -m tools.benchmark_readonly", description=__doc__)
     p.add_argument("input", type=Path)
     p.add_argument("--limit", type=int, choices=range(1, 21), metavar="1-20", default=16)
     stages = p.add_mutually_exclusive_group()
@@ -371,6 +393,8 @@ def main():
                 usb_trial=args.usb_trial,
             )
         print(json.dumps(report, indent=2))
+        if not report["complete"]:
+            raise SystemExit(1)
     except USBTrialError as exc:
         raise SystemExit(str(exc)) from None
     except Unavailable:
