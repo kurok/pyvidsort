@@ -151,15 +151,17 @@ mistakes that remain.
 
 | Option for both preview and apply | MLX prompt | When to use it |
 | --- | --- | --- |
-| `--auto-policy clip-evidence-v3` | `visible-mlx-v3` | New default. Uses all six checks and the visual evidence instructions. |
-| `--auto-policy clip-coverage-v2` | `visible-mlx-v2` | Keep the previous default and its cached completions. Uses the same six checks on the earlier prompt's labels. |
+| `--auto-policy clip-evidence-v3` | `visible-mlx-v3` | Default for general use. Uses all six checks and the visual evidence instructions. |
+| `--auto-policy clip-terrain-v4` | `visible-mlx-v4` | Optional [terrain instructions](#water-trail-and-landscape) for routes and coasts. Uses all six checks. |
+| `--auto-policy clip-coverage-v2` | `visible-mlx-v2` | Keep v2 completions. Uses the same six checks on the earlier prompt's labels. |
 | `--auto-policy clip-disagreement-v1` | `visible-mlx-v2` | Keep the first auto behavior and its completions. Uses the first four checks only. |
 
 Switching policies causes one fresh inference per eligible clip when
 you apply. Preview first and finish any pending review you want to
 preserve. Cached JPEGs can still be reused. The standalone modes keep
 their existing cache keys. The trial scorers require the matching
-prompt for each policy. See [ADR 0045](decisions/0045-gemma-evidence.md).
+prompt for each policy. See [ADR 0045](decisions/0045-gemma-evidence.md)
+and [ADR 0046](decisions/0046-gemma-terrain.md).
 
 The job shares one deadline and input byte budget. Allow temporary space
 in the work directory for flagged pictures, at most 150 MiB at the
@@ -902,6 +904,128 @@ the same Metal setting. CPU includes waited children. Load uses
 100% for one core. Peak worker group RSS is sampled and can overlap
 MLX allocations. GPU utilization was unavailable. Timings vary with
 system load. See the [test protocol](../TESTING.md#gemma-evidence-checks).
+
+## Water, trail and landscape
+
+Use `--auto-policy clip-terrain-v4` on both preview and apply to try
+the terrain instructions. The general default remains `clip-evidence-v3`.
+Try one online Keep clip first. Replace `CLIP` with its ID from
+`pyvidsort find --volume Trial`. Finish any pending review you want to
+preserve before applying a different policy.
+
+```sh
+pyvidsort suggest-tags --volume Trial --model gemma4-auto --clip CLIP \
+  --auto-policy clip-terrain-v4 --frames 2 --max-mib 24576 --max-seconds 420 --preview --json
+pyvidsort suggest-tags --volume Trial --model gemma4-auto --clip CLIP \
+  --auto-policy clip-terrain-v4 --frames 2 --max-mib 24576 --max-seconds 420 --apply --json
+pyvidsort suggestions list --volume Trial --clip CLIP
+```
+
+Review the pictures next to each proposal.
+The model can mistake a bright horizon for water or a roadside cycle
+lane for a trail. A scenic view can include a road. A wide shot of
+cyclists does not by itself establish that the scene is a landscape.
+After approval, search a disconnected volume with these commands.
+
+```sh
+pyvidsort find --volume Trial --offline-only --tag water
+pyvidsort find --volume Trial --offline-only --tag trail
+pyvidsort find --volume Trial --offline-only --tag landscape
+```
+
+**Results on 20 clips.** For the three requested words together, micro
+F1 rose from 0.629 to 0.706. Across all terms it fell from 0.885 to
+0.865. Exact offline searches fell from six to four of 21. The only
+correct `beach` match disappeared. Check suggestions for unrelated
+bicycles and riders when trying v4.
+
+| Search | Expected clips | Correct v3 → v4 | Missed v3 → v4 | Extra v3 → v4 |
+| --- | ---: | ---: | ---: | ---: |
+| `water` | 7 | 3 → 5 | 4 → 2 | 0 → 1 |
+| `trail` | 4 | 3 → 3 | 1 → 1 | 0 → 0 |
+| `landscape` | 5 | 5 → 4 | 0 → 1 | 8 → 5 |
+
+Six filenames also appeared in older experiments. On the remaining
+14 clips, all-term F1 fell from 0.905 to 0.852. The water gain was
+concentrated in the overlapping clips. The 14 had two correct water
+hits with either policy and one extra with v4.
+
+**Known examples.** In the coastal boardwalk clip the new policy
+suggested both water and trail on both frames. It lost water on
+another coastal road. On these 12 recordings v4 found all six
+expected landscapes and eliminated six extra matches.
+
+**Reserved check.** Three other agents independently labeled 24
+shuffled frames from 12 additional recordings. We scored these clips
+after the final prompt choice. V4 kept all five expected landscapes
+and reduced extras from three to one. Neither the agents' majority
+nor either policy assigned water or trail, so the set cannot test
+recall for those words. Exact searches rose from six to eight of 16,
+but the only correct `cloud` hit disappeared.
+
+| Sample | Policy | Correct | Extra | Missed | Precision | Recall | F1 | Exact | At least one correct hit |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 20 clips | v3 | 154 | 27 | 13 | 0.851 | 0.922 | 0.885 | 6/21 | 21/21 |
+| 20 clips | v4 | 147 | 26 | 20 | 0.850 | 0.880 | 0.865 | 4/21 | 20/21 |
+| 12 reserved | v3 | 87 | 15 | 9 | 0.853 | 0.906 | 0.879 | 6/16 | 16/16 |
+| 12 reserved | v4 | 89 | 10 | 7 | 0.899 | 0.927 | 0.913 | 8/16 | 15/16 |
+| 12 known | v3 | 85 | 15 | 10 | 0.850 | 0.895 | 0.872 | 8/19 | 18/19 |
+| 12 known | v4 | 89 | 5 | 6 | 0.947 | 0.937 | 0.942 | 12/19 | 19/19 |
+
+**How to read the results.** We chose 20 recordings from 92 eligible
+master and LRF pairs outside the [previous 36](#evidence-prompt-comparison).
+The selection emphasized coastal views and paths, with ordinary roads
+and riders for comparison. Three agents labeled 40 shuffled pictures
+without filenames or predictions. For each clip, we combined each
+agent's terms across its two frames, then required two votes. A single
+vote does not establish a match. Agents can disagree about narrow
+paths and framing. This test cannot measure a creator's review time.
+
+The 12 known clips used their previous labels. The first draft removed
+every landscape match and missed the boardwalk trail. We selected the
+second before scoring the 20 clips. After seeing those results, we
+also tried a third draft on the known clips. It missed water and trail
+on the boardwalk. We retained the second draft and reserved a separate
+12-clip check for that choice.
+Both models kept the same output limits. A subject such as water can
+displace another term when all three slots are occupied.
+
+**Offline verification.** In disposable catalogs, we checked that
+pending words stayed out of the library. We previewed, accepted and
+undid the proposals. We replayed the accepted keywords on numbered
+LRF copies and moved just those copies offline. Every result set
+matched the saved keywords. Every copy matched its original hash after
+restoration. An exact result contains all and only the expected clips.
+We counted queries with a correct hit separately. Both counts use
+terms present in the reference.
+
+| Sample | Policy | Sent to 31B | CPU s | Elapsed s | CPU load | Peak RSS GiB | Peak MLX GiB | Review growth KiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 20 clips | v3 | 17 | 62.97 | 155.91 | 40.4% | 18.34 | 19.28 | 104 |
+| 20 clips | v4 | 14 | 45.46 | 128.34 | 35.4% | 18.29 | 19.56 | 100 |
+| 12 reserved | v3 | 9 | 32.25 | 75.75 | 42.6% | 18.40 | 19.28 | 56 |
+| 12 reserved | v4 | 10 | 27.99 | 81.38 | 34.4% | 18.31 | 19.56 | 52 |
+| 12 known | v3 | 10 | 38.61 | 91.55 | 42.2% | 12.11 | 19.28 | 56 |
+| 12 known | v4 | 10 | 33.96 | 90.27 | 37.6% | 18.28 | 19.56 | 52 |
+
+On the 20 clips, v4 sent three fewer recordings to 31B and used 27.8%
+less CPU time. On the reserved sample, v4 sent one more clip to 31B and
+took 7.4% longer despite using 13.2% less CPU time. Budget for 31B
+even on short lists. The low v3 RSS reading on the known sample
+did not recur in the other runs.
+
+Each comparison used one fresh catalog per policy on an
+M5 Max with local 4-bit E4B and 31B models, mlx-vlm 0.8.6 and a
+24,576 MiB limit. V3 ran first on the 20 clips and the known examples.
+V4 ran first on the reserved sample. CPU load uses 100% for one core.
+Each clip used the same two cached LRF pictures.
+Inference required no additional video decoding. Repeating each
+job reused every completion. CPU seconds include waited child
+processes. Sampled worker group RSS and MLX allocation can overlap.
+GPU utilization was unavailable. A single run per configuration cannot
+establish a repeatable speed or memory change.
+
+See [how to repeat the checks](../TESTING.md#terrain-tag-checks).
 
 ## Measure usefulness privately
 

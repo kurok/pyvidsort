@@ -47,6 +47,7 @@
 | [0043](0043-gemma-coverage.md) | Accepted | Check stable E4B descriptions for sparse context or missing viewpoint information |
 | [0044](0044-mlx-worker-lifecycle.md) | Accepted | Reuse validated MLX setup and confirm process group exit after transient macOS permission errors |
 | [0045](0045-gemma-evidence.md) | Accepted | Ask for visible evidence behind search terms and pair each auto policy with its prompt |
+| [0046](0046-gemma-terrain.md) | Accepted | Distinguish visible water, trails and landscape composition in Gemma auto suggestions |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -55,6 +56,13 @@ or record the applicable decisions and validation impact here for changes
 that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
+
+- 22 December 2026 · [Terrain tags](0046-gemma-terrain.md) extend the
+  [versioned prompts](0045-gemma-evidence.md). Each worker uses the
+  same vocabulary and the [coverage rules](0043-gemma-coverage.md)
+  stay in force. The [scorers](0030-tag-trials.md) check all four
+  policy and prompt pairs. [Approval](0018-local-proposals.md) and
+  [worker isolation](0044-mlx-worker-lifecycle.md) remain unchanged.
 
 - 22 December 2026 · [Gemma evidence](0045-gemma-evidence.md) adds a
   prompt for both [selective workers](0042-gemma-routing.md) and

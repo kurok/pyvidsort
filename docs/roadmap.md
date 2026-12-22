@@ -178,6 +178,16 @@ also check duplicate originals selected for multiple trims.
 
 ## M6 · Optional model and field trials
 
+The optional [terrain policy](local-tags.md#water-trail-and-landscape)
+for `gemma4-auto` recovered water and trail on the known boardwalk
+recording. On 20 clips, correct water matches rose from three to five,
+correct trail matches stayed at three and extra landscape matches
+fell from eight to five. F1 across all terms fell from 0.885 to 0.865.
+Keep v3 as the general default. [ADR 0046](decisions/0046-gemma-terrain.md)
+records that decision. The 12 reserved clips showed fewer landscape
+errors but lacked positive water and trail examples. Check additional
+routes and coastlines with creator labels before changing the default.
+
 [Evidence-based Gemma tagging](local-tags.md#evidence-prompt-comparison)
 is available in `gemma4-auto`. On 16 new recordings, missed terms
 fell from 20 to 15, extras from 21 to 17 and F1 rose from 0.842
@@ -330,7 +340,7 @@ times. Real creator timings and independent labels remain open.
 ## Latest merge verification
 
 On 22 December 2026 we verified the merge parents and file trees through
-[`b2db624`](https://github.com/kurok/pyvidsort/commit/b2db624f642c71bdaa79752b56cd6a07f0870569).
+[`95661c9`](https://github.com/kurok/pyvidsort/commit/95661c908fde942805b93ab4d4df4300fe633f6a).
 The [roadmap check](../TESTING.md#verify-the-github-roadmap) counted
 27 of 30 implementation issues complete and 114 of 119 criteria checked.
 Two criteria remain on #2, one on #30 and two on #31. Scripted reviews
@@ -361,6 +371,7 @@ cannot establish how much time a creator saves or which moments matter.
 | [#94](https://github.com/kurok/pyvidsort/pull/94) · Selective Gemma review | [The original policy](local-tags.md#selective-review-results) sent six of 16 clips to 31B. Sequential workers verified shutdown and reused all completions. |
 | [#95](https://github.com/kurok/pyvidsort/pull/95) · Coverage review | [Stable E4B labels](local-tags.md#checking-stable-e4b-labels) triggered two additional reviews in the general sample. The targeted four-clip comparison recovered seven reference terms. |
 | [#96](https://github.com/kurok/pyvidsort/pull/96) · Worker CPU and release | [Paired runs](local-tags.md#cpu-and-memory-on-identical-inputs) used 5.0% less CPU on the 16-clip sample. Repeated handoffs completed on all four previously interrupted clips. |
+| [#97](https://github.com/kurok/pyvidsort/pull/97) · Evidence prompt | [Matched v2 and v3 searches](local-tags.md#evidence-prompt-comparison) gained one exact query on 16 clips but lost the only correct water result. |
 
 For #82 with the [Rust extension](decisions/0040-native-visual.md), macOS
 Python 3.14 discovered 558 tests, passed 553 and skipped five optional

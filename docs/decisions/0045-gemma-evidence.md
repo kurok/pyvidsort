@@ -2,6 +2,9 @@
 
 Status — Accepted
 
+[ADR 0046](0046-gemma-terrain.md) extends prompt selection to v4.
+Existing v3 reports and cached predictions retain their meaning.
+
 ## Context
 
 In [the worker comparison](../local-tags.md#worker-cpu-and-shutdown),
