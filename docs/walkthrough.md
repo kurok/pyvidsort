@@ -697,6 +697,59 @@ hashes and stamps. The script left suggestions unrated. Only a creator
 can assess the value of the retained moments and the time spent reviewing
 them. Repeated runs grant no extra storage credit or cleanup permission.
 
+## Browser replay of agent decisions
+
+On 22 December 2026, Chrome on the same M5 Max replayed decisions on
+internal storage using the eight staged preview copies from the USB
+trial. Four independent agent reviewers made [editorial choices](creator-trial.md#simulated-editorial-choices)
+from still contact sheets, one per set and mode. Four paired runs crossed both assignments
+of sets to modes with both starting orders. Each set ran twice in each
+mode, reusing the fixed choices and starting each pair with fresh light
+scans. Those eight browser passes measured playback and controls.
+
+The study used the scripted mode of `tools.observe_review.trial` with a
+private Playwright callback and the equivalent of `--evidence all`.
+Chrome played the reviewer-selected four-second interval on each
+distinct unpaired clip and at least 0.4 seconds on each exact-group member. The assisted
+passes rated suggestions using the agent choices. Full analysis found
+the same exact groups as the USB trial and offered no other suggestions.
+
+| Mode | Passes | Median replay wall s | Median CPU s | Median first frame s | Largest process high-water mark, bytes | Largest sampled work folder, bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Manual | 4 | 9.8284 | 0.22535 | 0.0595 | 94,486,528 | 86,016 |
+| Assisted, all | 4 | 10.8441 | 1.29365 | 1.0334 | 94,453,760 | 94,736 |
+
+Replay wall time includes playback, submitted decisions and assisted
+queue construction. CPU covers the observer and completed child
+processes and excludes Chrome and its driver. The storage sampler alone
+used a median of 0.143 CPU seconds in manual passes and 0.153 in
+assisted passes, included in the totals above. First frame measures
+submission to the compositor. The high-water mark is the largest
+reported for a single measured process. It excludes Chrome and the
+driver, and concurrent process memory was outside the measurement.
+
+Across the four pairs, shared preparation had median wall time of
+0.4090 s and median CPU time of 0.39395 s, including both light scans
+and matched-set validation. Each copied catalog held eight entries in
+32,768 bytes. The 10 ms storage sampler saw up to 8,720 temporary
+journal bytes in the assisted pass and zero preview cache bytes in
+either mode. Short storage peaks may have escaped sampling. The
+workload ran on internal storage, so the report has no USB counters.
+
+Each mode had the same **41,380,268 logical bytes** of duplicate credit
+across the two sets, counting each eligible copy once. Physical
+reclamation was zero. The contact-sheet choices took 8.24–9.37 s in the
+manual mode and 9.56–10.64 s in the assisted mode across the two sets.
+The browser timings began after those decisions were already fixed.
+Human `seconds_to_goal` and time savings remain unset.
+
+This small simulation measured playback under prescribed intervals
+with two exact pairs and no non-exact suggestions. Creator timing,
+creator judgment of retained moments and USB reads during creator
+review remain open. The default stays automatic based on the
+[physical USB comparison](#preparation-and-playback-costs) of the
+two analysis settings.
+
 ## Offline replay on disposable camera previews
 
 A separate trial used two private 1280 × 720 H.264/AAC camera previews.

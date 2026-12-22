@@ -52,6 +52,11 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 22 December 2026 · [Replaying agent decisions](0037-timed-review.md#replaying-agent-decisions)
+  measures player and queue cost after reviewers have chosen their
+  marks. The [browser replay](../walkthrough.md#browser-replay-of-agent-decisions)
+  leaves human timing and the earlier physical USB results separate.
+
 - 22 December 2026 · [Agent-selected ranges](0037-timed-review.md#agent-selected-ranges)
   separate partial highlight coverage from loss of a distinct recording.
   The [editorial simulation](../creator-trial.md#simulated-editorial-choices)

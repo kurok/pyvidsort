@@ -255,6 +255,14 @@ analysis. Keep automatic analysis as the default. Full analysis added
 no suggestions on these eight preview copies. Shared preparation used
 0.321 CPU seconds at the median, including the light scans.
 
+The [browser replay of agent decisions](walkthrough.md#browser-replay-of-agent-decisions)
+ran eight passes on internal storage, crossing both set assignments
+and starting orders. With full evidence enabled, median replay wall
+time was 9.8284 s manual and 10.8441 s assisted. The same verified
+copies gave 41,380,268 logical bytes across the two sets, with zero
+physical reclamation. Creator timing and USB reads during creator
+review remain open.
+
 | Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
 | [#29](https://github.com/kurok/pyvidsort/issues/29) | [Local-only suggestions](local-tags.md), opt-in model checks and budgets | [Eight tag frames reused](../TESTING.md#shared-sample-benchmark) without new video decoding. [Sampled memory limit](../TESTING.md#model-memory-guard) interrupted six blocked requests on macOS and Linux. [Live Gemma 4 on MLX](../TESTING.md#live-mlx-check) passed with both models. With [constrained output](../TESTING.md#constrained-mlx-output), both completed four camera clips and reused all four on repeat. Live Ollama remains untested. |
@@ -282,7 +290,7 @@ times. Real creator timings and independent labels remain open.
 ## Latest merge verification
 
 On 22 December 2026 we verified the merge parents and file trees through
-[`ae164a7`](https://github.com/kurok/pyvidsort/commit/ae164a7c6d4cd371b98b721bf69b1f4d66d0fffd).
+[`05c2a81`](https://github.com/kurok/pyvidsort/commit/05c2a81ec548b3dc774df298d2111f82596bf762).
 The [roadmap check](../TESTING.md#verify-the-github-roadmap) counted
 27 of 30 implementation issues complete and 114 of 119 criteria checked.
 Two criteria remain on #2, one on #30 and two on #31. Scripted reviews
@@ -306,6 +314,9 @@ cannot establish how much time a creator saves or which moments matter.
 | [#87](https://github.com/kurok/pyvidsort/pull/87) · Inference costs | Both local Gemma models completed four camera clips. Four altered model or prompt reports were refused. |
 | [#88](https://github.com/kurok/pyvidsort/pull/88) · Prepared folder rehearsal | Chrome played the displayed order on generated sets. Both assignments passed on eight camera copies with no source changes. |
 | [#89](https://github.com/kurok/pyvidsort/pull/89) · Preparation cost | Eight paired [USB camera rehearsals](walkthrough.md#camera-previews-on-a-physical-usb-drive) verified the same duplicate credit in both analysis modes. Preparation included both light scans. |
+| [#90](https://github.com/kurok/pyvidsort/pull/90) · Diagnostics | [Redacted reports](../TESTING.md#check-local-capabilities) distinguished the Rust backend, missing tools and invalid work directories. |
+| [#91](https://github.com/kurok/pyvidsort/pull/91) · Agent labels | A [three-agent reference](local-tags.md#blind-agent-tag-comparison) yielded 139 clip and tag pairs. Raw F1 was 0.721 for E4B and 0.842 for 31B. |
+| [#92](https://github.com/kurok/pyvidsort/pull/92) · Editorial simulation | [Four reviewers](creator-trial.md#simulated-editorial-choices) kept every distinct recording. Three of eight marks overlapped part of the reference interval. |
 
 For #82 with the [Rust extension](decisions/0040-native-visual.md), macOS
 Python 3.14 discovered 558 tests, passed 553 and skipped five optional
