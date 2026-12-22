@@ -300,7 +300,9 @@ CPU seconds for first / repeat inventory. Light used 0.4541 / 0.0517
 and deep used 0.4587 / 0.0516. Each probing profile reused all 16 results.
 Inventory required zero probes, frames and charged bytes. This shorter
 trial stopped after six scans. See the [physical USB run](#read-only-fat32-usb-results)
-for a separate generated workload. Abrupt removal remains untested.
+for a separate generated workload and the
+[physical disconnect test](macos-validation.md#physical-usb-disconnect-during-inventory)
+for offline retention after a cable pull.
 
 ## Known answers on generated clips
 

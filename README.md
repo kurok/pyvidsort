@@ -42,7 +42,9 @@ could not guarantee the exclusive moves needed for
 quarantine, restore moves and purge. The app checks this before staging.
 APFS passed the disposable image checks. See the
 [macOS measurements and recovery runbook](docs/macos-validation.md).
-Physical USB disconnect and power-loss tests remain open.
+The [physical USB disconnect test](docs/macos-validation.md#physical-usb-disconnect-during-inventory)
+preserved earlier records during a read-only scan. Power loss during a
+write remains untested.
 See [scan, ranking and offline search results](docs/walkthrough.md).
 Use the [private creator trial](docs/creator-trial.md) to compare manual
 and assisted review against the same logical byte goal. Before timing,

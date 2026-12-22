@@ -159,8 +159,45 @@ These single-run scanner measurements exclude setup, mounting, exact
 comparison and independent content checks. Inventory measured zero video
 bytes, probes and decoded frames. See the [larger timing comparison](../TESTING.md#interrupted-inventory).
 The driver controls traversal and the first probe and uses normal unmounts.
-Physical USB removal, controller errors and sudden power loss remain
-untested. The exFAT cleanup restriction still applies.
+See the [physical disconnect trial](#physical-usb-disconnect-during-inventory)
+for a separate cable pull. Controller faults and power loss during writes
+remain untested. The exFAT cleanup restriction still applies.
+
+### Physical USB disconnect during inventory
+
+For [#5](https://github.com/kurok/pyvidsort/issues/5), we tested a
+physical 32 GB FAT32 USB drive on macOS 27.2.1 arm64. Two disposable
+folders each held a generated recording with the same name. We tagged
+one recording in a local catalog. The permissions check in the
+[earlier trial](../TESTING.md#recording-holds-on-usb) used an injected
+error. This run tested physical removal.
+
+Before the pull we released the space reservations, detached the test
+image and verified that the only USB partition was mounted read-only.
+The recursive scan paused after processing the first subfolder with the
+directory iterator still open. We physically unplugged the device.
+The test confirmed both the disk and mount had disappeared before
+resuming the iterator.
+
+The scanner reported one file, two errors and an incomplete pass.
+Online search returned no files. Both original records and the tag
+remained searchable offline. Exact comparison refused to run. After
+reconnecting, we checked the volume UUID, partition identity, private
+marker and file hashes before rescanning. Both IDs and the tag survived.
+Full byte comparison verified one duplicate of 9,164,029 bytes.
+
+| Inventory phase | Elapsed seconds | CPU seconds |
+| --- | ---: | ---: |
+| First scan | 0.0022 | 0.0010 |
+| Repeat scan | 0.0017 | 0.0010 |
+| Interrupted scan including the wait | 465.1138 | 0.1811 |
+| Rescan after reconnect | 0.0020 | 0.0013 |
+
+The interruption included **465.007 seconds waiting for removal**.
+Every inventory pass read zero video bytes and ran zero probes. The
+catalog occupied 24,576 bytes both offline and after the rescan.
+Identity and hash checks ran outside the scan timer. This trial
+exercised an open traversal with no write in flight.
 
 ### Interrupted root changes
 
@@ -189,7 +226,7 @@ generated test files on the drive matched their original hashes.
 | FAT32 USB | 0.2643 | 0.2128 | 32,768 |
 
 The first column of timings includes the normal unmount and remount
-helpers. No media was removed. Abrupt cable removal remains untested.
+helpers. No media was removed during these remap tests.
 
 ## Compatibility and safety checks
 
@@ -202,7 +239,8 @@ helpers. No media was removed. Abrupt cable removal remains untested.
 | MP4 with H.264/AAC | Source, retained derivative and restored bytes tested |
 | Other recognized containers, camera structures, LRF and proprietary RAW | Inventory support varies. Camera structures and RAW are protected. Generated LRF pairs were tested separately below. No other format is certified for writes by this run |
 | Physical USB, FAT32 | [Review only at 97.9% used](#nearly-full-physical-usb-volume). Cleanup stopped in preview |
-| Abrupt removal, power failure, other drivers | Untested. Use dedicated disposable hardware |
+| Physical removal during read-only traversal | [Retained both offline records and the tag](#physical-usb-disconnect-during-inventory) |
+| Power failure during writes and other drivers | Untested. Use dedicated disposable hardware |
 
 Before [ADR 0011](decisions/0011-volume-capabilities.md), exFAT returned
 error 45 on exclusive rename. A trial trim consumed 2,699,264 bytes and
