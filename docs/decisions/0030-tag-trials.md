@@ -8,6 +8,8 @@ adds checks for each final producer and for costs across workers.
 requires each reason and fingerprint to match the recorded policy.
 [ADR 0045](0045-gemma-evidence.md) binds the evidence policy to the
 new prompt while preserving the two earlier auto combinations.
+[ADR 0046](0046-gemma-terrain.md) adds a fourth pair and checks
+individual search terms on disconnected copies.
 
 ## Context
 

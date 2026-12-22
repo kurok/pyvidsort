@@ -1262,6 +1262,31 @@ check each full result set against the stored tags and the reference,
 then restore the copies and verify their hashes. Preserve the originals,
 their existing catalog and pending proposals throughout.
 
+### Terrain tag checks
+
+Run the [policy checks](#gemma-evidence-checks) and
+`python -m unittest -v test_mlx_runtime`. Test switching from
+`clip-evidence-v3` to `clip-terrain-v4` and back. Check the actual
+request text for both workers, the standalone prompt, empty previews,
+completion reuse and rejected combinations of prompt, policy and
+producer. The published prompt checksums guard the cache identities.
+
+For a private [terrain comparison](docs/local-tags.md#water-trail-and-landscape),
+choose cases with visible water, a path or an open vista, plus ordinary
+roads, cyclists and buildings. Keep the difficult examples used to
+refine the prompt separate. Shuffle the test frames and remove filenames
+before independent labeling. Freeze both prompt text and labels before
+comparing them. Keep the same JPEGs, model files, frame count and
+memory budget. Measure CPU seconds, elapsed time, sampled worker RSS
+and peak MLX allocation separately. Check the number of 31B reviews.
+
+Use the disposable offline replay below. Query the three focus terms
+even when no clip carries one of them. Report correct, missed and extra
+clips for each term. Count exact and nonempty correct results over
+reference terms only. A narrower label can remove useful matches along
+with mistakes. Include changes on the other terms and report any overlap
+with earlier trials.
+
 ### Gemma evidence checks
 
 Run `python -m unittest -v test_tag_routing test_auto_runtime test_auto_scores`

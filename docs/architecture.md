@@ -275,6 +275,11 @@ the previous proposals on that clip.
 checking for reusable results. Both workers get the same instructions
 for a given policy. The scorer checks the policy, prompt and paired
 model identity against the reported producer and source moments.
+[Terrain instructions](decisions/0046-gemma-terrain.md) affect the
+worker's choice of subjects and shot type within the same limits.
+No label is inferred from another keyword. For example, `coast`
+can be proposed without `water`. A keyword reaches offline search
+only after approval.
 [MLX setup and shutdown](decisions/0044-mlx-worker-lifecycle.md) keeps
 one validated inventory per installation and a rendered prompt and
 grammar template per worker. Auto mode can request a larger Metal
