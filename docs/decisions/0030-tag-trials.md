@@ -145,6 +145,20 @@ limit. Do not apply model vocabulary restrictions to a human correction.
 Only the earlier MLX prompt can omit current category evidence. An
 unrecognized prompt requires explicit support before scoring.
 
+## Agent references
+
+For an agent simulation, freeze the reference independently of the
+proposals and reviewer output. Give every condition the same frames
+and vocabulary. Combine labels across frames within each annotator
+first, then require agreement from at least two of three annotators
+for each clip and tag. Score matched, extra and missed labels against
+that reference and verify full result sets with offline keyword searches
+on separately staged copies. Keep agent wall time, model inference
+and local replay costs distinct. Related annotators and a single pass per
+condition limit the conclusions to that sample. The independent creator
+evaluation remains open. See the
+[blind agent comparison](../local-tags.md#blind-agent-tag-comparison).
+
 ## Source clip retrieval
 
 Use a separate [aggregate scorer](../../tools/evaluate_tag_retrieval.py)

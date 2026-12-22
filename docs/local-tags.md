@@ -371,6 +371,83 @@ proposal. No suggestion entered the user's library. These checks measure
 search behavior and model agreement. Only an independent reviewer can
 measure wrong or missing labels and time saved.
 
+## Blind agent tag comparison
+
+On 22 December 2026 we ran both installed Gemma 4 MLX models on an
+M5 Max. We chose 16 evenly spaced midpoint positions from 116 sorted
+eligible master and preview pairs outside two reserved samples in a
+collection of 216 recordings. Separate fresh workspaces used scripted
+Keep decisions and cached three LRF pictures per clip. Every participant
+saw the same two pictures per clip. Both models reused those 32 cached
+pictures with zero fresh decoding.
+
+Three fresh blind annotators (two Astra and one Sol) independently
+labeled the 32 pictures using the Gemma vocabulary. Each annotator's
+two sets of picture labels were combined per clip before voting. The
+frozen reference required at least two votes per clip and tag. It
+contained 139 clip and tag pairs across 23 terms. All three agreed on
+124 pairs and two agreed on 15. Mean pairwise annotator F1 was 0.939.
+One fresh Sol agent labeled the pictures unassisted and
+one fresh Sol agent reviewed each anonymized proposal set.
+
+| Labels | Precision | Recall | F1 | Matched | Extra | Missed | Exact offline queries |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Unassisted Sol | 0.970 | 0.921 | 0.945 | 128 | 4 | 11 | 18/23 |
+| E4B proposals (`gemma4-fast`) | 0.737 | 0.705 | 0.721 | 98 | 35 | 41 | 5/23 |
+| E4B proposals after Sol review | 0.813 | 0.878 | 0.844 | 122 | 28 | 17 | 12/23 |
+| 31B proposals (`gemma4`) | 0.842 | 0.842 | 0.842 | 117 | 22 | 22 | 6/23 |
+| 31B proposals after Sol review | 0.897 | 0.878 | 0.887 | 122 | 14 | 17 | 9/23 |
+
+Precision, recall and F1 pool all clip and tag pairs. A label counts as extra
+or missed when it appears only in the tested set or only in the
+reference, respectively. The replay resolved proposals in private
+clones and checked the results with `tools.evaluate_tags.score`.
+An exact query returned the same full clip set as the reference.
+Raw suggestions stay out of search by default. To measure retrieval
+for all five label sets, we reindexed 16 checksum-verified temporary
+preview copies and staged each label set separately as searchable
+keywords. We temporarily moved the scratch media directory, ran
+`find --offline-only --tag TERM` for all 23 reference terms, and checked
+reconnection after restoring the directory.
+
+31B scored higher than E4B against each annotator separately. For
+actions, 31B proposed two extra labels and missed one. E4B proposed
+12 extra and missed three. Both models struggled with shot types,
+missing 13 and 19 of 34 reference pairs respectively. The two assisted
+passes each recovered 122 pairs overall. Their remaining errors affected
+different searches. A single wrong clip makes a query inexact.
+
+| Agent pass | Accepted | Edited | Dismissed | Added | Agent wall s | Local replay wall s | Local replay CPU s | Replay work area growth |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Unassisted | 0 | 0 | 0 | 132 | 25.61 | 0.057 | 0.055 | 32 KiB |
+| E4B review | 113 | 4 | 16 | 33 | 28.56 | 0.130 | 0.123 | 52 KiB |
+| 31B review | 127 | 2 | 10 | 7 | 36.74 | 0.087 | 0.083 | 44 KiB |
+
+Agent wall time runs from the first marker to the answer file write.
+It includes agent tool calls and excludes local Gemma inference and
+the separate replay of the finished answers.
+
+| MLX pass | Wall s | CPU s | Peak RSS | Peak MLX allocation | Model files | Review database growth |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| E4B | 17.46 | 12.08 | 5.98 GiB | 5.57 GiB | 4.82 GiB | 56 KiB |
+| 31B | 87.55 | 24.59 | 18.39 GiB | 18.26 GiB | 17.18 GiB | 56 KiB |
+
+Peak RSS is the largest process high-water mark. The separate sampled
+runtime group peaked at 5.99 GiB for E4B and 18.39 GiB for 31B.
+GPU utilization was unavailable. Both workers exited at the end of
+inference. Shared cache preparation took 3.09 wall seconds and 2.99 CPU
+seconds and stored 48 pictures in 418,956 bytes. The fresh catalog and
+review databases together used 192 KiB before inference.
+
+Unassisted Sol had the highest F1 and the most exact query matches in
+this simulation. Sol review yielded more exact query matches for each
+proposal set than its raw run. There was one pass per condition.
+The reference annotators and reviewers used related models, and the
+common vocabulary and still pictures constrained every pass. These
+results describe agreement with the agent reference on this sample.
+Independent creator labels and timed human review remain open in
+[#30](https://github.com/kurok/pyvidsort/issues/30).
+
 ## Measure usefulness privately
 
 Use [the evaluation protocol](../TESTING.md#optional-local-vision-model)
