@@ -13,8 +13,11 @@ LEGACY_POLICY = "clip-disagreement-v1"
 COVERAGE_POLICY = "clip-coverage-v2"
 EVIDENCE_POLICY = "clip-evidence-v3"
 TERRAIN_POLICY = "clip-terrain-v4"
+COMBINED_POLICY = "clip-combined-v5"
+COMBINED_PROMPT = "visible-mlx-v3+v4"
+RIDER_VIEW = frozenset({"bicycle", "cycling", "point of view"})
 POLICY = EVIDENCE_POLICY
-POLICIES = (EVIDENCE_POLICY, TERRAIN_POLICY, COVERAGE_POLICY, LEGACY_POLICY)
+POLICIES = (EVIDENCE_POLICY, COMBINED_POLICY, TERRAIN_POLICY, COVERAGE_POLICY, LEGACY_POLICY)
 LEGACY_REASONS = ("missing_category", "actions", "shot_type", "low_overlap")
 COVERAGE_REASONS = ("sparse_context", "motion_scale_only")
 REASONS = LEGACY_REASONS + COVERAGE_REASONS
@@ -44,11 +47,46 @@ def resolve_policy(policy):
 
 def prompt_version(policy):
     policy = resolve_policy(policy)
+    if policy == COMBINED_POLICY:
+        return COMBINED_PROMPT
     if policy == TERRAIN_POLICY:
         return mlx_runtime.TERRAIN_PROMPT_VERSION
     if policy == EVIDENCE_POLICY:
         return mlx_runtime.EVIDENCE_PROMPT_VERSION
     return mlx_runtime.PROMPT_VERSION
+
+
+def needs_terrain(labels):
+    """Check only a final producer's frames with a route, vista or shoreline cue."""
+    return bool(
+        {
+            "landscape",
+            "coast",
+            "beach",
+            "lake",
+            "river",
+            "harbor",
+            "waves",
+            "bridge",
+            "trail",
+        }.intersection(labels)
+        or ({"cycling", "outdoors", "point of view"}.issubset(labels) and "street" not in labels)
+    )
+
+
+def combine_frame(primary, terrain):
+    """Keep the source prompt for every proposed term at this exact moment."""
+    merged = {}
+    for label, category in primary.items():
+        if label == "landscape":
+            if label in terrain and not RIDER_VIEW.issubset(primary):
+                merged[label] = (category, COMBINED_PROMPT)
+        else:
+            merged[label] = (category, mlx_runtime.EVIDENCE_PROMPT_VERSION)
+    for label in ("water", "trail"):
+        if label in terrain and label not in primary:
+            merged[label] = (terrain[label], mlx_runtime.TERRAIN_PROMPT_VERSION)
+    return merged
 
 
 def reasons(predictions, *, policy=None):
@@ -93,5 +131,8 @@ def digest(digests, *, policy=None):
     """Bind both local model identities, even when the second worker can be skipped."""
     if digests[FAST] == digests[SLOW]:
         raise ValueError("Auto tagging requires two distinct local model identities.")
-    payload = [resolve_policy(policy), prompt_version(policy), digests[FAST], digests[SLOW]]
+    resolved = resolve_policy(policy)
+    payload = [resolved, prompt_version(policy), digests[FAST], digests[SLOW]]
+    if resolved == COMBINED_POLICY:
+        payload.extend([mlx_runtime.EVIDENCE_PROMPT_VERSION, mlx_runtime.TERRAIN_PROMPT_VERSION])
     return hashlib.sha256(json.dumps(payload).encode()).hexdigest()

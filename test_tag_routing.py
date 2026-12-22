@@ -1,8 +1,8 @@
 import hashlib
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from pyvidsort import local_model, mlx_runtime, routing
+from pyvidsort import local_model, mlx_runtime, routing, suggestions
 
 
 class TagRoutingTests(unittest.TestCase):
@@ -198,3 +198,90 @@ class TagRoutingTests(unittest.TestCase):
             with self.subTest(version=version):
                 text = mlx_runtime.prompt_text(version)
                 self.assertEqual(hashlib.sha256(text.encode()).hexdigest(), checksum)
+
+    def test_combined_binds_both_prompts_without_changing_routing(self):
+        policy = "clip-combined-v5"
+        self.assertEqual(routing.prompt_version(policy), "visible-mlx-v3+v4")
+        ids = {routing.FAST: "a" * 64, routing.SLOW: "b" * 64}
+        self.assertEqual(
+            routing.digest(ids, policy=policy),
+            "4a9bc47886a771cb32a73e9230bf417cc18db1df5ce5a8807aff0c1facdc6e19",
+        )
+        digest = routing.digest(ids, policy=policy)
+        for version in ("EVIDENCE_PROMPT_VERSION", "TERRAIN_PROMPT_VERSION"):
+            with self.subTest(version=version), patch.object(mlx_runtime, version, "future"):
+                self.assertNotEqual(routing.digest(ids, policy=policy), digest)
+        for frames in ([self.frame], [self.frame, {}], [dict(self.frame, sailing="actions")]):
+            self.assertEqual(
+                routing.reasons(frames, policy=policy),
+                routing.reasons(frames, policy=routing.EVIDENCE_POLICY),
+            )
+
+    def test_combined_reviews_only_frames_with_terrain_cues(self):
+        self.assertFalse(routing.needs_terrain({"outdoors", "boat", "wide shot"}))
+        self.assertFalse(routing.needs_terrain({"street", "road", "person", "cycling"}))
+        for label in ("landscape", "coast", "river", "lake", "bridge", "beach", "trail"):
+            self.assertTrue(routing.needs_terrain({label}))
+        self.assertTrue(routing.needs_terrain({"cycling", "point of view", "outdoors"}))
+
+    def test_combined_rejects_misaligned_pictures_before_recheck(self):
+        runtime = Mock()
+        for images, labels in (([("lrf", 1.5, b"jpeg")], []), ([], [self.frame])):
+            with self.subTest(labels=labels), self.assertRaises(ValueError):
+                suggestions.combined_terms(runtime, routing.FAST, images, labels, Mock())
+        runtime.predict.assert_not_called()
+
+    def test_terrain_recheck_restores_primary_prompt_even_on_failure(self):
+        runtime = Mock(prompt_version="visible-mlx-v3")
+        runtime.predict.side_effect = ValueError("bad reply")
+        with self.assertRaisesRegex(ValueError, "bad reply"):
+            suggestions.combined_terms(
+                runtime, routing.FAST, [("lrf", 1.5, b"jpeg")], [self.frame], Mock()
+            )
+        self.assertEqual(runtime.prompt_version, "visible-mlx-v3")
+
+    def test_rider_view_suppresses_only_landscape_even_with_agreement(self):
+        rider = {"bicycle": "subjects", "cycling": "actions", "point of view": "shot_type"}
+        scenic = {"landscape": "shot_type", "water": "subjects"}
+        primary = {**rider, **scenic}
+        terrain = {**scenic, "trail": "subjects"}
+        self.assertEqual(
+            set(routing.combine_frame(primary, terrain)), set(rider) | {"water", "trail"}
+        )
+        for label, category in rider.items():
+            with self.subTest(label=label):
+                missing = primary.copy()
+                del missing[label]
+                self.assertIn(
+                    "landscape", routing.combine_frame(missing, {**terrain, label: category})
+                )
+
+    def test_combined_only_uses_water_trail_and_confirmed_landscape(self):
+        primary = {
+            "car": "subjects",
+            "tree": "subjects",
+            "road": "subjects",
+            "wide shot": "shot_type",
+            "landscape": "shot_type",
+        }
+        second = {
+            "trail": "subjects",
+            "water": "subjects",
+            "bicycle": "subjects",
+            "cycling": "actions",
+            "point of view": "shot_type",
+        }
+        merged = routing.combine_frame(primary, second)
+        self.assertEqual(set(merged), {"car", "tree", "road", "wide shot", "water", "trail"})
+        self.assertEqual(merged["trail"], ("subjects", "visible-mlx-v4"))
+        self.assertEqual(merged["road"], ("subjects", "visible-mlx-v3"))
+        self.assertEqual(
+            routing.combine_frame(primary, primary)["landscape"],
+            ("shot_type", "visible-mlx-v3+v4"),
+        )
+        self.assertNotIn("landscape", routing.combine_frame(second, primary))
+        for w in ("trail", "water"):
+            self.assertEqual(routing.combine_frame(second, {})[w], ("subjects", "visible-mlx-v3"))
+            self.assertEqual(
+                routing.combine_frame(second, second)[w], ("subjects", "visible-mlx-v3")
+            )

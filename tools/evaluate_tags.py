@@ -116,6 +116,11 @@ def completed_pass(run):
         )
     else:
         require(not {"policy", "digests", "stages", "escalated"}.intersection(run))
+    if run.get("policy") == routing.COMBINED_POLICY:
+        frames = run.get("terrain_frames")
+        require(type(frames) is int and 0 <= frames <= 3 * run["analyzed"])
+    else:
+        require("terrain_frames" not in run)
     analyzed = run["analyzed_clips"]
     require(isinstance(analyzed, list) and len(analyzed) == run["analyzed"])
     completed = {}
@@ -187,6 +192,7 @@ def proposal_moments(row, run, producer, category_counts=None):
     require(evidence["prompt"] == run["prompt_version"])
     moments = evidence["moments"]
     require(isinstance(moments, list) and 1 <= len(moments) <= 3)
+    combined = run.get("policy") == routing.COMBINED_POLICY
     if category_counts is not None:
         category = row.get("category")
         require(isinstance(category, str) and row["label"] in local_model.VOCAB.get(category, ()))
@@ -195,13 +201,57 @@ def proposal_moments(row, run, producer, category_counts=None):
     for moment in moments:
         source, at = moment["source"], measured(moment["at"])
         require(source in ("original", "lrf"))
+        if combined:
+            require(moment.keys() == {"at", "source", "prompt"})
+            prompt = moment["prompt"]
+            label = row["label"]
+            standard = mlx_runtime.EVIDENCE_PROMPT_VERSION
+            terrain = mlx_runtime.TERRAIN_PROMPT_VERSION
+            if label == "landscape":
+                require(prompt == routing.COMBINED_PROMPT)
+                prompts = (standard, terrain)
+            else:
+                require(prompt == standard or (prompt == terrain and label in ("water", "trail")))
+                prompts = (prompt,)
+        else:
+            require("prompt" not in moment)
+            prompts = (run["prompt_version"],)
         if category_counts is not None:
             require(at not in times)
             times.add(at)
-            frame_category = (row["clip"], at, category)
-            category_counts[frame_category] += 1
-            require(category_counts[frame_category] <= limit)
+            for prompt in prompts:
+                frame_category = (row["clip"], at, category, prompt)
+                category_counts[frame_category] += 1
+                require(category_counts[frame_category] <= limit)
         yield source, at
+
+
+def check_combined_frames(run, rows):
+    if run.get("policy") != routing.COMBINED_POLICY:
+        return
+    frames = defaultdict(dict)
+    street_clips = set()
+    for row in rows:
+        clip, label = row["clip"], row["label"]
+        if label == "street":
+            street_clips.add(clip)
+        for moment in row["evidence"]["moments"]:
+            frames[clip, moment["at"]][label] = moment["prompt"]
+
+    standard = mlx_runtime.EVIDENCE_PROMPT_VERSION
+    terrain = mlx_runtime.TERRAIN_PROMPT_VERSION
+    settings = set(local_model.VOCAB["setting"])
+    setting_limit = local_model.SCHEMA["properties"]["setting"]["maxItems"]
+    required = 0
+    for (clip, _), prompts in frames.items():
+        primary = {label for label, prompt in prompts.items() if prompt != terrain}
+        require(not (routing.RIDER_VIEW | {"landscape"}) <= primary)
+        # With a free setting slot, street may have been omitted for the whole clip.
+        if clip not in street_clips and len(primary & settings) < setting_limit:
+            primary.add("street")
+        if any(prompt != standard for prompt in prompts.values()) or routing.needs_terrain(primary):
+            required += 1
+    require(required <= run["terrain_frames"])
 
 
 def checked_proposals(review, run, identities, assisted):
@@ -245,6 +295,7 @@ def checked_proposals(review, run, identities, assisted):
                 require(sources.setdefault(clip, source) == source)
                 times[clip].add(at)
                 require(len(times[clip]) <= 3)
+    check_combined_frames(run, rows)
     return rows
 
 
@@ -349,6 +400,8 @@ def costs(run):
         "review_growth_bytes": run["review_growth_bytes"],
         "gpu_usage": None if gpu is None else measured(gpu),
     }
+    if run.get("policy") == routing.COMBINED_POLICY:
+        result["terrain_frames"] = run["terrain_frames"]
     # Ollama reports predate the MLX allocation and shutdown fields.
     auto = run["model"] == routing.AUTO
     mlx = auto or run["model"] in mlx_runtime.MODELS

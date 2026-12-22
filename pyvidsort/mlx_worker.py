@@ -6,6 +6,7 @@ import json
 import os
 import socket
 import sys
+from collections import OrderedDict
 
 
 def main():
@@ -36,34 +37,40 @@ def main():
 
     send(offline=True, version=__version__, structured=True)
     model = None
-    setup_key = None
-    clone_constraint = None
+    rendered_prompts = OrderedDict()
+    cached_schema = None
+    constraint_template = None
     while line := sys.stdin.buffer.readline(768 * 1024):
         if not line.endswith(b"\n"):
             raise SystemExit("Oversized request.")
         request = json.loads(line)
         if model is None:
             model, processor = load(sys.argv[1], trust_remote_code=False, local_files_only=True)
-        key = (request["prompt"], json.dumps(request["schema"]))
-        if key != setup_key or not callable(clone_constraint):
-            constraint = build_json_schema_logits_processor(
+        schema = json.dumps(request["schema"])
+        if schema != cached_schema or constraint_template is None:
+            constraint_template = build_json_schema_logits_processor(
                 getattr(processor, "tokenizer", processor), request["schema"]
             )
-            clone_constraint = getattr(constraint, "clone", None)
-        # Keep the compiled template pristine. Older processors are rebuilt above.
-        if callable(clone_constraint):
-            constraint = clone_constraint()
+            cached_schema = schema
+        clone_constraint = getattr(constraint_template, "clone", None)
+        constraint = clone_constraint() if callable(clone_constraint) else constraint_template
+        # A processor used for generation must be rebuilt before the next frame.
+        if constraint is constraint_template:
+            constraint_template = None
         picture = base64.b64decode(request["image"], validate=True)
         with Image.open(io.BytesIO(picture), formats=["JPEG"]) as image:
-            if key != setup_key:
-                prompt = apply_chat_template(
-                    processor, model.config, request["prompt"], num_images=1, enable_thinking=False
+            raw_prompt = request["prompt"]
+            if raw_prompt not in rendered_prompts:
+                rendered_prompts[raw_prompt] = apply_chat_template(
+                    processor, model.config, raw_prompt, num_images=1, enable_thinking=False
                 )
-                setup_key = key
+                if len(rendered_prompts) > 2:
+                    rendered_prompts.popitem(last=False)
+            rendered_prompts.move_to_end(raw_prompt)
             result = generate(
                 model,
                 processor,
-                prompt=prompt,
+                prompt=rendered_prompts[raw_prompt],
                 image=[image.convert("RGB")],
                 logits_processors=[constraint],
                 max_tokens=128,
