@@ -42,7 +42,7 @@ def inputs(paths):
 
 
 @contextmanager
-def drive(base, apfs):
+def drive(base, apfs, *, image=None):
     if not apfs:
         root = base / "clips"
         yield root, lambda: missing(root)
@@ -50,7 +50,8 @@ def drive(base, apfs):
 
     from tools.benchmark_macos import Image, command
 
-    image = Image(base, "APFS")
+    if image is None:
+        image = Image(base, "APFS")
     command(
         "/usr/bin/hdiutil",
         "create",
@@ -166,6 +167,61 @@ def playback(page, uid):
     }""")
 
 
+def read_saved_match(page, index):
+    page.locator(".clip button").nth(index).click()
+    # Selection resets the canvas and label before a fresh cache read.
+    page.wait_for_function("""() =>
+        document.querySelector('#still').width === 0 &&
+        !document.querySelector('#referenceState').textContent
+    """)
+    page.click("#readStill")
+    page.wait_for_function("""() => {
+        const status = document.querySelector('#referenceState').textContent;
+        return status && status !== 'Checking local cache…';
+    }""")
+    return page.locator("#still").evaluate("""saved => {
+        const target = document.querySelector('#targetFrame');
+        const ready = canvas => canvas && !canvas.hidden && canvas.width && canvas.height &&
+            canvas.getClientRects().length;
+        if (!ready(target) || !ready(saved)) return null;
+        const sample = document.createElement('canvas');
+        sample.width = target.width;
+        sample.height = target.height;
+        const ctx = sample.getContext('2d');
+        ctx.drawImage(saved, 0, 0, sample.width, sample.height);
+        const pixels = canvas => canvas.getContext('2d')
+            .getImageData(0, 0, canvas.width, canvas.height).data;
+        const expected = pixels(target), actual = pixels(sample);
+        const painted = bytes => bytes.some((value, i) => i % 4 === 3 && value > 0);
+        if (!painted(expected) || !painted(actual)) return null;
+        return expected.every((value, i) => value === actual[i]);
+    }""")
+
+
+def scripted_lookup(page, expected_count):
+    page.click("#beginLookup")
+    prompt = page.locator("#lookupBar p").inner_text()
+    _, opening_quote, hint = prompt.partition("“")
+    keyword, closing_quote, _ = hint.partition("”")
+    require(opening_quote and keyword and closing_quote)
+    page.fill("#filterTags", keyword)
+    page.click("#searchForm .primary")
+    page.wait_for_function(
+        """word => items.length && items.every(i =>
+            i.data.ranges.some(range => range.keywords.includes(word)))""",
+        arg=keyword,
+    )
+    require(page.locator(".clip button").count() == expected_count)
+    frames = [read_saved_match(page, i) for i in range(expected_count)]
+    require(None not in frames)
+    matches = [index for index, match in enumerate(frames) if match]
+    require(len(matches) == 1 and read_saved_match(page, matches[0]) is True)
+    page.click("#confirmLookup")
+    for aid in ("keyword", "filter", "thumbnail"):
+        page.check(f'input[value="{aid}"]')
+    page.click("#finishLookup")
+
+
 def observe(page, server, disconnect, trials, scripted):
     target = secrets.choice(list(trials))
     cue = trials[target]
@@ -198,21 +254,7 @@ def observe(page, server, disconnect, trials, scripted):
         program = Path(__file__).with_name("lookup.js").read_text()
         page.evaluate(program, {k: cue[k] for k in ("picture", "duration", "group")})
         if scripted:
-            page.click("#beginLookup")
-            page.fill("#filterTags", cue["group"])
-            page.click("#searchForm .primary")
-            page.wait_for_function(
-                "n => items.length === n",
-                arg=sum(v["group"] == cue["group"] for v in trials.values()),
-            )
-            index = page.evaluate("id => items.findIndex(i => i.id === id)", target)
-            require(index >= 0)
-            page.locator(".clip button").nth(index).click()
-            page.click("#readStill")
-            page.wait_for_selector("#still", state="visible")
-            page.click("#confirmLookup")
-            page.check('input[value="thumbnail"]')
-            page.click("#finishLookup")
+            scripted_lookup(page, sum(v["group"] == cue["group"] for v in trials.values()))
         page.wait_for_function("() => !!window.lookupAnswer", timeout=600000, polling=250)
         answer = page.evaluate("() => window.lookupAnswer")
         require(not attempts and not catalog.online(server.session.root))
@@ -229,8 +271,8 @@ def observe(page, server, disconnect, trials, scripted):
     return result
 
 
-def trial(base, browser, sources, apfs, scripted):
-    with drive(base, apfs) as (root, disconnect):
+def trial(base, browser, sources, apfs, scripted, *, image=None):
+    with drive(base, apfs, image=image) as (root, disconnect):
         session, trials = prepare(sources, root, base / "catalog")
         before = state(root)
         with Server(session, library_only=True) as server:
@@ -246,7 +288,11 @@ def trial(base, browser, sources, apfs, scripted):
                 thread.join()
                 page.close()
         require(before == state(root) and sources == inputs(list(sources)))
-    return {"scripted": scripted, "disconnect": "APFS image" if apfs else "folder rename", **report}
+    return {
+        "scripted": scripted,
+        "disconnect": "APFS image" if apfs else "folder rename",
+        **report,
+    }
 
 
 def main():
@@ -276,7 +322,12 @@ def main():
             prefix="pyvidsort-lookup-", dir="/private/tmp" if sys.platform == "darwin" else "/tmp"
         )
     )
+    image = None
     try:
+        if args.apfs:
+            from tools.benchmark_macos import Image
+
+            image = Image(base, "APFS")
         if args.check:
             generate(base / "generated")
             args.files = sorted((base / "generated").glob("*.LRF"))
@@ -286,7 +337,7 @@ def main():
                 headless=args.check, executable_path=os.getenv("CHROME_PATH")
             )
             try:
-                report = trial(base, browser, sources, args.apfs, args.check)
+                report = trial(base, browser, sources, args.apfs, args.check, image=image)
             finally:
                 browser.close()
     except Exception:  # noqa: BLE001 - never expose media paths or the session link
@@ -294,8 +345,10 @@ def main():
             "No result. Check media, browser and drive availability privately."
         ) from None
     finally:
-        if (base / "APFS").is_mount():
-            raise SystemExit("Temporary image still mounted. Preserved the trial directory.")
+        if image is not None and (image.attached or image.mount.is_mount()):
+            raise SystemExit(
+                "Temporary image detachment unverified. Preserved the trial directory."
+            )
         shutil.rmtree(base)
     print(json.dumps(report, indent=2, allow_nan=False))
 

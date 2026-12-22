@@ -50,6 +50,11 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 22 December 2026 · [Offline lookup](0023-offline-reference.md#observing-an-offline-lookup)
+  now tests the rendered pictures. A failed APFS remount cannot cause
+  automatic removal of a still-attached test image. [Rehearsals](../../TESTING.md#timed-offline-lookup)
+  stay separate from creator observations.
+
 - 22 December 2026 · [Inventory exclusions](0001-local-catalog.md#sample-selection-in-large-folders)
   use a temporary set for literal paths. [Sample scan measurements](../walkthrough.md#selecting-a-small-sample)
   confirm the same master and preview coverage with no catalog growth.

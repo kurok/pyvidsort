@@ -59,6 +59,11 @@ one matched, one exceeded the duration limit and one repeated a shot.
 The [creator comparison](creator-trial.md#check-the-media) and #31
 still need independent labels and measured review times.
 
+For #2 the [scripted lookup](../TESTING.md#timed-offline-lookup)
+selected six of six camera preview copies by comparing displayed
+frames alone after filtering. All six replayed in range. The separate
+creator observation remains unchanged.
+
 For #2, an [independent organizer](creator-trial.md#label-both-sets-in-the-browser)
 can label keepers and important ranges in a local player. A separate
 reviewer gets fresh sessions without the answers. The

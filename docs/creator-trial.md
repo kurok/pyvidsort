@@ -52,12 +52,16 @@ new private file outside the checkout and the media folder. Check
 and `helped`. A failed lookup counts too. Only successful trials of
 the software produce a report. It contains no source names, search
 text, images, session links, clip IDs or keyword values. Temporary
-copies and the catalog are removed at exit. If macOS refuses to detach
-an image, the temporary directory is retained.
+copies and the catalog are removed at exit. If macOS cannot verify
+detachment, the tool retains the temporary directory even when the
+volume is offline. Check the image in Disk Utility before removing
+any retained files.
 
 Use `python -m tools.observe_lookup --check` to rehearse on four generated
 clips in a headless browser. On macOS append `--apfs` to exercise an
-actual filesystem unmount. This mode refuses input files. Reports with
+actual filesystem unmount. This mode refuses input files. The script
+filters by the hint and compares rendered frames. It needs exactly
+one match and rechecks the frame before confirming. Reports with
 `scripted: true` cannot be used as human observations. Keep this exercise
 separate from the matched review timers below.
 

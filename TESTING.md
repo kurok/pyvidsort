@@ -1446,8 +1446,23 @@ media requests. Source stamps and copy hashes matched after the run.
 The catalog occupied 32,768 bytes and cached frames totaled 49,450
 bytes. The full sweep took 15.052 seconds elapsed and 7.982 CPU seconds
 for the driver and its exited children. These timings include preparation
-and image teardown. The built-in `--check` uses generated clips and
-selects a known target directly.
+and image teardown.
+
+The built-in `--check` now follows the displayed keyword, checks the
+filtered result count and compares the rendered pixels of every saved
+frame. It reopens the sole match before confirming. Missing, unpainted,
+ambiguous or changed results fail the rehearsal. Only the final scoring
+step compares the selected clip ID to the expected one.
+
+On 22 December 2026 the generated checks passed with a folder rename
+and a disposable APFS image. A second scripted sweep used six numbered
+LRF copies totaling 70,264,979 bytes and simulated absence by renaming
+their folder. All six targets were found and replayed in range with
+zero offline media requests. The catalog used 32,768 bytes and the
+frames used 54,035 bytes. The complete sweep used 6.738 CPU seconds
+and 7.616 elapsed seconds, including preparation and verification.
+Source stamps and test copy contents matched. The two sweeps used
+different inputs and disconnect methods. Neither measures creator speed.
 
 ## Timed browser review
 
