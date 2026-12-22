@@ -233,7 +233,10 @@ that leave the design intact. Link superseded records in both directions.
   uses a disposable library and reports user-selected aids separately
   from automatically verified replay. The ordinary UI adds no tracking.
   Replaying a matching range after remount preserves the existing
-  separation between library search and cleanup approval.
+  separation between library search and cleanup approval. In the first
+  [recorded lookup](../creator-trial.md#creator-lookup-result), the
+  creator chose a different clip. The browser made zero offline media
+  requests. The existing design distinguishes these two outcomes.
 - Catalog refresh. Record 0024 extends 0001, 0002 and 0013. Version 3
   keeps existing identities and measurements during migration. The
   [scale checks](../../TESTING.md#inventory-and-comparison-at-scale)
