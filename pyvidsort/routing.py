@@ -9,8 +9,25 @@ from . import mlx_runtime
 AUTO = "gemma4-auto"
 FAST = "gemma4-fast"
 SLOW = "gemma4"
-POLICY = "clip-disagreement-v1"
-REASONS = ("missing_category", "actions", "shot_type", "low_overlap")
+LEGACY_POLICY = "clip-disagreement-v1"
+POLICY = "clip-coverage-v2"
+LEGACY_REASONS = ("missing_category", "actions", "shot_type", "low_overlap")
+COVERAGE_REASONS = ("sparse_context", "motion_scale_only")
+REASONS = LEGACY_REASONS + COVERAGE_REASONS
+GENERIC_SETTINGS = {"indoors", "outdoors"}
+MOTION_ACTIONS = {
+    "walking",
+    "running",
+    "swimming",
+    "cycling",
+    "flying",
+    "sailing",
+    "driving",
+    "hiking",
+    "skiing",
+    "surfing",
+}
+SCALE_SHOTS = {"wide shot", "medium shot", "close up"}
 
 
 def reasons(predictions):
@@ -27,7 +44,8 @@ def reasons(predictions):
     if any(not {"subjects", "setting", "shot_type"}.issubset(p.values()) for p in predictions):
         flags.append("missing_category")
     actions = terms("actions")
-    if len(set().union(*actions)) > 1 or any(words != actions[0] for words in actions):
+    clip_actions = set().union(*actions)
+    if len(clip_actions) > 1 or any(words != actions[0] for words in actions):
         flags.append("actions")
     shots = terms("shot_type")
     if any(words != shots[0] for words in shots):
@@ -37,12 +55,25 @@ def reasons(predictions):
         for a, b in combinations(predictions, 2)
     ):
         flags.append("low_overlap")
-    return flags
+    if flags:
+        return flags
+
+    words = set().union(*predictions)
+    settings = set().union(*terms("setting"))
+    if len(words) <= 5 and (clip_actions or settings <= GENERIC_SETTINGS):
+        return ["sparse_context"]
+    if clip_actions & MOTION_ACTIONS and shots[0] <= SCALE_SHOTS:
+        return ["motion_scale_only"]
+    return []
 
 
-def digest(digests):
+def digest(digests, *, policy=None):
     """Bind both local model identities, even when the second worker can be skipped."""
     if digests[FAST] == digests[SLOW]:
         raise ValueError("Auto tagging requires two distinct local model identities.")
-    payload = [POLICY, mlx_runtime.PROMPT_VERSION, digests[FAST], digests[SLOW]]
+    if policy is None:
+        policy = POLICY
+    elif policy not in (LEGACY_POLICY, POLICY):
+        raise ValueError(f"Unknown auto tagging policy: {policy!r}.")
+    payload = [policy, mlx_runtime.PROMPT_VERSION, digests[FAST], digests[SLOW]]
     return hashlib.sha256(json.dumps(payload).encode()).hexdigest()

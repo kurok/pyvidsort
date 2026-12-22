@@ -27,6 +27,12 @@ WORKER = (
         """
     if mode=="confident":
         labels.update(setting=["coast"], shot_type=["wide shot"])
+    if mode in {"sparse", "motion"}:
+        labels.update(setting=["coast"], actions=["sailing"], shot_type=["wide shot"])
+    if mode=="motion":
+        labels["subjects"] += ["sky", "water"]
+    if mode=="review":
+        labels["subjects"]=["ship"]
     if mode=="empty":
         labels["subjects"]=[]
     if mode=="bad":""",
@@ -175,6 +181,47 @@ class AutoTests(ReviewFixture):
         self.assertNotIn(self.slow, [root for _, _, root in self.children[launched:]])
         self.frames.assert_called_once()
 
+    def test_legacy_warm_completion_is_reanalyzed_under_coverage_policy(self):
+        self.modes[self.fast] = "sparse"
+        self.modes[self.slow] = "review"
+        # Sparse sailing agreed across the frames and had all required v1 groups.
+        with (
+            patch.object(routing, "POLICY", "clip-disagreement-v1"),
+            patch.object(routing, "reasons", return_value=[]),
+        ):
+            old = self.invoke(*self.args, "--apply")
+            self.assertEqual(old["analyzed_clips"][0]["producer"], routing.FAST)
+            self.assertEqual(self.invoke(*self.args, "--apply")["reused"], 1)
+
+        report = self.invoke(*self.args, "--apply")
+        self.assertEqual(report["reused"], 0)
+        self.assertNotEqual(report["digest"], old["digest"])
+        self.assertEqual(report["digests"], old["digests"])
+        self.assertEqual(report["analyzed_clips"][0]["reasons"], ["sparse_context"])
+        self.assertEqual(report["analyzed_clips"][0]["producer"], routing.SLOW)
+        self.assertEqual([row["label"] for row in self.proposals()], ["ship"])
+        self.assertEqual(self.proposals()[0]["evidence"]["policy"], "clip-coverage-v2")
+        self.assertEqual(self.invoke(*self.args, "--apply")["reused"], 1)
+        self.assertEqual(self.frames.call_count, 2)
+
+    def test_motion_scale_handoff_uses_review_worker_evidence(self):
+        self.modes[self.fast] = "motion"
+        self.modes[self.slow] = "review"
+        report = self.invoke(*self.args, "--apply")
+        self.assertTrue(report["runtime_released"])
+        self.assertEqual(report["escalated"], 1)
+        self.assertEqual(report["analyzed_clips"][0]["reasons"], ["motion_scale_only"])
+        self.assertEqual(report["analyzed_clips"][0]["producer"], routing.SLOW)
+        self.assertEqual([root for _, _, root in self.children], [self.fast, self.slow])
+        (row,) = self.proposals()
+        self.assertEqual(row["label"], "ship")
+        self.assertEqual(row["evidence"]["digest"], report["digests"][routing.SLOW])
+        self.assertEqual(
+            row["evidence"]["moments"],
+            [{"source": "lrf", "at": 1.5}, {"source": "lrf", "at": 2.5}],
+        )
+        self.frames.assert_called_once()
+
     def test_empty_second_stage_replaces_existing_pending_proposals(self):
         self.invoke(
             "suggest-tags",
@@ -279,7 +326,9 @@ class AutoTests(ReviewFixture):
         self.assertTrue(result["runtime_released"])
         self.assertEqual(self.proposals(), [])
 
-    def test_changed_sources_during_handoff_leave_no_completion(self):
+    def test_changed_sources_during_sparse_handoff_leave_no_completion(self):
+        self.modes[self.fast] = "sparse"
+
         def change_source():
             self.proxy.write_bytes(b"changed preview")
 
@@ -295,8 +344,10 @@ class AutoTests(ReviewFixture):
 
         with patch.object(mlx_runtime, "local", handoff):
             result = self.invoke(*self.args, "--apply")
+        self.assertEqual(result["escalated"], 1)
         self.assertEqual(result["analyzed_clips"], [])
         self.assertEqual(len(result["errors"]), 1)
+        self.assertIn("paired LRF changed", result["errors"][0]["error"])
         self.assertEqual(self.proposals(), [])
 
     def test_undo_of_superseded_auto_evidence_invalidates_same_input_signature(self):
