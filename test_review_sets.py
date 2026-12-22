@@ -101,6 +101,77 @@ class ReviewSetsTests(unittest.TestCase):
             self.labels, self.log, *self.rows, sets=self.report() if data is None else data
         )
 
+    def bind_labels(self):
+        sets = self.report()
+        self.labels["schema"] = 2
+        for mode in self.names:
+            for clip in self.labels[mode]["clips"].values():
+                clip["version"] = sets[mode]["clips"][clip["path"]]["id"]
+        return sets
+
+    def test_versioned_worksheet_requires_a_verified_comparison(self):
+        self.prepare()
+        sets = self.bind_labels()
+        for result in (evaluate_review.score(self.labels, sets=sets), self.score(sets)):
+            self.assertIs(result["labels_version_checked"], True)
+            self.assertNotIn(".mp4", json.dumps(result))
+            for mode in self.names:
+                for clip in self.labels[mode]["clips"].values():
+                    self.assertNotIn(clip["version"], json.dumps(result))
+        exact = [sets[mode]["exact"] for mode in self.names]
+        with self.assertRaises(ValueError):
+            evaluate_review.score(self.labels, exact=exact)
+        with self.assertRaises(ValueError):
+            evaluate_review.score(self.labels, self.log, *self.rows)
+        thin = self.report()
+        del thin["manual"]["clips"]
+        with self.assertRaises(ValueError):
+            evaluate_review.score(self.labels, sets=thin)
+        sets["manual"]["exact"]["groups"][0]["verification"] = "fingerprint"
+        with self.assertRaises(ValueError):
+            evaluate_review.score(self.labels, sets=sets)
+
+    def test_versioned_worksheet_requires_every_label_version(self):
+        self.prepare()
+        sets = self.bind_labels()
+        clip = self.labels["assisted"]["clips"]["c"]
+        del clip["version"]
+        with self.assertRaises(ValueError):
+            evaluate_review.score(self.labels, sets=sets)
+        for version in (None, 42, "x" * 32, "f" * 32):
+            clip["version"] = version
+            with self.subTest(version=version), self.assertRaises(ValueError):
+                self.score(sets)
+        self.bind_labels()
+        self.labels["schema"] = 1
+        for reports in ({"sets": sets}, {"exact": [sets[mode]["exact"] for mode in self.names]}):
+            with self.assertRaises(ValueError):
+                evaluate_review.score(self.labels, **reports)
+        with self.assertRaises(ValueError):
+            evaluate_review.score(self.labels, self.log, *self.rows)
+
+    def test_same_size_replacement_outside_exact_groups_invalidates_labels(self):
+        self.prepare()
+        original = self.bind_labels()
+        path = self.base / "manual" / "moment.mp4"
+        replacement = path.with_suffix(".tmp")
+        replacement.write_bytes(b"x" * path.stat().st_size)
+        replacement.replace(path)
+        self.scan()
+        self.path = self.base / "rescanned.json"
+        self.prepare()
+        current = self.report()
+        before = original["manual"]["clips"][path.name]
+        after = current["manual"]["clips"][path.name]
+        self.assertEqual(before["bytes"], after["bytes"])
+        self.assertNotEqual(before["id"], after["id"])
+        with self.assertRaises(ValueError):
+            evaluate_review.score(self.labels, sets=current)
+        with self.assertRaises(ValueError):
+            self.score(current)
+        with self.assertRaises(ValueError):
+            self.score(original)
+
     def test_trial_withholds_comparison_on_stops_timeouts_and_missing_keeper(self):
         self.prepare()
         sets = self.report()
@@ -158,6 +229,7 @@ class ReviewSetsTests(unittest.TestCase):
         self.assertEqual(self.score()["seconds_saved"], 6)
         self.assertTrue(self.score()["media_checked"])
         self.assertTrue(self.score()["exact_reports_checked"])
+        self.assertIs(self.score()["labels_version_checked"], False)
         self.assertFalse(self.score()["mismatches"])
         self.assertNotIn("mp4", json.dumps(self.score()))
         self.assertNotIn(self.rows[0][0]["id"], json.dumps(self.score()))
@@ -307,7 +379,15 @@ class ReviewSetsTests(unittest.TestCase):
             evaluate_review.main()
             self.assertEqual(json.loads(out.getvalue())["mismatches"], [])
             self.assertNotIn("mp4", out.getvalue())
+        self.bind_labels()
+        sheet.write_text(json.dumps(self.labels))
+        with patch("sys.argv", argv), redirect_stdout(io.StringIO()) as out:
+            evaluate_review.main()
+            self.assertIs(json.loads(out.getvalue())["labels_version_checked"], True)
+            self.assertNotIn("mp4", out.getvalue())
+        with patch("sys.argv", argv), redirect_stdout(io.StringIO()) as out:
             self.path.write_text('{"private.mp4": 0}')
             with self.assertRaises(SystemExit) as caught:
                 evaluate_review.main()
             self.assertNotIn("private.mp4", str(caught.exception))
+            self.assertEqual(out.getvalue(), "")

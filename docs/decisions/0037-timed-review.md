@@ -58,6 +58,22 @@ clip version and keeper. An incomplete pass retains its observations but
 cannot produce a time advantage. Mark generated rehearsals as scripted
 and withhold comparative deltas. Never authorize a move, edit or purge.
 
+### Worksheet versions
+
+A trial could score the wrong moment after a distinct clip was replaced
+between labeling and the first scan. The new clip could still match the
+expected duration, byte count and format. For schema 2, require the
+organizer's catalog ID at every relative path in both sets. Check it
+against the complete media comparison before timing and again when
+scoring. Retain the separate check against the decision export.
+
+Use the existing [catalog identity](0001-local-catalog.md) without
+another media index or full recording read. Keep versions in the private
+worksheet and report only whether they were checked. Schema 1 without
+versions remains available for older studies. Refuse partial upgrades
+and exact-only evidence for schema 2. This check inherits the limits
+of file stamps and cannot establish who supplied the labels.
+
 ## Alternatives and consequences
 
 The existing [export protocol](../creator-trial.md#run-the-two-methods)

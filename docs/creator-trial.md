@@ -148,6 +148,26 @@ this field requires `--sets` both now and when scoring the exports.
 
 Check that `media_checked` is true and `mismatches` is empty.
 
+### Check labels against the recordings
+
+Use worksheet schema 2 for new comparisons. Start from the example
+above and set the top-level `schema` to 2. In every clip entry, include
+`version` with the exact `id` from the matching path in the private
+comparison file. For example, the version for the first manual clip
+comes from `sets["manual"]["clips"]["a.mp4"]["id"]`. This applies to
+distinct shots as well as copies. The short worksheet keys stay local.
+
+Use `--sets` for both preparation and scoring. The timed player makes
+its own fresh comparison. Look for `labels_version_checked: true`.
+If a recording was replaced or its catalog identity changed, recheck
+the media and redo the affected labels before timing. A new path or
+mount identity can require a new worksheet even for unchanged footage.
+Two identical catalog stamps cannot establish that every byte is intact.
+
+Older schema 1 worksheets without version fields still work. They
+report `labels_version_checked: false`. Exact-only reports lack the
+versions of distinct clips and cannot validate schema 2.
+
 | Mismatch | What to change before timing |
 | --- | --- |
 | `shared_recordings` | Replace repeated material across sets. Renaming a file leaves its bytes unchanged. |

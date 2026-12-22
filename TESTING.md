@@ -1412,6 +1412,13 @@ used scripted choices and measured no physical USB reads or human time.
 
 ### Matching the two media sets
 
+For [schema 2 worksheets](docs/creator-trial.md#check-labels-against-the-recordings),
+run `python -m unittest -v test_review_sets`. The replacement test
+substitutes a same-size file outside the exact groups and rescans.
+The old labels must fail against the fresh comparison before timing
+and during scoring. Missing versions and an attempted downgrade also
+fail. The CLI report must omit paths and version IDs.
+
 Run the [media check](docs/creator-trial.md#check-the-media) before
 collecting decisions. In the older export fixture the manual and assisted
 folders contained the same bytes. The two separate exact reports and
