@@ -117,6 +117,8 @@ that leave the design intact. Link superseded records in both directions.
   and nearby changes on the fingerprints from both modes of 0035.
   Record 0013 requires compatible visual reports for resume. See the
   [generated tests](../accuracy.md#similar-backgrounds) and `test_change_regions.py`.
+  The Docker test image includes the generator only. Media and
+  private worksheets stay outside the build context.
 - Technical flags. Record 0022 extends the interpretation of 0003 and
   0017. Dismissals leave raw measurements, clip metadata and authorization
   boundaries intact. See `test_evidence.py`.

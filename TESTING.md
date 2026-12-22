@@ -639,6 +639,8 @@ from the seven examples used to develop the changing-edge rule. See the
 
 Use the same dependencies or the full test image above. The
 [region benchmark](tools/benchmark_regions.py) needs no input folder.
+The full image includes the script by name in `.dockerignore` and
+`Dockerfile.test`. Run it without mounting any host directories.
 
 ```sh
 python -m unittest -q test_change_regions test_batch
