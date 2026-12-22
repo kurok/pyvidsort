@@ -4,6 +4,8 @@ Status — Accepted
 
 [ADR 0042](0042-gemma-routing.md) adds a mode that uses both aliases
 in sequence. Each worker still follows the isolation rules here.
+[ADR 0044](0044-mlx-worker-lifecycle.md) clarifies how a worker reuses
+validated setup and how the parent verifies group shutdown.
 
 ## Context
 

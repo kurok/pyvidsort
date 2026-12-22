@@ -178,6 +178,19 @@ also check duplicate originals selected for multiple trims.
 
 ## M6 · Optional model and field trials
 
+The [MLX worker check](local-tags.md#worker-cpu-and-shutdown) repeats
+the general and targeted samples separately. We traced the macOS
+permission error to a process group check after E4B exited.
+[ADR 0044](decisions/0044-mlx-worker-lifecycle.md) bounds retries,
+preserves verified shutdown and avoids repeating setup work.
+[Regression checks](../TESTING.md#mlx-worker-regression-checks) cover
+the failure path and the fresh decoding state required on each frame.
+The [paired measurements](local-tags.md#cpu-and-memory-on-identical-inputs)
+showed 5.0% less CPU time on 16 clips with a 0.90 GiB increase in
+peak MLX allocation. The four-clip handoff cost stayed similar.
+All 162 proposals, timestamps and 33 offline result sets were
+unchanged. Creator observations for #30 and #31 remain open.
+
 [Coverage checks](decisions/0043-gemma-coverage.md) now recheck sparse
 descriptions and motion described only by shot size. [On 16 fresh clips](local-tags.md#checking-stable-e4b-labels)
 the revised auto policy sent two additional clips to 31B and recovered
@@ -307,7 +320,7 @@ times. Real creator timings and independent labels remain open.
 ## Latest merge verification
 
 On 22 December 2026 we verified the merge parents and file trees through
-[`03bad5c`](https://github.com/kurok/pyvidsort/commit/03bad5cc82b278fcafd969a9c261497daa5d2a48).
+[`a1fda55`](https://github.com/kurok/pyvidsort/commit/a1fda55eeef73b0b486682eec04e3f00e2ac28af).
 The [roadmap check](../TESTING.md#verify-the-github-roadmap) counted
 27 of 30 implementation issues complete and 114 of 119 criteria checked.
 Two criteria remain on #2, one on #30 and two on #31. Scripted reviews
@@ -336,6 +349,7 @@ cannot establish how much time a creator saves or which moments matter.
 | [#92](https://github.com/kurok/pyvidsort/pull/92) · Editorial simulation | [Four reviewers](creator-trial.md#simulated-editorial-choices) kept every distinct recording. Three of eight marks overlapped part of the reference interval. |
 | [#93](https://github.com/kurok/pyvidsort/pull/93) · Browser replay | [Eight scripted passes](walkthrough.md#browser-replay-of-agent-decisions) checked both orders and set assignments. Manual and assisted passes gave the same logical copy credit. |
 | [#94](https://github.com/kurok/pyvidsort/pull/94) · Selective Gemma review | [The original policy](local-tags.md#selective-review-results) sent six of 16 clips to 31B. Sequential workers verified shutdown and reused all completions. |
+| [#95](https://github.com/kurok/pyvidsort/pull/95) · Coverage review | [Stable E4B labels](local-tags.md#checking-stable-e4b-labels) triggered two additional reviews in the general sample. The targeted four-clip comparison recovered seven reference terms. |
 
 For #82 with the [Rust extension](decisions/0040-native-visual.md), macOS
 Python 3.14 discovered 558 tests, passed 553 and skipped five optional

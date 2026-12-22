@@ -61,6 +61,15 @@ Do not add these figures. The worker checks allocation peaks after each
 reply and discards the current result if the limit was exceeded. This
 cannot prevent a brief spike. GPU utilization is unavailable.
 
+On macOS, the last worker can take a moment to disappear after exit.
+Pyvidsort now [rechecks the group](decisions/0044-mlx-worker-lifecycle.md)
+for up to 250 ms within the remaining deadline. A permission error
+never establishes that it is safe to start the next worker. If
+`runtime_released` is false, check for a remaining private worker,
+allow it to exit and preview again. Inspect `skipped` and `errors`
+before counting results. No elevated account or change to macOS
+permissions is needed for the transient case.
+
 The MLX identity combines the installed runtime version and metadata
 about local files. This cache key avoids reading the full weight files.
 It cannot prove byte equality. Keep the installation unchanged during a run. See
@@ -152,6 +161,15 @@ installed bundles. Peak memory is the larger observed worker peak.
 Reusing all clips needs no new prediction and leaves 31B unloaded.
 See [ADR 0042](decisions/0042-gemma-routing.md) for cache and retry rules.
 
+On a Mac with enough memory, the preview reports `metal_buffer_mib: 128`
+when auto mode requests larger batches of GPU work. This can reduce
+CPU time at the cost of [higher temporary MLX allocations](#worker-cpu-and-shutdown).
+The job limit and reported physical memory must both cover 24,576 MiB
+and the larger bundle plus 3,072 MiB. With less room, auto keeps the
+native settings. Standalone jobs always use those defaults. Leave
+space for other applications. A higher limit does not guarantee a
+faster run.
+
 ## Gemma with Ollama
 
 Use an existing vision-capable installation and specify its exact tag.
@@ -195,8 +213,11 @@ model store. This process guard is not an OS network sandbox.
   Both backends handle one picture at a time and request up to 128
   generated tokens. Ollama requests one CPU thread, no GPU layers and
   a 2,048-token context. MLX can use Apple GPU acceleration.
-- `--max-mib` defaults to 6,144 MiB. First, `fits` compares the model file
-  size plus 1,536 MiB with your limit and available memory where known.
+- `--max-mib` defaults to 6,144 MiB. First, `fits` compares each model's
+  size plus a working allowance with your limit and available memory
+  where known. The allowance is 1,536 MiB, rising to 3,072 MiB when
+  auto requests the 128 MiB Metal threshold. Auto reports the larger
+  of its two model estimates.
   Linux can include cgroup headroom. macOS may report only physical RAM.
 - After that check passes, preview and apply measure the resident memory
   (RSS) of the private process group. If the
@@ -714,9 +735,85 @@ We verified the same labels twice and reused all four results on repeat.
 
 Two earlier attempts stopped during the handoff with a macOS permission
 error. Neither published proposals or completions. Both subsequent
-runs verified worker shutdown. The cause did not recur under tracing
-and remains unresolved. The figures exclude the interrupted attempts.
-Check `runtime_released`, `skipped` and `errors` before relying on a job.
+runs verified worker shutdown. The figures exclude the interrupted
+attempts. The follow-up below identified where the denial occurred.
+
+## Worker CPU and shutdown
+
+On macOS the released worker in [PR #95](https://github.com/kurok/pyvidsort/pull/95)
+stopped again on the four previously flagged clips. E4B had sent all
+four to review. After shutdown signals succeeded, a signal-zero check
+returned `EPERM`. One instrumented and one ordinary run stopped at that
+point. Neither wrote a proposal or completion. Three separate macOS
+tests using a child process that ignored the termination request
+reproduced the denial followed by `ESRCH` on the next check. The
+[revised handoff](decisions/0044-mlx-worker-lifecycle.md) requires
+that confirmation before 31B starts.
+
+We reused the same 40 LRF pictures as in the two samples above.
+Three independent agents labeled every picture without seeing model
+output. We combined each agent's terms across a clip's two pictures
+and required two votes. This is a fresh reference for a regression
+test on known clips. Compare the versions within each row. Scores from
+earlier studies used different labels.
+
+| Sample | Matching pairs | Extra | Missed | Precision | Recall | F1 | Exact offline searches |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 general clips | 97 | 31 | 23 | 0.758 | 0.808 | 0.782 | 4/19 |
+| 4 previously flagged clips | 27 | 7 | 4 | 0.794 | 0.871 | 0.831 | 8/14 |
+
+Each reference term counts as an exact search only if every expected
+clip and no other clip appears. We simulated accepting all proposals
+in disposable catalogs and took only the numbered copies offline.
+All 33 result sets matched between versions. At least one correct
+clip appeared for 19 of 19 general terms and 13 of 14 targeted terms.
+In a real library, unreviewed proposals stay out of keyword search.
+These trials cannot establish tagging accuracy against a creator's
+judgment or time saved during review.
+
+### CPU and memory on identical inputs
+
+On an M5 Max with local 4-bit weights, MLX 0.33.0 and mlx-vlm 0.8.6,
+the final 16-clip comparison ran in release, update, update, release
+order. Each apply started from a fresh copy of the prepared catalog.
+We used two pictures per clip, a 24,576 MiB limit and a zero source
+byte budget for prediction. Both versions sent the same 11 of 16
+clips to 31B. The separate handoff check sent all four. Every successful
+comparison gave the same 128 and 34 proposals, including their source
+times, categories, producers and routing reasons. Each completed job
+verified shutdown. Each repeat reused all completions.
+
+| Sample and version | CPU seconds by run | Mean CPU s | Mean wall s | CPU load | Peak group GiB | Peak MLX GiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 clips, release | 38.79, 36.94 | 37.86 | 85.02 | 44.5% | 18.38 | 18.26 |
+| 16 clips, updated | 37.35, 34.60 | 35.97 | 84.60 | 42.5% | 18.39 | 19.16 |
+| 4 clips, release | 19.83 | 19.83 | 36.13 | 54.9% | 18.28 | 18.26 |
+| 4 clips, updated | 19.94, 19.59 | 19.77 | 35.22 | 56.1% | 18.39 | 19.16 |
+
+CPU seconds include the parent and waited children. Load is CPU time
+divided by wall time with one core at 100%. Peak group memory is the
+largest sampled resident set of a worker group. MLX allocations can
+overlap that memory. GPU utilization was unavailable. The interrupted
+attempts above have no completed outputs to compare. One busy media
+lock prevented a preview. We retried after the lock was free.
+
+On the 16 clips, CPU time fell 3.7% and 6.3% in the two pairs, or
+5.0% overall. The parent process averaged 0.300 and 0.199 CPU seconds
+respectively. Checking both model inventories 100 times took a median
+0.1221 CPU seconds before and 0.0206 after over three trials each. The worker
+dominates the full job. Repeated timings varied, so these short runs
+cannot predict the gain on another Mac. Review storage grew by 68 KiB
+in each general run. The update adds no video index.
+
+During development, reusing setup with native Metal
+settings alone gave 48.45 and 32.69 CPU seconds on the same 16 clips,
+versus 31.36 and 38.49 for the release. The 256 MiB pilot used 30.41 CPU
+seconds with a 20.60 GiB MLX peak. We chose 128 MiB to limit the extra
+allocation. All three initial four-clip runs of the shutdown fix using
+native settings completed. Both final four-clip runs also completed.
+Their CPU cost was close to the single successful baseline. The
+[test protocol](../TESTING.md#mlx-worker-regression-checks)
+keeps exploratory runs separate from the final comparison.
 
 ## Measure usefulness privately
 

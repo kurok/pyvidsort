@@ -45,6 +45,7 @@
 | [0041](0041-videotoolbox.md) | Accepted | Request VideoToolbox for adaptive decoding on macOS and separate reports by decoder request |
 | [0042](0042-gemma-routing.md) | Accepted | Recheck uncertain E4B clips with a separate 31B worker and preserve one final producer per clip |
 | [0043](0043-gemma-coverage.md) | Accepted | Check stable E4B descriptions for sparse context or missing viewpoint information |
+| [0044](0044-mlx-worker-lifecycle.md) | Accepted | Reuse validated MLX setup and confirm process group exit after transient macOS permission errors |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -53,6 +54,13 @@ or record the applicable decisions and validation impact here for changes
 that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
+
+- 22 December 2026 · [MLX setup and shutdown](0044-mlx-worker-lifecycle.md)
+  clarifies [worker isolation](0036-offline-mlx.md) and the
+  [two-stage handoff](0042-gemma-routing.md). The [RSS guard](0034-runtime-memory.md),
+  [coverage checks](0043-gemma-coverage.md) and model identities stay
+  in force. [Tag trials](0030-tag-trials.md) still require independent
+  creator observations.
 
 - 22 December 2026 · [Gemma coverage](0043-gemma-coverage.md) extends
   [selective review](0042-gemma-routing.md) and preserves its worker,
