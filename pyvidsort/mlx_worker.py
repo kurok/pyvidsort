@@ -36,21 +36,30 @@ def main():
 
     send(offline=True, version=__version__, structured=True)
     model = None
+    setup_key = None
+    clone_constraint = None
     while line := sys.stdin.buffer.readline(768 * 1024):
         if not line.endswith(b"\n"):
             raise SystemExit("Oversized request.")
         request = json.loads(line)
         if model is None:
             model, processor = load(sys.argv[1], trust_remote_code=False, local_files_only=True)
-        # Each image starts a fresh grammar. The runtime caches the tokenizer.
-        constraint = build_json_schema_logits_processor(
-            getattr(processor, "tokenizer", processor), request["schema"]
-        )
+        key = (request["prompt"], json.dumps(request["schema"]))
+        if key != setup_key or not callable(clone_constraint):
+            constraint = build_json_schema_logits_processor(
+                getattr(processor, "tokenizer", processor), request["schema"]
+            )
+            clone_constraint = getattr(constraint, "clone", None)
+        # Keep the compiled template pristine. Older processors are rebuilt above.
+        if callable(clone_constraint):
+            constraint = clone_constraint()
         picture = base64.b64decode(request["image"], validate=True)
         with Image.open(io.BytesIO(picture), formats=["JPEG"]) as image:
-            prompt = apply_chat_template(
-                processor, model.config, request["prompt"], num_images=1, enable_thinking=False
-            )
+            if key != setup_key:
+                prompt = apply_chat_template(
+                    processor, model.config, request["prompt"], num_images=1, enable_thinking=False
+                )
+                setup_key = key
             result = generate(
                 model,
                 processor,
