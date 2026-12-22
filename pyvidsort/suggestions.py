@@ -228,6 +228,17 @@ def images(index, item, proxy, count, budget, report):
     return result
 
 
+def check_sources(index, item, preview):
+    """A slow model request can outlive the files used to extract its pictures."""
+    root = library.checked(index, item)
+    if preview:
+        try:
+            with media.open_checked(Path(root["path"]), preview["path"], preview["stamp"]):
+                pass
+        except OSError:
+            raise Stale("The paired LRF changed or disappeared. Rescan before retrying.") from None
+
+
 def infer(index, db, home, args, review_before):
     if (
         not re.fullmatch(r"gemma[0-9]+(?:\.[0-9]+)?:[a-zA-Z0-9_.-]+", args.model)
@@ -288,24 +299,26 @@ def infer(index, db, home, args, review_before):
                         ).encode()
                     ).hexdigest()
                     uid = item["id"]
-                    if db.execute(
-                        "SELECT 1 FROM model_runs WHERE clip=? AND signature=?", (uid, key)
-                    ).fetchone():
-                        report["reused"] += 1
-                        continue
                     try:
+                        if db.execute(
+                            "SELECT 1 FROM model_runs WHERE clip=? AND signature=?", (uid, key)
+                        ).fetchone():
+                            check_sources(index, item, proxy)
+                            report["reused"] += 1
+                            continue
                         found = {}
-                        for source, at, image in images(
-                            index, item, proxy, args.frames, budget, report
-                        ):
+                        frames = images(index, item, proxy, args.frames, budget, report)
+                        sampled_lrf = proxy if any(s == "lrf" for s, _, _ in frames) else None
+                        for source, at, image in frames:
                             budget.check()
                             runtime.verify_identity(info)
+                            check_sources(index, item, sampled_lrf)
                             for label, category in runtime.predict(args.model, image).items():
                                 found.setdefault((label, category), []).append(
                                     {"source": source, "at": at}
                                 )
                         runtime.verify_identity(info)
-                        library.checked(index, item)
+                        check_sources(index, item, sampled_lrf)
                         budget.check()
                     except model.Unavailable:
                         raise

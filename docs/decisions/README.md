@@ -110,7 +110,9 @@ that leave the design intact. Link superseded records in both directions.
   independent. See `test_priority.py` and `tools/benchmark_similarity.py`.
 - Local suggestions. Record 0018 uses the library and sample times from
   0012 and 0017. The [runtime check](0018-local-proposals.md) validates
-  the installed identity before each picture and before saving proposals.
+  the installed model, original and sampled LRF before each picture
+  and before saving proposals. A completed run requires matching
+  catalog stamps for reuse. See [preview replacement tests](../../test_shared_samples.py).
   Approval updates library metadata only. Cleanup and
   embedded export remain separate. See `test_suggestions.py`.
 - Group review. Records 0018 and 0030 retain the boundary between pending

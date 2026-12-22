@@ -199,6 +199,33 @@ class SuggestionTests(ReviewFixture):
         self.assertEqual(self.invoke(*self.args, "--apply")["proposed"], 3)
         self.assertEqual(self.invoke(*self.args, "--apply")["reused"], 1)
 
+    def test_completed_run_rechecks_the_scanned_sources_before_reuse(self):
+        runtime = self.fake()
+        self.assertEqual(self.invoke(*self.args, "--apply")["proposed"], 3)
+        runtime.predict.reset_mock()
+        # The catalog remains online when a single file is absent.
+        for source in (self.proxy, self.target):
+            with self.subTest(source=source.name):
+                parked = source.with_suffix(".away")
+                source.rename(parked)
+                try:
+                    report = self.invoke(*self.args, "--apply", code=1)
+                    self.assertEqual(report["reused"], 0)
+                    self.assertEqual(len(report["errors"]), 1)
+                finally:
+                    parked.rename(source)
+        runtime.predict.assert_not_called()
+        self.assertEqual(self.labels(), ["manual"])
+        self.assertEqual(len(self.invoke("suggestions", "list")["proposals"]), 3)
+
+    def test_master_changed_during_inventory_check_stops_first_request(self):
+        runtime = self.fake()
+        runtime.verify_identity.side_effect = lambda info: self.target.write_bytes(b"new master")
+        report = self.invoke(*self.args, "--apply", code=1)
+        runtime.predict.assert_not_called()
+        self.assertEqual(report["analyzed_clips"], [])
+        self.assertEqual(self.invoke("suggestions", "list")["proposals"], [])
+
     def test_preview_skip_ram_cancel_and_resume(self):
         runtime = self.fake()
         self.assertFalse(self.invoke(*self.args)["applied"])

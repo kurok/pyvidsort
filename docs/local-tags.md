@@ -79,6 +79,18 @@ model store. This process guard is not an OS network sandbox.
   results by version, model digest, sampling count, preview identity
   and prompt version. Clear the proposals to request a fresh run.
 
+Before each picture request and after the last response, the tagger
+rechecks the original and any LRF used for the pictures. If either
+changed or disappeared, the clip appears in `errors`. Its new proposals
+and completion record are discarded, even if the model returned no
+labels. Reconnect and rescan before retrying. If a preview is already
+unavailable when extraction starts, a fresh job can still use the
+unchanged master within the byte budget.
+
+A completed run counts as `reused` only after the original and the
+paired LRF in the scan still match. These checks open files for
+metadata only. They add no frame decodes or model requests.
+
 ## Reuse visual samples
 
 To share work with visual comparison, save small pictures during the

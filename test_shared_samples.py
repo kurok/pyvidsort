@@ -247,6 +247,46 @@ class SharedSampleTests(unittest.TestCase):
         self.runtime.inspect.assert_not_called()
         self.runtime.predict.assert_not_called()
 
+    def test_changed_preview_between_cached_requests_stops_and_allows_retry(self):
+        self.invoke(*self.analyze, "--cache-samples")
+        original = self.proxy.read_bytes()
+
+        def replace(*args):
+            self.proxy.write_bytes(b"new recording")
+            return {"boat": "subjects"}
+
+        self.runtime.predict.side_effect = replace
+        result = self.invoke(*self.apply, "--max-bytes", 0, code=1)
+        self.assertEqual(result["reused_frames"], 2)
+        self.assertEqual(self.runtime.predict.call_count, 1)
+        self.assertEqual(result["analyzed_clips"], [])
+        self.assertEqual(self.invoke("suggestions", "list")["proposals"], [])
+        self.proxy.write_bytes(original)
+        self.invoke(*self.scan)
+        self.runtime.predict.side_effect = None
+        retried = self.invoke(*self.apply)
+        self.assertEqual(retried["proposed"], 1)
+        self.assertEqual(retried["reused"], 0)
+
+    def test_disappearing_preview_after_last_reply_cannot_mark_empty_run_complete(self):
+        def remove(*args):
+            self.proxy.unlink()
+            return {}
+
+        self.runtime.predict.side_effect = remove
+        result = self.invoke(*self.apply, "--frames", 1, code=1)
+        self.assertEqual(self.runtime.predict.call_count, 1)
+        self.assertEqual(result["analyzed"], 0)
+        self.assertEqual(len(result["errors"]), 1)
+        self.assertEqual(self.invoke("suggestions", "list")["proposals"], [])
+        # A missing LRF on retry can still use the unchanged master.
+        self.runtime.predict.side_effect = None
+        retried = self.invoke(*self.apply, "--frames", 1)
+        self.assertEqual(retried["reused"], 0)
+        self.assertEqual(retried["proposed"], 1)
+        row = self.invoke("suggestions", "list")["proposals"][0]
+        self.assertEqual(row["evidence"]["moments"][0]["source"], "original")
+
     def test_replaced_preview_checks_online_source_before_reuse(self):
         self.invoke(*self.analyze, "--cache-samples")
         self.proxy.write_bytes(b"changed")

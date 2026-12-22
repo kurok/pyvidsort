@@ -28,6 +28,15 @@ Use the existing deadline and memory guard for these requests. For two
 images this adds three local inventory reads. No model weights are read
 by the client, and the checks cannot prevent changes between requests.
 
+A model request can outlast a USB connection. Check the original and
+the sampled LRF against their catalog stamps before submitting each
+picture and again before committing the clip. This also covers cached
+JPEGs and an empty result. Once a request uses an LRF, a change ends
+that clip's attempt. A fresh extraction can still fall back to the
+master. Before crediting a completed run, verify both files bound to
+its signature. These metadata checks do not lock the device or detect
+an edit that preserves every recorded attribute.
+
 Decode up to three bounded JPEGs per clip. Reuse the sample times in
 [0017](0017-storage-review.md) when possible. Request a closed vocabulary
 and validate it locally. Keep the proposed word, model version, prompt
@@ -59,6 +68,9 @@ before recommending this feature on constrained machines.
 [Test cases](../../test_suggestions.py) cover protocol restrictions, RAM,
 timeouts, cancellation, unchanged work, real generated LRF decoding,
 corrections, dismissals, undo, stale revisions and aggregate evaluation.
+[Generated LRF tests](../../test_shared_samples.py) replace the preview
+between cached requests and remove it during the final request. In
+both cases the next run can retry the clip.
 [Shutdown tests](../../test_model_runtime.py) reproduce a runner
 surviving the server. Waiting for the server alone left the runner's
 lock held after cancellation. Both the deadline and final cleanup
