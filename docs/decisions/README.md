@@ -66,6 +66,10 @@ that leave the design intact. Link superseded records in both directions.
   ties performance measurements to a blank worksheet. Neither trial
   authorizes cleanup or establishes human review accuracy.
 
+- [Recording holds on USB](../../TESTING.md#recording-holds-on-usb).
+  Record 0001 now includes filename holds in inventory. Records 0002,
+  0009 and 0010 continue to exclude protected recordings from exact
+  savings and check for late holds before moving or purging files.
 - Initial segment release. The same source identity checks, preview validation,
   CPU accounting and optional dependency boundary apply to all segment runs.
   Segment results use their own cache entries. See `test_segments.py`.

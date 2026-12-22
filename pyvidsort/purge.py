@@ -219,7 +219,7 @@ def check_holds(session, record, prior, db):
             side = Path(name)
             if side.stem.casefold() not in names:
                 continue
-            if side.suffix.casefold() in COMPANIONS | {".keep", ".protect"}:
+            if side.suffix.casefold() in COMPANIONS:
                 raise Stale("Companion or hold present at the former path.")
             if side.suffix.casefold() == ".lrf" and (
                 not companion or name != Path(companion["path"]).name

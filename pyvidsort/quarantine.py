@@ -347,17 +347,13 @@ def check_neighbors(parent, path, lrf):
     for name in os.listdir(parent):
         entry = Path(name)
         stem = entry.stem.casefold()
-        if (
-            lrf
-            and stem == Path(lrf).name.casefold()
-            and entry.suffix.casefold() in COMPANIONS | {".keep", ".protect"}
-        ):
+        if lrf and stem == Path(lrf).name.casefold() and entry.suffix.casefold() in COMPANIONS:
             raise Stale("Hold or companion on the paired LRF.")
         if stem not in {path.name.casefold(), path.stem.casefold()}:
             continue
         if lrf and name != path.name and entry.suffix.casefold() in {".mp4", ".mov"}:
             raise Stale("Another master could use this LRF. Rescan.")
-        if name != path.name and entry.suffix.casefold() in COMPANIONS | {".keep", ".protect"}:
+        if name != path.name and entry.suffix.casefold() in COMPANIONS:
             raise Stale("Companion file or recording lock present. Rescan.")
         if entry.suffix.casefold() == ".lrf" and (not lrf or name != Path(lrf).name):
             raise Stale("Unrecognized LRF companion. Rescan.")
