@@ -19,7 +19,7 @@ from tools import prepare_review
 from tools.benchmark_readonly import observe_storage, roster, trial_directory
 from tools.benchmark_samples import generate
 from tools.device_reads import DeviceReads
-from tools.evaluate_review import require, score, seconds, span
+from tools.evaluate_review import ENDS, require, score, seconds, span
 
 MODES = ("manual", "assisted")
 EVIDENCE = ("auto", "all")
@@ -203,7 +203,7 @@ def timed(page, home, volume, mode, items, clips, goal, limit, scripted, evidenc
         end = time.monotonic()
         spent, rss = usage()
         answer = page.evaluate("() => window.answer")
-    require(answer["end"] in ("claimed", "stopped", "timeout") and not answer["failed"])
+    require(answer["end"] in ENDS and not answer["failed"])
     preview = answer["firstFrameSeconds"]
     return {
         "first_preview_seconds": round(seconds(preview), 4) if preview is not None else None,
@@ -285,19 +285,22 @@ def observe(browser, home, labels, mode, limit, scripted, usb, evidence):
 
 
 def summarize(labels, sets, runs, first, scripted):
-    logs = {"schema": 1, "first": first, **{m: runs[m][1] for m in MODES}}
+    logs = {
+        "schema": 1,
+        "first": first,
+        **{m: {**runs[m][1], "end": runs[m][2]["end"]} for m in MODES},
+    }
     result = score(labels, logs, *(runs[m][0] for m in MODES), sets=sets)
     require(not result["mismatches"])
     result.update(scripted=scripted, source_stat_changes=0, comparison_preflight=sets["metrics"])
     for mode in MODES:
         arm = result[mode]
         arm.update(runs[mode][2])
-        if scripted or arm["end"] != "claimed":
-            arm["seconds_to_goal"] = None
         if scripted:
+            arm["seconds_to_goal"] = None
             arm["scripted_seconds"] = arm.pop("review_seconds")
-        if arm["seconds_to_goal"] is None:
-            result["seconds_saved"] = result["resource_change"] = None
+    if scripted:
+        result["seconds_saved"] = result["resource_change"] = None
     return result
 
 

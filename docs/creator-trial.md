@@ -366,7 +366,11 @@ observed before the pass ended.
    **Pin for comparison** keeps a reference beside the next clip.
 2. Mark Keep, Protect, Later or Reject. Use **Mark In** and **Mark Out**
    to retain a range. A complete range also keeps the clip. **Undo mark**
-   removes the last mark on that clip. Revising a rejection to a final
+   cancels an unfinished In point first, then removes the last complete
+   range on a subsequent click. Switching clips preserves each
+   **Pending In mark**. Complete or undo all pending marks before
+   claiming the goal. **Stop short** and the time limit remain available.
+   Revising a rejection to a final
    Keep or Protect counts as one rescue.
 3. In assisted review, rate each suggestion you inspect as Useful or
    Wrong. Leave uninspected suggestions Unrated. These are reviewer
@@ -390,6 +394,15 @@ individual decisions and temporary catalogs when it exits. No cleanup
 operation is available. Use the [separate lookup](#try-an-offline-lookup-by-itself)
 to test retrieval, or the export workflow below for a study requiring
 private per-clip records.
+
+Compare `labeled_unique_moments` across both sets. This counts intervals
+on recordings outside every labeled exact-copy group. A difference
+means the two reviews involved different workloads. The scorer withholds
+paired time and cost differences even if the total number of moments
+agrees. `unique_moments_without_full_mark` counts intervals missing
+full coverage. `unique_moments_in_rejected_clips` counts those on rejected
+recordings. Both are `null` if there were no such intervals to test.
+A distinct recording can still show content seen elsewhere.
 
 ## Run the two methods
 
@@ -427,6 +440,10 @@ Use a separate `observations.json`. The values below demonstrate the fields
 only. Replace all times and answers with actual observations. Record the
 first method, elapsed seconds, rescued worksheet IDs and inspected and
 wrong suggestion counts. Manual scrubbing must use zero suggestions.
+Record `end` as `claimed`, `stopped` or `timeout` for each pass.
+An early stop or timeout retains the raw observations but cannot earn
+time or resource savings. Older logs without this field assume a claim.
+The scorer still checks byte credit and survivor decisions.
 Omit `lookup` when untested. For a failed search use `null` for both
 `selected` and `replayed_at`. For a failed replay use `null` for the
 timestamp. Allowed aids are `keyword`, `filter`, `thumbnail`, `notes`
@@ -437,6 +454,7 @@ and `other`.
   "schema": 1,
   "first": "assisted",
   "manual": {
+    "end": "claimed",
     "elapsed_seconds": 110,
     "rescued": [],
     "suggestions": 0,
@@ -444,6 +462,7 @@ and `other`.
     "lookup": {"selected": null, "replayed_at": null, "offline_seconds": 60, "helped": []}
   },
   "assisted": {
+    "end": "claimed",
     "elapsed_seconds": 95,
     "rescued": ["f"],
     "suggestions": 3,

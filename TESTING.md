@@ -1410,6 +1410,12 @@ python -m tools.observe_review --check --first assisted
 python -m tools.observe_review --check --first assisted --evidence all
 ```
 
+The [export tests](test_review_trial.py) also cover unequal numbers of
+important intervals outside exact groups, untested outcomes, early stops
+and timeouts. Run `python -m unittest -v test_label_player` with Chrome
+to verify that an unfinished In mark survives navigation and prevents
+claiming the goal until completed or undone.
+
 The generated sets have three clips each with one verified duplicate
 and one protected moment. Check that only the assisted player presents
 a queue. Each pass must credit one eligible copy with the preferred

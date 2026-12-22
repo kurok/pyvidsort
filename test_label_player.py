@@ -138,6 +138,41 @@ class LabelPlayerTests(unittest.TestCase):
         self.page.click("#stop")
         self.assertEqual(self.page.evaluate("window.answer.end"), "stopped")
 
+    def test_pending_timed_mark_blocks_finish_across_navigation(self):
+        self.start(mode="manual", elapsed=0)
+        page = self.page
+        claim = page.locator("#claim")
+        for index in (0, 1, 2):
+            self.select(index)
+            self.choice("reject").click()
+        self.assertFalse(claim.is_disabled())
+
+        for index in (0, 1):
+            self.select(index)
+            page.evaluate("player.currentTime = 1")
+            page.click("#markIn")
+        self.select(3)
+        self.assertIn("Pending In mark", page.locator("#info0").inner_text())
+        self.assertIn("Pending In mark", page.locator("#info1").inner_text())
+        self.assertTrue(claim.is_disabled())
+
+        self.select(0)
+        self.assertIn("In at 1.00 s", page.locator("#range").inner_text())
+        page.evaluate("player.currentTime = 3")
+        page.click("#markOut")
+        self.assertTrue(claim.is_disabled())
+        self.select(1)
+        page.click("#undo")
+        self.assertFalse(claim.is_disabled())
+        claim.click()
+        answer = page.evaluate("window.answer")
+        self.assertEqual(answer["end"], "claimed")
+        self.assertEqual(answer["picks"][0]["choice"], "keep")
+        self.assertTrue(answer["picks"][0]["rejected"])
+        self.assertEqual(answer["picks"][0]["ranges"], [[1, 3]])
+        self.assertEqual(answer["picks"][1]["choice"], "reject")
+        self.assertEqual(answer["picks"][1]["ranges"], [])
+
     def test_timed_pass_retains_review_controls(self):
         self.start(mode="manual", elapsed=0)
         page = self.page

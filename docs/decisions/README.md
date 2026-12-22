@@ -50,6 +50,12 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 22 December 2026 · [Timed review](0037-timed-review.md#incomplete-reviews-and-distinct-recordings)
+  preserves unfinished ranges across navigation and checks distinct
+  recording workloads. The player and exported observations share the
+  same stop and timeout rules. [Exact verification](0002-comparison.md)
+  remains the only source of byte credit.
+
 - 22 December 2026 · The [private benchmark](../walkthrough.md)
   reports incomplete stages even when an individual command completed
   with a warning. A later ranking pass cannot restore a preview rejected
