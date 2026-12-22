@@ -12,17 +12,20 @@ from pyvidsort import local_model, mlx_runtime, suggestions
 from pyvidsort.cli import parser, run
 from test_web import ReviewFixture
 
-STAND_IN = """
+STAND_IN = (
+    f"EXPECTED_SCHEMA = {local_model.SCHEMA!r}\n"
+    + """
 import json, os, sys, time
 from pathlib import Path
 mode, root = sys.argv[1:]
 assert os.environ["HF_HUB_OFFLINE"] == os.environ["TRANSFORMERS_OFFLINE"] == "1"
 assert os.environ["HOME"] == os.environ["TMPDIR"] == os.getcwd()
 assert "HF_TOKEN" not in os.environ
-print(json.dumps({"offline":mode!="online", "version":"0.8.6"}),flush=True)
+print(json.dumps({"offline":mode!="online", "version":"0.8.6", "structured":mode!="no-schema"}),flush=True)
 for line in sys.stdin:
     request=json.loads(line)
-    assert set(request)=={"prompt","image"} and request["image"]=="YWJj"
+    assert set(request)=={"prompt","image","schema"} and request["image"]=="YWJj"
+    assert request["schema"] == EXPECTED_SCHEMA
     if mode=="late":
         time.sleep(10)
     if mode=="replace":
@@ -33,6 +36,7 @@ for line in sys.stdin:
     peak=1<<35 if mode=="memory" else 25000000
     print(json.dumps({"text":json.dumps(labels),"peak_bytes":peak}),flush=True)
 """
+)
 
 
 class MLXTests(ReviewFixture):
@@ -142,6 +146,13 @@ class MLXTests(ReviewFixture):
         self.assertEqual(again["reused"], 1)
         self.assertNotIn("mlx_peak_bytes", again)
         self.frames.assert_called_once()
+
+    def test_missing_schema_support_refuses_before_sampling(self):
+        self.mode = "no-schema"
+        report = self.invoke(*self.args, "--apply")
+        self.assertIn("schema", report["skipped"])
+        self.assertTrue(report["runtime_released"])
+        self.frames.assert_not_called()
 
     def test_wrong_runtime_missing_bundle_and_text_only_fail_before_launch(self):
         with self.assertRaises(ValueError):

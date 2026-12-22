@@ -237,6 +237,8 @@ the requested gap. No score or suggestion can create an approval.
 pass supply the JPEG without a second video decode. The batch stage
 only prepares pictures. Only an explicit CLI tagging job can send
 pictures to a private loopback Ollama server or an isolated MLX worker.
+Both backends use the same JSON schema during generation. The client
+validates each response before recording any suggestions for the clip.
 Each job owns a dedicated process group. Its deadline and shutdown logic
 cover runners even if the server exits first.
 Browser review reads proposals from `review.sqlite`. Only approved

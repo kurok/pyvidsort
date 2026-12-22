@@ -29,8 +29,17 @@ servers receive no requests. The worker loads weights lazily from the
 local directory with remote code disabled.
 
 Use a pipe with one outstanding picture, bounded messages and the
-existing vocabulary. Accept only validated JSON. Keep the sample
-checks from [0033](0033-shared-samples.md), the process group RSS
+existing vocabulary. The first four-clip trial lost one result per
+model to invalid output. In `visible-mlx-v2`, require mlx-vlm's schema
+processor and its llguidance dependency at startup. Use the same JSON
+schema as Ollama and create a fresh decoding constraint for every
+picture. Keep validation in the parent. Malformed responses fail the
+clip without a completion marker. No extra picture request or repair
+of model text is necessary. The revision changes the reuse key while
+retaining all existing review decisions.
+
+Keep the sample checks from [0033](0033-shared-samples.md), the process
+group RSS
 monitor from [0034](0034-runtime-memory.md) and the shared timeout
 and cancellation logic. Reject a response when its MLX allocation peak
 exceeds the limit. Stop the group at exit and verify its disappearance.
@@ -54,3 +63,7 @@ used two installed models with one generated camera preview. It checked
 source stability, rejection under a low budget, cancellation, retry,
 repeat reuse, worker exit and preservation of manual metadata. It
 establishes no creator productivity or representative accuracy result.
+[Four additional camera clips](../../TESTING.md#constrained-mlx-output)
+exercised multiple requests in a worker. The generated pattern still
+produced plausible but incorrect terms. Schema compliance gives no
+assurance about factual accuracy.

@@ -28,7 +28,9 @@ The default interpreter is `~/.venvs/mlx-vlm/bin/python`. Override it
 with `--mlx-python PATH` or use `--mlx-model-dir DIRECTORY` for another
 local installation of the same model. Use trusted software and local,
 indexed safetensors files. These flags accept no server URL or repository
-ID. We tested mlx-vlm 0.8.6 on macOS. The ordinary 6144 MiB default
+ID. We tested mlx-vlm 0.8.6 with llguidance 1.11.0 on macOS.
+Preflight checks for structured JSON support before requesting frames.
+An installation without it skips the job. The ordinary 6144 MiB default
 will skip both tested installations. Start with a preview and leave
 memory for other applications and any models already running.
 
@@ -42,6 +44,13 @@ Only the first picture request loads weights. The worker uses private
 pipes, a temporary home, offline library settings and macOS network
 denial. If isolation fails, tagging stops. Pyvidsort leaves any other
 model servers alone. Its separate worker can use additional memory.
+
+The worker restricts generation to the allowed categories and words.
+The parent checks the reply again. The `visible-mlx-v2` revision
+deliberately runs again on clips processed only by the earlier revision.
+Existing keywords and dismissal decisions stay in place. Check every
+proposal against the picture. Even with these constraints the small model
+suggested water on a [generated test pattern](../TESTING.md#live-mlx-check).
 
 Check `runtime_released` after the job. A true value means the private
 process group was gone when checked. `mlx_peak_bytes` measures peak

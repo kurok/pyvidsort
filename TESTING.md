@@ -764,7 +764,8 @@ unchanged approved keywords, process group exit and repeat reuse.
 
 On an Apple M5 Max with 128 GiB, macOS 27.2.1, Python 3.14.10,
 mlx-vlm 0.8.6 under Python 3.12.12 and 4-bit Gemma 4, the following
-single runs included worker startup, inference and release. CPU
+single runs with the original `visible-mlx-v1` request included worker
+startup, inference and release. CPU
 includes completed children. OS caches remained enabled.
 
 | Model | Wall s | CPU s | Peak group RSS bytes | Peak MLX bytes | Repeat wall s |
@@ -786,6 +787,29 @@ no proposals or completion marker. The same clip succeeded on retry.
 The [automated checks](test_mlx_runtime.py) cover model changes, missing
 weights, text-only configuration, invalid output, admission, deadline,
 cancellation, repeat reuse and refusal without network isolation.
+
+### Constrained MLX output
+
+On the same Mac, the first multi-clip check used two cached pictures
+per clip on four unprotected recordings with paired LRFs. Each model
+completed three clips. E4B returned a term outside the allowed list.
+31B exceeded the per-category limit. The client rejected both results.
+
+With `visible-mlx-v2` and llguidance 1.11.0, both models completed all
+four clips with the same sample selection. For a comparable private
+check, use a fresh work directory for each model and the same four
+reviewed clips. Cache the pictures with `analyze --cache-samples
+--cache-mib 2`, then follow [the MLX commands](docs/local-tags.md#gemma-4-with-mlx)
+with `--frames 2 --limit 4 --max-bytes 0`. Check for eight cache
+hits, zero fresh decodes, no errors and successful worker shutdown.
+Repeat the job and check for four reused clips. Keep all reports private.
+
+The one-picture generated check above was also repeated with v2.
+E4B took 3.3841 s and 4.2054 CPU seconds. 31B took 5.2295 s and
+6.1083 CPU seconds. At 00:02 E4B still suggested “river”, “water”
+and “wide shot” for a pattern with no river or water. 31B returned
+no terms. No proposals entered the keyword index. The 1024 MiB refusal,
+live interrupt and successful retry also passed on v2.
 
 ### Model memory guard
 

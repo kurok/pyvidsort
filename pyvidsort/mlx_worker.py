@@ -27,7 +27,14 @@ def main():
     def send(**payload):
         print(json.dumps(payload), file=output, flush=True)
 
-    send(offline=True, version=__version__)
+    try:
+        import llguidance.hf  # noqa: F401
+        from mlx_vlm.structured import build_json_schema_logits_processor
+    except ImportError:
+        send(offline=True, version=__version__, structured=False)
+        return
+
+    send(offline=True, version=__version__, structured=True)
     model = None
     while line := sys.stdin.buffer.readline(768 * 1024):
         if not line.endswith(b"\n"):
@@ -35,6 +42,10 @@ def main():
         request = json.loads(line)
         if model is None:
             model, processor = load(sys.argv[1], trust_remote_code=False, local_files_only=True)
+        # Each image starts a fresh grammar. The runtime caches the tokenizer.
+        constraint = build_json_schema_logits_processor(
+            getattr(processor, "tokenizer", processor), request["schema"]
+        )
         picture = base64.b64decode(request["image"], validate=True)
         with Image.open(io.BytesIO(picture), formats=["JPEG"]) as image:
             prompt = apply_chat_template(
@@ -45,6 +56,7 @@ def main():
                 processor,
                 prompt=prompt,
                 image=[image.convert("RGB")],
+                logits_processors=[constraint],
                 max_tokens=128,
                 temperature=0,
                 verbose=False,

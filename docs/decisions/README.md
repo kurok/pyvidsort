@@ -116,6 +116,8 @@ that leave the design intact. Link superseded records in both directions.
   catalog stamps for reuse. See [preview replacement tests](../../test_shared_samples.py).
   [0036](0036-offline-mlx.md) shares the same checks and private
   proposal workflow with a dedicated MLX process on macOS.
+  The worker constrains each reply to the shared JSON schema. Parent
+  validation and the need for explicit human review remain unchanged.
   Approval updates library metadata only. Cleanup and
   embedded export remain separate. See `test_suggestions.py`.
 - Group review. Records 0018 and 0030 retain the boundary between pending

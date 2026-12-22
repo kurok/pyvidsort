@@ -17,7 +17,7 @@ from .local_model import MIB, Unavailable
 
 MODELS = {"gemma4-fast": "gemma-4-e4b-it-4bit", "gemma4": "gemma-4-31b-it-4bit"}
 SANDBOX = "/usr/bin/sandbox-exec"
-PROMPT_VERSION = "visible-mlx-v1"
+PROMPT_VERSION = "visible-mlx-v2"
 PROMPT = (
     model.PROMPT + ' Return one plain JSON object, with exactly four keys: "subjects", "actions", '
     '"setting", "shot_type". For each use an array of 0 to 3 words or phrases '
@@ -100,6 +100,8 @@ class MLXRuntime(model.Runtime):
             or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}", version)
         ):
             raise Unavailable("Offline MLX startup could not be verified. No image sent.")
+        if hello.get("structured") is not True:
+            raise Unavailable("MLX JSON schema support is unavailable. No image sent.")
         size, files = self.inventory
         digest = hashlib.sha256(json.dumps([version, files], sort_keys=True).encode()).hexdigest()
         self.max_mib = max_mib
@@ -125,7 +127,11 @@ class MLXRuntime(model.Runtime):
     def predict(self, name, image):
         self.check_memory()
         model.remaining(self.deadline, 90)
-        request = {"prompt": PROMPT, "image": base64.b64encode(image).decode("ascii")}
+        request = {
+            "prompt": PROMPT,
+            "schema": model.SCHEMA,
+            "image": base64.b64encode(image).decode("ascii"),
+        }
         try:
             self.process.stdin.write(json.dumps(request).encode() + b"\n")
             self.process.stdin.flush()
