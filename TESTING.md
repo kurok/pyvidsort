@@ -1223,8 +1223,8 @@ python -m unittest -v test_tag_routing test_auto_runtime test_auto_scores \
 ```
 
 Check the half-overlap boundary, disagreement between nonadjacent
-frames and empty categories. Verify a stable result never starts the
-second process. Reject swapped configurations, shared weights, changed
+frames and empty categories. Verify that a batch with no routing cues
+skips the second worker. Reject swapped configurations, shared weights, changed
 sources and changed replay bytes. Simulate failed 31B inference and a
 successful empty answer separately. Check dismissal undo both within
 one completion and after a later completion with identical inputs.
