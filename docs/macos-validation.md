@@ -5,6 +5,50 @@ remains open. The tested macOS exFAT and FAT32 drivers rejected exclusive rename
 Use these volumes for inventory, comparison and review. The APFS results below
 cover disposable copies only. Keep a separate backup.
 
+## Nearly full physical USB volume
+
+On macOS 27.2.1 arm64 at
+[`47dc0a6`](https://github.com/kurok/pyvidsort/commit/47dc0a67af0bf0033efcd3682aebed951817e342),
+the test used a fresh folder on a 31,610,642,432-byte FAT32 USB volume.
+All clips were generated. The catalog and journal stayed on internal
+storage. The test reserved blocks in 24 exclusive temporary files,
+checking actual available space after each allocation and retaining
+at least 640 MiB. Reservations affect the whole volume. Use a disposable
+drive for this test.
+
+Free space fell from 25,835,077,632 to **674,103,296 bytes** (97.9% used).
+Reserving 25,160,581,120 bytes took 28.317 seconds and 0.0244 CPU
+seconds. These are preallocated blocks, so the time does not measure
+video write throughput. Releasing the files returned free space to
+exactly the starting value.
+
+| FAT32 operation | Elapsed seconds | CPU seconds |
+| --- | ---: | ---: |
+| First light scan | 0.1169 | 0.1131 |
+| Repeat light scan | 0.1127 | 0.1089 |
+| Exact comparison | 0.0017 | 0.0017 |
+| Cleanup preview | 0.00131 | 0.00101 |
+
+Both scans probed three clips. The catalog occupied 24,576 bytes.
+The comparison read 18,459,130 bytes, excluded the protected copy
+and found one verified duplicate of 9,164,029 bytes. The
+[exclusive rename check](decisions/0011-volume-capabilities.md)
+blocked the move. No journal entry or quarantine directory appeared.
+The source files still matched their hashes. Cleanup freed **zero
+bytes** on FAT32.
+
+### Low space inside the USB-backed APFS image
+
+After releasing the FAT32 reservations, the test created a separate
+256 MiB APFS image in the same folder. With 11,030,528 bytes free,
+preview blocked a trim and the earlier approval could not run. An
+injected out-of-space error during rendering left no partial output.
+In another pass the image had 11,812,864 bytes free just after the
+journal commit. The move stopped and no edit was published. The
+original stayed in place. This pass took 6.84227 seconds and 1.54062
+CPU seconds including the fill. A fresh session verified the original
+and reconciled the journal in 0.00954 seconds and 0.00945 CPU seconds.
+
 ## Post-merge recovery check
 
 At [`b94e300`](https://github.com/kurok/pyvidsort/commit/b94e3007975a770619e9b6282cb97b7c2daff474),
@@ -157,7 +201,7 @@ helpers. No media was removed. Abrupt cable removal remains untested.
 | Read-only APFS and exFAT images | No cleanup approval issued. Original, protected clip and verified keeper remained byte-identical |
 | MP4 with H.264/AAC | Source, retained derivative and restored bytes tested |
 | Other recognized containers, camera structures, LRF and proprietary RAW | Inventory support varies. Camera structures and RAW are protected. Generated LRF pairs were tested separately below. No other format is certified for writes by this run |
-| Physical USB, FAT32 | [Review only](#usb-backed-recovery). Cleanup stopped in preview |
+| Physical USB, FAT32 | [Review only at 97.9% used](#nearly-full-physical-usb-volume). Cleanup stopped in preview |
 | Abrupt removal, power failure, other drivers | Untested. Use dedicated disposable hardware |
 
 Before [ADR 0011](decisions/0011-volume-capabilities.md), exFAT returned
@@ -403,8 +447,8 @@ From before quarantine through both confirmations the image gained
 9,388,032 bytes against 9,388,294 projected. Protected bytes and the
 survivor verified. The image was detached and removed. The outer
 drive had the same free space before and after the rehearsal.
-Native low-space behavior, sudden cable removal and power failure
-remain untested.
+The [later physical trial](#nearly-full-physical-usb-volume)
+also measured native FAT32 behavior under space pressure.
 
 ## Late hold after purge staging
 

@@ -48,6 +48,11 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- The [near-full USB trial](../macos-validation.md#nearly-full-physical-usb-volume)
+  verified [0011](0011-volume-capabilities.md) on native FAT32 and
+  the [0009](0009-reversible-cleanup.md) recovery path on a USB-backed
+  APFS image. Neither result changes which drivers can move files.
+
 - The [integration tests at `c6727b5`](../roadmap.md#latest-merge-verification)
   exercise the inventory transaction in [0001](0001-local-catalog.md)
   and the paired recovery checks in [0025](0025-paired-recovery.md).

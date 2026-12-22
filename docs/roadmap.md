@@ -27,7 +27,7 @@ completes #7.
 
 | What is needed | Issues | Next verification |
 | --- | --- | --- |
-| Dedicated disposable USB drive | [#5](https://github.com/kurok/pyvidsort/issues/5), [#19](https://github.com/kurok/pyvidsort/issues/19) | Test native low space and abrupt disconnection. Check recovery, protected files and survivors. |
+| USB disconnect and recovery | [#5](https://github.com/kurok/pyvidsort/issues/5), [#19](https://github.com/kurok/pyvidsort/issues/19) | Verify interrupted inventory, recovery, protected files and survivors across physical removal and reconnection. |
 | Independent creator observations | [#2](https://github.com/kurok/pyvidsort/issues/2), [#31](https://github.com/kurok/pyvidsort/issues/31) | Compare manual and assisted review on matched sets. Record missed moments, USB cost and time to the storage goal. Follow up on the missed lookup with a creator after the guide changes. |
 | Independently labeled clips | [#30](https://github.com/kurok/pyvidsort/issues/30) | Measure manual and assisted tagging on the same labeled set, including corrections, missed terms, retrieval and resource costs. |
 
@@ -86,16 +86,18 @@ two additional recordings without earning any extra storage credit.
 | [#16](https://github.com/kurok/pyvidsort/issues/16) | [Frozen plans](cleanup-cli.md), target gaps and separate last-copy warnings | Tampering and changes invalidate approval. A unique reject can only be isolated. |
 | [#17](https://github.com/kurok/pyvidsort/issues/17) | [Quarantine and restore](cleanup-cli.md#quarantine-and-restore) with a durable journal | [Paired moves](cleanup-cli.md#quarantine-a-duplicate-and-its-lrf), interrupted recovery, alternate mount and keep-both collisions tested. Other companion groups remain protected. |
 | [#18](https://github.com/kurok/pyvidsort/issues/18) | [Separate purge approval](../README.md#permanently-remove-selected-quarantine-files) and survivor verification | Changed and missing survivors, [saved Keeps outside the current queue](../TESTING.md#saved-marks-across-queues), interrupted staging and separately confirmed LRF removal tested. |
-| [#19](https://github.com/kurok/pyvidsort/issues/19) | [macOS validation and recovery](macos-validation.md#paired-lrf-recovery) and [Docker trials](../TESTING.md#measuring-recovery-and-purge) | APFS [recovered a pair](macos-validation.md#journal-reader-recheck) after remount at a new path. Both [keeper disconnects](macos-validation.md#read-only-keeper-images) passed. [A late Keep](macos-validation.md#saved-marks-across-queues) blocked quarantine before staging on APFS and Docker. Tested exFAT driver supports review only. Physical low-space USB, cable pull and power loss remain open. |
+| [#19](https://github.com/kurok/pyvidsort/issues/19) | [macOS validation and recovery](macos-validation.md#paired-lrf-recovery) and [Docker trials](../TESTING.md#measuring-recovery-and-purge) | APFS [recovered a pair](macos-validation.md#journal-reader-recheck) after remount at a new path. Both [keeper disconnects](macos-validation.md#read-only-keeper-images) passed. [A late Keep](macos-validation.md#saved-marks-across-queues) blocked quarantine before staging on APFS and Docker. Tested exFAT and FAT32 drivers support review only. |
 
 For [#19](https://github.com/kurok/pyvidsort/issues/19), the
 [late space test](macos-validation.md#low-space-after-the-journal-commit)
 left the original in place with 11,722,752 bytes free on the APFS image.
 On a [USB-backed APFS image](macos-validation.md#usb-backed-recovery)
 the same check stopped the move with 11,853,824 bytes free. A separate
-pair purge gained 9,388,032 image bytes. Native FAT32 blocked cleanup.
+pair purge gained 9,388,032 image bytes. The
+[near-full physical USB check](macos-validation.md#nearly-full-physical-usb-volume)
+confirmed that FAT32 blocks cleanup before staging at 97.9% utilization.
 Tests also cover lost survivors and renamed folders during a journal
-write. Physical unplug and power loss still require disposable hardware.
+write. Power loss during an active write remains untested.
 
 [Paired quarantine checks](../TESTING.md#paired-quarantine-collisions-and-remounts)
 also cover a lost keeper, a replaced archive and a reused recording name

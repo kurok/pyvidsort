@@ -47,3 +47,10 @@ the recoverable state. [Native validation](../macos-validation.md) covers
 ordinary local storage, read-only remounts, low space, interrupted APFS
 moves and the exFAT limitation. A clean image unmount cannot establish
 power-loss durability or behavior after a real USB disconnect.
+
+On the [nearly full FAT32 volume](../macos-validation.md#nearly-full-physical-usb-volume)
+the capability check blocked cleanup before staging even with a
+verified duplicate. A separate USB-backed APFS image reached the
+free-space checks both before and after journal commit. Keep the
+capability and capacity checks separate. Available space alone
+cannot authorize an exclusive move.
