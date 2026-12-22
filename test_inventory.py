@@ -1,3 +1,4 @@
+import glob
 import io
 import json
 import os
@@ -7,6 +8,7 @@ import subprocess
 import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from fnmatch import fnmatchcase
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -82,6 +84,47 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(snapshot(self.root), before)
         finally:
             self.root.chmod(0o755)
+
+    def test_sample_exclusions_match_literals_once_and_preserve_preview_rules(self):
+        omitted = [f"camera/take[{i}]?*.mp4" for i in range(32)]
+        for path in omitted:
+            self.video(path)
+        for path in (
+            "camera/take1A.mp4",
+            "camera/take1A.LRF",
+            "camera/tuck.mp4",
+            "camera/safe[1].mov",
+            "camera/safe[1].lrf",
+            "camera/safe[1].lrf.keep",
+            "skip/foo.mp4",
+        ):
+            self.video(path)
+        flags = [
+            "--exclude=" + glob.escape(p)
+            for p in [*omitted, "camera/TUCK.mp4", "camera/take1A.LRF", "skip"]
+        ]
+        with patch("pyvidsort.scan.fnmatchcase", wraps=fnmatchcase) as compare:
+            result = self.scan(*flags, "--details")
+        self.assertTrue(result["complete"])
+        clips = {clip["path"]: clip for clip in result["clips"]}
+        self.assertEqual(set(clips), {"camera/take1A.mp4", "camera/tuck.mp4", "camera/safe[1].mov"})
+        self.assertIsNone(clips["camera/take1A.mp4"]["lrf"])
+        self.assertEqual(clips["camera/safe[1].mov"]["lrf"], "camera/safe[1].lrf")
+        self.assertIn("hold marker", result["protected"]["camera/safe[1].mov"])
+        self.assertEqual(compare.call_count, 0)
+
+    def test_mixed_exclusions_keep_case_sensitive_glob_semantics(self):
+        names = ["abc.mp4", "abc[1].mp4", "abc1.mp4", "abc?.mp4", "abc*.mp4", "xyz.mov"]
+        for name in names:
+            self.video(name)
+        for pattern in ("abc[12].mp4", "abc[[]?].mp4", "ab[!x]*", "abc[?].*", "*.[mM]ov", "["):
+            with self.subTest(pattern=pattern):
+                rules = [pattern, glob.escape("abc*.mp4")]
+                result = self.scan("--details", *("--exclude=" + p for p in rules))
+                self.assertEqual(
+                    {clip["path"] for clip in result["clips"]},
+                    {name for name in names if not any(fnmatchcase(name, p) for p in rules)},
+                )
 
     def test_legacy_launcher_and_scan_flags(self):
         self.video("a.mp4")

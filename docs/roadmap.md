@@ -154,6 +154,11 @@ For [#31](https://github.com/kurok/pyvidsort/issues/31), the
 and two controlled sets of re-encodes. Technical measurements and known
 transformations establish the reference labels. Human judgments remain open.
 
+The [sample inventory check](walkthrough.md#selecting-a-small-sample)
+reduced median CPU for a 16-clip selection from 5.53 to 0.091 seconds
+on 5,000 generated master and preview pairs. The selected catalog
+remained 24 KiB. This measures selection before decoding.
+
 The [long-recording trials](accuracy.md#adaptive-checks-on-long-recordings)
 tested 60- and 120-second versions from 12 more camera sources.
 On each set the adaptive check located 14 of 14 three-frame insert

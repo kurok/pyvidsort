@@ -1391,6 +1391,12 @@ The source snapshot covers entries in visible directories on the same
 device and checks catalog stamps, without hashing the media. Inspect any
 report for privacy before sharing. See the [measured walkthrough](docs/walkthrough.md).
 
+For a [small sample from a large folder](docs/walkthrough.md#selecting-a-small-sample),
+run `python -m unittest test_inventory test_scan_disconnect test_accuracy`.
+Include names with literal `[`, `*` and `?`, mixed wildcard rules,
+an excluded directory and a hold on an LRF. Compare the selected paths,
+paired previews and protection reasons before comparing CPU time.
+
 Use `--sample-storage` to observe the active profile at entry, exit and
 roughly every 10 ms. Each stage reports samples, worker thread CPU time
 and the highest logical byte count observed for each category. Temporary
