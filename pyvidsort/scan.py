@@ -191,25 +191,28 @@ def scan(
     details=False,
     progress=lambda message: None,
 ):
-    if confirm and (budget.home / "cleanup.sqlite").exists():
-        from .quarantine import Journal
-        from .review import Session
+    cleanup = budget.home / "cleanup.sqlite"
 
-        old = db.execute("SELECT * FROM roots WHERE name=?", (name,)).fetchone()
-        if old and (old["path"] != str(root) or not catalog.online(old)):
-            journal = Journal(Session.recovery(db, budget.home, name))
-            if any(row["state"] not in {"restored", "purged"} for row in journal.records()):
+    def check_remap(old):
+        if cleanup.exists():
+            from .quarantine import journal_volume, operations
+
+            records = operations(cleanup, journal_volume(old))
+            if any(row["state"] not in {"restored", "purged"} for row in records):
                 raise ValueError(
                     "Recover pending quarantines before changing this volume mapping. "
                     "Use restore --at-root for the same drive or choose a new volume name."
                 )
-    generation, device, inode = catalog.begin(db, name, root, confirm, force=force)
+
+    generation, device, inode, remap = catalog.begin(
+        db, name, root, confirm, force=force, check_remap=check_remap
+    )
     edits = set()
-    if (budget.home / "cleanup.sqlite").exists():
+    if cleanup.exists():
         from .quarantine import edit_identities
 
-        volume = db.execute("SELECT * FROM roots WHERE name=?", (name,)).fetchone()
-        edits = edit_identities(budget.home, volume)
+        candidate = {"name": name, "path": str(root), "device": device, "inode": str(inode)}
+        edits = edit_identities(budget.home, candidate)
     folders = Counter()
     errors, warnings, traversal_errors = [], [], []
     protected = {}
@@ -265,9 +268,9 @@ def scan(
             coarse = catalog.coarse_stamp(stamp)
             unchanged = prev and prev["stamp"] == stamp
             table = "clips"
-            if prev and not unchanged:
-                # A checkpoint must not hide the earlier clip's tags if the drive
-                # disappears later. Only changed identities need temporary rows.
+            if remap or (prev and not unchanged):
+                # A different root changes every clip ID. No candidate row can
+                # be checkpointed under the previous mapping, even at a new path.
                 if not replacements:
                     db.execute("CREATE TEMP TABLE replacements AS SELECT * FROM clips WHERE 0")
                     replacements = True
@@ -380,7 +383,10 @@ def scan(
                     (name, name, generation),
                 )
                 db.execute("DELETE FROM clips WHERE root=? AND generation<>?", (name, generation))
-                db.execute("UPDATE roots SET complete=1 WHERE name=?", (name,))
+                db.execute(
+                    "UPDATE roots SET path=?, device=?, inode=?, complete=1 WHERE name=?",
+                    (str(root), device, str(inode), name),
+                )
             result["complete"] = True
     except (BudgetReached, OSError) as exc:
         errors.append({"path": str(root), "error": str(exc)})

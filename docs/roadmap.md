@@ -37,6 +37,8 @@ For [#5](https://github.com/kurok/pyvidsort/issues/5) a read-only
 [FAT32 trial](../TESTING.md#recording-holds-on-usb) preserved both
 offline records and a tag across a normal mid-scan unmount. Inventory
 now excludes marked masters and paired previews from exact savings.
+An [interrupted confirmed remap](macos-validation.md#interrupted-root-changes)
+retained the earlier tag on the physical drive and both test images.
 Abrupt physical removal still needs a dedicated test drive.
 
 | Issue | Implemented | Evidence or remaining check |

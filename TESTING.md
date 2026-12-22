@@ -189,6 +189,16 @@ video bytes, probes, sampled frames or cache bytes. Filesystem caching
 and scheduling affect these small differences. This exercise measures
 local inventory only. USB throughput and decoding costs are outside it.
 
+### Interrupted volume changes
+
+Run `python -m unittest -v test_scan_disconnect test_plans`. An interrupted
+`--confirm-root` must keep offline tags on their previous IDs, including
+after a process exits at the 200-file checkpoint. A retry at the new
+location still requires confirmation. Verify that a pending quarantine
+remains recoverable if the original directory changes during the check.
+The [macOS procedure](docs/macos-validation.md#interrupted-root-changes)
+also exercises two read-only images at new mount points.
+
 ### Changed recordings at a checkpoint
 
 Run `python -m unittest -v test_scan_disconnect`. The tests use a replacement

@@ -17,7 +17,7 @@ def benchmark(home, size=10000):
     with closing(catalog.connect(work)) as index, library.connect(work) as db:
         with index, db:
             for name in ("one", "two"):
-                generation, device, inode = catalog.begin(index, name, root, False)
+                generation, device, inode, _ = catalog.begin(index, name, root, False)
                 index.execute("UPDATE roots SET complete=1 WHERE name=?", (name,))
                 row = index.execute("SELECT * FROM roots WHERE name=?", (name,)).fetchone()
                 for i in range(size // 2):

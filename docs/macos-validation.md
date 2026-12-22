@@ -118,6 +118,35 @@ The driver controls traversal and the first probe and uses normal unmounts.
 Physical USB removal, controller errors and sudden power loss remain
 untested. The exFAT cleanup restriction still applies.
 
+### Interrupted root changes
+
+The read-only stage of `python -m tools.benchmark_scan_disconnect` also
+remounts each image at a different path. It starts a confirmed light scan,
+unmounts just before opening the first video and reconnects the image.
+On `3a2f5c7` the APFS test lost the earlier tag in offline search.
+With the change, both images retained the old ID, tag and mapping.
+An unconfirmed retry failed. Confirming again published both files
+under new IDs with no inherited tags. Contents and modification times
+were unchanged.
+
+We repeated the interruption on a physical 32 GB FAT32 USB drive
+mounted read-only. In a disposable catalog we first tagged one of
+two generated copies. We then used the same volume name for a different
+folder of eight generated recordings. The interrupted report listed
+eight candidate files, while offline search still showed only the
+two earlier entries and the original tag. A confirmed retry probed
+all eight recordings. After restoring the writable mount, all 44
+generated test files on the drive matched their original hashes.
+
+| Source | Interrupted CPU seconds | Confirmed retry CPU seconds | Final catalog bytes |
+| --- | ---: | ---: | ---: |
+| APFS image | 0.2071 | 0.0862 | 24,576 |
+| exFAT image | 0.1887 | 0.0823 | 24,576 |
+| FAT32 USB | 0.2643 | 0.2128 | 32,768 |
+
+The first column of timings includes the normal unmount and remount
+helpers. No media was removed. Abrupt cable removal remains untested.
+
 ## Compatibility and safety checks
 
 | Environment or format | Observed behavior |
