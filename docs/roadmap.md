@@ -178,6 +178,16 @@ also check duplicate originals selected for multiple trims.
 
 ## M6 · Optional model and field trials
 
+[Evidence-based Gemma tagging](local-tags.md#evidence-prompt-comparison)
+is available in `gemma4-auto`. On 16 new recordings, missed terms
+fell from 20 to 15, extras from 21 to 17 and F1 rose from 0.842
+to 0.877 against independent agent labels. Exact offline searches
+rose from six to seven of 20, though one fewer query returned a
+correct clip. Mean CPU time rose 5.1% on this sample and peak worker
+group RSS stayed near 18.4 GiB. Check missed water, viewpoint and overused landscape
+terms with creators on other scenes. [ADR 0045](decisions/0045-gemma-evidence.md)
+preserves both earlier policies and the need for human approval.
+
 The [MLX worker check](local-tags.md#worker-cpu-and-shutdown) repeats
 the general and targeted samples separately. We traced the macOS
 permission error to a process group check after E4B exited.
@@ -320,7 +330,7 @@ times. Real creator timings and independent labels remain open.
 ## Latest merge verification
 
 On 22 December 2026 we verified the merge parents and file trees through
-[`a1fda55`](https://github.com/kurok/pyvidsort/commit/a1fda55eeef73b0b486682eec04e3f00e2ac28af).
+[`b2db624`](https://github.com/kurok/pyvidsort/commit/b2db624f642c71bdaa79752b56cd6a07f0870569).
 The [roadmap check](../TESTING.md#verify-the-github-roadmap) counted
 27 of 30 implementation issues complete and 114 of 119 criteria checked.
 Two criteria remain on #2, one on #30 and two on #31. Scripted reviews
@@ -350,6 +360,7 @@ cannot establish how much time a creator saves or which moments matter.
 | [#93](https://github.com/kurok/pyvidsort/pull/93) · Browser replay | [Eight scripted passes](walkthrough.md#browser-replay-of-agent-decisions) checked both orders and set assignments. Manual and assisted passes gave the same logical copy credit. |
 | [#94](https://github.com/kurok/pyvidsort/pull/94) · Selective Gemma review | [The original policy](local-tags.md#selective-review-results) sent six of 16 clips to 31B. Sequential workers verified shutdown and reused all completions. |
 | [#95](https://github.com/kurok/pyvidsort/pull/95) · Coverage review | [Stable E4B labels](local-tags.md#checking-stable-e4b-labels) triggered two additional reviews in the general sample. The targeted four-clip comparison recovered seven reference terms. |
+| [#96](https://github.com/kurok/pyvidsort/pull/96) · Worker CPU and release | [Paired runs](local-tags.md#cpu-and-memory-on-identical-inputs) used 5.0% less CPU on the 16-clip sample. Repeated handoffs completed on all four previously interrupted clips. |
 
 For #82 with the [Rust extension](decisions/0040-native-visual.md), macOS
 Python 3.14 discovered 558 tests, passed 553 and skipped five optional
