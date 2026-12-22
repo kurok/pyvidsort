@@ -3,4 +3,4 @@ include pyvidsort.py test_*.py Dockerfile.test .dockerignore
 recursive-include docs *.md
 recursive-include tools *.py *.html *.js
 include tools/manifest.example.json
-include native/Cargo.toml native/Cargo.lock native/pyproject.toml native/src/lib.rs
+include native/LICENSE native/Cargo.toml native/Cargo.lock native/pyproject.toml native/src/lib.rs

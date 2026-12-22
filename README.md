@@ -9,7 +9,8 @@ The catalog stays on your computer.
 
 [Quick start](#quick-start) · [Try it on copies](#try-your-own-footage) ·
 [Walkthrough](docs/walkthrough.md) · [Roadmap](docs/roadmap.md) ·
-[Get help](SUPPORT.md) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md)
+[Get help](SUPPORT.md) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md) ·
+[Apache-2.0 license](LICENSE)
 
 | What you want to do | Start here |
 | --- | --- |

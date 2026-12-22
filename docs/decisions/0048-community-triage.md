@@ -24,7 +24,8 @@ Verify changes with synthetic fixtures on GitHub Actions. The workflow
 has read-only repository access, uses pinned actions and runs with no
 personal footage, model installation or publication credentials.
 Check the installed Python wheel outside the checkout, including the
-browser files. Keep optional hardware and real-media checks local.
+browser files and the [Apache-2.0 license](../../LICENSE).
+Keep optional hardware and real-media checks local.
 
 ## Consequences
 

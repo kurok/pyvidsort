@@ -74,11 +74,20 @@ jobs:
           "$package/python" -I -m pyvidsort doctor --work-dir "$RUNNER_TEMP/catalog" --redact
           "$package/python" -I - "$GITHUB_WORKSPACE" <<'PY'
           import sys
+          from importlib.metadata import distribution
           from pathlib import Path
 
           from pyvidsort.web import STATIC
 
           assert STATIC.resolve().is_relative_to(Path(sys.prefix).resolve())
+          project = distribution("pyvidsort")
+          assert project.metadata["License-Expression"] == "Apache-2.0"
+          license_text = (Path(sys.argv[1]) / "LICENSE").read_bytes()
+          assert (Path(sys.argv[1]) / "native" / "LICENSE").read_bytes() == license_text
+          assert any(
+              str(p).endswith(".dist-info/licenses/LICENSE") and p.read_binary() == license_text
+              for p in project.files
+          )
           source = Path(sys.argv[1]) / "pyvidsort" / "static"
           assets = [
               file for file in source.iterdir()

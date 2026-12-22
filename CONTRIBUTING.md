@@ -11,6 +11,9 @@ creator checks open until the reviewer supplies the observations.
 
 ## Your first contribution
 
+The project uses the [Apache License 2.0](LICENSE). Submit only work
+you can share under that license. Keep third-party notices intact.
+
 Read the [code of conduct](CODE_OF_CONDUCT.md) and
 [security policy](SECURITY.md). [Report a bug or propose a feature](https://github.com/kurok/pyvidsort/issues/new/choose)
 with a small, reproducible example. Documentation fixes, clearer errors
