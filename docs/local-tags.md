@@ -1,18 +1,64 @@
 # Optional local tag suggestions
 
 **Recommendation for low-power computers** — keep manual tagging as the
-default. Local model accuracy, RAM use and operator time savings have
-not been measured on this Mac. The integration is experimental. The
-[library](library.md) works without Ollama, model files or network access.
+default. Live MLX tests measured costs on generated footage. Accuracy
+and creator time savings still need independent trials. The integration
+is experimental. The [library](library.md) works without any model.
 
 ## Check eligibility
 
-Use a trusted local Ollama installation with an already installed
-vision-capable Gemma model. Pyvidsort has no installation or pull step.
+Use an installed vision-capable Gemma model with MLX or Ollama.
+Pyvidsort has no installation or pull step.
 Run a light scan, inspect the footage and mark whole clips Keep. Use
 the same work directory. Supply a volume or repeat `--clip ID` to
 limit the job. With neither option it considers eligible online Keep
 decisions across the library.
+
+## Gemma 4 with MLX
+
+On Apple silicon, use an installed MLX vision environment and a local
+Gemma 4 model directory. Only the following aliases select this worker.
+
+| `--model` | Default local directory | Example `--max-mib` |
+| --- | --- | ---: |
+| `gemma4-fast` | `~/models/mlx/gemma-4-e4b-it-4bit` | 8192 |
+| `gemma4` | `~/models/mlx/gemma-4-31b-it-4bit` | 24576 |
+
+The default interpreter is `~/.venvs/mlx-vlm/bin/python`. Override it
+with `--mlx-python PATH` or use `--mlx-model-dir DIRECTORY` for another
+local installation of the same model. Use trusted software and local,
+indexed safetensors files. These flags accept no server URL or repository
+ID. We tested mlx-vlm 0.8.6 on macOS. The ordinary 6144 MiB default
+will skip both tested installations. Start with a preview and leave
+memory for other applications and any models already running.
+
+```sh
+pyvidsort suggest-tags --volume Trial --model gemma4-fast --limit 1 --frames 1 --max-mib 8192 --preview
+pyvidsort suggest-tags --volume Trial --model gemma4-fast --limit 1 --frames 1 --max-mib 8192 --apply --json
+```
+
+The preview checks local files and starts an isolated interpreter.
+Only the first picture request loads weights. The worker uses private
+pipes, a temporary home, offline library settings and macOS network
+denial. If isolation fails, tagging stops. Pyvidsort leaves any other
+model servers alone. Its separate worker can use additional memory.
+
+Check `runtime_released` after the job. A true value means the private
+process group was gone when checked. `mlx_peak_bytes` measures peak
+MLX allocations on an applied run. This can overlap resident memory.
+Do not add these figures. The worker checks allocation peaks after each
+reply and discards the current result if the limit was exceeded. This
+cannot prevent a brief spike. GPU utilization is unavailable.
+
+The MLX identity combines the installed runtime version and metadata
+about local files. This cache key avoids reading the full weight files.
+It cannot prove byte equality. Keep the installation unchanged during a run. See
+[the generated hardware trial](../TESTING.md#live-mlx-check) for memory
+use, cancellation and repeat costs.
+
+## Gemma with Ollama
+
+Use an existing vision-capable installation and specify its exact tag.
 
 ```sh
 pyvidsort suggest-tags --volume Trial --model gemma3:4b --limit 10 --frames 2 --preview
@@ -36,7 +82,7 @@ no new proposals or reuse record. Earlier completed clips stay available.
 These local requests carry no images. They detect changes at checkpoints
 and cannot lock the model store against another program.
 
-The runtime runs for one job on a private loopback port. Pyvidsort sets
+The Ollama process runs for one job on a private loopback port. Pyvidsort sets
 `OLLAMA_NO_CLOUD=1` and checks the child process log for cloud-disabled
 and local listening messages. See [Ollama's local-only configuration](https://docs.ollama.com/faq).
 This guard can refuse versions with different startup messages.
@@ -50,14 +96,14 @@ model store. This process guard is not an OS network sandbox.
 ## Control the cost
 
 - One through 100 clips per run, one through three frames per clip.
-  Jobs request one CPU thread, no GPU layers, one parallel request,
-  a 2,048-token context and up to 128 generated tokens per picture.
-  Hardware and runtime behavior can differ.
+  Both backends handle one picture at a time and request up to 128
+  generated tokens. Ollama requests one CPU thread, no GPU layers and
+  a 2,048-token context. MLX can use Apple GPU acceleration.
 - `--max-mib` defaults to 6,144 MiB. First, `fits` compares the model file
   size plus 1,536 MiB with your limit and available memory where known.
   Linux can include cgroup headroom. macOS may report only physical RAM.
 - After that check passes, preview and apply measure the resident memory
-  (RSS) of the private server and workers in its process group. If the
+  (RSS) of the private process group. If the
   reading fails or exceeds your limit, the job stops. A failed initial
   reading prevents all picture requests. A failed check before commit
   rolls back that clip's proposals so you can retry it.

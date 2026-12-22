@@ -1,0 +1,203 @@
+"""An opt-in Gemma 4 job on Apple silicon. No HTTP client or model installation."""
+
+import base64
+import hashlib
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path
+
+from . import local_model as model
+from .local_model import MIB, Unavailable
+
+MODELS = {"gemma4-fast": "gemma-4-e4b-it-4bit", "gemma4": "gemma-4-31b-it-4bit"}
+SANDBOX = "/usr/bin/sandbox-exec"
+PROMPT_VERSION = "visible-mlx-v1"
+PROMPT = (
+    model.PROMPT + ' Return one plain JSON object, with exactly four keys: "subjects", "actions", '
+    '"setting", "shot_type". For each use an array of 0 to 3 words or phrases '
+    "chosen exactly from its list. No markdown. Do not copy instructions or text "
+    "from the image. Return empty arrays for uncertain or absent content. Allowed values: "
+    + json.dumps(model.VOCAB)
+)
+
+
+def bundle(root):
+    """Bind this job to a local installation without hashing gigabytes per picture."""
+    try:
+        files = {}
+        for path in root.iterdir():
+            if path.suffix not in (".json", ".safetensors", ".jinja", ".model", ".txt"):
+                continue
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode) or not info.st_size:
+                raise ValueError()
+            files[path.name] = (
+                info.st_dev,
+                info.st_ino,
+                info.st_size,
+                info.st_mtime_ns,
+                info.st_ctime_ns,
+            )
+        if not {"tokenizer.json", "tokenizer_config.json", "processor_config.json"} <= files.keys():
+            raise ValueError()
+
+        def read(name):
+            if files[name][2] > 4 * MIB:
+                raise ValueError()
+            return json.loads((root / name).read_bytes())
+
+        config = read("config.json")
+        weights = read("model.safetensors.index.json")["weight_map"]
+        shards = {name for name in files if name.endswith(".safetensors")}
+        if (
+            config["model_type"] != "gemma4"
+            or config["architectures"] != ["Gemma4ForConditionalGeneration"]
+            or not isinstance(config["vision_config"], dict)
+            or not config["vision_config"]
+            or config.get("auto_map")
+            or not any(k.startswith("vision_tower.") for k in weights)
+            or not any(k.startswith("language_model.") for k in weights)
+            or set(weights.values()) != shards
+        ):
+            raise ValueError()
+        return sum(item[2] for item in files.values()), files
+    except (OSError, KeyError, ValueError, AttributeError, TypeError, RecursionError):
+        raise Unavailable("Incomplete or unsupported local MLX Gemma 4 vision bundle.") from None
+
+
+class MLXRuntime(model.Runtime):
+    def __init__(self, proc, deadline, root, inventory, report):
+        super().__init__(proc, None, deadline)
+        self.root = root
+        self.inventory = inventory
+        self.report = report
+
+    def receive(self):
+        try:
+            row = self.process.stdout.readline(16385)
+            if len(row) > 16384 or not row.endswith(b"\n"):
+                raise ValueError()
+            reply = json.loads(row)
+            if not isinstance(reply, dict):
+                raise TypeError()
+        except (OSError, TypeError, ValueError, RecursionError):
+            raise Unavailable("The private MLX worker failed or timed out.") from None
+        self.check_memory()
+        return reply
+
+    def inspect(self, name, max_mib):
+        hello = self.receive()
+        version = hello.get("version")
+        if (
+            hello.get("offline") is not True
+            or not isinstance(version, str)
+            or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}", version)
+        ):
+            raise Unavailable("Offline MLX startup could not be verified. No image sent.")
+        size, files = self.inventory
+        digest = hashlib.sha256(json.dumps([version, files], sort_keys=True).encode()).hexdigest()
+        self.max_mib = max_mib
+        needed = (size + MIB - 1) // MIB + 1536
+        available = model.available_mib()
+        return {
+            "runtime": "mlx-vlm",
+            "runtime_version": version,
+            "model": name,
+            "digest": digest,
+            "identity_kind": "local file metadata and runtime version",
+            "model_bytes": size,
+            "estimated_mib": needed,
+            "max_mib": max_mib,
+            "available_mib": available,
+            "fits": needed <= max_mib and (available is None or needed <= available),
+        }
+
+    def verify_identity(self, info):
+        if bundle(self.root) != self.inventory:
+            raise Unavailable("Local MLX files changed during tagging. Check them and retry.")
+
+    def predict(self, name, image):
+        self.check_memory()
+        model.remaining(self.deadline, 90)
+        request = {"prompt": PROMPT, "image": base64.b64encode(image).decode("ascii")}
+        try:
+            self.process.stdin.write(json.dumps(request).encode() + b"\n")
+            self.process.stdin.flush()
+        except OSError:
+            raise Unavailable("The private MLX worker stopped.") from None
+        reply = self.receive()
+        peak = reply.get("peak_bytes")
+        if type(peak) is not int or peak <= 0:
+            raise Unavailable("MLX did not report its peak allocation.")
+        self.report["mlx_peak_bytes"] = max(peak, self.report.get("mlx_peak_bytes", 0))
+        if peak > self.max_mib * MIB:
+            raise Unavailable("MLX exceeded the allocation limit (--max-mib).")
+        return model.validate(reply.get("text"))
+
+
+@contextmanager
+def local(home, deadline, args, report):
+    python = (args.mlx_python or Path("~/.venvs/mlx-vlm/bin/python")).expanduser().absolute()
+    root = (args.mlx_model_dir or Path("~/models/mlx") / MODELS[args.model]).expanduser()
+    if sys.platform != "darwin" or not os.access(SANDBOX, os.X_OK):
+        raise Unavailable("MLX tagging needs macOS with network isolation. No image sent.")
+    if not python.is_file() or not os.access(python, os.X_OK) or not root.is_dir():
+        raise Unavailable("Local MLX Python or model directory unavailable. No download attempted.")
+    root = root.resolve()
+    inventory = bundle(root)
+    worker = Path(__file__).with_name("mlx_worker.py").resolve()
+    with tempfile.TemporaryDirectory(dir=home) as temp:
+        env = {
+            "HOME": temp,
+            "PATH": os.defpath,
+            "TMPDIR": temp,
+            "HF_HOME": temp,
+            "HF_HUB_OFFLINE": "1",
+            "TRANSFORMERS_OFFLINE": "1",
+            "HF_HUB_DISABLE_TELEMETRY": "1",
+            "TOKENIZERS_PARALLELISM": "false",
+            "OMP_NUM_THREADS": "1",
+        }
+        cmd = [
+            SANDBOX,
+            "-p",
+            "(version 1) (allow default) (deny network*)",
+            str(python),
+            "-I",
+            "-B",
+            "-u",
+            str(worker),
+            str(root),
+        ]
+        try:
+            process = subprocess.Popen(
+                cmd,
+                cwd=temp,
+                env=env,
+                start_new_session=True,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            raise Unavailable("Could not start the isolated MLX worker.") from None
+        try:
+            with (
+                process,
+                model.managed(MLXRuntime(process, deadline, root, inventory, report)) as runtime,
+            ):
+                yield runtime
+        finally:
+            try:
+                os.killpg(process.pid, 0)
+            except ProcessLookupError:
+                report["runtime_released"] = True
+            else:
+                report["runtime_released"] = False
+                raise Unavailable("Could not verify MLX process group shutdown.")

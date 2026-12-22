@@ -393,6 +393,39 @@ def discard(pipe, stop):
 
 
 @contextmanager
+def managed(runtime):
+    """One dedicated process group for the entire job, including startup and shutdown."""
+    proc, deadline = runtime.process, runtime.deadline
+    timer = threading.Timer(
+        max(0.001, deadline - time.monotonic()), runtime.signal_group, (signal.SIGKILL,)
+    )
+    timer.start()
+    try:
+        try:
+            yield runtime
+        finally:
+            if runtime.memory:
+                runtime.memory.close()
+        runtime.check_memory()
+    except Unavailable:
+        # A live limit can interrupt a blocking HTTP or pipe read. Preserve its reason.
+        if runtime.memory and runtime.memory.error:
+            raise Unavailable(runtime.memory.error) from None
+        raise
+    finally:
+        timer.cancel()
+        timer.join()
+        try:
+            runtime.signal_group(signal.SIGTERM)
+            proc.wait(timeout=max(0, min(3, deadline - time.monotonic())))
+        except subprocess.TimeoutExpired:
+            pass
+        finally:
+            # The server may have exited while its runners are still alive.
+            runtime.signal_group(signal.SIGKILL)
+
+
+@contextmanager
 def local(home, deadline):
     executable = shutil.which("ollama")
     models = Path(os.environ.get("OLLAMA_MODELS", "~/.ollama/models")).expanduser()
@@ -429,38 +462,14 @@ def local(home, deadline):
         ) as proc:
             runtime = Runtime(proc, port, deadline)
             reader = None
-
             stop = threading.Event()
-            deadline_timer = threading.Timer(
-                max(0.001, deadline - time.monotonic()), runtime.signal_group, (signal.SIGKILL,)
-            )
-            deadline_timer.start()
             try:
-                wait_ready(proc, port, deadline)
-                reader = threading.Thread(target=discard, args=(proc.stdout, stop), daemon=True)
-                reader.start()
-                try:
+                with managed(runtime):
+                    wait_ready(proc, port, deadline)
+                    reader = threading.Thread(target=discard, args=(proc.stdout, stop), daemon=True)
+                    reader.start()
                     yield runtime
-                finally:
-                    if runtime.memory:
-                        runtime.memory.close()
-                runtime.check_memory()
-            except Unavailable:
-                # A live limit can interrupt a blocking HTTP read. Preserve its reason.
-                if runtime.memory and runtime.memory.error:
-                    raise Unavailable(runtime.memory.error) from None
-                raise
             finally:
-                deadline_timer.cancel()
-                deadline_timer.join()
-                try:
-                    runtime.signal_group(signal.SIGTERM)
-                    proc.wait(timeout=max(0, min(3, deadline - time.monotonic())))
-                except subprocess.TimeoutExpired:
-                    pass
-                finally:
-                    # Waiting for just the server doesn't account for its runners.
-                    runtime.signal_group(signal.SIGKILL)
-                    stop.set()
-                    if reader and reader.is_alive():
-                        reader.join()
+                stop.set()
+                if reader and reader.is_alive():
+                    reader.join()

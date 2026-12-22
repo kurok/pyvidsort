@@ -82,6 +82,7 @@ flowchart LR
 | [web.py](../pyvidsort/web.py) | Serve private loopback sessions, checked media ranges and temporary previews. |
 | [static/](../pyvidsort/static/) | Render the queue and evidence, align players, collect marks and export JSON in the browser. |
 | [local_model.py](../pyvidsort/local_model.py) | Manage a private, short-lived loopback model process, verify capability, constrain responses and stop the group at the time or memory limit. |
+| [mlx_runtime.py](../pyvidsort/mlx_runtime.py) and [mlx_worker.py](../pyvidsort/mlx_worker.py) | Validate local Gemma 4 files and send single JPEGs over private pipes to an offline Apple silicon worker. See [ADR 0036](decisions/0036-offline-mlx.md). |
 | [model_memory.py](../pyvidsort/model_memory.py) | Sample resident bytes for the private server group on macOS and Linux. See [ADR 0034](decisions/0034-runtime-memory.md). |
 | [suggestions.py](../pyvidsort/suggestions.py) | Decode bounded pictures for eligible Keep clips and review proposals independently of approved labels. |
 | [priority.py](../pyvidsort/priority.py) | Build a storage review with separate exact, visual and technical evidence and consistent JSON and CSV ordering. |
@@ -235,8 +236,9 @@ the requested gap. No score or suggestion can create an approval.
 [Shared samples](decisions/0033-shared-samples.md) let an opt-in visual
 pass supply the JPEG without a second video decode. The batch stage
 only prepares pictures. Only an explicit CLI tagging job can send
-pictures to its dedicated loopback process. The job owns a dedicated process group. Its deadline and
-shutdown logic cover runners even if the server exits first.
+pictures to a private loopback Ollama server or an isolated MLX worker.
+Each job owns a dedicated process group. Its deadline and shutdown logic
+cover runners even if the server exits first.
 Browser review reads proposals from `review.sqlite`. Only approved
 labels enter the keyword index or exports. Cleanup scoring never consumes
 machine or manual tags. For a private trial, the CLI reports completed

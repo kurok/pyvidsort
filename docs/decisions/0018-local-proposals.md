@@ -13,7 +13,8 @@ A machine proposal must never become evidence for file removal.
 ## Decision
 
 Require a separate CLI command, Keep choices and explicit application.
-Start a dedicated loopback Ollama process with cloud features, automatic
+For MLX, [0036](0036-offline-mlx.md) uses a separate process without
+network access. For Ollama, start a dedicated loopback process with cloud features, automatic
 pruning and disk KV caching disabled. Verify the child's local-only log,
 an exact installed model name and digest, sufficient estimated memory and
 vision support. Refuse remote model markers and redirects. No pull,
@@ -80,5 +81,6 @@ members of the job's group. A process that independently starts a
 new session is outside that boundary.
 
 [Browser checks](../../tools/check_web.py) use a seeded proposal.
-The current environment lacked Ollama and local weights. No model
-quality, GPU or operator productivity claim follows from these checks.
+The Ollama preflight skipped on the test Mac. The [MLX trial](../../TESTING.md#live-mlx-check)
+verified live Gemma inference and shutdown on generated footage.
+Neither workflow has independent creator accuracy or time measurements.

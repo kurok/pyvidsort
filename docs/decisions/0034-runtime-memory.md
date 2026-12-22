@@ -51,5 +51,6 @@ request. [CLI checks](../../test_shared_samples.py) verify a refusal before
 the first image. [Transaction tests](../../test_suggestions.py) check rollback,
 retry and malformed trial reports. The [generated benchmark](../../TESTING.md#model-memory-guard)
 uses two disposable Python processes. The [roadmap](../roadmap.md#verification-snapshot)
-tracks trial reporting separately from model evaluation. A real model
-and human trial remain necessary to evaluate usefulness and cost.
+tracks trial reporting separately from model evaluation. The
+[MLX trial](0036-offline-mlx.md) reports peak MLX allocations separately
+from process group RSS. Human review time remains unmeasured.

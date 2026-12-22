@@ -8,7 +8,7 @@ import secrets
 import subprocess
 from pathlib import Path
 
-from . import library, media, previews, visual
+from . import library, media, mlx_runtime, previews, visual
 from . import local_model as model
 from .resources import Budget
 from .review import Stale
@@ -32,8 +32,12 @@ def add_commands(commands, common):
         help="optional offline suggestions for reviewed Keep clips",
     )
     suggest.add_argument(
-        "--model", required=True, help="local installed vision model such as gemma3:4b"
+        "--model",
+        required=True,
+        help="installed Ollama tag or local MLX alias gemma4-fast or gemma4",
     )
+    suggest.add_argument("--mlx-python", type=Path, help="local Python with mlx-vlm installed")
+    suggest.add_argument("--mlx-model-dir", type=Path, help="local Gemma 4 MLX weights directory")
     suggest.add_argument("--limit", type=int, default=10)
     suggest.add_argument("--frames", type=int, default=2, choices=[1, 2, 3])
     suggest.add_argument("--max-seconds", type=int, default=120)
@@ -240,8 +244,11 @@ def check_sources(index, item, preview):
 
 
 def infer(index, db, home, args, review_before):
+    mlx = args.model in mlx_runtime.MODELS
+    if not mlx and (args.mlx_python or args.mlx_model_dir):
+        raise ValueError("MLX options require --model gemma4-fast or gemma4.")
     if (
-        not re.fullmatch(r"gemma[0-9]+(?:\.[0-9]+)?:[a-zA-Z0-9_.-]+", args.model)
+        not (mlx or re.fullmatch(r"gemma[0-9]+(?:\.[0-9]+)?:[a-zA-Z0-9_.-]+", args.model))
         or "cloud" in args.model.lower()
         or not 1 <= args.limit <= 100
         or not 1 <= args.max_seconds <= 3600
@@ -259,7 +266,7 @@ def infer(index, db, home, args, review_before):
         "reused_frames": 0,
         "reused_frame_bytes": 0,
         "proposed": 0,
-        "prompt_version": model.PROMPT_VERSION,
+        "prompt_version": mlx_runtime.PROMPT_VERSION if mlx else model.PROMPT_VERSION,
         "applied": False,
         "errors": [],
     }
@@ -275,7 +282,11 @@ def infer(index, db, home, args, review_before):
             "skipped": "No eligible online Keep clips with duration. Run a light scan.",
         }
     try:
-        with model.local(home, budget.start + args.max_seconds) as runtime:
+        deadline = budget.start + args.max_seconds
+        service = (
+            mlx_runtime.local(home, deadline, args, report) if mlx else model.local(home, deadline)
+        )
+        with service as runtime:
             info = runtime.inspect(args.model, args.max_mib)
             report.update(info)
             if not info["fits"]:
@@ -295,7 +306,13 @@ def infer(index, db, home, args, review_before):
                     proxy = json.loads(raw or "null")
                     key = hashlib.sha256(
                         json.dumps(
-                            [args.model, info["digest"], model.PROMPT_VERSION, args.frames, proxy]
+                            [
+                                args.model,
+                                info["digest"],
+                                report["prompt_version"],
+                                args.frames,
+                                proxy,
+                            ]
                         ).encode()
                     ).hexdigest()
                     uid = item["id"]
@@ -335,7 +352,7 @@ def infer(index, db, home, args, review_before):
                             evidence = {
                                 "model": args.model,
                                 "digest": info["digest"],
-                                "prompt": model.PROMPT_VERSION,
+                                "prompt": report["prompt_version"],
                                 "moments": moments,
                             }
                             proposal_id = secrets.token_hex(12)
