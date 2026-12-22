@@ -1,7 +1,9 @@
 """Inventory by path and generation, then probe only stale metadata."""
 
+import glob
 import json
 import os
+import re
 import shutil
 import stat
 from collections import Counter, defaultdict
@@ -44,14 +46,36 @@ IGNORE = {
 }
 
 
+def split_exclusions(exclusions):
+    """Index exact paths once, including glob.escape output from private trials."""
+    literals = set()
+    patterns = []
+    for pattern in exclusions:
+        if not any(c in pattern for c in "*?["):
+            literals.add(pattern)
+            continue
+        # A character class or wildcard must still go through fnmatchcase.
+        path = re.sub(r"\[([*?\[])\]", r"\1", pattern)
+        if glob.escape(path) == pattern:
+            literals.add(path)
+        else:
+            patterns.append(pattern)
+    return literals, patterns
+
+
 def inventory(root, device, inode, recursive, exclusions, errors, budget, previews):
+    literals, patterns = split_exclusions(exclusions)
+
     def failed(exc):
         errors.append({"path": str(exc.filename or root), "error": str(exc)})
 
     def excluded(path):
-        return path.name.casefold() in IGNORE or any(
-            fnmatchcase(path.as_posix(), pattern) for pattern in exclusions
-        )
+        if path.name.casefold() in IGNORE:
+            return True
+        if not literals and not patterns:
+            return False
+        name = path.as_posix()
+        return name in literals or any(fnmatchcase(name, pattern) for pattern in patterns)
 
     # A mount can disappear and return between the two path-based root checks.
     # Bind each descent to the directory we actually selected in its parent.

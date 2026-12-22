@@ -7,6 +7,32 @@ the measurement. The benchmark reports catalog bytes per selected clip
 and restricts the first picture to sources covered by visual analysis.
 Scan-only measurements finish without requesting a picture.
 
+## Selecting a small sample
+
+The [private benchmark](../TESTING.md#private-review-measurements) and
+accuracy evaluator exclude unselected paths from their temporary scans.
+Matching every path against every literal exclusion made the setup cost
+grow rapidly with the size of the source folder. [ADR 0001](decisions/0001-local-catalog.md#sample-selection-in-large-folders)
+describes the change.
+
+On 22 December 2026 we compared the old and new inventory using fresh
+catalogs on internal APFS, Apple M5 Max and Python 3.14.10. Each run
+selected the same 16 nonempty masters by sorted midpoint and paired 16
+LRFs. The figures are median process CPU seconds including argument
+parsing and the inventory, excluding the initial selection scan and
+fixture creation. No decoder or media reads were requested.
+
+| Source | Runs per version | Before | After | Catalog for either version |
+| --- | ---: | ---: | ---: | ---: |
+| 216 camera recordings | 5 | 0.01738 s | 0.00694 s | 32 KiB |
+| 5,000 generated entries with 5,000 LRFs | 3 | 5.53275 s | 0.09066 s | 24 KiB |
+
+The generated entries were one-byte files in ten folders. Every third
+master name contained literal brackets and a question mark. The test
+measures path matching and file statistics only. The camera folder
+and existing work files kept their original stamps. These figures
+exclude decoding, physical USB traffic and creator review.
+
 ## A private sample on macOS
 
 Two runs used the same 16 evenly spaced nonempty recordings in path order

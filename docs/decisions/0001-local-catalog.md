@@ -37,6 +37,18 @@ checks even when the decoder reports unsupported content. Only record a
 clip-specific failure after those checks pass. Retry a decoder timeout
 on the next metadata pass. An OS timeout still ends the scan.
 
+### Sample selection in large folders
+
+Build a temporary set of literal exclusions once per inventory.
+Private measurements use `glob.escape` for the paths outside their
+sample. Treat an escaped path as literal only when escaping its
+decoded form reproduces the entire pattern. Pass every other pattern
+to the existing case-sensitive matcher. Apply the same exclusion rules
+to directories, LRF previews and masters. Count possible companion
+files and ambiguous masters independently of sample membership.
+Discard the set after traversal. Catalog structure and protection
+rules stay unchanged.
+
 ### Replacements during a rescan
 
 A checkpoint used to replace an earlier row as soon as a different
