@@ -1,9 +1,11 @@
 # macOS drive validation and recovery
 
-**Release status for [#19](https://github.com/kurok/pyvidsort/issues/19)**
-remains open. The tested macOS exFAT and FAT32 drivers rejected exclusive rename.
-Use these volumes for inventory, comparison and review. The APFS results below
-cover disposable copies only. Keep a separate backup.
+The [#19 validation checklist](https://github.com/kurok/pyvidsort/issues/19)
+passed for the scenarios documented here. **Cleanup remains experimental.**
+The tested macOS exFAT and FAT32 drivers rejected exclusive rename. Use
+these volumes for inventory, comparison and review. APFS tests used
+disposable copies. Power loss during an active write remains untested.
+Keep a separate backup.
 
 ## Nearly full physical USB volume
 
@@ -48,6 +50,54 @@ journal commit. The move stopped and no edit was published. The
 original stayed in place. This pass took 6.84227 seconds and 1.54062
 CPU seconds including the fill. A fresh session verified the original
 and reconciled the journal in 0.00954 seconds and 0.00945 CPU seconds.
+
+## Recovery across a physical USB reconnect
+
+This run combined a **software interruption after a rename** with a
+**physical unplug during read-only inventory**. The test never pulled
+power from a writable filesystem. The recovery files lived on the
+USB-backed APFS image described above. The journal and an independent
+backup stayed on the Mac.
+
+1. Verify a generated duplicate by full comparison, exclude the
+   protected copy and approve one quarantine move. Inject an interruption
+   after the exclusive rename. Verify the stored bytes, the independent
+   keeper and the protected recording. One entry remained `prepared`.
+2. Detach the image cleanly, back it up and compare its SHA-256 digest.
+   Run the [read-only physical disconnect test](#physical-usb-disconnect-during-inventory).
+3. After reconnection verify the physical volume, test marker and full
+   image digest before attaching it again. The image UUID, device and
+   mount identity matched. Start a fresh restore session using the
+   original private journal. Preview the prepared operation and approve
+   restoration once.
+
+The restored recording, keeper, protected recording and hold marker
+matched their original bytes. The entry changed to `restored` with no
+pending operations. No protected files were lost and the test observed
+no unapproved writes to the fixtures. The backup remained independent of
+the recovery session.
+
+A **separate** master and LRF test interrupted the pair after the master
+move. Recovery refused both an absent drive and a stale mount path.
+After a verified remount at a new path, both files were restored byte
+for byte. A new plan quarantined the pair. The test approved each purge
+separately and verified both keeper files and the protected inputs.
+
+| APFS image operation | Elapsed seconds | CPU seconds | Free space change, bytes |
+| --- | ---: | ---: | ---: |
+| Fresh restore after USB reconnect | 0.35690 | 0.24959 | −12,288 |
+| Pair restore at a different mount | 0.01856 | 0.01813 | −16,384 |
+| New pair quarantine | 0.05719 | 0.04753 | −8,192 |
+| Master purge | 0.02728 | 0.02682 | +9,183,232 |
+| LRF purge | 0.10601 | 0.02083 | +208,896 |
+
+The pair yielded **9,383,936 bytes net inside the image** against
+9,388,294 logical bytes projected. The outer FAT32 volume received
+no cleanup credit. After verifying and removing the disposable files
+and image, the test folder was absent and the writable mount restored.
+The outer free-space reading was 25,881,034,752 bytes, 49,152 bytes
+below the initial 25,881,083,904. The cause of that difference is
+unknown. The test checked only its own files.
 
 ## Post-merge recovery check
 
@@ -341,7 +391,7 @@ and the trim gained 6,541,312 bytes net. After remount, the master and
 LRF pair gained **9,379,840 bytes net** against 9,388,294 projected.
 Both read-only keeper checks withheld every byte of credit while
 disconnected. exFAT rejected moves before staging and reclaimed zero.
-Physical disconnects and power loss remain untested.
+This earlier rehearsal did not include a physical disconnect or power loss.
 
 ## Frozen CLI workflow on macOS
 
@@ -423,7 +473,9 @@ original retained their bytes and the journal stayed in `purging`.
 After clearing only the generated conflict, replay of the old ticket
 failed. The fresh restore took 0.01220 seconds elapsed and 0.01202 CPU
 seconds. The driver verified the restored bytes. The tested exFAT
-driver blocked cleanup before staging. Physical removal remains open.
+driver blocked cleanup before staging. The separate
+[reconnect trial](#recovery-across-a-physical-usb-reconnect) used a
+cleanly detached APFS image.
 
 ## Low space after the journal commit
 
@@ -617,8 +669,8 @@ bytes with zero cached preview bytes. Each exact check read 39,496,186
 application bytes and found only the expected pair. Physical I/O was
 unmeasured. Both read-only checks, the low-space cases and the changed
 mount path refused writes. The protected clip and survivor were intact.
-Both images were detached and removed. A cable pull and power loss on
-physical hardware remain untested.
+Both images were detached and removed. This earlier rehearsal did not
+include a physical cable pull or power loss.
 
 ## Paired LRF recovery
 
@@ -728,8 +780,8 @@ At 12,226,560 free bytes the exFAT capability check still blocked
 cleanup. At 12,079,104 free bytes APFS denied a new edit. The simulated
 ENOSPC during encoding left the original intact and removed the partial
 output. A [separate rescan test](../TESTING.md#scan-after-a-generated-trim)
-checks restoration after a catalog refresh. Physical USB removal,
-controller behavior and power loss remain untested.
+checks restoration after a catalog refresh. That run did not test
+physical USB removal, controller faults or power loss.
 
 ## Saved marks across queues
 
@@ -759,8 +811,8 @@ confirmations, against 9,388,294 logical bytes. APFS refused staging at
 12,079,104 available bytes. The exFAT image still lacked verified
 exclusive rename support. It refused the move at normal space and with
 12,226,560 bytes available. Both read-only image checks preserved the
-protected clip and survivor. Physical USB removal and power loss remain
-untested. See [reproduction steps](../TESTING.md#saved-marks-across-queues).
+protected clip and survivor. This run covered software interruptions
+only. See [reproduction steps](../TESTING.md#saved-marks-across-queues).
 
 ## Two previews for the last live copy
 

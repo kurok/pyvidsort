@@ -94,10 +94,17 @@ local computer and exclusive access to the recordings during changes.
 Concurrent external writers, failing storage and abrupt physical removal
 can still require manual recovery. Journaled moves are no substitute for
 a separate backup. [ADR 0011](0011-volume-capabilities.md) adds macOS volume checks.
-Physical USB recovery remains a release gate. The tested macOS exFAT
-driver does not support the required move.
+The tested macOS exFAT and FAT32 drivers lack the required move.
 
 ## Verification
+
+The [USB reconnect trial](../macos-validation.md#recovery-across-a-physical-usb-reconnect)
+left a prepared operation after a successful rename. The test detached
+the APFS image before physically removing the read-only USB drive.
+After reconnection a fresh session restored the original from the
+verified image and local journal. The image retained its device
+identity. This result does not justify relaxing identity checks or
+assuming durability during an active write.
 
 [Cleanup tests](../../test_cleanup.py) exercise conflicting marks, stale
 tickets, volume replacement, read-only directories, companion locks,

@@ -48,6 +48,12 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- [Recovery across USB reconnection](../macos-validation.md#recovery-across-a-physical-usb-reconnect)
+  verified a fresh restore under [0009](0009-reversible-cleanup.md).
+  A separate [paired recovery](0025-paired-recovery.md) verified both
+  survivors and the approvals required by [0010](0010-permanent-purge.md).
+  Power loss during active writes remains outside this evidence.
+
 - A [physical disconnect](../macos-validation.md#physical-usb-disconnect-during-inventory)
   verified the incomplete scan behavior in [0001](0001-local-catalog.md)
   and the offline search rules in [0012](0012-creator-library.md).

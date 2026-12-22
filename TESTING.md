@@ -594,10 +594,11 @@ finally:
 PY
 ```
 
-Physical USB removal, power loss and non-Chromium playback remain
-untested. The exFAT results above apply only to the tested macOS driver. Simulated interruption and mount replacement cover software
-recovery paths. Keep [the USB release gate](https://github.com/kurok/pyvidsort/issues/19)
-open until validation on disposable hardware is complete.
+The [physical USB test](docs/macos-validation.md#recovery-across-a-physical-usb-reconnect)
+combined a software interruption with recovery after a read-only cable
+pull. The APFS image was detached before removal. Power loss during an
+active write and non-Chromium playback remain untested. The exFAT
+results above apply only to the tested macOS driver.
 
 ### Changes during final purge checks
 

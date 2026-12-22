@@ -3,16 +3,16 @@
 [Roadmap](https://github.com/kurok/pyvidsort/issues/1) · [Milestones](https://github.com/kurok/pyvidsort/milestones) · [Verification](#latest-merge-verification) · [Decisions](decisions/README.md)
 
 This index tracks implementation and testing. Each issue retains its acceptance
-criteria. Keep cleanup experimental until the hardware checks in #19 pass.
+criteria. Cleanup remains experimental. Keep a separate backup.
 Use generated copies for write tests. An estimate, tag, score or rejection
 alone never permits a move or purge.
 
 ## Remaining release checks
 
-After the physical USB scan, 26 of 30 implementation
-issues are complete. We have verified 112 of 119 acceptance items.
-Seven checks remain across the four issues below. The cleanup release
-remains experimental.
+After the [physical USB tests](macos-validation.md#recovery-across-a-physical-usb-reconnect),
+27 of 30 implementation issues are complete. We have verified 114 of
+119 acceptance items. Five checks remain across the three issues below.
+Power loss during an active write remains untested.
 
 At the [earlier verification](#verification-snapshot), 23 of 30
 implementation issues had all acceptance items checked. The follow-up
@@ -27,7 +27,6 @@ completes #7.
 
 | What is needed | Issues | Next verification |
 | --- | --- | --- |
-| USB recovery | [#19](https://github.com/kurok/pyvidsort/issues/19) | Verify recovery, protected files and survivors across physical removal and reconnection. |
 | Independent creator observations | [#2](https://github.com/kurok/pyvidsort/issues/2), [#31](https://github.com/kurok/pyvidsort/issues/31) | Compare manual and assisted review on matched sets. Record missed moments, USB cost and time to the storage goal. Follow up on the missed lookup with a creator after the guide changes. |
 | Independently labeled clips | [#30](https://github.com/kurok/pyvidsort/issues/30) | Measure manual and assisted tagging on the same labeled set, including corrections, missed terms, retrieval and resource costs. |
 
@@ -99,7 +98,10 @@ pair purge gained 9,388,032 image bytes. The
 [near-full physical USB check](macos-validation.md#nearly-full-physical-usb-volume)
 confirmed that FAT32 blocks cleanup before staging at 97.9% utilization.
 Tests also cover lost survivors and renamed folders during a journal
-write. Power loss during an active write remains untested.
+write. A [fresh restore after USB reconnection](macos-validation.md#recovery-across-a-physical-usb-reconnect)
+verified the original, keeper and protected file. A separate pair
+purge gained 9,383,936 bytes inside the image. No USB filesystem
+had a write in progress at the time of the pull.
 
 [Paired quarantine checks](../TESTING.md#paired-quarantine-collisions-and-remounts)
 also cover a lost keeper, a replaced archive and a reused recording name
@@ -109,8 +111,8 @@ entries recoverable after the conflicting files were reconciled.
 The [final purge tests](../TESTING.md#changes-during-final-purge-checks)
 now cover late changes to folders, survivor decisions and paired files.
 [Native Undo](macos-validation.md#late-hold-after-purge-staging) restored
-the staged original with a new hold still in place. Cleanup remains
-experimental pending the physical checks in #19.
+the staged original with a new hold still in place. The tested FAT32
+and exFAT drivers remain limited to review.
 
 For [#16](https://github.com/kurok/pyvidsort/issues/16), another registered
 root covering the selected recording [blocks cleanup](../TESTING.md#saved-marks-across-queues).
@@ -220,7 +222,7 @@ The [scripted USB review](walkthrough.md#first-frame-and-usb-reads)
 measured 9,729,024 whole-disk bytes read across preparation and both
 passes. A separate purge on a disposable APFS image freed 9,388,032
 bytes. The [remaining checks](#remaining-release-checks) require
-independent creator observations and a disposable physical drive.
+independent creator observations.
 
 ## Historical verification · 958b512
 
