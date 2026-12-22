@@ -7,6 +7,12 @@ criteria. Cleanup remains experimental. Keep a separate backup.
 Use generated copies for write tests. An estimate, tag, score or rejection
 alone never permits a move or purge.
 
+[Community reports](https://github.com/kurok/pyvidsort/issues/new/choose)
+can be filed before a maintainer commits to a milestone. The
+[roadmap audit](../TESTING.md#verify-the-github-roadmap) lists their
+count separately. See [ADR 0048](decisions/0048-community-triage.md)
+for the distinction between reports and tracked work.
+
 ## Remaining release checks
 
 After the [physical USB tests](macos-validation.md#recovery-across-a-physical-usb-reconnect),
@@ -351,7 +357,7 @@ had none by majority vote.
 ## Latest merge verification
 
 On 22 December 2026 we verified the merge parents and file trees through
-[`31780f7`](https://github.com/kurok/pyvidsort/commit/31780f7b43afee3dd6e2b0a2ebc516c7257df6fb).
+[`dbe198c`](https://github.com/kurok/pyvidsort/commit/dbe198c923db63173005cf7b37198f2b3f41e83e).
 The [roadmap check](../TESTING.md#verify-the-github-roadmap) counted
 27 of 30 implementation issues complete and 114 of 119 criteria checked.
 Two criteria remain on #2, one on #30 and two on #31. Scripted reviews
@@ -384,6 +390,7 @@ cannot establish how much time a creator saves or which moments matter.
 | [#96](https://github.com/kurok/pyvidsort/pull/96) · Worker CPU and release | [Paired runs](local-tags.md#cpu-and-memory-on-identical-inputs) used 5.0% less CPU on the 16-clip sample. Repeated handoffs completed on all four previously interrupted clips. |
 | [#97](https://github.com/kurok/pyvidsort/pull/97) · Evidence prompt | [Matched v2 and v3 searches](local-tags.md#evidence-prompt-comparison) gained one exact query on 16 clips but lost the only correct water result. |
 | [#98](https://github.com/kurok/pyvidsort/pull/98) · Terrain prompt | [V4 improved the three focus terms](local-tags.md#water-trail-and-landscape) on 20 clips but missed other subjects, so v3 remained the default. |
+| [#99](https://github.com/kurok/pyvidsort/pull/99) · Combined tagging | [V5 preserved unrelated tags](local-tags.md#combined-terrain-review) on 32 clips and reduced extra landscape matches from 11 to two. |
 
 For #82 with the [Rust extension](decisions/0040-native-visual.md), macOS
 Python 3.14 discovered 558 tests, passed 553 and skipped five optional

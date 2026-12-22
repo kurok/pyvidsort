@@ -9,6 +9,31 @@ When updating issue status or moving a milestone, run the
 [roadmap check](TESTING.md#verify-the-github-roadmap). Keep independent
 creator checks open until the reviewer supplies the observations.
 
+## Your first contribution
+
+The project uses the [Apache License 2.0](LICENSE). Submit only work
+you can share under that license. Keep third-party notices intact.
+
+Read the [code of conduct](CODE_OF_CONDUCT.md) and
+[security policy](SECURITY.md). [Report a bug or propose a feature](https://github.com/kurok/pyvidsort/issues/new/choose)
+with a small, reproducible example. Documentation fixes, clearer errors
+and tests using generated clips are good first contributions. Describe
+what a creator can do after your change and how you checked it.
+
+If you lack write access, fork the project where permitted and use
+your fork's clone URL in the setup below. Push your branch and open a
+pull request into `kurok/pyvidsort` on `main`. Keep unrelated changes
+separate. If you cannot fork, a text report is still useful.
+
+New reports can stay outside the roadmap until triage. When accepting
+work into a milestone, add its acceptance checklist and tracker entry
+together. See the [audit procedure](TESTING.md#verify-the-github-roadmap).
+
+CI runs the standard library test suite with the quality extra on
+Linux, checks Ruff and installs a wheel in an isolated environment.
+For local tests use one media job at a time per account. Run the
+browser and optional dependency checks separately when relevant.
+
 ## Working with coding agents
 
 Follow the [project instructions](AGENTS.md#delegate-work-on-every-task).

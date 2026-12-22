@@ -35,7 +35,7 @@ FROM base AS full
 RUN apt-get update && apt-get install -y --no-install-recommends chromium \
     && rm -rf /var/lib/apt/lists/*
 RUN python -m pip install --no-cache-dir --only-binary=:all: 'silero-vad-lite>=0.4,<0.5' playwright
-COPY pyproject.toml README.md ./
+COPY pyproject.toml README.md LICENSE ./
 COPY pyvidsort ./pyvidsort
 RUN python -m pip install --no-cache-dir '.[audio]'
 COPY tools/check_roadmap.py ./tools/

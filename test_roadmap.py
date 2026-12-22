@@ -57,6 +57,28 @@ class RoadmapTests(unittest.TestCase):
         self.assertNotIn("synthetic", result.stdout)
         self.assertNotIn("#4", result.stdout)
 
+    def test_counts_unreferenced_issues_without_milestones(self):
+        result = check(
+            [
+                tracker("- [x] #2", state="CLOSED"),
+                issue(2),
+                issue(3, state="OPEN", body="hidden", milestone=None),
+                issue(4, body="hidden", milestone=None),
+            ]
+        )
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertIn("Tracked issues: 1 (1 complete)", result.stdout)
+        self.assertIn("Untracked issues without a milestone: 2", result.stdout)
+        self.assertIn("Acceptance criteria: 1/1 checked", result.stdout)
+        self.assertNotIn("#3", result.stdout)
+        self.assertNotIn("#4", result.stdout)
+        self.assertNotIn("hidden", result.stdout)
+
+    def test_rejects_tracked_issue_without_a_milestone(self):
+        result = check([tracker("- [x] #2"), issue(2, milestone=None)])
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        self.assertIn("#2 has a different milestone", result.stdout)
+
     def test_reports_roster_discrepancies_without_reproducing_input(self):
         result = check(
             [
@@ -126,6 +148,7 @@ class RoadmapTests(unittest.TestCase):
             [tracker("- [ ] #2"), {"number": 2, "body": "hidden", "state": "CLOSED"}],
             [tracker("- [ ] #2"), issue(2, "hidden")],
             [tracker("- [ ] #2"), issue(2, milestone=True)],
+            [tracker("- [x] #2"), issue(2), issue(3, body=None, milestone=None)],
             [tracker("- [ ] #2"), *(issue(n) for n in range(2, 1001))],
         ):
             with self.subTest(kind=type(snapshot)):

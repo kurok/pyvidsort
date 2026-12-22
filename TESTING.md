@@ -50,6 +50,21 @@ report, including when the work directory cannot be opened. A work
 path that points to a regular file or refers to an unknown user's
 home must return status 2, an error count of one and empty stderr.
 
+## Verify the Python distribution
+
+In a clean checkout, install `build` in a virtual environment, then run
+`python -m build`. This builds a source distribution and constructs
+the wheel from it. Install that wheel in a separate virtual environment
+and run `pyvidsort --help` and `python -I -m pyvidsort doctor --redact`
+outside the checkout. Keep the core install free of optional dependencies.
+
+The [CI workflow](.github/workflows/ci.yml) is included with the source
+distribution. It compares every installed
+HTML, CSS and JavaScript asset with its source. It runs the synthetic
+tests on Linux with Python 3.9 and 3.14, FFmpeg and NumPy. Each matrix
+job has a separate runner. On a local machine, running two media suites
+under the same account can cause contention for the shared worker.
+
 ## Verify the GitHub roadmap
 
 From the checkout, use an authenticated GitHub CLI with read access.
@@ -62,8 +77,10 @@ gh issue list --repo kurok/pyvidsort --state all --limit 1000 \
 python3 -m unittest -v test_roadmap
 ```
 
-Supply the full issue list, including closed issues. The checker treats
-every issue except #1 as roadmap work. Each needs one checkbox under
+Supply the full issue list, including closed issues. Community reports
+outside #1 with no milestone are counted separately. Assigning a
+milestone or linking from the tracker brings an issue into scope.
+Each roadmap issue needs one checkbox under
 its numbered milestone link on #1 and one section titled
 `Acceptance criteria` or `Questions for a real-footage trial`. Use
 `- [ ] #2` for open work and check the box when the issue closes.

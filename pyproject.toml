@@ -1,13 +1,32 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "pyvidsort"
 version = "0.1.0"
-description = "Read-only video inventory and verified duplicate reports for local drives"
+description = "Review raw video, find duplicates and search offline catalogs on local and removable drives"
 readme = "README.md"
 requires-python = ">=3.9"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+keywords = ["video", "duplicates", "offline", "catalog", "ffmpeg"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Environment :: Web Environment",
+    "Operating System :: MacOS :: MacOS X",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Multimedia :: Video",
+]
+
+[project.urls]
+Repository = "https://github.com/kurok/pyvidsort"
+Documentation = "https://github.com/kurok/pyvidsort#quick-start"
+Issues = "https://github.com/kurok/pyvidsort/issues"
+Roadmap = "https://github.com/kurok/pyvidsort/blob/main/docs/roadmap.md"
+Contributing = "https://github.com/kurok/pyvidsort/blob/main/CONTRIBUTING.md"
 
 [project.optional-dependencies]
 quality = ["numpy>=1.24"]

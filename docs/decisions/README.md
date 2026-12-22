@@ -49,6 +49,7 @@
 | [0045](0045-gemma-evidence.md) | Accepted | Ask for visible evidence behind search terms and pair each auto policy with its prompt |
 | [0046](0046-gemma-terrain.md) | Accepted | Distinguish visible water, trails and landscape composition in Gemma auto suggestions |
 | [0047](0047-gemma-combined.md) | Accepted | Recheck selected v3 pictures with v4 while preserving unrelated suggestions and their timestamps |
+| [0048](0048-community-triage.md) | Accepted | Keep community reports outside release counts until they enter a milestone or tracker |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -57,6 +58,14 @@ or record the applicable decisions and validation impact here for changes
 that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
+
+- 22 December 2026 · [Community triage](0048-community-triage.md)
+  separates new reports from accepted roadmap work. The
+  [contributor checks](../../CONTRIBUTING.md#your-first-contribution)
+  cover Python compatibility, wheel contents and the offline CLI.
+  The source distribution includes the workflow referenced by its
+  testing guide.
+  The existing media, review and cleanup decisions remain unchanged.
 
 - 22 December 2026 · [Combined review](0047-gemma-combined.md) combines
   [v3 evidence](0045-gemma-evidence.md) and [v4 terrain](0046-gemma-terrain.md)

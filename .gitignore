@@ -7,6 +7,16 @@ build/
 dist/
 *.egg-info/
 .ruff_cache/
+.pytest_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+.env
+.env.*
+!.env.example
 *.sqlite*
 .pyvidsort/
 pyvidsort-test/

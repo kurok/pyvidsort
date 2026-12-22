@@ -1,0 +1,22 @@
+name: Feature request
+description: Suggest an improvement to pyvidsort.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Treat issue reports as public. Use a text description or generated media. Keep
+        footage, raw logs, real paths and hardware identifiers private.
+  - type: textarea
+    id: workflow
+    attributes:
+      label: What are you trying to do?
+      description: Describe your workflow and where you run into a limitation.
+    validations:
+      required: true
+  - type: textarea
+    id: improvement
+    attributes:
+      label: What would help?
+      description: Describe the outcome you want. Include an example or workaround if it helps.
+    validations:
+      required: true
