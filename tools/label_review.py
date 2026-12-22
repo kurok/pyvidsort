@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import secrets
 from contextlib import closing, contextmanager, nullcontext
 from pathlib import Path
 
@@ -196,7 +197,7 @@ def destination(output, roots):
 
         def publish(labels):
             check()
-            save(target.name, labels, directory=directory)
+            save(target.name, labels, directory=directory, check=check)
 
         check()
         yield publish
@@ -204,12 +205,40 @@ def destination(output, roots):
         os.close(directory)
 
 
-def save(path, labels, *, directory=None):
+def save(path, labels, *, directory, check):
     raw = json.dumps(labels, indent=2, allow_nan=False).encode() + b"\n"
     require(len(raw) <= MAX_FILE)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory)
-    with os.fdopen(fd, "wb") as file:
-        file.write(raw)
+    staging = f".worksheet-{secrets.token_hex(16)}.tmp"
+    fd = os.open(staging, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory)
+    try:
+        identity = os.fstat(fd)
+
+        def owned():
+            try:
+                current = os.stat(staging, dir_fd=directory, follow_symlinks=False)
+            except FileNotFoundError:
+                return False
+            return os.path.samestat(identity, current)
+
+        try:
+            with os.fdopen(fd, "wb", closefd=False) as file:
+                if file.write(raw) != len(raw):
+                    raise OSError("Incomplete worksheet write.")
+                file.flush()
+                os.fsync(fd)
+            check()
+            require(owned())
+            os.link(
+                staging, path, src_dir_fd=directory, dst_dir_fd=directory, follow_symlinks=False
+            )
+        finally:
+            if owned():
+                try:
+                    os.unlink(staging, dir_fd=directory)
+                except FileNotFoundError:
+                    pass
+    finally:
+        os.close(fd)
 
 
 def main():

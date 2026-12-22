@@ -1,7 +1,9 @@
 """Organizer workflow checks without personal footage."""
 
+import errno
 import io
 import json
+import os
 import stat
 import unittest
 from contextlib import nullcontext, redirect_stderr, redirect_stdout
@@ -180,11 +182,16 @@ class OrganizerTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     organizer.output_path(output, roots)
             target = organizer.output_path(base / "labels.json", roots)
-            organizer.save(target, {"schema": 2})
+            with organizer.destination(target, roots) as publish:
+                publish({"schema": 2})
+            self.assertEqual(set(base.iterdir()), {root, alias, target})
             self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
             self.assertEqual(json.loads(target.read_text()), {"schema": 2})
-            with self.assertRaises(FileExistsError):
-                organizer.save(target, {"schema": 1})
+            with (
+                self.assertRaises(FileExistsError),
+                organizer.destination(target, roots) as publish,
+            ):
+                publish({"schema": 1})
             self.assertEqual(json.loads(target.read_text()), {"schema": 2})
             dangling = base / "dangling"
             dangling.symlink_to(root / "outside")
@@ -223,6 +230,97 @@ class OrganizerTests(unittest.TestCase):
                         parent.rmdir()
                         ancestor.rmdir()
                     moved.rename(ancestor)
+
+    def test_failed_partial_write_leaves_no_worksheet_or_staging_file(self):
+        with TemporaryDirectory() as folder:
+            base = Path(folder).resolve()
+            target = base / "labels.json"
+
+            def partial_write(data):
+                fd = staged.call_args.args[0]
+                organizer.os.write(fd, data[:5])
+                raise OSError(errno.ENOSPC, "disk is full")
+
+            with (
+                organizer.destination(target, {}) as publish,
+                patch.object(organizer.os, "fdopen") as staged,
+                self.assertRaises(OSError) as error,
+            ):
+                staged.return_value.__enter__.return_value.write.side_effect = partial_write
+                publish({"schema": 2})
+            self.assertEqual(error.exception.errno, errno.ENOSPC)
+            self.assertEqual(list(base.iterdir()), [])
+
+    def test_fsync_failure_leaves_no_worksheet_or_staging_file(self):
+        with TemporaryDirectory() as folder:
+            base = Path(folder).resolve()
+            with (
+                organizer.destination(base / "labels.json", {}) as publish,
+                patch.object(organizer.os, "fsync", side_effect=OSError(errno.EIO, "sync failed")),
+                self.assertRaises(OSError),
+            ):
+                publish({"schema": 2})
+            self.assertEqual(list(base.iterdir()), [])
+
+    def test_parent_change_after_write_prevents_publication(self):
+        with TemporaryDirectory() as folder:
+            base = Path(folder).resolve()
+            parent = base / "reports"
+            parent.mkdir()
+            target = parent / "labels.json"
+            moved = base / "moved"
+
+            def replace_parent(fd):
+                parent.rename(moved)
+                parent.mkdir()
+
+            with (
+                organizer.destination(target, {}) as publish,
+                patch.object(organizer.os, "fsync", side_effect=replace_parent),
+                self.assertRaises(ValueError),
+            ):
+                publish({"schema": 2})
+            self.assertEqual(list(parent.iterdir()), [])
+            self.assertEqual(list(moved.iterdir()), [])
+
+    def test_worksheet_created_during_publication_is_preserved(self):
+        with TemporaryDirectory() as folder:
+            base = Path(folder).resolve()
+            target = base / "labels.json"
+            link = os.link
+
+            def install_competing_file(src, dst, **kwargs):
+                target.write_bytes(b"another worksheet")
+                link(src, dst, **kwargs)
+
+            with (
+                organizer.destination(target, {}) as publish,
+                patch.object(organizer.os, "link", side_effect=install_competing_file),
+                self.assertRaises(FileExistsError),
+            ):
+                publish({"schema": 2})
+            self.assertEqual(target.read_bytes(), b"another worksheet")
+            self.assertEqual(list(base.iterdir()), [target])
+
+    def test_replacement_staging_file_is_neither_published_nor_removed(self):
+        with TemporaryDirectory() as folder:
+            base = Path(folder).resolve()
+            target = base / "labels.json"
+            staged = base / ".worksheet-test.tmp"
+
+            def replace_staged(fd):
+                staged.unlink()
+                staged.write_bytes(b"unrelated file")
+
+            with (
+                organizer.destination(target, {}) as publish,
+                patch.object(organizer.secrets, "token_hex", return_value="test"),
+                patch.object(organizer.os, "fsync", side_effect=replace_staged),
+                self.assertRaises(ValueError),
+            ):
+                publish({"schema": 2})
+            self.assertEqual(staged.read_bytes(), b"unrelated file")
+            self.assertEqual(list(base.iterdir()), [staged])
 
     def test_cli_defaults_and_generated_check_publishes_nothing(self):
         playwright = ModuleType("playwright")

@@ -98,8 +98,10 @@ sets before opening the first player.
 
 Each player allows ten minutes to start and about thirty minutes to
 label one set. The tool writes one private [schema 2 worksheet](#check-labels-against-the-recordings)
-after both passes validate. Use a new filename each time. Existing
-files remain untouched. Closing the browser cancels the study.
+after both passes validate. Use a new filename each time in a private
+folder on a local filesystem that supports hard links, such as APFS.
+Keep the worksheet off a FAT32 or exFAT source drive. Existing files
+remain untouched. Closing the browser cancels the study.
 Use the same folders and worksheet for the [reviewer](#use-the-timed-player).
 The labeler does not measure creator performance or change catalog holds.
 

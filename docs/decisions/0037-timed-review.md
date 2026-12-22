@@ -84,8 +84,11 @@ against the comparison in Python before writing a schema 2 worksheet.
 The timed reviewer receives fresh player sessions without the labels.
 
 Keep the destination outside the source folders and checkout. Pin the
-directory while the organizer watches, check its identity again and use
-exclusive creation with owner-only permissions. Store no frames, app
+directory while the organizer watches. Write an exclusive owner-only
+staging file, flush and sync it, then check the directory and file
+identities before publishing with a hard link. A competing filename
+blocks publication. Reject unsupported filesystems. An abrupt exit can
+leave a private `.worksheet-*.tmp` file. Store no frames, app
 decisions or cleanup approvals. A canceled pass produces no labels.
 This workflow cannot verify that two different people used the device.
 
