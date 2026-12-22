@@ -167,6 +167,52 @@ Real creator timings and independent labels remain open.
 
 ## Latest merge verification
 
+On 2026-12-22, [`c6727b5`](https://github.com/kurok/pyvidsort/commit/c6727b51bca1b2f5e6eda7f6b55735024311b293)
+on `main` matched the files tested together. We verified the source and
+target commits for each merge.
+
+- [#57](https://github.com/kurok/pyvidsort/pull/57) keeps earlier tags
+  searchable when a drive change stops mid-scan.
+- [#58](https://github.com/kurok/pyvidsort/pull/58) reopens pending
+  suggestions after Undo during guided tagging.
+- [#61](https://github.com/kurok/pyvidsort/pull/61) landed through
+  [#59](https://github.com/kurok/pyvidsort/pull/59). Reviewers can
+  evaluate visual and technical cues after reaching the storage goal.
+  The study records first-frame latency and separates shared USB reads
+  from each review pass.
+- [#60](https://github.com/kurok/pyvidsort/pull/60) leaves a recoverable
+  record if a keeper or archived file changes during paired quarantine.
+- [#62](https://github.com/kurok/pyvidsort/pull/62) fixes an intermittent
+  MKV export refusal found after the first five merges. The
+  [metadata checks](../TESTING.md#embedded-keyword-compatibility)
+  distinguish a padded track ID from a tag that changed tracks.
+
+| Check repeated on main | Passed | Skipped | Failed |
+| --- | ---: | ---: | ---: |
+| macOS ARM64 · Python 3.14 | 417 | 5 | 0 |
+| macOS ARM64 · system Python 3.9 | 375 | 47 | 0 |
+| Docker Desktop · Linux ARM64 core | 403 | 19 | 0 |
+| Docker Desktop · Linux AMD64 focused tests | 97 | 5 | 0 |
+| Docker Desktop · Linux ARM64 metadata | 8 | 0 | 0 |
+
+Both macOS suites and the ARM64 core suite each discovered 422 tests.
+The suites overlap. The metadata container exercised the five optional
+tests skipped on Python 3.14. Chrome passed review, recovery and purge.
+The focused AMD64 run covered timed review, USB counters, matched sets,
+guided tagging, scan interruptions, cleanup plans and export preflight.
+The eight metadata tests also passed in a separate AMD64 container on
+the identical files before the merge.
+
+All 44 generated files matched their original hashes after the
+[controlled USB unmount](macos-validation.md#interrupted-root-changes).
+The [scripted USB review](walkthrough.md#first-frame-and-usb-reads)
+measured 9,729,024 whole-disk bytes read across preparation and both
+passes. A separate purge on a disposable APFS image freed 9,388,032
+bytes. The [remaining checks](#remaining-release-checks) require
+independent creator observations and a disposable physical drive.
+
+## Historical verification · 958b512
+
 On 2026-12-22 the merged files on [`958b512`](https://github.com/kurok/pyvidsort/commit/958b512a84995888abe91b31eb13a7bb85c4f3f7)
 matched the tested integration. Each merge retained the expected source
 and target commits. The stacked changes landed together.
