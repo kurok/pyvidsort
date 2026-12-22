@@ -45,6 +45,7 @@ def check_exact(report, volume, expected, rows):
     seen = set()
     total = 0
     for group in report["groups"]:
+        require(isinstance(group, dict))
         require(
             group.get("verification") == "full byte comparison" and "keeper_volume" not in group
         )
@@ -101,8 +102,10 @@ def resource_change(manual, assisted):
 
 
 def evaluate(labels, log, rows, goal, exact):
+    require(isinstance(labels, dict))
     clips = labels["clips"]
     require(isinstance(clips, dict) and 1 <= len(clips) <= 10000)
+    require(all(isinstance(clip, dict) for clip in clips.values()))
     names = {clip["path"]: uid for uid, clip in clips.items()}
     require(len(names) == len(clips) and all(isinstance(p, str) and p for p in names))
     require(all(type(c["protected"]) is bool for c in clips.values()))
@@ -116,6 +119,7 @@ def evaluate(labels, log, rows, goal, exact):
     groups = labels["expected_exact"]
     require(isinstance(groups, list))
     for group in groups:
+        require(isinstance(group, dict))
         members, preferred, size = group["members"], group["preferred"], count(group["bytes"])
         require(isinstance(members, list) and len(set(members)) == len(members) >= 2 and size > 0)
         members = set(members)
@@ -219,6 +223,7 @@ def matched_media(labels, sets, exports, results, mismatches, *, versioned):
         clips = data.get("clips")
         paths = {c["path"]: c for c in labels[mode]["clips"].values()}
         require(isinstance(clips, dict) and clips.keys() == paths.keys())
+        require(all(isinstance(clip, dict) for clip in clips.values()))
         members = set()
         for group in data["exact"]["groups"]:
             for path, uid in group["member_ids"].items():
@@ -297,6 +302,7 @@ def score(labels, observations=None, manual=None, assisted=None, *, exact=None, 
         for mode in modes:
             require("version" not in labels[mode])
             require(all("version" not in clip for clip in labels[mode]["clips"].values()))
+            require(all("version" not in group for group in labels[mode]["expected_exact"]))
     if labels["manual"]["volume"] == labels["assisted"]["volume"]:
         paths = [{c["path"] for c in labels[mode]["clips"].values()} for mode in modes]
         require(not paths[0] & paths[1])

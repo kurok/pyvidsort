@@ -150,6 +150,51 @@ class ReviewSetsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             evaluate_review.score(self.labels, self.log, *self.rows)
 
+    def test_legacy_version_field_is_rejected_and_version_clip_key_is_allowed(self):
+        self.prepare()
+        manual = self.labels["manual"]
+        manual["clips"]["version"] = manual["clips"].pop("c")
+        self.assertIs(self.score()["labels_version_checked"], False)
+        manual["expected_exact"][0]["version"] = None
+        with self.assertRaises(ValueError):
+            self.score()
+
+    def test_cli_sanitizes_malformed_versioned_entries(self):
+        self.prepare()
+        self.bind_labels()
+        sheet = self.base / "worksheet.json"
+        argv = ["evaluate_review", str(sheet), "--sets", str(self.path)]
+        original_sets = self.path.read_text()
+        original_labels = json.dumps(self.labels)
+        for document, keys in (
+            ("sets", ("manual", "exact", "groups", 0)),
+            ("sets", ("manual", "clips", "copy.mp4")),
+            ("sets", ("manual", "clips", "moment.mp4")),
+            ("sets", ("manual", "exact")),
+            ("labels", ("manual", "clips", "c")),
+            ("labels", ("manual", "expected_exact", 0)),
+        ):
+            sets = json.loads(original_sets)
+            labels = json.loads(original_labels)
+            entry = sets if document == "sets" else labels
+            for key in keys[:-1]:
+                entry = entry[key]
+            entry[keys[-1]] = None
+            self.path.write_text(json.dumps(sets))
+            sheet.write_text(json.dumps(labels))
+            with (
+                self.subTest(document=document, keys=keys),
+                patch("sys.argv", argv),
+                redirect_stdout(io.StringIO()) as out,
+            ):
+                with self.assertRaises(SystemExit) as caught:
+                    evaluate_review.main()
+                self.assertEqual(
+                    str(caught.exception),
+                    "Trial incomplete or inputs inconsistent. Check local reports privately.",
+                )
+                self.assertEqual(out.getvalue(), "")
+
     def test_same_size_replacement_outside_exact_groups_invalidates_labels(self):
         self.prepare()
         original = self.bind_labels()

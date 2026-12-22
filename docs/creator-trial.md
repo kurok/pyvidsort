@@ -66,15 +66,18 @@ separate from the matched review timers below.
    compares formats and durations and detects byte copies across sets.
    Check for recurring subjects, alternate edits and similar difficulty
    yourself.
-2. Have a separate person label important clips, intervals and preferred
-   originals privately. Verify exact group memberships and byte lengths
-   before review. Set the same achievable byte target for both sets. Keep
-   answers hidden from the reviewer. Choose the first method at random.
-   Reverse the order on the next matched pair.
+2. Set the same achievable byte target for both sets. Choose the first
+   method at random. Reverse the order on the next matched pair.
 3. Make a private directory outside the repository and the source folders.
-   Store the labels, measurements and private exports there. Here is a
-   small **fictional** `labels.json`. Use exact catalog volume names and
-   relative paths. IDs such as `a` belong to this worksheet only.
+   Store the labels, measurements and private exports there. Generate
+   the [media comparison](#check-the-media) **before labeling**.
+   Have someone other than the reviewer watch the checked recordings and
+   privately label important clips, intervals and preferred originals.
+   Keep the answers hidden from the reviewer.
+
+Here is a small **fictional** legacy `labels.json`. Use exact catalog
+volume names and relative paths. IDs such as `a` belong to this worksheet
+only. For new labels, include [each recording's version](#check-labels-against-the-recordings).
 
 ```json
 {
@@ -126,7 +129,6 @@ pyvidsort scan "$manual_folder" -r --volume SetA --profile light
 pyvidsort scan "$assisted_folder" -r --volume SetB --profile light
 python -m tools.prepare_review SetA SetB --work-dir "$PYVIDSORT_HOME" \
   --output "$trial/sets.json"
-python -m tools.evaluate_review "$trial/labels.json" --sets "$trial/sets.json"
 ```
 
 The first volume is always the manual set, even when the reviewer
@@ -146,7 +148,8 @@ number of milliseconds. The default is zero. For example, 100 allows
 each matched duration to differ by at most a tenth of a second. Setting
 this field requires `--sets` both now and when scoring the exports.
 
-Check that `media_checked` is true and `mismatches` is empty.
+Verify exact group memberships and byte lengths. Leave both sets
+unchanged during labeling and review.
 
 ### Check labels against the recordings
 
@@ -155,7 +158,14 @@ above and set the top-level `schema` to 2. In every clip entry, include
 `version` with the exact `id` from the matching path in the private
 comparison file. For example, the version for the first manual clip
 comes from `sets["manual"]["clips"]["a.mp4"]["id"]`. This applies to
-distinct shots as well as copies. The short worksheet keys stay local.
+distinct shots as well as copies. Rewatch each recording if you are
+matching older answers to new versions. Then check the completed labels.
+
+```sh
+python -m tools.evaluate_review "$trial/labels.json" --sets "$trial/sets.json"
+```
+
+Check that `media_checked` is true and `mismatches` is empty.
 
 Use `--sets` for both preparation and scoring. The timed player makes
 its own fresh comparison. Look for `labels_version_checked: true`.
