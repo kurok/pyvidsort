@@ -130,6 +130,59 @@ unchanged. File-length budget charges do not measure physical USB reads.
 The controlled pairs share source material and cannot predict accuracy
 on arbitrary recordings or replace independent creator judgments.
 
+## Rust comparison costs
+
+On 22 December 2026 we ran the [synthetic benchmark](../TESTING.md#optional-rust-checks)
+on the same M5 Max with CPython 3.14.10. Each row uses 1,000 clips of
+equal duration, 61,920 candidate comparisons and seven timed calls
+after warmup. All versions returned the same complete reports, including
+50 known pairs and 935 clips limited by the 64-neighbor cap. Times are
+median **CPU milliseconds** for matching existing fingerprints.
+
+| Samples per clip | [Previous Python](https://github.com/kurok/pyvidsort/commit/f86f98e3b6e6ea79c78c2fba89ec60056a8dd3d7) | Optimized Python | Rust |
+| --- | ---: | ---: | ---: |
+| 3 | 109.208 | 16.817 | 1.263 |
+| 5 | 221.105 | 35.677 | 1.835 |
+
+### Camera preview measurements
+
+For the first 16 seconds of six LRFs we compared all 1,536 decoded
+grids. Producing identical signatures took 8.782 ms of CPU in Python
+and 0.058 ms in Rust, medians of 11 calls per backend. Decoding plus
+six self comparisons and five comparisons of adjacent clips took
+12.794 versus 12.902 CPU seconds and 11.882 versus 12.053 seconds
+elapsed, medians of three alternating runs per backend. All 11 reports
+agreed. Input sizes and modification times were unchanged.
+
+We then retained 64 independent copies of the 16-second slices,
+looking up the 128 screening positions per slice. The median retained
+Python allocations over three runs fell from 2,588,260 to 319,184 bytes
+with packed Rust output. This `tracemalloc` measurement excludes
+FFmpeg, temporary native allocations and other process memory.
+
+### Adaptive command on disposable copies
+
+We repeated the [six-clip camera copy test](#original-recordings-and-resource-costs)
+with the optimized Python and Rust paths. Each used a separate fresh
+32 KiB light catalog and fresh processes for the first and cached
+commands. These single observations include child CPU and exclude
+inventory and clone preparation. Peak RSS uses the larger process
+high-water mark as above.
+
+| Backend | First wall / CPU s | Repeat wall / CPU s | Peak MiB, first / repeat | Final catalog |
+| --- | ---: | ---: | ---: | ---: |
+| Python | 27.765 / 32.724 | 0.044 / 0.043 | 37.1 / 36.1 | 40 KiB |
+| Rust | 27.050 / 31.967 | 0.044 / 0.043 | 37.1 / 36.7 | 40 KiB |
+
+Both detected both known copy pairs, used all six previews for alignment
+and screened the same 288.82 seconds across four candidates. Reports
+and ranges matched on both repeats, with no additional sampled frames.
+Neither run changed the sources or existing work directory. Only the
+two copies had independent identities. The first-pass difference is
+small and changes direction between workloads. These runs establish
+faster in-memory matching and lower retained slice memory. They do
+not establish a consistent speedup for video decoding.
+
 ## Bounded edit checks
 
 Use `duplicates --similar --check-edits` to investigate a likely

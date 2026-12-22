@@ -82,6 +82,12 @@ It is available in the CLI, batch jobs and private evaluator.
 [ADR 0039](decisions/0039-adaptive-sampling.md) records the decoding
 cost and the bounded report cache. Visual findings remain review aids.
 
+The [optional Rust extension](../README.md#optional-rust-acceleration)
+speeds up dense fingerprint comparisons and reduces the memory retained
+for edit signatures. The [camera checks](accuracy.md#rust-comparison-costs)
+show why decoder cost still matters on a fresh catalog.
+[ADR 0040](decisions/0040-native-visual.md) keeps both paths compatible.
+
 | Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
 | [#9](https://github.com/kurok/pyvidsort/issues/9) | [Sample coverage](decisions/0017-storage-review.md), timestamped features, checked LRF fallback and [optional cached pictures](decisions/0033-shared-samples.md) | Tests include variable rate, orientation, HDR markers, missing samples and reuse. |
@@ -230,7 +236,7 @@ times. Real creator timings and independent labels remain open.
 ## Latest merge verification
 
 On 22 December 2026 we verified the merge parents and file trees through
-[`d2b140e`](https://github.com/kurok/pyvidsort/commit/d2b140e4c2f92ae69b349755bb45303026f38015).
+[`f86f98e`](https://github.com/kurok/pyvidsort/commit/f86f98e3b6e6ea79c78c2fba89ec60056a8dd3d7).
 The [roadmap check](../TESTING.md#verify-the-github-roadmap) counted
 27 of 30 implementation issues complete and 114 of 119 criteria checked.
 Two criteria remain on #2, one on #30 and two on #31. Scripted reviews
@@ -242,13 +248,19 @@ cannot establish how much time a creator saves or which moments matter.
 | [#75](https://github.com/kurok/pyvidsort/pull/75) · Private benchmark | Incomplete stages return a failure status. The eight-clip rehearsal found one exact group with no false exact matches, protected losses or source changes. The offline selection replayed at 2 s. |
 | [#76](https://github.com/kurok/pyvidsort/pull/76) · Timed review | A pending In mark survives navigation and blocks a premature finish. Interrupted or mismatched reviews earn no time advantage. The organizer and [timed player](creator-trial.md#use-the-timed-player) passed generated checks. |
 | [#77](https://github.com/kurok/pyvidsort/pull/77) · Guided tags | Consecutive roster and clip failures recovered without replaying a write. Both [local Gemma checks](../TESTING.md#guided-tagging-checks) verified search with the test media offline. |
+| [#78](https://github.com/kurok/pyvidsort/pull/78) · Roadmap | Checked the complete issue export against the tracker and milestone lists. |
+| [#79](https://github.com/kurok/pyvidsort/pull/79) · Sample inventory | Selecting 16 of 216 recordings used [0.00694 CPU seconds](walkthrough.md#selecting-a-small-sample), down from 0.01738, with a 32 KiB inventory. |
+| [#80](https://github.com/kurok/pyvidsort/pull/80) · Automated lookup | The [rendered-frame check](../TESTING.md#timed-offline-lookup) selected and replayed all six camera controls without requesting offline media. |
+| [#81](https://github.com/kurok/pyvidsort/pull/81) · Evidence validation | Both [local model checks](../TESTING.md#guided-tagging-checks) passed with vocabulary and frame-count checks on proposal reports. |
 
-With the roadmap checker included, macOS Python 3.14 discovered 539
-tests, passed 534 and skipped five optional metadata tests. Chrome
-passed the review, recovery and purge checks. Docker Desktop core
-passed 516 of 539 with 23 skips. Its separate metadata image passed
-all eight tests, including the five skipped on macOS. The suites
-overlap. All seven roadmap checks also passed on macOS Python 3.9.
+With the [Rust extension](decisions/0040-native-visual.md), macOS
+Python 3.14 discovered 558 tests, passed 553 and skipped five optional
+metadata tests. Docker Desktop core used Python alone, passing 533 of
+558 with 25 skips. Its separate metadata image passed all eight tests,
+including the five skipped on macOS. The suites overlap. All eight
+extension integration tests passed on macOS Python 3.9 and 3.14, and
+all seven Rust tests passed. The [measurements](accuracy.md#rust-comparison-costs)
+cover matching, edit signatures, memory and the full adaptive command.
 
 ### Earlier verification at c6727b5
 

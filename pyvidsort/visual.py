@@ -315,6 +315,8 @@ def features(
 # Each horizontal difference fingerprint is a 16 by 16 grid of edge directions.
 COMPARISON_VERSION = 2
 GRID = (1 << 256) - 1
+# Keep compatibility with Python 3.9.
+popcount = getattr(int, "bit_count", lambda value: bin(value).count("1"))
 FIRST_COLUMN = int("8000" * 16, 16)
 LAST_COLUMN = int("0001" * 16, 16)
 
@@ -330,9 +332,9 @@ def change_regions(aligned):
     transitions = []
     for i, ((a, b), (c, d)) in enumerate(zip(aligned, aligned[1:])):
         left, right = a ^ c, b ^ d
-        size_a, size_b = bin(left).count("1"), bin(right).count("1")
+        size_a, size_b = popcount(left), popcount(right)
         if min(size_a, size_b) >= 8:
-            transitions.append((i, left, right, size_a, size_b, bin(left & right).count("1")))
+            transitions.append((i, left, right, size_a, size_b, popcount(left & right)))
     shared = [row[-1] for row in transitions]
     # Weight intervals by the number of locations that could coincide. A
     # few incidental matches can cluster in one interval on a noisy preview.
@@ -344,8 +346,8 @@ def change_regions(aligned):
     disjoint = not any(shared)
     evidence = []
     for i, left, right, x, y, common in transitions:
-        nearby_a = bin(left & neighbours(right)).count("1")
-        nearby_b = bin(right & neighbours(left)).count("1")
+        nearby_a = popcount(left & neighbours(right))
+        nearby_b = popcount(right & neighbours(left))
         if not disjoint and (nearby_a * 2 >= x or nearby_b * 2 >= y):
             return shared, None, []
         evidence.append(
@@ -365,8 +367,32 @@ def minimum_matches(samples, check_edits):
     return samples - 1 if check_edits else max(3, math.ceil(samples * 0.8))
 
 
+def _python_matches(previous, frames, length, tolerance, minimum):
+    for index, (_, _, reference, _, _) in enumerate(previous):
+        hits = []
+        first = 0
+        for current, (_, position, code) in enumerate(frames):
+            needed = minimum - len(hits)
+            if len(frames) - current < needed or len(reference) - first < needed:
+                break
+            for other in range(first, len(reference)):
+                _, when, other_code = reference[other]
+                if abs(position - when) * length > tolerance:
+                    continue
+                distance = popcount(code ^ other_code)
+                if distance <= 40:
+                    hits.append((other, current, distance))
+                    first = other + 1
+                    break
+        if len(hits) >= minimum:
+            yield index, hits
+
+
 def match_pairs(records, samples, *, check_edits=False):
     """Use a sliding duration window with bounded work, never a dense pair matrix."""
+    from . import native
+
+    window = native.backend.Window() if native.backend is not None else None
     previous = deque(maxlen=65)
     pairs = []
     tested = truncated = 0
@@ -378,40 +404,44 @@ def match_pairs(records, samples, *, check_edits=False):
         if len(previous) > 64:
             truncated += 1
             previous.popleft()
-        for other, label, reference, other_audio, other_source in previous:
-            tested += 1
-            hits = []
-            aligned = []
-            next_index = 0
-            for t, code in frames:
-                for index in range(next_index, len(reference)):
-                    u, other_code = reference[index]
-                    if abs(t / length - u / other) * length > min(2, max(0.5, length * 0.04)):
-                        continue
-                    distance = bin(int(code, 16) ^ int(other_code, 16)).count("1")
-                    if distance <= 40:
-                        hits.append([u, t, round(1 - distance / 256, 3)])
-                        aligned.append((int(other_code, 16), int(code, 16)))
-                        next_index = index + 1
-                        break
-            if len(hits) >= minimum:
-                changes, reason, movement = change_regions(aligned)
-                pairs.append(
-                    {
-                        "paths": [label, path],
-                        "sources": [other_source, source],
-                        "matched": len(hits),
-                        "samples": samples,
-                        "disjoint_changes": reason == "disjoint_changes",
-                        "shared_edge_changes": changes,
-                        "mean_similarity": round(sum(h[2] for h in hits) / len(hits), 3),
-                        "evidence": hits,
-                        "audio_streams": [other_audio, audio],
-                        "audio_verified": False,
-                    }
-                )
-                if reason:
-                    pairs[-1].update(weak_reason=reason, change_evidence=movement)
+        tested += len(previous)
+        frames = [(t, t / length, int(code, 16)) for t, code in frames]
+        if any(not 0 <= code <= GRID or not math.isfinite(time) for _, time, code in frames):
+            raise ValueError("Invalid visual fingerprint or timestamp")
+        delta = min(2, max(0.5, length * 0.04))
+        # The CLI requests 3–5 anchors. Wider library inputs can keep using
+        # the same Python history for this and all subsequent comparisons.
+        if len(frames) > 16 or not 1 <= minimum <= 16:
+            window = None
+        if window is None:
+            matches = _python_matches(previous, frames, length, delta, minimum)
+        else:
+            packed = [(time, code.to_bytes(32, "big")) for _, time, code in frames]
+            matches = window.push(len(previous), packed, length, delta, minimum)
+        for index, positions in matches:
+            _, label, reference, other_audio, other_source = previous[index]
+            hits = [
+                [reference[r][0], frames[c][0], round(1 - distance / 256, 3)]
+                for r, c, distance in positions
+            ]
+            aligned = [(reference[r][2], frames[c][2]) for r, c, _ in positions]
+            changes, reason, movement = change_regions(aligned)
+            pairs.append(
+                {
+                    "paths": [label, path],
+                    "sources": [other_source, source],
+                    "matched": len(hits),
+                    "samples": samples,
+                    "disjoint_changes": reason == "disjoint_changes",
+                    "shared_edge_changes": changes,
+                    "mean_similarity": round(sum(h[2] for h in hits) / len(hits), 3),
+                    "evidence": hits,
+                    "audio_streams": [other_audio, audio],
+                    "audio_verified": False,
+                }
+            )
+            if reason:
+                pairs[-1].update(weak_reason=reason, change_evidence=movement)
         previous.append((length, path, frames, audio, source))
     return sorted(pairs, key=lambda p: -p["mean_similarity"]), tested, truncated
 

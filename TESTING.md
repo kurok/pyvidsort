@@ -92,6 +92,33 @@ the manifest, exact membership, valid select bounds and unchanged source
 bytes. It also covers schema upgrades, interrupted forced scans, a coarse
 LRF clock, failed probe protection and invalidation of prior batch reports.
 
+## Optional Rust checks
+
+Follow [the build instructions](README.md#optional-rust-acceleration)
+from a checkout. With Rust, rustfmt and Clippy available, use the Python
+interpreter from the same virtual environment when testing the crate.
+
+```sh
+export PYO3_PYTHON="$(python -c 'import sys; print(sys.executable)')"
+cargo fmt --manifest-path native/Cargo.toml -- --check
+cargo test --locked --manifest-path native/Cargo.toml
+cargo clippy --locked --manifest-path native/Cargo.toml --all-targets -- -D warnings
+python -c 'from pyvidsort import native; assert native.backend is not None'
+python -m unittest -v test_native test_change_regions test_visual_adaptive test_visual_edits
+PYVIDSORT_NATIVE=0 python -m unittest -v test_native test_change_regions test_visual_adaptive test_visual_edits
+python -m tools.benchmark_native --clips 1000 --repeats 7
+```
+
+Two extension comparisons skip when Rust is absent or disabled. The
+remaining tests run in either mode. The [benchmark](tools/benchmark_native.py)
+compares complete results and measures median CPU and elapsed time
+after a warmup. It uses deterministic in-memory fingerprints and
+grids, with no media or catalog access. A Python-only run prints a
+notice. To measure decoder cost, use the same disposable paired clips
+with separate fresh light catalogs and repeat each command for a cache
+hit. Compare the reports, bytes, child CPU and peak RSS as in the
+[camera run](docs/accuracy.md#rust-comparison-costs).
+
 ## Inventory and comparison at scale
 
 Run `python3 -m tools.benchmark_inventory` from the checkout with FFmpeg

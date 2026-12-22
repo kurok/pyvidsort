@@ -1,6 +1,7 @@
 __pycache__/
 *.py[cod]
 .venv/
+native/target/
 .DS_Store
 build/
 dist/

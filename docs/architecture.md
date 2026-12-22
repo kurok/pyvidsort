@@ -68,6 +68,7 @@ flowchart LR
 | [resources.py](../pyvidsort/resources.py) | Coordinate [one media worker across catalogs](decisions/0026-shared-worker.md), apply cooperative limits and collect CPU and memory counters including children. |
 | [duplicates.py](../pyvidsort/duplicates.py) | Narrow equal-length files by fingerprints and verify whole-file equality. For [named keeper reports](decisions/0028-named-keepers.md), count only copies on the target root. |
 | [visual.py](../pyvidsort/visual.py) | Select and validate previews, collect cached observations for both matchers and compare whole clips. |
+| [native.py](../pyvidsort/native.py) and the [Rust extension](../native/src/lib.rs) | Optionally compare bounded visual fingerprints and pack edit signatures in memory. The extension receives no paths or file handles. |
 | [edits.py](../pyvidsort/edits.py) and [edit_windows.py](../pyvidsort/edit_windows.py) | Check short intervals in aligned candidates, validate the decoded timeline and report potential changes for playback. |
 | [adaptive.py](../pyvidsort/adaptive.py) and [adaptive_cache.py](../pyvidsort/adaptive_cache.py) | Share candidate decodes across pairs, refine suspected differences and cache a bounded set of reports for one selection per volume. |
 | [previews.py](../pyvidsort/previews.py) | Read checked JPEGs, bind optional sample checksums to visual results and share preview space with explicit references. |
@@ -327,6 +328,11 @@ expire with the slice. The catalog stores only the latest bounded set
 of adaptive reports and a membership key per participating clip.
 Invalidation of one member prevents reuse of the set. Aligned samples
 use their existing cache. The fixed-window mode remains available.
+
+[ADR 0040](decisions/0040-native-visual.md) keeps matching and signature
+encoding interchangeable between Python and Rust. Python retains the
+duration window, source checks, comparison policy, evidence and storage.
+FFmpeg continues to decode and resize frames through checked descriptors.
 
 `tools/benchmark_readonly.py` restricts private input to the scan, exact
 comparison, visual analysis, ranking and in-memory frame readers. It checks

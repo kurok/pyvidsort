@@ -62,7 +62,8 @@ class EditChecks(unittest.TestCase):
             if name.startswith("z") or (self.anchor and target == 3 and name.startswith("b"))
             else 0
         )
-        return target, format(int(target * 2) ^ factor, "x") * 64
+        # Repeat a whole byte so later timestamps still yield a 256-bit fingerprint.
+        return target, format((int(target * 2) ^ factor) & 0xFF, "02x") * 32
 
     def decode(self, f, start, end, budget):
         f.seek(0)

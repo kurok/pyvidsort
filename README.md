@@ -285,6 +285,27 @@ frame index. Edits too brief or subtle to sample, changes missing from
 an LRF, and audio-only changes may escape detection. See
 [the long-video comparison](docs/accuracy.md#adaptive-checks-on-long-recordings).
 
+#### Optional Rust acceleration
+
+For large groups of similar-length clips, a local Rust extension can speed
+up fingerprint comparisons. It also packs frame signatures in memory for
+edit checks. FFmpeg still decodes the video, which dominates the first
+run on long recordings. See the [measured costs](docs/accuracy.md#rust-comparison-costs).
+
+With a current stable Rust toolchain, run these commands from the checkout
+in the activated Python environment used for pyvidsort.
+
+```sh
+python -m pip install ./native
+python -c 'from pyvidsort import native; print("Rust" if native.backend else "Python")'
+python -m tools.benchmark_native
+```
+
+The standard installation works without Rust. An installed compatible
+extension loads automatically. Set `PYVIDSORT_NATIVE=0` before starting
+a command to use Python, or uninstall with `python -m pip uninstall pyvidsort-native`.
+Both versions use the same catalogs, review rules and resource controls.
+
 #### How comparison works
 
 * A scan counts paired LRF bytes separately from master videos. Pairing needs
