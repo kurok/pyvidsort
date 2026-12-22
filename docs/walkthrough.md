@@ -510,8 +510,9 @@ exact pair and two scripted moments. Both sets passed the existing
 180,000-byte and 100 ms tolerances. The largest duration difference was
 85.334 ms. The two sets shared no exact group.
 
-Run each set once in each mode with manual controls first, then repeat
-with assisted controls first. Start a new trial directory for each pair.
+We started the four pairs with manual, assisted, assisted and manual
+controls respectively. The manual arm used sets A, B, A and B in that
+order. Start a new trial directory for each pair.
 Use all queue evidence, play each clip until the picture advances, mark
 the scripted intervals and reject only the redundant exact copy. Finish
 at the 18,000,000-byte goal. The table reports medians across four runs
