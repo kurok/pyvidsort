@@ -107,7 +107,7 @@ def inference(home, model, count):
         "--model",
         model,
         "--frames",
-        1,
+        2 if model == routing.AUTO else 1,
         "--limit",
         count,
         "--max-mib",

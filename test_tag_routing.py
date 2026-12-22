@@ -39,6 +39,8 @@ class TagRoutingTests(unittest.TestCase):
 
     def test_fingerprint_binds_both_identities_prompt_and_policy(self):
         ids = {routing.FAST: "a" * 64, routing.SLOW: "b" * 64}
+        with self.assertRaises(ValueError):
+            routing.digest(dict.fromkeys(ids, "a" * 64))
         value = routing.digest(ids)
         self.assertRegex(value, "^[0-9a-f]{64}$")
         self.assertEqual(value, routing.digest(dict(reversed(list(ids.items())))))

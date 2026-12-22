@@ -97,6 +97,7 @@ class AutoScoreTests(unittest.TestCase):
             self.assertEqual(args.model, routing.AUTO)
             self.assertEqual(args.max_seconds, 240)
             self.assertEqual(args.max_mib, 24576)
+            self.assertEqual(args.frames, 2)
             return report
 
         with patch("tools.observe_tags.run", synthetic_job):

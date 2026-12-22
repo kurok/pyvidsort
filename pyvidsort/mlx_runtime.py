@@ -17,6 +17,8 @@ from . import local_model as model
 from .local_model import MIB, Unavailable
 
 MODELS = {"gemma4-fast": "gemma-4-e4b-it-4bit", "gemma4": "gemma-4-31b-it-4bit"}
+# Text width and depth from the supported 4-bit Gemma 4 configurations.
+AUTO_SHAPES = {"gemma4-fast": (2560, 42), "gemma4": (5376, 60)}
 SANDBOX = "/usr/bin/sandbox-exec"
 PROMPT_VERSION = "visible-mlx-v2"
 PROMPT = (
@@ -28,7 +30,7 @@ PROMPT = (
 )
 
 
-def bundle(root):
+def bundle(root, variant=None):
     """Bind this job to a local installation without hashing gigabytes per picture."""
     try:
         files = {}
@@ -54,6 +56,13 @@ def bundle(root):
             return json.loads((root / name).read_bytes())
 
         config = read("config.json")
+        if variant:
+            text = config.get("text_config")
+            if (
+                not isinstance(text, dict)
+                or (text.get("hidden_size"), text.get("num_hidden_layers")) != AUTO_SHAPES[variant]
+            ):
+                raise Unavailable(f"Expected the local {variant} configuration for auto tagging.")
         weights = read("model.safetensors.index.json")["weight_map"]
         shards = {name for name in files if name.endswith(".safetensors")}
         if (
@@ -68,6 +77,8 @@ def bundle(root):
         ):
             raise ValueError()
         return sum(item[2] for item in files.values()), files
+    except Unavailable:
+        raise
     except (OSError, KeyError, ValueError, AttributeError, TypeError, RecursionError):
         raise Unavailable("Incomplete or unsupported local MLX Gemma 4 vision bundle.") from None
 
@@ -166,7 +177,7 @@ def describe(name, inventory, version, max_mib):
     }
 
 
-def prepare(python_path, name, root_path):
+def prepare(python_path, name, root_path, *, check_variant=False):
     python = (python_path or Path("~/.venvs/mlx-vlm/bin/python")).expanduser().absolute()
     root = (root_path or Path("~/models/mlx") / MODELS[name]).expanduser()
     if sys.platform != "darwin" or not os.access(SANDBOX, os.X_OK):
@@ -174,7 +185,23 @@ def prepare(python_path, name, root_path):
     if not python.is_file() or not os.access(python, os.X_OK) or not root.is_dir():
         raise Unavailable("Local MLX Python or model directory unavailable. No download attempted.")
     root = root.resolve()
-    return Installation(python, root, bundle(root))
+    return Installation(python, root, bundle(root, name if check_variant else None))
+
+
+def prepare_pair(args):
+    fast = prepare(args.mlx_python, "gemma4-fast", args.mlx_model_dir, check_variant=True)
+    slow = prepare(args.mlx_python, "gemma4", args.mlx_review_dir, check_variant=True)
+
+    def shards(installation):
+        return {
+            meta[:2]
+            for name, meta in installation.inventory[1].items()
+            if name.endswith(".safetensors")
+        }
+
+    if shards(fast) & shards(slow):
+        raise Unavailable("The two models have shared weight files. Check the local directories.")
+    return fast, slow
 
 
 @contextmanager

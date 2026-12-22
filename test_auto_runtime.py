@@ -51,6 +51,7 @@ class AutoTests(ReviewFixture):
                 {
                     "model_type": "gemma4",
                     "architectures": ["Gemma4ForConditionalGeneration"],
+                    "text_config": {"hidden_size": 2560, "num_hidden_layers": 42},
                     "vision_config": {"example": True},
                 }
             )
@@ -68,6 +69,9 @@ class AutoTests(ReviewFixture):
         )
         self.slow = self.home.parent / "slow"
         shutil.copytree(self.fast, self.slow)
+        config = json.loads((self.slow / "config.json").read_text())
+        config["text_config"] = {"hidden_size": 5376, "num_hidden_layers": 60}
+        (self.slow / "config.json").write_text(json.dumps(config))
         self.args = [
             "suggest-tags",
             "--model",
@@ -140,6 +144,23 @@ class AutoTests(ReviewFixture):
 
     def proposals(self):
         return self.invoke("suggestions", "list")["proposals"]
+
+    def test_swapped_model_paths_are_refused_before_starting_a_worker(self):
+        args = self.args.copy()
+        args[-1], args[-3] = args[-3], args[-1]
+        result = self.invoke(*args, "--apply")
+        self.assertIn("gemma4-fast", result["skipped"])
+        self.assertEqual(self.children, [])
+        self.frames.assert_not_called()
+
+    def test_shared_weight_shards_cannot_count_as_a_second_model(self):
+        shard = self.slow / "model.safetensors"
+        shard.unlink()
+        os.link(self.fast / shard.name, shard)
+        result = self.invoke(*self.args, "--apply")
+        self.assertIn("shared", result["skipped"])
+        self.assertEqual(self.children, [])
+        self.frames.assert_not_called()
 
     def test_preview_and_warm_runs_avoid_the_second_worker(self):
         preview = self.invoke(*self.args)

@@ -42,5 +42,7 @@ def reasons(predictions):
 
 def digest(digests):
     """Bind both local model identities, even when the second worker can be skipped."""
+    if digests[FAST] == digests[SLOW]:
+        raise ValueError("Auto tagging requires two distinct local model identities.")
     payload = [POLICY, mlx_runtime.PROMPT_VERSION, digests[FAST], digests[SLOW]]
     return hashlib.sha256(json.dumps(payload).encode()).hexdigest()

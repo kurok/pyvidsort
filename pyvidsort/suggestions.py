@@ -358,10 +358,7 @@ def check_auto_sources(index, db, item, proxy):
 
 def auto_infer(index, db, home, args, items, budget, report):
     deadline = budget.start + args.max_seconds
-    fast = mlx_runtime.prepare(args.mlx_python, routing.FAST, args.mlx_model_dir)
-    slow = mlx_runtime.prepare(args.mlx_python, routing.SLOW, args.mlx_review_dir)
-    if fast.root.samefile(slow.root):
-        raise ValueError("Specify distinct directories for the two MLX models.")
+    fast, slow = mlx_runtime.prepare_pair(args)
 
     def check(runtime, item, proxy):
         budget.check()
