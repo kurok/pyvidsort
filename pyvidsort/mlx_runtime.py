@@ -26,6 +26,7 @@ AUTO_BUFFER_MIB = 128
 AUTO_WORKING_MIB = 3072
 SANDBOX = "/usr/bin/sandbox-exec"
 PROMPT_VERSION = "visible-mlx-v2"
+EVIDENCE_PROMPT_VERSION = "visible-mlx-v3"
 PROMPT = (
     model.PROMPT + ' Return one plain JSON object, with exactly four keys: "subjects", "actions", '
     '"setting", "shot_type". For each use an array of 0 to 3 words or phrases '
@@ -33,6 +34,30 @@ PROMPT = (
     "from the image. Return empty arrays for uncertain or absent content. Allowed values: "
     + json.dumps(model.VOCAB)
 )
+EVIDENCE_PROMPT = (
+    PROMPT + " Choose search keywords a video editor would use to find this shot. "
+    "Inspect the foreground, the middle distance and the edges before answering. "
+    "Subjects: prioritize the main people, vehicles and visible route or scene features. "
+    "Include a recognizable bicycle and its rider separately. Check for distinct cars "
+    "even in the middle distance. A broad visible sky can matter more than incidental "
+    "foliage. Do not fill slots with minor details. "
+    "Actions: require direct visual evidence. A road, traffic or a forward view alone "
+    "does not show driving. Look for a rider on a bicycle before choosing cycling. "
+    "Setting: include indoors or outdoors when clear, plus a specific setting if visible. "
+    "A rural road alone is not a city street. "
+    "Shot type: first choose scale. For a broad scene with surroundings, include wide shot. "
+    "Then consider a second term. Landscape describes a scenic vista. Only add point of view "
+    "if you can see clear first-person cues such as the camera wearer's hands or handlebars "
+    "in the near foreground. Looking straight ahead is insufficient."
+)
+
+
+def prompt_text(version):
+    if version == PROMPT_VERSION:
+        return PROMPT
+    if version == EVIDENCE_PROMPT_VERSION:
+        return EVIDENCE_PROMPT
+    raise ValueError("Unknown MLX prompt version.")
 
 
 class _ValidatedInventory(tuple):
@@ -120,6 +145,7 @@ class MLXRuntime(model.Runtime):
         self.root = root
         self.inventory = inventory
         self.report = report
+        self.prompt_version = PROMPT_VERSION
 
     def kill_remaining(self):
         try:
@@ -164,7 +190,7 @@ class MLXRuntime(model.Runtime):
         self.check_memory()
         model.remaining(self.deadline, 90)
         request = {
-            "prompt": PROMPT,
+            "prompt": prompt_text(self.prompt_version),
             "schema": model.SCHEMA,
             "image": base64.b64encode(image).decode("ascii"),
         }

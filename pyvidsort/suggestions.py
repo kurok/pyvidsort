@@ -41,7 +41,7 @@ def add_commands(commands, common):
     )
     suggest.add_argument(
         "--auto-policy",
-        choices=(routing.POLICY, routing.LEGACY_POLICY),
+        choices=routing.POLICIES,
         help=f"routing policy for gemma4-auto (default {routing.POLICY})",
     )
     suggest.add_argument("--mlx-python", type=Path, help="local Python with mlx-vlm installed")
@@ -359,6 +359,7 @@ def auto_stage(home, deadline, args, report, alias, installation):
     stage = {"clips": 0, "runtime_released": False}
     try:
         with mlx_runtime.local(home, deadline, args, stage, installation=installation) as runtime:
+            runtime.prompt_version = report["prompt_version"]
             report["stages"][alias] = stage
             yield runtime, stage
     finally:
@@ -546,10 +547,12 @@ def infer(index, db, home, args, review_before):
         "errors": [],
     }
     if auto:
+        policy = routing.resolve_policy(policy)
         report.update(
             model=routing.AUTO,
             runtime="mlx-vlm",
-            policy=routing.resolve_policy(policy),
+            policy=policy,
+            prompt_version=routing.prompt_version(policy),
             stages={},
             escalated=0,
             runtime_released=False,
