@@ -1064,9 +1064,11 @@ It cannot establish which model is useful to a creator.
 The [browser regression](test_observe_tags.py) uses a test model to
 dismiss a suggestion on the first clip, confirm it and undo that dismissal
 from the second clip. The first clip must reopen without its Reviewed
-marker, even though its tag revision is unchanged. The test also interrupts
-the final pending check. It verifies that the reviewer can retry and
-finish both passes without losing the recorded decisions.
+marker, even though its tag revision is unchanged. The test also switches
+back to the first clip while the final pending check is in progress, then
+interrupts the check. Only the last clip loses its Reviewed marker. The
+counter returns to three of four and the reviewer can retry that clip
+without losing earlier decisions.
 
 In a real comparison, each pass's `cpu_seconds` covers the Python tool
 and completed children during the timed interval. The running browser

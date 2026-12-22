@@ -47,9 +47,12 @@
     for (const [i, card] of document.querySelectorAll(".clip").entries()) {
       card.querySelector("input").hidden = true;
       const label = card.querySelector("small");
-      if (current(items[i]) && !label.dataset.reviewed) {
-        label.prepend("Reviewed · ");
-        label.dataset.reviewed = "true";
+      const marker = label.querySelector(".reviewed");
+      if (!current(items[i])) marker?.remove();
+      else if (!marker) {
+        const prefix = node("span", "Reviewed · ");
+        prefix.className = "reviewed";
+        label.prepend(prefix);
       }
     }
   };
@@ -110,7 +113,8 @@
         items.every((item) => current(item) || item.id === active.id))
       return notice("The reference set needs at least one keyword to test search.");
     video.pause();
-    checked.set(active.id, active.revision);
+    const submitted = active;
+    checked.set(submitted.id, submitted.revision);
     done.disabled = true;
     try {
       const next = items.find((i) => !current(i)) || (await reopened());
@@ -118,8 +122,9 @@
       window.tagTrial = Object.fromEntries(checked);
       document.querySelector("main").hidden = true;
     } catch {
-      checked.delete(active.id);
-      notice("Could not verify pending suggestions. Confirm the clip again to retry.");
+      checked.delete(submitted.id);
+      refresh();
+      notice("Could not verify pending suggestions. Confirm " + submitted.path + " again to retry.");
     } finally {
       done.disabled = !!window.tagTrial;
     }
