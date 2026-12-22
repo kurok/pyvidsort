@@ -62,7 +62,7 @@ def terms_by_clip(run, review):
         term = key(row["label"])
         require(term not in labels[clip])
         labels[clip].add(term)
-        for source, at in proposal_moments(row, run, category_counts):
+        for source, at in proposal_moments(row, run, clips[clip], category_counts):
             require(source == "lrf")
             by_clip[clip][at].add(term)
     return by_clip

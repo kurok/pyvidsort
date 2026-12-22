@@ -7,7 +7,7 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from pyvidsort import local_model, mlx_runtime
+from pyvidsort import local_model, mlx_runtime, routing
 from pyvidsort.exchange import read_json as read_report
 from pyvidsort.library import key, keywords, tagset
 
@@ -35,15 +35,15 @@ def measured(value):
     return value
 
 
-def runtime_memory(run):
+def runtime_memory(run, max_mib):
     if "runtime_memory" not in run:
         return None  # Earlier reports recorded only per-process high-water marks.
     stats = run["runtime_memory"]
     require(isinstance(stats, dict) and stats.get("limit_exceeded") is False)
-    samples, peak, limit = stats.get("samples"), stats.get("peak_rss_bytes"), run.get("max_mib")
+    samples, peak = stats.get("samples"), stats.get("peak_rss_bytes")
     require(type(samples) is int and samples > 0)
-    require(type(limit) is int and type(peak) is int and 0 < peak <= limit * (1 << 20))
-    return {"samples": samples, "peak_rss_bytes": peak, "max_mib": limit}
+    require(type(max_mib) is int and type(peak) is int and 0 < peak <= max_mib * (1 << 20))
+    return {"samples": samples, "peak_rss_bytes": peak, "max_mib": max_mib}
 
 
 def labels(words):
@@ -96,7 +96,7 @@ def roster(export, gold):
 
 
 def completed_pass(run):
-    """Match the exact proposal IDs saved by a single, fresh inference pass."""
+    """Match the producers and exact proposal IDs saved by a fresh inference job."""
     require_schema(run, legacy=True)
     if not run.get("analyzed") or run.get("skipped") or run.get("errors"):
         raise ValueError("No complete local inference trial. Do not infer model performance.")
@@ -107,24 +107,51 @@ def completed_pass(run):
     require(1 <= run["analyzed"] == run["selected"] <= 100)
     require(re.fullmatch(r"(?:sha256:)?[0-9a-f]{64}", run["digest"]))
     require(all(isinstance(run[k], str) and run[k] for k in ("model", "prompt_version")))
+    auto = run["model"] == routing.AUTO
+    if not auto:
+        require(not {"policy", "digests", "stages", "escalated"}.intersection(run))
     analyzed = run["analyzed_clips"]
     require(isinstance(analyzed, list) and len(analyzed) == run["analyzed"])
-    completed = set()
+    completed = {}
     expected = {}
     for clip in analyzed:
         require(re.fullmatch("[0-9a-f]{32}", clip["id"]) and clip["id"] not in completed)
-        completed.add(clip["id"])
+        producer = run["model"]
+        if auto:
+            producer, reasons = clip.get("producer"), clip.get("reasons")
+            require(producer in (routing.FAST, routing.SLOW) and isinstance(reasons, list))
+            require(bool(reasons) == (producer == routing.SLOW))
+            require(all(reason in routing.REASONS for reason in reasons))
+            require(len(reasons) == len(set(reasons)))
+        else:
+            require("producer" not in clip and "reasons" not in clip)
+        completed[clip["id"]] = producer
         require(isinstance(clip["proposal_ids"], list))
         for uid in clip["proposal_ids"]:
             require(re.fullmatch("[0-9a-f]{24}", uid) and uid not in expected)
             expected[uid] = clip["id"]
     require(run["proposed"] == len(expected))
+    if auto:
+        escalated = run.get("escalated")
+        require(
+            type(escalated) is int
+            and escalated == sum(p == routing.SLOW for p in completed.values())
+        )
     return completed, expected
 
 
 def require_supported_prompt(run):
     """Validate the model and prompt pair and return whether the prompt is current."""
     model, prompt = run["model"], run["prompt_version"]
+    if model == routing.AUTO:
+        require(prompt == mlx_runtime.PROMPT_VERSION and run.get("policy") == routing.POLICY)
+        digests = run.get("digests")
+        require(isinstance(digests, dict) and digests.keys() == {routing.FAST, routing.SLOW})
+        require(
+            all(isinstance(d, str) and re.fullmatch("[0-9a-f]{64}", d) for d in digests.values())
+        )
+        require(run["digest"] == routing.digest(digests))
+        return True
     if model in mlx_runtime.MODELS:
         require(prompt in (mlx_runtime.PROMPT_VERSION, "visible-mlx-v1"))
         return prompt == mlx_runtime.PROMPT_VERSION
@@ -137,9 +164,15 @@ def require_current_prompt(run):
     require(require_supported_prompt(run))
 
 
-def proposal_moments(row, run, category_counts=None):
+def proposal_moments(row, run, producer, category_counts=None):
     evidence = row["evidence"]
-    require(evidence["digest"] == run["digest"] and evidence["model"] == run["model"])
+    digest = run["digest"]
+    if run["model"] == routing.AUTO:
+        digest = run["digests"][producer]
+        require(evidence.get("policy") == run["policy"])
+    else:
+        require("policy" not in evidence)
+    require(evidence["digest"] == digest and evidence["model"] == producer)
     require(evidence["prompt"] == run["prompt_version"])
     moments = evidence["moments"]
     require(isinstance(moments, list) and 1 <= len(moments) <= 3)
@@ -162,7 +195,7 @@ def proposal_moments(row, run, category_counts=None):
 
 def checked_proposals(review, run, identities, assisted):
     completed, expected = completed_pass(run)
-    require(completed == identities.keys())
+    require(completed.keys() == identities.keys())
     require_schema(review, legacy=True)
     require(review["command"] == "suggestions" and review["status"] == "ok")
     require(review.get("applied", False) is False and "batch" not in review)
@@ -195,7 +228,7 @@ def checked_proposals(review, run, identities, assisted):
             require(key(row["resolved"]) in assisted[row["path"]])
             if row["state"] == "accepted":
                 require(key(row["label"]) == key(row["resolved"]))
-        for source, at in proposal_moments(row, run, category_counts):
+        for source, at in proposal_moments(row, run, completed[clip], category_counts):
             if current:
                 # A failed LRF extraction falls back to the original for the whole clip.
                 require(sources.setdefault(clip, source) == source)
@@ -259,11 +292,41 @@ def inference_cost(run):
     return costs(run)
 
 
+def mlx_peak(run, max_mib):
+    require(run.get("runtime_released") is True)
+    peak = run.get("mlx_peak_bytes")
+    require(type(peak) is int and 0 < peak <= max_mib * (1 << 20))
+    return peak
+
+
+def check_stage_costs(run, memory, peak):
+    estimated = run.get("estimated_mib")
+    limit = memory["max_mib"]
+    require(type(estimated) is int and 0 < estimated <= limit)
+    counts = {routing.FAST: run["analyzed"]}
+    if run["escalated"]:
+        counts[routing.SLOW] = run["escalated"]
+    stages = run.get("stages")
+    require(isinstance(stages, dict) and stages.keys() == counts.keys())
+    stage_memory = []
+    stage_peaks = []
+    for producer, stage in stages.items():
+        require(isinstance(stage, dict) and stage.get("digest") == run["digests"][producer])
+        require(type(stage.get("clips")) is int and stage["clips"] == counts[producer])
+        stats = runtime_memory(stage, limit)
+        require(stats is not None)
+        stage_memory.append(stats)
+        stage_peaks.append(mlx_peak(stage, limit))
+    require(memory["samples"] == sum(stats["samples"] for stats in stage_memory))
+    require(memory["peak_rss_bytes"] == max(stats["peak_rss_bytes"] for stats in stage_memory))
+    require(peak == max(stage_peaks))
+
+
 def costs(run):
     require(type(run["model_bytes"]) is int and run["model_bytes"] > 0)
     require(type(run["review_growth_bytes"]) is int)
     gpu = run.get("gpu_usage")
-    memory = runtime_memory(run)
+    memory = runtime_memory(run, run.get("max_mib"))
     result = {
         "clips": run["analyzed"],
         "proposed": run["proposed"],
@@ -276,13 +339,13 @@ def costs(run):
         "gpu_usage": None if gpu is None else measured(gpu),
     }
     # Ollama reports predate the MLX allocation and shutdown fields.
-    mlx = run["model"] in mlx_runtime.MODELS
+    auto = run["model"] == routing.AUTO
+    mlx = auto or run["model"] in mlx_runtime.MODELS
     if mlx or any(name in run for name in ("runtime", "runtime_released", "mlx_peak_bytes")):
-        require(mlx and run.get("runtime") == "mlx-vlm" and run.get("runtime_released") is True)
-        peak = run.get("mlx_peak_bytes")
-        require(
-            memory is not None and type(peak) is int and 0 < peak <= memory["max_mib"] * (1 << 20)
-        )
+        require(mlx and run.get("runtime") == "mlx-vlm" and memory is not None)
+        peak = mlx_peak(run, memory["max_mib"])
+        if auto:
+            check_stage_costs(run, memory, peak)
         result.update(mlx_peak_bytes=peak, runtime_released=True)
     return result
 
