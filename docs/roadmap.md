@@ -1,6 +1,6 @@
 # Implementation and release checks
 
-[Roadmap](https://github.com/kurok/pyvidsort/issues/1) · [Milestones](https://github.com/kurok/pyvidsort/milestones) · [Verification](#verification-snapshot) · [Decisions](decisions/README.md)
+[Roadmap](https://github.com/kurok/pyvidsort/issues/1) · [Milestones](https://github.com/kurok/pyvidsort/milestones) · [Verification](#latest-merge-verification) · [Decisions](decisions/README.md)
 
 This index tracks implementation and testing. Each issue retains its acceptance
 criteria. Keep cleanup experimental until the hardware checks in #19 pass.
@@ -9,7 +9,12 @@ alone never permits a move or purge.
 
 ## Remaining release checks
 
-At the [post-merge verification](#verification-snapshot), 23 of 30
+After [the latest merges](#latest-merge-verification), 25 of 30 implementation
+issues are complete. We have verified 110 of 119 acceptance items.
+Nine checks remain across the five issues below. The cleanup release
+remains experimental.
+
+At the [earlier verification](#verification-snapshot), 23 of 30
 implementation issues had all acceptance items checked. The follow-up
 [MLX run for #29](https://github.com/kurok/pyvidsort/blob/51ed18c290eedd370d958b45b82d001846440a32/TESTING.md#live-mlx-check)
 verified both Gemma 4 models, memory admission, cancellation, retry
@@ -18,8 +23,7 @@ The [matched worksheet run](https://github.com/kurok/pyvidsort/blob/17dd2dcadaf3
 in [PR #47](https://github.com/kurok/pyvidsort/pull/47) verified all six
 scans against the same 16 recordings on internal storage. Only aggregate
 numbers are published. The [physical USB benchmark](walkthrough.md#read-only-fat32-usb-results)
-completes #7. Five issues still need field observations.
-The cleanup release remains experimental.
+completes #7.
 
 | What is needed | Issues | Next verification |
 | --- | --- | --- |
@@ -131,7 +135,7 @@ and offline retrieval remain open.
 | --- | --- | --- |
 | [#29](https://github.com/kurok/pyvidsort/issues/29) | [Local-only suggestions](local-tags.md), opt-in model checks and budgets | [Eight tag frames reused](../TESTING.md#shared-sample-benchmark) without new video decoding. [Sampled memory limit](../TESTING.md#model-memory-guard) interrupted six blocked requests on macOS and Linux. [Live Gemma 4 on MLX](../TESTING.md#live-mlx-check) passed with both models. With [constrained output](../TESTING.md#constrained-mlx-output), both completed four camera clips and reused all four on repeat. Live Ollama remains untested. |
 | [#30](https://github.com/kurok/pyvidsort/issues/30) | [Proposal review](local-tags.md#review-before-adding-keywords), edits, dismissals, undo and private evaluation | [Trial checks](decisions/0030-tag-trials.md) reject missing and mixed reports. Use manual tagging until an independently labeled creator comparison is available. |
-| [#31](https://github.com/kurok/pyvidsort/issues/31) | [Private footage measurements and reproducible generated walkthrough](walkthrough.md) | 16 private clips analyzed read-only. Peak observed work files totaled 442,936 bytes. [Four disposable versions](walkthrough.md#offline-replay-on-disposable-camera-previews) verified a scripted byte target and offline recall on APFS and exFAT. Real USB traffic, creator review time and accuracy on independently labeled camera footage remain open. |
+| [#31](https://github.com/kurok/pyvidsort/issues/31) | [Private footage measurements and reproducible generated walkthrough](walkthrough.md) | 16 private clips analyzed read-only. Peak observed work files totaled 442,936 bytes. [Four disposable versions](walkthrough.md#offline-replay-on-disposable-camera-previews) verified a scripted byte target and offline recall on APFS and exFAT. USB reads during a creator trial, human review time and accuracy on independently labeled camera footage remain open. |
 
 For [#30](https://github.com/kurok/pyvidsort/issues/30), the browser can
 review one suggestion across checked clips. The [trial scorer](local-tags.md#measure-usefulness-privately)
@@ -143,6 +147,33 @@ measured both Gemma 4 models on four recordings. The
 labels separately and measures both methods. The
 [scripted checks](../TESTING.md#guided-tagging-checks) exercise the
 workflow. Real creator timings and independent labels remain open.
+
+## Latest merge verification
+
+On 2026-12-22 the merged files on [`958b512`](https://github.com/kurok/pyvidsort/commit/958b512a84995888abe91b31eb13a7bb85c4f3f7)
+matched the tested integration. Each merge retained the expected source
+and target commits. The stacked changes landed together.
+
+| Area | Merged work |
+| --- | --- |
+| Recovery | [#55](https://github.com/kurok/pyvidsort/pull/55) into [#51](https://github.com/kurok/pyvidsort/pull/51) rechecked active folders, protections, survivors and the master decision before permanent removal. |
+| USB inventory | [#48](https://github.com/kurok/pyvidsort/pull/48) preserved tags during interrupted rescans. [#52](https://github.com/kurok/pyvidsort/pull/52) excluded protected recordings from savings. [#53](https://github.com/kurok/pyvidsort/pull/53) recorded six read-only USB scans. |
+| Creator trials | [#49](https://github.com/kurok/pyvidsort/pull/49) added guided tagging. [#54](https://github.com/kurok/pyvidsort/pull/54) into [#50](https://github.com/kurok/pyvidsort/pull/50) added timed review on matched sets. Scripted runs cannot establish human performance. |
+
+| Check repeated on main | Passed | Skipped | Failed |
+| --- | ---: | ---: | ---: |
+| macOS ARM64 · Python 3.14 | 399 | 4 | 0 |
+| macOS ARM64 · system Python 3.9 | 359 | 44 | 0 |
+| Docker Desktop · Linux ARM64 core | 386 | 17 | 0 |
+| Docker Desktop · Linux AMD64 focused tests | 188 | 0 | 0 |
+| Docker Desktop · Linux ARM64 metadata | 6 | 0 | 0 |
+
+The first three suites each discovered 403 tests. The focused runs overlap
+with them. The metadata container covered the four optional tests skipped
+on Python 3.14. Chrome passed review, recovery and purge. A disposable
+APFS image preserved the original through [late hold recovery](macos-validation.md#late-hold-after-purge-staging).
+A separate paired purge freed 9,388,032 bytes on the image. The exFAT
+image refused staging. Physical disconnection remains untested.
 
 ## Verification snapshot
 

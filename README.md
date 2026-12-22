@@ -36,8 +36,9 @@ redundancy detection and quality scoring are experimental.
 See the [roadmap](https://github.com/kurok/pyvidsort/issues/1) and
 [implementation and test coverage by issue](docs/roadmap.md).
 
-**macOS drive compatibility.** The tested exFAT image supports scan,
-comparison and review. It rejected the exclusive moves needed for
+**macOS drive compatibility.** The tested FAT32 USB drive and exFAT
+image support scanning, comparison and review. Their macOS drivers
+could not guarantee the exclusive moves needed for
 quarantine, restore moves and purge. The app checks this before staging.
 APFS passed the disposable image checks. See the
 [macOS measurements and recovery runbook](docs/macos-validation.md).
@@ -51,7 +52,8 @@ The [timed local player](docs/creator-trial.md#use-the-timed-player)
 can run both passes with temporary catalogs. It records the time to a
 verified review goal and leaves your library and media unchanged.
 
-[Contribute](CONTRIBUTING.md) · [Architecture](docs/architecture.md) ·
+[Contribute](CONTRIBUTING.md) · [Working with coding agents](CONTRIBUTING.md#working-with-coding-agents) ·
+[Architecture](docs/architecture.md) ·
 [Decision records](docs/decisions/README.md) · [Testing](TESTING.md)
 
 **Upgrading an existing catalog.** Stop jobs and back up the private work
