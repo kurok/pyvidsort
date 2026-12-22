@@ -259,6 +259,9 @@ that leave the design intact. Link superseded records in both directions.
   main-player frame and separates preparation from each review.
   The [USB rehearsal](../walkthrough.md#first-frame-and-usb-reads) uses
   the whole-disk counters from 0026 once per physical device.
+- [Optional study evidence](0037-timed-review.md) uses the existing
+  queue under 0017. Visual matches and technical warnings can be rated
+  separately. They cannot contribute bytes to the verified goal.
 - Worker coordination. Record 0026 extends the per-catalog lock in 0001
   and limits outstanding decodes under 0008. Existing identity, journal
   and approval checks in 0009–0011, 0016, 0021 and 0025 remain separate.

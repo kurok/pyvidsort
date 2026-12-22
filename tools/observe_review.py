@@ -22,6 +22,8 @@ from tools.device_reads import DeviceReads
 from tools.evaluate_review import require, score, seconds, span
 
 MODES = ("manual", "assisted")
+EVIDENCE = ("auto", "all")
+KINDS = ("exact", "version", "technical")
 
 
 def invoke(home, volume, *args):
@@ -60,10 +62,21 @@ def preflight(home, labels, roots):
     return sets
 
 
-def queue(home, volume, goal, items):
-    result = invoke(home, volume, "review", "--list", "--goal", goal, "--max-seconds", "90")
+def queue(home, volume, goal, items, evidence="auto"):
+    result = invoke(
+        home,
+        volume,
+        "review",
+        "--list",
+        "--goal",
+        goal,
+        "--max-seconds",
+        "90",
+        "--evidence",
+        evidence,
+    )
     positions = {item["id"]: i for i, item in enumerate(items)}
-    return [
+    cues = [
         {
             "index": positions[row["clip"]["id"]],
             "reference": positions[row["survivor"]["id"]] if row["survivor"] else None,
@@ -73,6 +86,7 @@ def queue(home, volume, goal, items):
         }
         for row in result["queue"]
     ]
+    return cues, len(result["warnings"])
 
 
 def freeze(items, labels, answer, suggestions):
@@ -95,13 +109,19 @@ def freeze(items, labels, answer, suggestions):
         rows.append({**row, "choice": choice, "evidence": marks})
     feedback = answer["feedback"]
     require(isinstance(feedback, list) and len(feedback) == len(suggestions))
+    by_kind = {kind: {"available": 0, "rated": 0, "wrong": 0} for kind in KINDS}
     for cue, value in zip(suggestions, feedback):
         require(value in ("unrated", "useful", "wrong"))
         require(value == "unrated" or answer["picks"][cue["index"]]["viewed"] is True)
+        counts = by_kind[cue["kind"]]
+        counts["available"] += 1
+        counts["rated"] += value != "unrated"
+        counts["wrong"] += value == "wrong"
     return rows, {
         "rescued": rescued,
         "suggestions": len(feedback) - feedback.count("unrated"),
         "wrong": feedback.count("wrong"),
+        "suggestions_by_kind": by_kind,
     }
 
 
@@ -165,11 +185,13 @@ def exercise(page, assisted):
     page.click("#claim")
 
 
-def timed(page, home, volume, mode, items, clips, goal, limit, scripted):
+def timed(page, home, volume, mode, items, clips, goal, limit, scripted, evidence):
     start = time.monotonic()
     cpu = usage()[0]
     with observe_storage(home) as disk:
-        cues = queue(home, volume, goal, items) if mode == "assisted" else []
+        cues, warnings = (
+            queue(home, volume, goal, items, evidence) if mode == "assisted" else ([], 0)
+        )
         elapsed = time.monotonic() - start
         page.evaluate("data => begin(data)", {"clips": clips, "cues": cues, "elapsed": elapsed})
         if scripted and elapsed < limit:
@@ -184,6 +206,7 @@ def timed(page, home, volume, mode, items, clips, goal, limit, scripted):
         "first_preview_seconds": round(seconds(preview), 4) if preview is not None else None,
         "answer": answer,
         "suggestions": cues,
+        "analysis_warnings": warnings,
         "elapsed_seconds": round(end - start, 4),
         "cpu_seconds": round(spent - cpu, 4),
         "process_high_water_bytes": rss,
@@ -192,7 +215,7 @@ def timed(page, home, volume, mode, items, clips, goal, limit, scripted):
     }
 
 
-def observe(browser, home, labels, mode, limit, scripted, usb):
+def observe(browser, home, labels, mode, limit, scripted, usb, evidence):
     volume = labels[mode]["volume"]
     goal = labels["goal_bytes"]
     session = invoke(home, volume, "web", "--library")
@@ -216,7 +239,9 @@ def observe(browser, home, labels, mode, limit, scripted, usb):
             page.wait_for_function("() => started", timeout=600000, polling=50)
 
             def perform():
-                return timed(page, home, volume, mode, items, clips, goal, limit, scripted)
+                return timed(
+                    page, home, volume, mode, items, clips, goal, limit, scripted, evidence
+                )
 
             result = usb.measure(perform, diagnostics=True) if usb else perform()
         finally:
@@ -236,10 +261,13 @@ def observe(browser, home, labels, mode, limit, scripted, usb):
             "usb_read_bytes": result.get("device_read_bytes"),
         },
     )
-    stats = {k: result[k] for k in ("process_high_water_bytes", "storage", "end")}
+    stats = {
+        k: result[k] for k in ("process_high_water_bytes", "storage", "end", "analysis_warnings")
+    }
     stats.update(
         first_preview_seconds=result["first_preview_seconds"],
         presented_suggestions=len(result["suggestions"]),
+        suggestions_by_kind=log.pop("suggestions_by_kind"),
         clips_loaded=sum(p["viewed"] for p in result["answer"]["picks"]),
     )
     if usb:
@@ -264,8 +292,10 @@ def summarize(labels, sets, runs, first, scripted):
     return result
 
 
-def trial(base, browser, labels, roots, first, limit, usb_reads=False, scripted=False):
-    require(first in MODES and 10 <= limit <= 3600)
+def trial(
+    base, browser, labels, roots, first, limit, usb_reads=False, scripted=False, *, evidence="auto"
+):
+    require(first in MODES and 10 <= limit <= 3600 and evidence in EVIDENCE)
     require(not any(roots[a].is_relative_to(roots[b]) for a, b in (MODES, MODES[::-1])))
     counters = {m: DeviceReads(roots[m]) if usb_reads else None for m in MODES}
     if usb_reads:
@@ -286,13 +316,14 @@ def trial(base, browser, labels, roots, first, limit, usb_reads=False, scripted=
         with closing(catalog.connect(source)) as src, closing(catalog.connect(home)) as dst:
             src.backup(dst)
         require(roster(roots[mode]) == before[mode])
-        runs[mode] = observe(browser, home, labels, mode, limit, scripted, counters[mode])
+        runs[mode] = observe(browser, home, labels, mode, limit, scripted, counters[mode], evidence)
     with closing(catalog.connect(source)) as index:
         duplicates.checked_roots(index, [labels[m]["volume"] for m in MODES])
     require(all(roster(roots[m]) == before[m] for m in MODES))
     report = summarize(labels, sets, runs, first, scripted)
     report["preflight_usb"] = preparation
     report["limit_seconds"] = limit
+    report["evidence"] = evidence
     return report
 
 
@@ -328,6 +359,12 @@ def main():
     p.add_argument("--first", choices=MODES, default=None)
     p.add_argument("--seconds", type=int, default=600)
     p.add_argument("--usb-reads", action="store_true")
+    p.add_argument(
+        "--evidence",
+        choices=EVIDENCE,
+        default="auto",
+        help="include visual and technical cues in assisted review even when exact copies meet the goal",
+    )
     p.add_argument(
         "--check", action="store_true", help="use generated media and scripted choices only"
     )
@@ -370,6 +407,7 @@ def main():
                         args.seconds,
                         args.usb_reads,
                         args.check,
+                        evidence=args.evidence,
                     )
                 finally:
                     browser.close()

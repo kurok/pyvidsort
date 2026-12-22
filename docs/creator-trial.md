@@ -221,6 +221,14 @@ to each pass. Add `--usb-reads` only if both roots are on verified USB
 storage with working whole-disk counters. Keep the temporary directory
 on the computer. A failed counter stops the trial.
 
+Add `--evidence all` to study visual version and technical picture
+suggestions on material outside the exact-copy groups, even when the exact
+copies already cover the storage goal. Include distinct recordings in the
+matched sets so the assisted queue has material to analyze. The default
+`--evidence auto` stops queue analysis at exact copies when they cover the
+goal. The assisted timer includes any extra analysis. The manual pass
+always uses the blind playlist.
+
 The top-level `preflight_usb` field covers the two light scans and the
 shared comparison before timing. With `--usb-reads`, `disks` counts the
 physical USB disks and `usb_read_bytes` sums their whole-disk deltas.
@@ -257,8 +265,14 @@ observed before the pass ended.
    you believe you have enough confirmed copies, or **Stop short**.
    Repeat on the second set. Keep the terminal output private.
 
-Credit requires the independently labeled original to be kept or
-protected. A timeout, early stop, missing keeper, shortfall or uncredited
+The report records the selected `evidence` mode. Each pass reports
+`suggestions_by_kind` for `exact`, `version` and `technical` with counts of
+available, rated and wrong suggestions. `analysis_warnings` counts queue
+warnings, including notices that analysis was unavailable. Warning text
+and clip identifiers stay out of the report.
+
+Credit applies only to verified exact copies whose independently
+labeled original is kept or protected. A timeout, early stop, missing keeper, shortfall or uncredited
 rejection withholds the time and resource differences. The report also
 counts missed intervals and risky rejections. A loaded clip does not
 prove the reviewer watched the full recording. The tool discards

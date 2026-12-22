@@ -56,6 +56,12 @@ one matched, one exceeded the duration limit and one repeated a shot.
 The [creator comparison](creator-trial.md#check-the-media) and #31
 still need independent labels and measured human times.
 
+For #2, the [timed study](creator-trial.md#use-the-timed-player) accepts
+`--evidence all` to include visual and technical suggestions even when
+exact copies already cover the goal. The report separates available,
+rated and wrong suggestions by kind. The generated regression rejected
+two additional recordings without earning any extra storage credit.
+
 ## M2 · Similarity and quality
 
 | Issue | Implemented | Evidence or remaining check |
