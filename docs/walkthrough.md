@@ -75,6 +75,39 @@ Both runs decoded zero new frames on repeat ranking. The first checked
 LRF JPEG took 42.7 and 43.8 ms. There were zero changed source stamps,
 errors, incomplete stages or exact groups. No cleanup was requested.
 
+## Matching the worksheet to the benchmark
+
+For [#31](https://github.com/kurok/pyvidsort/issues/31), prepare a
+[private worksheet](accuracy.md#make-a-private-worksheet) with
+`--prepare --limit 16` and use the same folder for
+`python -m tools.benchmark_readonly "$root" --limit 16 --rank --sample-storage --device-reads`.
+Keep the worksheet outside the source and check the sample before
+labeling. A later addition or removal can shift the selected paths.
+
+On the Mac described above, all six scans matched the worksheet's 16
+paths and lengths, selected from 215 nonempty recordings. One empty
+file was excluded. Only aggregate measurements are published.
+
+| Stage | First wall / CPU seconds | Repeat wall / CPU seconds | First whole-disk read delta in bytes |
+| --- | ---: | ---: | ---: |
+| Inventory | 0.0363 / 0.0306 | 0.0189 / 0.0181 | 0 |
+| Light | 0.5384 / 0.5055 | 0.0657 / 0.0631 | 171,331,584 |
+| Deep | 0.5312 / 0.5117 | 0.0606 / 0.0598 | 0 |
+| Visual analysis | 3.1868 / 3.1110 | 0.0433 / 0.0424 | 250,720,256 |
+| Ranking | 20.8164 / 22.0745 | 0.0731 / 0.0729 | 2,569,195,520 |
+
+All repeat disk deltas were zero. These counters cover the **internal**
+disk, including other processes, and can reflect filesystem caching.
+All 16 LRFs were used. Ranking sampled 1,716 frames on the first pass
+and zero on repeat. The catalog reached 425,984 bytes (26,624 per clip).
+Peak observed journal space was 62,072 bytes, preview cache size was
+zero and peak process RSS reached 155,648,000 bytes. The first LRF JPEG
+took 53.9 ms after ranking. All measured stages completed without errors.
+Source names and file stamps matched. Two items were ranked and zero
+exact groups were found. No deletion or space recovery was attempted.
+The blank worksheet supplies no independent accuracy or human timing
+evidence.
+
 ## Shared worker recheck
 
 After [ADR 0026](decisions/0026-shared-worker.md), the same monitored

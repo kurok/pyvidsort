@@ -41,6 +41,21 @@ A visual match cannot reduce
 a storage goal, choose a survivor or approve an operation. No score or
 worksheet enters the cleanup workflow.
 
+## Private trial inputs
+
+The accuracy worksheet and the read-only benchmark share one selection
+rule for nonempty paths. With a fixed folder and count, a reviewer can
+label the clips that incurred the reported cost without seeing the model
+or detector output. Check the source roster again before writing a new
+worksheet. A change to the input between runs can alter a later sample.
+
+Resolve the temporary parent before opening any scratch file. Python's
+default temporary directory discovery can create and unlink a probe
+file even when the caller then rejects the path. An end-of-run file
+list misses that write. Check ancestors by directory identity, including
+the shared worker location from [0026](0026-shared-worker.md), and pass
+the verified directory explicitly. Stop if that directory is unavailable.
+
 ## Alternatives and consequences
 
 Relaxing the time or distance thresholds would accept more differences
@@ -63,4 +78,6 @@ The worksheet includes sidecar stamps in each affected clip's version.
 Both modes reuse the [read-only benchmark](../../tools/benchmark_readonly.py)
 to compare file names and stamps before and after scoring. A sidecar
 edit or a new unrelated file stops the report. This check needs no
-extra reads of media contents.
+extra reads of media contents. [Scratch directory regressions](../../test_benchmark_readonly.py)
+check creation attempts before the initial scan. The worksheet test
+compares selected path sets with all six benchmark scans.

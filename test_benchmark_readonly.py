@@ -1,6 +1,7 @@
 """Generated private-trial checks. All inputs and work files are disposable."""
 
 import json
+import os
 import shutil
 import tempfile
 import threading
@@ -19,6 +20,59 @@ class MeasurementTests(unittest.TestCase):
         self.root = Path(tmp.name).resolve()
         self.home = self.root / "private"
         self.home.mkdir()
+
+    def test_source_temp_directory_rejected_before_any_write_probe(self):
+        from tools import evaluate_accuracy as accuracy
+
+        source = self.root / "camera"
+        inside = source / "private"
+        inside.mkdir(parents=True)
+        alias = self.root / "alias"
+        alias.symlink_to(inside, target_is_directory=True)
+        sheet = self.root / "worksheet.json"
+        for name, location in (("TMPDIR", source), ("TEMP", inside), ("TMP", alias)):
+            for tool, args in (
+                (trial, ["benchmark", str(source), "--scans-only"]),
+                (accuracy, ["accuracy", str(source), str(sheet), "--prepare"]),
+            ):
+                env = dict.fromkeys(("TMPDIR", "TEMP", "TMP"), "")
+                env[name] = str(location)
+                with (
+                    self.subTest(name=name, tool=tool.__name__),
+                    patch.dict(os.environ, env),
+                    patch.object(tempfile, "tempdir", None),
+                    patch("sys.argv", args),
+                    patch.object(os, "open", wraps=os.open) as opened,
+                    patch.object(os, "mkdir", wraps=os.mkdir) as made,
+                    self.assertRaises(SystemExit) as stop,
+                ):
+                    tool.main()
+                # A tempfile probe can create and unlink a file before returning.
+                # A directory snapshot after failure cannot detect that write.
+                self.assertFalse([c for c in opened.call_args_list if c.args[1] & os.O_CREAT])
+                made.assert_not_called()
+                self.assertNotIn(str(source), str(stop.exception))
+                self.assertFalse(sheet.exists())
+
+    def test_private_trial_uses_checked_parent_without_automatic_fallback(self):
+        from tools import evaluate_accuracy as accuracy
+
+        source = self.root / "camera"
+        source.mkdir()
+        for name in ("one.mp4", "two.mp4"):
+            (source / name).write_bytes(b"disposable")
+        sheet = self.root / "worksheet.json"
+        with (
+            patch.dict(os.environ, TMPDIR=str(self.home)),
+            patch.object(tempfile, "tempdir", None),
+            patch.object(tempfile, "gettempdir", side_effect=AssertionError("write probe")),
+            patch.object(
+                tempfile, "TemporaryDirectory", wraps=tempfile.TemporaryDirectory
+            ) as create,
+        ):
+            self.assertEqual(accuracy.measure(source, sheet, create=True), {"prepared": 2})
+        self.assertEqual(create.call_args.kwargs["dir"], self.home)
+        self.assertEqual(list(self.home.iterdir()), [])
 
     def test_transient_journal_and_cache_peak_are_distinct(self):
         (self.home / "catalog.sqlite").write_bytes(b"a" * 100)

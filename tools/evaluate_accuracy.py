@@ -7,14 +7,19 @@ import io
 import itertools
 import json
 import os
-import tempfile
 from contextlib import closing, redirect_stderr
 from pathlib import Path
 
 from pyvidsort import catalog
 from pyvidsort.cli import parser, run
 from pyvidsort.exchange import read_file
-from tools.benchmark_readonly import roster
+from tools.benchmark_readonly import (
+    TrialDirectoryError,
+    roster,
+    sample_paths,
+    trial_directory,
+    within_source,
+)
 
 SIGNALS = (
     "underexposure",
@@ -227,14 +232,14 @@ def read_labels(path, inventory):
     return clips
 
 
-def measure(root, path, *, create=False, originals=False, aligned=False, seconds=90):
+def measure(root, path, *, create=False, originals=False, aligned=False, seconds=90, limit=None):
+    require(limit is None or (create and type(limit) is int and 2 <= limit <= 64))
     require(type(seconds) is int and 1 <= seconds <= 600)
     require(not root.is_symlink() and not path.is_symlink())
     root = root.resolve(strict=True)
     path = path.parent.resolve(strict=True) / path.name
-    require(root.is_dir() and not path.is_relative_to(root))
-    require(not Path(tempfile.gettempdir()).resolve().is_relative_to(root))
-    with tempfile.TemporaryDirectory(prefix="pyvidsort-check-") as tmp:
+    require(root.is_dir() and not within_source(root, path.parent))
+    with trial_directory(root) as tmp:
         base = Path(tmp)
         scout = base / "scout"
         initial = roster(root)
@@ -246,6 +251,10 @@ def measure(root, path, *, create=False, originals=False, aligned=False, seconds
                 and not aligned
                 and not path.is_relative_to(Path(__file__).resolve().parents[1])
             )
+            require(roster(root) == initial)
+            if limit is not None:
+                names = sample_paths((p for p, c in inventory.items() if c["bytes"]), limit)
+                inventory = {p: inventory[p] for p in names}
             return prepare(path, inventory)
 
         labels = read_labels(path, inventory)
@@ -297,6 +306,13 @@ def main():
         action="store_true",
         help="decode to the requested timestamps for visual comparison",
     )
+    p.add_argument(
+        "--limit",
+        type=int,
+        choices=range(2, 65),
+        metavar="2-64",
+        help="with --prepare, select evenly spaced clips as in the read-only benchmark",
+    )
     options = p.add_mutually_exclusive_group()
     options.add_argument(
         "--prepare",
@@ -313,8 +329,9 @@ def main():
             originals=args.originals,
             aligned=args.aligned,
             seconds=args.max_seconds,
+            limit=args.limit,
         )
-    except Interrupted as exc:
+    except (Interrupted, TrialDirectoryError) as exc:
         raise SystemExit(f"No score. {exc}") from None
     except Exception as exc:  # noqa: BLE001 - keep paths, labels and decoder diagnostics private.
         raise SystemExit(

@@ -124,6 +124,60 @@ class WorksheetTests(unittest.TestCase):
             c.update(group("copy", "same"))
         self.path.write_text(json.dumps(self.sheet))
 
+    def test_limit_matches_read_only_benchmark_and_keeps_labels_blank(self):
+        from tools import benchmark_readonly as benchmark
+
+        for folder in ("b", "c"):
+            (self.root / folder).mkdir()
+            (self.root / folder / "take.mp4").write_bytes(b"take")
+        (self.root / "empty.mp4").touch()
+        sheet = self.base / "sample.json"
+        with (
+            patch(
+                "sys.argv", ["accuracy", str(self.root), str(sheet), "--prepare", "--limit", "2"]
+            ),
+            patch("pyvidsort.media.probe", side_effect=AssertionError("decoded")),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+        ):
+            trial.main()
+        self.assertEqual(json.loads(out.getvalue()), {"prepared": 2})
+        clips = json.loads(sheet.read_text())["clips"]
+        self.assertEqual(list(clips), ["b/take.mp4", "personal.mp4"])
+        for entry in clips.values():
+            self.assertIsNone(entry["picture"])
+            self.assertIsNone(entry["exact"])
+            self.assertTrue(all(v is None for v in entry["flags"].values()))
+        actual = []
+        execute = benchmark.execute
+
+        def capture(*args, **kwargs):
+            data = execute(*args, **kwargs)
+            if "--profile" in args:
+                actual.append(sorted(c["path"] for c in data["clips"]))
+            return data
+
+        home = self.base / "benchmark"
+        home.mkdir()
+        with (
+            patch.object(benchmark, "execute", side_effect=capture),
+            patch("pyvidsort.media.tool", return_value="ffprobe fd"),
+            patch("pyvidsort.media.probe", return_value={"duration": 2, "streams": []}),
+        ):
+            benchmark.measure(self.root, home, 2, scans_only=True)
+        self.assertEqual(actual, [list(clips)] * 6)
+
+    def test_limit_only_applies_to_preparation_and_changes_stop_publication(self):
+        sheet = self.base / "sample.json"
+        for create, limit in ((False, 2), (True, 1), (True, 65), (True, True)):
+            with self.assertRaises(ValueError):
+                trial.measure(self.root, sheet, create=create, limit=limit)
+        with (
+            patch.object(trial, "roster", side_effect=[trial.roster(self.root), {}]),
+            self.assertRaises(ValueError),
+        ):
+            trial.measure(self.root, sheet, create=True, limit=16)
+        self.assertFalse(sheet.exists())
+
     def test_worksheet_is_exclusive_and_separate(self):
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
         for bad in (self.path, self.root / "other.json", self.source):
