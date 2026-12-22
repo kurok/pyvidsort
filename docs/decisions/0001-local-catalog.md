@@ -22,6 +22,12 @@ same check on the root and an empty set of pending directories before
 pruning unvisited rows. Exclusions are intentional. A return to the
 expected mount path alone cannot establish that the scan was complete.
 
+Keep the root incomplete if metadata probing loses a file, hits a device
+I/O error or detects changed identity. Run the final descriptor and name
+checks even when the decoder reports unsupported content. Only record a
+clip-specific failure after those checks pass. Retry a decoder timeout
+on the next metadata pass. An OS timeout still ends the scan.
+
 ## Alternatives and consequences
 
 A stateless scan would repeat probing. Per-folder metadata files would write
@@ -38,5 +44,7 @@ every concurrent edit within a directory.
 [Inventory tests](../../test_inventory.py) cover unsupported catalog versions,
 cache pruning, root moves, links, read-only inputs and interrupted scans.
 [Interruption tests](../../test_scan_disconnect.py) replace directories
-temporarily and end traversal early. [Image trials](../macos-validation.md#interrupted-inventory)
+temporarily, end traversal early and simulate device loss before and
+during probing. They also distinguish a decoder deadline from a device
+timeout. [Image trials](../macos-validation.md#interrupted-inventory)
 repeat these checks with read-only filesystems and normal unmounts.

@@ -70,6 +70,10 @@ def open_checked(root, relative, expected):
         os.close(fd)
 
 
+class ProbeTimeout(TimeoutError):
+    """The decoder reached its deadline. The drive itself may still be healthy."""
+
+
 class UnsupportedMedia(OSError):
     """Stable probe failure, reusable until the file, profile or tool changes."""
 
@@ -115,7 +119,7 @@ def probe(file, profile, threads, budget):
             check=True,
         )
     except subprocess.TimeoutExpired as exc:
-        raise OSError("Probe timed out") from exc
+        raise ProbeTimeout("Probe timed out") from exc
     except subprocess.CalledProcessError as exc:
         raise UnsupportedMedia("Unreadable or unsupported video") from exc
     finally:

@@ -4,9 +4,11 @@ import os
 import shutil
 import sys
 import tempfile
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 from unittest.mock import patch
+
+from pyvidsort import media
 
 from .benchmark_macos import Image, call, command, show
 from .fixtures import generate
@@ -54,15 +56,30 @@ def check(image, home, original):
             for key in ("elapsed_seconds", "cpu_seconds", "measured_read_bytes", "probes")
         }
 
+    original_open = media.open_checked
+
+    @contextmanager
+    def disconnected_before_probe(*args):
+        # The walk is complete. The mount returns before scan handles the
+        # missing file, so a final root identity check alone would pass.
+        with image.offline(), original_open(*args) as stream:
+            yield stream
+
     cold = scan()
     warm = scan()
     assert all(r["complete"] and r["files"] == 2 and not r["errors"] for r in (cold, warm))
     (tagged,) = call(home, "find", "--path", "b/take.mp4")["items"]
     call(home, "tag", "add", tagged["id"], "--tag", "coast")
     outcomes = []
-    for fault, files in ((missing, 0), (interrupted, 1)):
-        with patch.object(os, "fwalk", fault):
-            report = scan()
+    for fault, files in ((missing, 0), (interrupted, 1), (disconnected_before_probe, 2)):
+        if fault is disconnected_before_probe:
+            with patch.object(media, "open_checked", side_effect=fault) as opened:
+                report = call(home, "scan", str(root), "-r", "--profile", "light")
+            assert opened.call_count == 1 and report["planned_probes"] == 2
+            assert not report["recording_issues"] and report["metrics"]["probes"] == 0
+        else:
+            with patch.object(os, "fwalk", fault):
+                report = scan()
         assert not report["complete"] and report["errors"] and report["files"] == files
         assert not call(home, "find")["files"]
         assert call(home, "find", "--offline-only")["files"] == 2
@@ -80,6 +97,8 @@ def check(image, home, original):
         (restored,) = call(home, "find", "--tag", "coast")["items"]
         assert restored["id"] == tagged["id"] and restored["online"] and restored["complete"]
         outcomes.append({"visited": files, "offline": 2, "tagged": 1, "rescan": counters(resumed)})
+    probe = call(home, "scan", str(root), "-r", "--profile", "light")
+    assert probe["complete"] and not probe["errors"] and probe["metrics"]["probes"] == 2
     exact = call(home, "duplicates", "--exact")
     assert exact["complete"] and len(exact["groups"]) == 1
     assert exact["logical_potential_bytes"] == len(original)
@@ -91,6 +110,7 @@ def check(image, home, original):
         cold=counters(cold),
         warm=counters(warm),
         interruptions=outcomes,
+        probes_after_reconnect=probe["metrics"]["probes"],
         verified_logical_bytes=exact["logical_potential_bytes"],
         catalog_bytes=(home / "catalog.sqlite").stat().st_size,
         source_changes=0,

@@ -303,25 +303,30 @@ def scan(
         for path, stamp, _ in pending:
             reasons = protected.get(path, [])
             key = metadata = failure = None
-            try:
-                with media.open_checked(root, path, stamp) as f:
+            # Exit the checked handle normally even after a decoder error so
+            # a missing or changed source takes precedence over a bad clip.
+            problem = None
+            with media.open_checked(root, path, stamp) as f:
+                try:
                     metadata = json.dumps(media.probe(f, profile, threads, budget))
+                except (media.UnsupportedMedia, media.ProbeTimeout, ValueError) as exc:
+                    problem = exc
+            if problem is None:
                 key = probe_key
                 if "probe failed or changed" in reasons:
                     reasons.remove("probe failed or changed")
                     result["recording_issues"].pop(path, None)
                     if not reasons:
                         protected.pop(path, None)
-            except (OSError, ValueError) as exc:
-                if isinstance(exc, media.UnsupportedMedia):
+            else:
+                if isinstance(problem, media.UnsupportedMedia):
                     key = probe_key
-                failure = str(exc)
+                failure = str(problem)
                 result["recording_issues"][path] = failure
                 if "probe failed or changed" not in reasons:
                     reasons.append("probe failed or changed")
                 protected[path] = reasons
-                errors.append({"path": path, "error": str(exc)})
-                metadata = None
+                errors.append({"path": path, "error": failure})
             db.execute(
                 "UPDATE clips SET probe_key=?, metadata=?, failure=?, protections=? WHERE root=? AND path=?",
                 (key, metadata, failure, json.dumps(reasons), name, path),

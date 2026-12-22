@@ -42,30 +42,34 @@ takes no arguments. It creates two 256 MiB images, places identical
 generated clips in separate folders under the same filename and reattaches
 each image read-only. Only the local catalog receives the tag.
 
-The driver interrupts traversal in two ways on each filesystem.
+The driver interrupts the scan at three points on each filesystem.
 
 1. Unmount during enumeration so the scanner opens the empty host mount
    point. Restore the volume before the final path check.
 2. Stop the walker after the first recording folder, close its descriptors
    and unmount and remount the image. The second folder remains unvisited.
+3. Finish inventory, then unmount just before opening the first file for
+   a light probe. Remount before the error reaches the scanner. Neither
+   recording may be classified as damaged.
 
-All four scans reported an error and stayed incomplete. Both recordings
+All six interrupted scans reported an error and stayed incomplete. Both recordings
 were searchable offline, including the tagged clip in the second folder.
 Exact comparison refused the incomplete inventory. Each full rescan
-restored the same tagged ID online. Final byte comparison verified one
+restored the same tagged ID online. A light scan after reconnect probed
+both files successfully. Final byte comparison verified one
 duplicate group per image. Source bytes and modification times matched
 throughout. The duplicate represented 108,590 logical bytes per image.
 The test reclaimed **0 bytes** and performed no cleanup.
 
-| Read-only image | First scan wall / CPU ms | Repeat wall / CPU ms | CPU ms for rescans after cases 1 / 2 | Catalog bytes |
+| Read-only image | First scan wall / CPU ms | Repeat wall / CPU ms | CPU ms for rescans after cases 1 / 2 / 3 | Catalog bytes |
 | --- | ---: | ---: | ---: | ---: |
-| APFS | 1.0 / 0.9 | 1.0 / 0.9 | 1.2 / 1.2 | 24,576 |
-| exFAT | 1.8 / 1.1 | 1.7 / 1.2 | 1.1 / 1.1 | 24,576 |
+| APFS | 1.7 / 1.5 | 1.7 / 1.5 | 1.7 / 1.7 / 1.2 | 24,576 |
+| exFAT | 1.9 / 1.2 | 1.8 / 1.3 | 1.4 / 1.6 / 1.4 | 24,576 |
 
 These single-run scanner measurements exclude setup, mounting, exact
 comparison and independent content checks. Inventory measured zero video
 bytes, probes and decoded frames. See the [larger timing comparison](../TESTING.md#interrupted-inventory).
-The driver controls when the walker yields and uses normal unmounts.
+The driver controls traversal and the first probe and uses normal unmounts.
 Physical USB removal, controller errors and sudden power loss remain
 untested. The exFAT cleanup restriction still applies.
 
