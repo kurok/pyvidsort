@@ -241,6 +241,10 @@ class Runtime:
             else:
                 self._killed = sig == signal.SIGKILL
 
+    def kill_remaining(self):
+        # The server may have exited while its runners are still alive.
+        self.signal_group(signal.SIGKILL)
+
     def monitor(self, max_mib, report):
         self.memory = MemoryWatch(self, max_mib)
         report["runtime_memory"] = self.memory.stats
@@ -421,8 +425,7 @@ def managed(runtime):
         except subprocess.TimeoutExpired:
             pass
         finally:
-            # The server may have exited while its runners are still alive.
-            runtime.signal_group(signal.SIGKILL)
+            runtime.kill_remaining()
 
 
 @contextmanager

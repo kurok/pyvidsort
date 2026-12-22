@@ -1,6 +1,7 @@
 """An opt-in Gemma 4 job on Apple silicon. No HTTP client or model installation."""
 
 import base64
+import errno
 import hashlib
 import json
 import os
@@ -9,9 +10,11 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+from types import MappingProxyType
 
 from . import local_model as model
 from .local_model import MIB, Unavailable
@@ -19,6 +22,8 @@ from .local_model import MIB, Unavailable
 MODELS = {"gemma4-fast": "gemma-4-e4b-it-4bit", "gemma4": "gemma-4-31b-it-4bit"}
 # Text width and depth from the supported 4-bit Gemma 4 configurations.
 AUTO_SHAPES = {"gemma4-fast": (2560, 42), "gemma4": (5376, 60)}
+AUTO_BUFFER_MIB = 128
+AUTO_WORKING_MIB = 3072
 SANDBOX = "/usr/bin/sandbox-exec"
 PROMPT_VERSION = "visible-mlx-v2"
 PROMPT = (
@@ -30,30 +35,56 @@ PROMPT = (
 )
 
 
+class _ValidatedInventory(tuple):
+    """A read-only inventory returned after successful bundle validation."""
+
+    __slots__ = ()
+
+
+def _file_metadata(info):
+    if not stat.S_ISREG(info.st_mode) or not info.st_size:
+        raise ValueError()
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _scan_bundle(root):
+    return {
+        path.name: _file_metadata(path.lstat())
+        for path in root.iterdir()
+        if path.suffix in (".json", ".safetensors", ".jinja", ".model", ".txt")
+    }
+
+
 def bundle(root, variant=None):
     """Bind this job to a local installation without hashing gigabytes per picture."""
+    return _check_bundle(root, variant=variant)
+
+
+def _check_bundle(root, *, variant=None, previous=None):
     try:
-        files = {}
-        for path in root.iterdir():
-            if path.suffix not in (".json", ".safetensors", ".jinja", ".model", ".txt"):
-                continue
-            info = path.lstat()
-            if not stat.S_ISREG(info.st_mode) or not info.st_size:
-                raise ValueError()
-            files[path.name] = (
-                info.st_dev,
-                info.st_ino,
-                info.st_size,
-                info.st_mtime_ns,
-                info.st_ctime_ns,
-            )
+        files = _scan_bundle(root)
+        size = sum(item[2] for item in files.values())
+        if type(previous) is _ValidatedInventory and (size, files) == previous:
+            return previous
         if not {"tokenizer.json", "tokenizer_config.json", "processor_config.json"} <= files.keys():
             raise ValueError()
 
+        def open_model_file(path, flags):
+            return os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK)
+
         def read(name):
-            if files[name][2] > 4 * MIB:
+            metadata = files[name]
+            length = metadata[2]
+            if length > 4 * MIB:
                 raise ValueError()
-            return json.loads((root / name).read_bytes())
+            # Bind the validated contents to the inventory even if the path changes.
+            with open(root / name, "rb", opener=open_model_file) as file:
+                if _file_metadata(os.fstat(file.fileno())) != metadata:
+                    raise ValueError()
+                contents = file.read(length + 1)
+                if len(contents) != length or _file_metadata(os.fstat(file.fileno())) != metadata:
+                    raise ValueError()
+            return json.loads(contents)
 
         config = read("config.json")
         if variant:
@@ -76,7 +107,7 @@ def bundle(root, variant=None):
             or set(weights.values()) != shards
         ):
             raise ValueError()
-        return sum(item[2] for item in files.values()), files
+        return _ValidatedInventory((size, MappingProxyType(files)))
     except Unavailable:
         raise
     except (OSError, KeyError, ValueError, AttributeError, TypeError, RecursionError):
@@ -89,6 +120,15 @@ class MLXRuntime(model.Runtime):
         self.root = root
         self.inventory = inventory
         self.report = report
+
+    def kill_remaining(self):
+        try:
+            super().kill_remaining()
+        except PermissionError as exc:
+            # After wait(), macOS can deny the final signal during teardown.
+            # Only the separate group check below can confirm release.
+            if exc.errno != errno.EPERM or self.process.returncode is None:
+                raise Unavailable("Could not terminate the MLX process group.") from None
 
     def receive(self):
         try:
@@ -115,7 +155,7 @@ class MLXRuntime(model.Runtime):
         if hello.get("structured") is not True:
             raise Unavailable("MLX JSON schema support is unavailable. No image sent.")
         self.max_mib = max_mib
-        return describe(name, self.inventory, version, max_mib)
+        return describe(name, self.inventory, version, max_mib, self.report.get("metal_buffer_mib"))
 
     def verify_identity(self, info):
         verify_bundle(self.root, self.inventory)
@@ -148,20 +188,21 @@ class Installation:
     python: Path
     root: Path
     inventory: tuple
+    metal_buffer_mib: int = 0
 
     def verify(self):
         verify_bundle(self.root, self.inventory)
 
 
 def verify_bundle(root, inventory):
-    if bundle(root) != inventory:
+    if _check_bundle(root, previous=inventory) != inventory:
         raise Unavailable("Local MLX files changed during tagging. Check them and retry.")
 
 
-def describe(name, inventory, version, max_mib):
+def describe(name, inventory, version, max_mib, metal_buffer_mib=0):
     size, files = inventory
-    digest = hashlib.sha256(json.dumps([version, files], sort_keys=True).encode()).hexdigest()
-    needed = (size + MIB - 1) // MIB + 1536
+    digest = hashlib.sha256(json.dumps([version, dict(files)], sort_keys=True).encode()).hexdigest()
+    needed = (size + MIB - 1) // MIB + (AUTO_WORKING_MIB if metal_buffer_mib else 1536)
     available = model.available_mib()
     return {
         "runtime": "mlx-vlm",
@@ -170,6 +211,7 @@ def describe(name, inventory, version, max_mib):
         "digest": digest,
         "identity_kind": "local file metadata and runtime version",
         "model_bytes": size,
+        **({"metal_buffer_mib": metal_buffer_mib} if metal_buffer_mib else {}),
         "estimated_mib": needed,
         "max_mib": max_mib,
         "available_mib": available,
@@ -201,7 +243,33 @@ def prepare_pair(args):
 
     if shards(fast) & shards(slow):
         raise Unavailable("The two models have shared weight files. Check the local directories.")
+    # Larger Metal submissions cost extra temporary allocations. Keep the
+    # library default unless both stages fit with the measured headroom.
+    largest = max(fast.inventory[0], slow.inventory[0])
+    required = (largest + MIB - 1) // MIB + AUTO_WORKING_MIB
+    if min(args.max_mib, model.available_mib() or 0) >= max(24576, required):
+        fast = replace(fast, metal_buffer_mib=AUTO_BUFFER_MIB)
+        slow = replace(slow, metal_buffer_mib=AUTO_BUFFER_MIB)
     return fast, slow
+
+
+def _released(process, deadline):
+    if process.returncode is None:
+        return False
+    until = min(deadline, time.monotonic() + 0.25)
+    while True:
+        try:
+            os.killpg(process.pid, 0)
+        except ProcessLookupError:
+            return True
+        except PermissionError as exc:
+            if exc.errno != errno.EPERM:
+                return False
+        # A surviving group or EPERM is inconclusive. Retry only the probe.
+        remaining = until - time.monotonic()
+        if remaining <= 0:
+            return False
+        time.sleep(min(0.01, remaining))
 
 
 @contextmanager
@@ -225,6 +293,9 @@ def local(home, deadline, args, report, *, installation=None):
             "TOKENIZERS_PARALLELISM": "false",
             "OMP_NUM_THREADS": "1",
         }
+        if installation.metal_buffer_mib:
+            env["MLX_MAX_MB_PER_BUFFER"] = str(installation.metal_buffer_mib)
+            report["metal_buffer_mib"] = installation.metal_buffer_mib
         cmd = [
             SANDBOX,
             "-p",
@@ -255,10 +326,7 @@ def local(home, deadline, args, report, *, installation=None):
             ):
                 yield runtime
         finally:
-            try:
-                os.killpg(process.pid, 0)
-            except ProcessLookupError:
-                report["runtime_released"] = True
-            else:
-                report["runtime_released"] = False
-                raise Unavailable("Could not verify MLX process group shutdown.")
+            report["runtime_released"] = _released(process, deadline)
+        # Preserve a prior worker failure or cancellation while still reporting release.
+        if not report["runtime_released"]:
+            raise Unavailable("Could not verify MLX process group shutdown.")

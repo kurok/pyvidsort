@@ -271,6 +271,14 @@ job deadline across two sequential workers. After E4B exits, 31B can
 recheck the same pictures on flagged clips. The final worker for each
 clip supplies all its pending labels. A failed handoff preserves
 the previous proposals on that clip.
+[MLX setup and shutdown](decisions/0044-mlx-worker-lifecycle.md) keeps
+one validated inventory per installation and a rendered prompt and
+grammar template per worker. Auto mode can request a larger Metal
+submission threshold within the [memory budget](local-tags.md#control-the-cost).
+Each picture starts with fresh decoding state.
+A transient macOS permission error on the exit check triggers a
+bounded recheck. The next worker still requires a reaped leader and
+confirmed process group disappearance.
 Browser review reads proposals from `review.sqlite`. Only approved
 labels enter the keyword index or exports. Cleanup scoring never consumes
 machine or manual tags. For a private trial, the CLI reports completed

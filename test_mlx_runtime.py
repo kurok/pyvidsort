@@ -1,7 +1,9 @@
 """Generated inputs and a disposable stdio worker. Never start an installed model."""
 
+import errno
 import json
 import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -93,6 +95,7 @@ class MLXTests(ReviewFixture):
 
         def serve(cmd, **kw):
             self.assertIn("(deny network*)", cmd[2])
+            self.assertNotIn("MLX_MAX_MB_PER_BUFFER", kw["env"])
             self.assertEqual(cmd[-1], str(self.weights))
             self.assertEqual(cmd[4:7], ["-I", "-B", "-u"])
             self.assertTrue(kw["start_new_session"])
@@ -192,6 +195,55 @@ class MLXTests(ReviewFixture):
                 self.assertFalse(self.invoke("suggestions", "list")["proposals"])
         self.mode = "ok"
         self.assertEqual(self.invoke(*self.args, "--apply")["proposed"], 1)
+
+    def test_denied_post_wait_kill_preserves_worker_failure_and_cancellation(self):
+        killpg = os.killpg
+
+        def teardown(group, sig):
+            if sig == signal.SIGKILL:
+                self.assertIsNotNone(self.children[-1].returncode)
+                raise PermissionError(errno.EPERM, "private")
+            if sig == 0 and self.mode == "ok":
+                raise PermissionError(errno.EPERM, "still denied")
+            return killpg(group, sig)
+
+        with patch.object(os, "killpg", teardown):
+            self.mode = "memory"
+            result = self.invoke(*self.args, "--apply")
+            self.assertIn("allocation limit", result["skipped"])
+            self.assertTrue(result["runtime_released"])
+            self.mode = "ok"
+            self.frames.side_effect = KeyboardInterrupt
+            with self.assertRaises(KeyboardInterrupt):
+                self.invoke(*self.args, "--apply")
+
+    def test_denied_live_kill_is_an_error(self):
+        # Simulate a timed-out wait. Closing the pipes might still let the worker exit.
+        process = SimpleNamespace(pid=12345, returncode=None)
+        runtime = mlx_runtime.MLXRuntime(process, 10, None, None, {})
+        with (
+            patch.object(os, "killpg", side_effect=PermissionError(errno.EPERM, "private")),
+            self.assertRaisesRegex(local_model.Unavailable, "MLX process group") as error,
+        ):
+            runtime.kill_remaining()
+        self.assertNotIn("private", str(error.exception))
+
+    def test_release_requires_reaped_leader_and_respects_remaining_deadline(self):
+        process = SimpleNamespace(pid=12345, returncode=None)
+        with patch.object(os, "killpg", side_effect=ProcessLookupError):
+            self.assertFalse(mlx_runtime._released(process, 1))
+        process.returncode = 0
+        now = 0
+
+        def sleep(delay):
+            nonlocal now
+            now += delay
+            self.assertLessEqual(now, 0.003)
+
+        clock = SimpleNamespace(monotonic=lambda: now, sleep=sleep)
+        with patch.object(mlx_runtime, "time", clock), patch.object(os, "killpg"):
+            self.assertFalse(mlx_runtime._released(process, 0.003))
+            self.assertEqual(now, 0.003)
 
     def test_deadline_and_cancellation_release_the_worker(self):
         self.mode = "late"

@@ -5,6 +5,8 @@ Status — Accepted
 [ADR 0043](0043-gemma-coverage.md) extends the original rule with
 checks for gaps in stable descriptions. The worker and review
 boundaries in this record still apply.
+[ADR 0044](0044-mlx-worker-lifecycle.md) defines the bounded macOS
+shutdown check required before the second worker may start.
 
 ## Context
 

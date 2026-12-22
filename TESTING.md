@@ -1212,6 +1212,56 @@ reports. The original recordings and existing work files kept their
 stamps. These checks measure report validation and inference cost.
 The proposals remain unverified.
 
+### MLX worker regression checks
+
+Run these checks with disposable bundles, model doubles and local
+protocol workers. No installed model or camera footage is needed.
+
+```sh
+python -m unittest -v test_mlx_inventory test_mlx_worker test_mlx_runtime \
+  test_auto_runtime test_model_runtime test_model_memory
+```
+
+Verify that unchanged inventories avoid repeated JSON parses after
+admission and keep the existing model digest. Test a changed file
+during admission, a change to just the file status time, an invalid
+config, added or removed files, symlinks and empty files. Check the
+rendered prompt and decoder grammar on different images with the
+same instructions. Each call needs a fresh matcher, including when
+the installed library lacks a clone method.
+
+Compare auto previews just below and at 24,576 MiB. Verify that an
+unknown or lower system capacity, or a bundle that cannot fit the
+larger working allowance, keeps the library defaults. Otherwise
+check the requested 128 MiB threshold in both worker environments
+and the increased estimate. Vary the parent environment and confirm
+standalone jobs are unaffected. Changing the budget alone must not
+invalidate completions.
+
+Simulate `EPERM` on a post-wait kill and on a signal-zero check. Allow
+31B only after the E4B leader was reaped and the group check reported
+`ESRCH`. Test a visible group and a persistent denial separately. A
+failed check must keep an escalated clip pending further inference.
+Check the remaining-deadline limit, cancellation and previous errors.
+Do not grant extra macOS privileges to make a failing test pass.
+
+For a [paired performance check](docs/local-tags.md#worker-cpu-and-shutdown),
+follow the [private comparison](#selective-gemma-checks) below. Use
+the same two cached pictures, weights and policy for each clip, with
+separate copies of the initial catalog. Reverse the order for a second
+pair. Compare the model, reasons, terms, categories and source times
+per clip. Record total CPU seconds including children, wall time,
+sampled peak group RSS, MLX peak allocation and warm reuse. List
+failed jobs separately. A change in parent CPU alone cannot establish
+a reduction in inference CPU.
+
+Freeze independent reference labels before scoring. Test searches
+against a disposable catalog for each version, applying predicted
+keywords only to those catalogs. Take the numbered copies offline,
+check each full result set against the stored tags and the reference,
+then restore the copies and verify their hashes. Preserve the originals,
+their existing catalog and pending proposals throughout.
+
 ### Selective Gemma checks
 
 Run these tests with synthetic pictures and protocol workers. They
