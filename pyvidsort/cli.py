@@ -304,7 +304,10 @@ def needs_media(args):
 
 
 def run(args):
-    home = args.work_dir.expanduser().resolve()
+    try:
+        home = args.work_dir.expanduser().resolve()
+    except RuntimeError as exc:
+        raise ValueError(str(exc)) from exc
     if args.command == "plan" and not (args.operation or args.volume):
         raise ValueError("Use --volume NAME or plan show FILE.")
     if args.command == "batch":

@@ -48,6 +48,10 @@ decoder names private. Only check the advertised input protocols
 when the matching version probe succeeds. An output protocol alone
 cannot establish support for the read-only media path.
 
+Route failures to expand or resolve the work directory through the
+same error handler as filesystem errors. A redacted report can give
+the error count without sending local paths to the terminal.
+
 Keep these probes in `doctor`. Inventory still works without codecs,
 an installed accelerator or access to the media library. An advertised
 capability cannot guarantee successful decoding of a particular video.

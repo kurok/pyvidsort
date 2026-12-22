@@ -46,7 +46,9 @@ probes. If either build lists `fd` only for output, its
 `ffmpeg_fd_input` or `ffprobe_fd_input` flag must remain false.
 Compare `video_decoders_count` with the private list. Check that
 paths, version strings and decoder names stay out of the redacted
-report, including when the work directory cannot be opened.
+report, including when the work directory cannot be opened. A work
+path that points to a regular file or refers to an unknown user's
+home must return status 2, an error count of one and empty stderr.
 
 ## Verify the GitHub roadmap
 

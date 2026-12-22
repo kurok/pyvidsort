@@ -483,6 +483,29 @@ class InventoryTests(unittest.TestCase):
         )
         self.assertEqual(err.getvalue(), "")
 
+    def test_doctor_redacted_error_for_unknown_home(self):
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-m",
+                "pyvidsort",
+                "doctor",
+                "--redact",
+                "--work-dir",
+                "~no_such_pyvidsort_user_9002/private_camera_work",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(
+            json.loads(result.stdout),
+            {"schema": 1, "command": "doctor", "status": "error", "errors_count": 1},
+        )
+
     def test_probe_checkpoints_and_invalidation(self):
         self.video("one.mp4")
         self.video("two.mp4")
