@@ -2,11 +2,10 @@
 
 import hashlib
 import json
-import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from pyvidsort import mlx_runtime
 from pyvidsort.local_model import Unavailable
@@ -101,12 +100,27 @@ class MLXInventoryTests(unittest.TestCase):
         with self.assertRaises(Unavailable):
             mlx_runtime.verify_bundle(self.root, inventory)
 
-    def test_same_size_write_with_restored_mtime_triggers_recheck(self):
+    def test_ctime_alone_invalidates_admitted_inventory(self):
         inventory = mlx_runtime.bundle(self.root)
-        info = self.shard.stat()
-        self.shard.write_text("changed")
-        os.utime(self.shard, ns=(info.st_atime_ns, info.st_mtime_ns))
-        with self.assertRaises(Unavailable):
+        original_lstat = Path.lstat
+
+        def changed_ctime(path):
+            info = original_lstat(path)
+            if path == self.shard:
+                return Mock(
+                    st_mode=info.st_mode,
+                    st_dev=info.st_dev,
+                    st_ino=info.st_ino,
+                    st_size=info.st_size,
+                    st_mtime_ns=info.st_mtime_ns,
+                    st_ctime_ns=info.st_ctime_ns + 1,
+                )
+            return info
+
+        with (
+            patch.object(Path, "lstat", changed_ctime),
+            self.assertRaisesRegex(Unavailable, "files changed"),
+        ):
             mlx_runtime.verify_bundle(self.root, inventory)
 
     def test_invalid_config_is_rejected_after_admission(self):
