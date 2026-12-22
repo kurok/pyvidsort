@@ -95,6 +95,7 @@ class MLXTests(ReviewFixture):
 
         def serve(cmd, **kw):
             self.assertIn("(deny network*)", cmd[2])
+            self.assertNotIn("MLX_MAX_MB_PER_BUFFER", kw["env"])
             self.assertEqual(cmd[-1], str(self.weights))
             self.assertEqual(cmd[4:7], ["-I", "-B", "-u"])
             self.assertTrue(kw["start_new_session"])

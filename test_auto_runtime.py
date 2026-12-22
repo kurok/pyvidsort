@@ -96,10 +96,12 @@ class AutoTests(ReviewFixture):
         ]
         self.modes = {self.fast: "ok", self.slow: "empty"}
         self.children = []
+        self.buffers = []
         launch = subprocess.Popen
 
         def serve(cmd, **kwargs):
             self.assertIn("(deny network*)", cmd[2])
+            self.buffers.append(kwargs["env"].get("MLX_MAX_MB_PER_BUFFER"))
             if self.children:
                 self.assertIsNotNone(self.children[-1][0].poll())
             weights = Path(cmd[-1])
@@ -153,6 +155,35 @@ class AutoTests(ReviewFixture):
 
     def proposals(self):
         return self.invoke("suggestions", "list")["proposals"]
+
+    def test_auto_buffer_needs_room_in_both_budgets_and_preserves_reuse(self):
+        with (
+            patch.dict(os.environ, MLX_MAX_MB_PER_BUFFER="999"),
+            patch.object(local_model, "available_mib", return_value=24576),
+        ):
+            small = self.invoke(*self.args, "--max-mib", 24575, "--preview")
+            full = self.invoke(*self.args, "--max-mib", 24576, "--apply")
+            warm = self.invoke(*self.args, "--max-mib", 24575, "--apply")
+        self.assertEqual(self.buffers, [None, "128", "128", None])
+        self.assertEqual(full["metal_buffer_mib"], 128)
+        self.assertEqual(full["estimated_mib"], small["estimated_mib"] + 1536)
+        self.assertEqual(full["digest"], small["digest"])
+        self.assertEqual(warm["reused"], 1)
+        for capacity in (None, 24575):
+            with patch.object(local_model, "available_mib", return_value=capacity):
+                report = self.invoke(*self.args, "--max-mib", 24576, "--preview")
+                self.assertIsNone(self.buffers[-1])
+                self.assertNotIn("metal_buffer_mib", report)
+
+    def test_larger_review_bundle_keeps_native_buffer_when_headroom_is_tight(self):
+        fast = mlx_runtime.Installation(sys.executable, self.fast, (100, {}))
+        slow = mlx_runtime.Installation(sys.executable, self.slow, (21505 * local_model.MIB, {}))
+        args = parser().parse_args([*map(str, self.args), "--max-mib", "24576", "--preview"])
+        with (
+            patch.object(mlx_runtime, "prepare", side_effect=[fast, slow]),
+            patch.object(local_model, "available_mib", return_value=65536),
+        ):
+            self.assertEqual(mlx_runtime.prepare_pair(args), (fast, slow))
 
     def test_swapped_model_paths_are_refused_before_starting_a_worker(self):
         args = self.args.copy()

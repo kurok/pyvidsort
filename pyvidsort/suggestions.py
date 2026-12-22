@@ -425,7 +425,11 @@ def auto_infer(index, db, home, args, items, budget, report):
         with auto_stage(home, deadline, args, report, routing.FAST, fast) as (runtime, stage):
             first = runtime.inspect(routing.FAST, args.max_mib)
             second = mlx_runtime.describe(
-                routing.SLOW, slow.inventory, first["runtime_version"], args.max_mib
+                routing.SLOW,
+                slow.inventory,
+                first["runtime_version"],
+                args.max_mib,
+                slow.metal_buffer_mib,
             )
             digests = {routing.FAST: first["digest"], routing.SLOW: second["digest"]}
             stage["digest"] = first["digest"]

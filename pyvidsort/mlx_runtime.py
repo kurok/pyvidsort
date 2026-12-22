@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
 
@@ -22,6 +22,8 @@ from .local_model import MIB, Unavailable
 MODELS = {"gemma4-fast": "gemma-4-e4b-it-4bit", "gemma4": "gemma-4-31b-it-4bit"}
 # Text width and depth from the supported 4-bit Gemma 4 configurations.
 AUTO_SHAPES = {"gemma4-fast": (2560, 42), "gemma4": (5376, 60)}
+AUTO_BUFFER_MIB = 128
+AUTO_WORKING_MIB = 3072
 SANDBOX = "/usr/bin/sandbox-exec"
 PROMPT_VERSION = "visible-mlx-v2"
 PROMPT = (
@@ -153,7 +155,7 @@ class MLXRuntime(model.Runtime):
         if hello.get("structured") is not True:
             raise Unavailable("MLX JSON schema support is unavailable. No image sent.")
         self.max_mib = max_mib
-        return describe(name, self.inventory, version, max_mib)
+        return describe(name, self.inventory, version, max_mib, self.report.get("metal_buffer_mib"))
 
     def verify_identity(self, info):
         verify_bundle(self.root, self.inventory)
@@ -186,6 +188,7 @@ class Installation:
     python: Path
     root: Path
     inventory: tuple
+    metal_buffer_mib: int = 0
 
     def verify(self):
         verify_bundle(self.root, self.inventory)
@@ -196,10 +199,10 @@ def verify_bundle(root, inventory):
         raise Unavailable("Local MLX files changed during tagging. Check them and retry.")
 
 
-def describe(name, inventory, version, max_mib):
+def describe(name, inventory, version, max_mib, metal_buffer_mib=0):
     size, files = inventory
     digest = hashlib.sha256(json.dumps([version, dict(files)], sort_keys=True).encode()).hexdigest()
-    needed = (size + MIB - 1) // MIB + 1536
+    needed = (size + MIB - 1) // MIB + (AUTO_WORKING_MIB if metal_buffer_mib else 1536)
     available = model.available_mib()
     return {
         "runtime": "mlx-vlm",
@@ -208,6 +211,7 @@ def describe(name, inventory, version, max_mib):
         "digest": digest,
         "identity_kind": "local file metadata and runtime version",
         "model_bytes": size,
+        **({"metal_buffer_mib": metal_buffer_mib} if metal_buffer_mib else {}),
         "estimated_mib": needed,
         "max_mib": max_mib,
         "available_mib": available,
@@ -239,6 +243,13 @@ def prepare_pair(args):
 
     if shards(fast) & shards(slow):
         raise Unavailable("The two models have shared weight files. Check the local directories.")
+    # Larger Metal submissions cost extra temporary allocations. Keep the
+    # library default unless both stages fit with the measured headroom.
+    largest = max(fast.inventory[0], slow.inventory[0])
+    required = (largest + MIB - 1) // MIB + AUTO_WORKING_MIB
+    if min(args.max_mib, model.available_mib() or 0) >= max(24576, required):
+        fast = replace(fast, metal_buffer_mib=AUTO_BUFFER_MIB)
+        slow = replace(slow, metal_buffer_mib=AUTO_BUFFER_MIB)
     return fast, slow
 
 
@@ -282,6 +293,9 @@ def local(home, deadline, args, report, *, installation=None):
             "TOKENIZERS_PARALLELISM": "false",
             "OMP_NUM_THREADS": "1",
         }
+        if installation.metal_buffer_mib:
+            env["MLX_MAX_MB_PER_BUFFER"] = str(installation.metal_buffer_mib)
+            report["metal_buffer_mib"] = installation.metal_buffer_mib
         cmd = [
             SANDBOX,
             "-p",
