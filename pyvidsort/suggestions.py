@@ -269,6 +269,40 @@ def use_run(db, uid, key):
     ).fetchone()
 
 
+def use_auto_run(db, uid, inputs):
+    # A completion generation ties restored proposals to the exact run that made them.
+    row = db.execute(
+        "SELECT signature FROM model_runs WHERE clip=? AND signature LIKE ?",
+        (uid, inputs + ":%"),
+    ).fetchone()
+    return row is not None and all(
+        json.loads(proposal["evidence"]).get("signature") == row["signature"]
+        for proposal in db.execute(
+            "SELECT evidence FROM suggestions WHERE clip=? AND state='pending'", (uid,)
+        )
+    )
+
+
+def store_frames(scratch, frames):
+    replay = []
+    for source, at, image in frames:
+        if not 0 < len(image) <= previews.MAX_JPEG:
+            raise Stale("Invalid staged picture size.")
+        offset = scratch.tell()
+        scratch.write(image)
+        replay.append((source, at, offset, len(image), hashlib.sha256(image).digest()))
+    return replay
+
+
+def replay_frames(scratch, replay):
+    for source, at, offset, size, digest in replay:
+        scratch.seek(offset)
+        image = scratch.read(size)
+        if len(image) != size or hashlib.sha256(image).digest() != digest:
+            raise Stale("A staged picture changed during tagging.")
+        yield source, at, image
+
+
 def predict_frames(runtime, alias, frames, check):
     predictions = []
     found = {}
@@ -367,7 +401,8 @@ def auto_infer(index, db, home, args, items, budget, report):
         check_auto_sources(index, db, item, proxy)
         runtime.check_memory()
 
-    def finish(runtime, item, proxy, key, found, alias, reasons):
+    def finish(runtime, item, proxy, inputs, found, alias, reasons):
+        key = inputs + ":" + secrets.token_hex(12)
         evidence = {
             "model": alias,
             "digest": report["digests"][alias],
@@ -378,7 +413,8 @@ def auto_infer(index, db, home, args, items, budget, report):
         created = publish(db, item, key, found, evidence, lambda: check(runtime, item, proxy))
         completed(report, item["id"], created, producer=alias, reasons=reasons)
 
-    with tempfile.TemporaryDirectory(dir=home) as scratch:
+    # Hold at most 100 × 3 bounded JPEGs in a file with no directory entry.
+    with tempfile.TemporaryFile(dir=home) as scratch:
         escalations = []
         with auto_stage(home, deadline, args, report, routing.FAST, fast) as (runtime, stage):
             first = runtime.inspect(routing.FAST, args.max_mib)
@@ -421,13 +457,7 @@ def auto_infer(index, db, home, args, items, budget, report):
                         sorted(library.key(w) for w in item["data"]["keywords"]),
                     )
                     check(runtime, item, proxy)
-                    if use_run(db, uid, key) and all(
-                        json.loads(row["evidence"]).get("signature") == key
-                        for row in db.execute(
-                            "SELECT evidence FROM suggestions WHERE clip=? AND state='pending'",
-                            (uid,),
-                        )
-                    ):
+                    if use_auto_run(db, uid, key):
                         report["reused"] += 1
                         attempted -= 1
                         continue
@@ -439,12 +469,7 @@ def auto_infer(index, db, home, args, items, budget, report):
                     stage["clips"] += 1
                     if reasons:
                         report["escalated"] += 1
-                        # At most 100 × 3 already bounded JPEGs, in one private directory.
-                        replay = []
-                        for j, (source, at, image) in enumerate(frames):
-                            path = Path(scratch) / f"{uid}-{j}"
-                            path.write_bytes(image)
-                            replay.append((source, at, path))
+                        replay = store_frames(scratch, frames)
                         escalations.append((item, proxy, key, replay, reasons))
                     else:
                         finish(runtime, item, proxy, key, found, routing.FAST, reasons)
@@ -465,7 +490,7 @@ def auto_infer(index, db, home, args, items, budget, report):
             runtime.monitor(args.max_mib, stage)
             for item, proxy, key, replay, reasons in escalations:
                 try:
-                    frames = ((source, at, path.read_bytes()) for source, at, path in replay)
+                    frames = replay_frames(scratch, replay)
                     _, found = predict_frames(
                         runtime, routing.SLOW, frames, partial(check, runtime, item, proxy)
                     )

@@ -298,3 +298,80 @@ class AutoTests(ReviewFixture):
         self.assertEqual(result["analyzed_clips"], [])
         self.assertEqual(len(result["errors"]), 1)
         self.assertEqual(self.proposals(), [])
+
+    def test_undo_of_superseded_auto_evidence_invalidates_same_input_signature(self):
+        self.modes[self.fast] = "confident"
+        first = self.invoke(*self.args, "--apply")
+        boat = next(row for row in self.proposals() if row["label"] == "boat")
+        dismissed = self.invoke("suggestions", "dismiss", boat["id"], "--apply")
+
+        standalone = [routing.FAST if arg == routing.AUTO else arg for arg in self.args[:-2]]
+        self.invoke(*standalone, "--apply")
+        self.modes[self.fast] = "ok"
+        second = self.invoke(*self.args, "--apply")
+        self.assertEqual(second["digest"], first["digest"])
+        self.assertEqual(second["analyzed_clips"][0]["producer"], routing.SLOW)
+        self.assertEqual(self.proposals(), [])
+
+        self.invoke("suggestions", "undo", dismissed["batch"], "--apply")
+        self.assertEqual([row["label"] for row in self.proposals()], ["boat"])
+        refreshed = self.invoke(*self.args, "--apply")
+        self.assertEqual(refreshed["reused"], 0)
+        self.assertEqual(self.proposals(), [])
+
+    def test_undo_of_current_auto_evidence_keeps_completion_reusable(self):
+        self.modes[self.fast] = "confident"
+        self.invoke(*self.args, "--apply")
+        boat = next(row for row in self.proposals() if row["label"] == "boat")
+        dismissed = self.invoke("suggestions", "dismiss", boat["id"], "--apply")
+        self.invoke("suggestions", "undo", dismissed["batch"], "--apply")
+        self.assertEqual(self.invoke(*self.args, "--apply")["reused"], 1)
+        self.frames.assert_called_once()
+
+    def test_replay_does_not_leave_named_jpegs_during_worker_handoff(self):
+        local = mlx_runtime.local
+        checks = []
+        initial = set(self.home.rglob("*"))
+
+        @contextmanager
+        def handoff(home, deadline, args, report, *, installation):
+            with local(home, deadline, args, report, installation=installation) as runtime:
+                yield runtime
+            if installation.root == self.fast:
+                checks.append(set(home.rglob("*")) - initial)
+
+        with patch.object(mlx_runtime, "local", handoff):
+            result = self.invoke(*self.args, "--apply")
+        self.assertEqual(result["analyzed"], 1)
+        self.assertEqual(checks, [set()])
+
+    def test_changed_replay_bytes_are_rejected_before_second_worker_receives_an_image(self):
+        scratch_files = []
+        temporary_file = suggestions.tempfile.TemporaryFile
+        local = mlx_runtime.local
+
+        def capture(*args, **kwargs):
+            scratch = temporary_file(*args, **kwargs)
+            scratch_files.append(scratch)
+            return scratch
+
+        @contextmanager
+        def handoff(home, deadline, args, report, *, installation):
+            with local(home, deadline, args, report, installation=installation) as runtime:
+                yield runtime
+            if installation.root == self.fast:
+                (scratch,) = scratch_files
+                scratch.seek(0)
+                scratch.write(b"abd")
+
+        with (
+            patch.object(mlx_runtime, "local", handoff),
+            patch.object(suggestions.tempfile, "TemporaryFile", side_effect=capture),
+        ):
+            result = self.invoke(*self.args, "--apply")
+        self.assertTrue(result["errors"])
+        self.assertIn("staged picture changed", result["errors"][0]["error"])
+        self.assertEqual(result["analyzed_clips"], [])
+        self.assertNotIn("mlx_peak_bytes", result["stages"][routing.SLOW])
+        self.assertEqual(self.proposals(), [])
+        self.assertTrue(scratch_files[0].closed)
