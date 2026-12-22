@@ -232,6 +232,31 @@ def read_labels(path, inventory):
     return clips
 
 
+def require_edit_coverage(visual, *, adaptive):
+    edits = visual["edit_checks"]
+    require(visual["aligned"])
+    if not adaptive:
+        require(edits["checked_clips"] == edits["candidate_clips"])
+        return
+    require(edits["adaptive"] is True)
+    participants = set()
+    compatible = set()
+    for pair in itertools.chain(visual["pairs"], visual["weak_pairs"]):
+        check = pair.get("edit_check")
+        if check is None:
+            continue
+        participants.update(pair["paths"])
+        if (
+            check["status"] == "inconclusive"
+            and check.get("reason_code") == "incompatible_timeline"
+        ):
+            continue
+        compatible.update(pair["paths"])
+    require(
+        len(participants) == edits["candidate_clips"] and len(compatible) == edits["checked_clips"]
+    )
+
+
 def measure(
     root,
     path,
@@ -240,11 +265,12 @@ def measure(
     originals=False,
     aligned=False,
     check_edits=False,
+    adaptive=False,
     seconds=90,
     limit=None,
 ):
     require(limit is None or (create and type(limit) is int and 2 <= limit <= 64))
-    require(not (create and check_edits))
+    require(not (create and (check_edits or adaptive)))
     require(type(seconds) is int and 1 <= seconds <= 600)
     require(not root.is_symlink() and not path.is_symlink())
     root = root.resolve(strict=True)
@@ -277,15 +303,17 @@ def measure(
         require(snapshot(home, initial) == selected and scan["files"] == len(labels))
         exact = invoke(home, "duplicates", "--exact", seconds=seconds)
         sampling = ["--aligned"] if aligned else []
-        if check_edits:
+        if adaptive:
+            sampling.append("--adaptive")
+        elif check_edits:
             sampling.append("--check-edits")
         visual = invoke(home, "duplicates", "--similar", *sampling, *options, seconds=seconds)
-        if check_edits:
-            edits = visual["edit_checks"]
-            require(visual["aligned"] and edits["checked_clips"] == edits["candidate_clips"])
+        if check_edits or adaptive:
+            require_edit_coverage(visual, adaptive=adaptive)
         quality = invoke(home, "quality", *options, seconds=seconds)
         result = score(labels, exact, visual, quality)
-        if check_edits:
+        if check_edits or adaptive:
+            edits = visual["edit_checks"]
             result["edit_checks"] = {
                 "changed_pairs": edits["changed_pairs"],
                 "inconclusive_pairs": edits["inconclusive_pairs"],
@@ -297,6 +325,17 @@ def measure(
                     if key in edits["sources"]
                 },
             }
+            if adaptive:
+                result["edit_checks"].update(
+                    (key, edits[key])
+                    for key in (
+                        "adaptive",
+                        "screen_hz",
+                        "rate_hz",
+                        "sampled_seconds",
+                        "refined_seconds",
+                    )
+                )
         # Also check files outside the catalog, including unpaired previews and notes.
         invoke(scout, "scan", root, "-r", seconds=seconds)
         final = roster(root)
@@ -340,6 +379,11 @@ def main():
         help="check aligned visual candidates for short edits and report aggregate counts",
     )
     p.add_argument(
+        "--adaptive",
+        action="store_true",
+        help="screen throughout visual candidates, refine possible edits and report aggregate counts",
+    )
+    p.add_argument(
         "--limit",
         type=int,
         choices=range(2, 65),
@@ -354,6 +398,8 @@ def main():
     )
     options.add_argument("--originals", action="store_true", help="bypass LRF sampling")
     args = p.parse_args()
+    if args.prepare and args.adaptive:
+        p.error("--adaptive cannot be used with --prepare")
     if args.prepare and args.check_edits:
         p.error("--check-edits cannot be used with --prepare")
     try:
@@ -364,6 +410,7 @@ def main():
             originals=args.originals,
             aligned=args.aligned,
             check_edits=args.check_edits,
+            adaptive=args.adaptive,
             seconds=args.max_seconds,
             limit=args.limit,
         )

@@ -72,3 +72,7 @@ exercise real FFmpeg decoding, LRF selection, localized edits, incomplete
 evidence, redaction, caching and batch resume. The [camera measurements](../accuracy.md#bounded-edit-checks)
 separate held-out trials from development results and record both first
 and repeat costs.
+
+[ADR 0039](0039-adaptive-sampling.md) adds a separate opt-in mode
+for suspected edits between these windows. It retains the source,
+timing and review safeguards described here.

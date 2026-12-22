@@ -70,6 +70,13 @@ two additional recordings without earning any extra storage credit.
 
 ## M2 · Similarity and quality
 
+For [#10](https://github.com/kurok/pyvidsort/issues/10), use
+[`--adaptive`](accuracy.md#adaptive-checks-on-long-recordings)
+to check long versions for brief inserts outside the fixed windows.
+It is available in the CLI, batch jobs and private evaluator.
+[ADR 0039](decisions/0039-adaptive-sampling.md) records the decoding
+cost and the bounded report cache. Visual findings remain review aids.
+
 | Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
 | [#9](https://github.com/kurok/pyvidsort/issues/9) | [Sample coverage](decisions/0017-storage-review.md), timestamped features, checked LRF fallback and [optional cached pictures](decisions/0033-shared-samples.md) | Tests include variable rate, orientation, HDR markers, missing samples and reuse. |
@@ -146,6 +153,15 @@ For [#31](https://github.com/kurok/pyvidsort/issues/31), the
 [private detection checks](accuracy.md) cover 12 short recordings
 and two controlled sets of re-encodes. Technical measurements and known
 transformations establish the reference labels. Human judgments remain open.
+
+The [long-recording trials](accuracy.md#adaptive-checks-on-long-recordings)
+tested 60- and 120-second versions from 12 more camera sources.
+On each set the adaptive check located 14 of 14 three-frame insert
+occurrences, up from 2 of 14 with fixed windows. Both retained six
+of six clean re-encodes. In the two-minute trial cold CPU rose from
+3.95 to 11.75 seconds and the fresh catalog fell from 132 to 64 KiB.
+The next check for #31 is independent creator review of real decisions,
+including subtle edits and differences between previews and masters.
 
 The [bounded edit check](accuracy.md#bounded-edit-checks) is available
 in the CLI, batch jobs and the private evaluator. Both new-source trials

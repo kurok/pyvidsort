@@ -508,6 +508,8 @@ def collect_features(
                     "source": data["source"],
                     "duration": duration,
                     "size": row["size"],
+                    "stamp": row["stamp"],
+                    "ffmpeg_version": version,
                     "protected": bool(reasons),
                     "streams": meta["streams"],
                     "audio": sum(s.get("codec_type") == "audio" for s in meta["streams"]),
@@ -544,8 +546,10 @@ def similar(
     sample_cache=None,
     aligned=False,
     check_edits=False,
+    adaptive=False,
     progress=lambda message: None,
 ):
+    check_edits = check_edits or adaptive
     aligned = aligned or check_edits
     observations, result = collect_features(
         db,
@@ -645,7 +649,11 @@ def similar(
     for pair in result["weak_pairs"]:
         pair["uncertainty"] = "Sampled changes have little overlap. These may be separate takes."
     result["pairs"] = [p for p in result["pairs"] if not p.get("weak_reason")]
-    if check_edits:
+    if adaptive:
+        from . import adaptive as screening
+
+        screening.check(db, name, budget, result, observations, force=force, progress=progress)
+    elif check_edits:
         from . import edits
 
         edits.check(db, name, budget, result, force=force, progress=progress)

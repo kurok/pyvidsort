@@ -178,3 +178,16 @@ class EditWindowDecodeTests(unittest.TestCase):
         with self.decoder_process("import time; time.sleep(5)"), self.assertRaises(BudgetReached):
             self.decode(0, 1)
         self.assertEqual(self.budget.sampled, 0)
+
+    def test_adaptive_slice_allows_slow_original_and_respects_job_limit(self):
+        self.path.write_bytes(b"synthetic")
+        for adaptive, limit, expected in ((False, None, 6), (True, None, 24), (True, 3, 3)):
+            budget = Budget(self.directory, seconds=limit)
+            with self.subTest(adaptive=adaptive, limit=limit), self.path.open("rb") as f:
+                with (
+                    patch("time.monotonic", return_value=budget.start),
+                    patch.object(edit_windows, "_read", side_effect=OSError("fixture")) as read,
+                    self.assertRaisesRegex(OSError, "fixture"),
+                ):
+                    edit_windows.decode(f, 0, 16 if adaptive else 8, budget, adaptive=adaptive)
+                self.assertEqual(read.call_args.args[3], budget.start + expected)

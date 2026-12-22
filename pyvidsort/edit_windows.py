@@ -10,8 +10,12 @@ import time
 RATE = 16
 FRAME_BYTES = 8 * 8
 MAX_WINDOW = 8
+SLICE_SECONDS = 16
 MAX_SOURCE_RATE = 240
 DECODE_SECONDS = 6
+# A 16-second seek on a 4K master can take more than 12 seconds with
+# one thread. The remaining job time still bounds each invocation.
+SLICE_TIMEOUT = 24
 
 TIME_BASE = re.compile(rb"Parsed_showinfo[^\n]+?config in time_base: (\d+)/(\d+)")
 FRAME_TIME = re.compile(rb"Parsed_showinfo[^\n]+?\bpts:\s*(-?\d+)\s[^\n]*?\bduration:\s*(\d+)\s")
@@ -110,9 +114,10 @@ def _resample(frames, diagnostics, start, end):
     return bytes(output)
 
 
-def decode(file, start, end, budget):
+def decode(file, start, end, budget, *, adaptive=False):
     """Return consecutive 8-by-8 gray frames sampled at 16 Hz."""
-    if not math.isfinite(end) or not 0 <= start < end or end - start > MAX_WINDOW:
+    limit = SLICE_SECONDS if adaptive else MAX_WINDOW
+    if not math.isfinite(end) or not 0 <= start < end or end - start > limit:
         raise ValueError("Invalid edit window")
     fd = file.fileno()
     budget.check(os.fstat(fd).st_size)
@@ -156,7 +161,7 @@ def decode(file, start, end, budget):
     ]
     started = time.monotonic()
     try:
-        deadline = started + budget.timeout(DECODE_SECONDS)
+        deadline = started + budget.timeout(SLICE_TIMEOUT if adaptive else DECODE_SECONDS)
         frames, diagnostics = _read(args, fd, frame_limit, deadline, budget)
         output = _resample(frames, diagnostics, start - seek, stop)
         budget.sampled += len(output) // FRAME_BYTES

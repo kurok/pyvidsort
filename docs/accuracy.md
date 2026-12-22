@@ -5,6 +5,131 @@ when you have recordings with independently known relationships. It
 measures detection. The [creator comparison](creator-trial.md) covers
 review time, retrieval and rescues. Neither test authorizes cleanup.
 
+## Adaptive checks on long recordings
+
+Use `duplicates --similar --adaptive` for a suspected insert outside
+the [fixed windows](#bounded-edit-checks). Prefer `--clip` to narrow
+the search when the suspected versions are known. The adaptive mode
+decodes the full timeline of compatible candidates, screening at 8 Hz
+and inspecting selected intervals at 16 Hz. Both modes prefer LRFs
+and leave sound unverified. [ADR 0039](decisions/0039-adaptive-sampling.md)
+explains the selection and cache limits.
+
+### What was measured
+
+On 22 December 2026 we took two disjoint groups of six camera previews
+larger than 60 MB. We ranked these by file size and used alternating
+ranks for the two groups. We checked duration and visual separation
+before accepting a source. Each supplied a continuous 60- or 120-second
+reference, a clean re-encode and an edited copy. Each of the 18 clips
+in a group had a separately encoded 256×144 H.264 preview. We checked
+all frame counts, timestamps and changed intervals independently of
+the detector. No recordings were looped or padded.
+
+We inserted three frames from a different shot at 24 fps. Four
+copies each had a single interior insert, one had two, and one
+replaced its last three frames. For the 60-second set the inserts
+started at 5.042, 15.083, 20.083, 36.042, 45.000, 52.917 and 59.875
+seconds. On the 120-second set they started at 5.042, 30.083,
+40.083, 72.042, 90.000, 112.917 and 119.875 seconds.
+
+Each set had 153 possible pairs, including six clean matches,
+12 edited pairs and 135 unrelated pairs. Each insert appears in
+two comparisons, against the reference and its clean re-encode.
+An edit counts as located only when a change interval overlaps it
+and both reported boundaries are within 62.5 ms of the known times.
+One interval earns at most one hit. An omitted or inconclusive pair
+earns none. Precision measures how many strong matches were clean.
+Recall measures how many clean versions stayed in the strong group.
+
+| Clip length | Mode | Precision | Recall | Edited pairs flagged | Inserts located |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 60 s | Fixed | 6/16 (37.5%) | 6/6 | 2/12 | 2/14 |
+| 60 s | Adaptive | 6/6 (100%) | 6/6 | 12/12 | 14/14 |
+| 120 s | Fixed | 6/16 (37.5%) | 6/6 | 2/12 | 2/14 |
+| 120 s | Adaptive | 6/6 (100%) | 6/6 | 12/12 | 14/14 |
+
+On each set the fixed check located both comparisons involving the changed
+ending and missed all 12 occurrences inside the gaps. Adaptive screening
+located all 14 occurrences, with a maximum boundary error of 41.7 ms and
+no unmatched change ranges. Neither method retained an unrelated pair.
+These are deliberately visible replacements. Small overlays, subtle color
+changes, clock shifts, edits shorter than two sample positions or
+differences absent from a preview can behave differently.
+
+### Original recordings and resource costs
+
+We also made disposable APFS clones of four unmodified camera recordings
+lasting 69.12–75.31 seconds, with their native previews, and two extra
+copies. Only the two copy pairs had known labels.
+Both modes found both copies. All six used their original LRFs. Only the
+four participants needed the extra check. The adaptive pass screened
+288.82 seconds, with 34.45 seconds of finer checks across those clips.
+
+A separate read-only run covered the original 216-recording test
+folder with 211 paired previews. Both modes skipped two problem
+recordings, including an empty file. They aligned 209 recordings
+from previews and five from masters. One had insufficient evidence.
+The resulting 213 eligible recordings yielded 513 comparisons and
+two candidate pairs. No comparison was truncated.
+
+Neither pair remained a strong match. The fixed check flagged both.
+Adaptive screening found widespread differences in one pair and
+reported the other as inconclusive because the picture tracks had
+different sample counts. Only the compatible pair needed full decoding,
+using one LRF and one 4K master. Both pairs need playback review.
+There are no independent labels for the folder, so these results
+measure workload and decisions only.
+
+The first folder run returned incomplete evidence with a 12-second
+slice limit. A checked 16-second slice took 11.75 seconds on the
+4K original and 1.65 seconds on a preview. With a 24-second ceiling
+and a 300-second stage budget, the repeat completed without visual
+errors. The table uses this completed run.
+
+On an Apple M5 Max with 128 GiB, macOS 27.2.1, Python 3.14.10 and
+FFmpeg 9.0.2, we used separate fresh light catalogs on internal APFS.
+OS file caches stayed enabled. The times below cover visual comparison,
+including child processes, excluding scanning and fixture preparation.
+Each command ran in a fresh process. Peak RSS is the larger high-water
+mark of the first comparison process and its largest child. Catalog
+sizes are logical SQLite file lengths after comparison, including
+the initial scan. Growth is relative to the light scan alone.
+
+| Set | Mode | First wall / CPU s | Repeat wall / CPU s | Peak MiB | Catalog KiB | Growth KiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 60 s controls | Fixed | 3.270 / 3.385 | 0.081 / 0.079 | 33.9 | 132 | 96 |
+| 60 s controls | Adaptive | 5.072 / 6.079 | 0.044 / 0.043 | 35.3 | 56 | 20 |
+| 120 s controls | Fixed | 3.839 / 3.952 | 0.098 / 0.094 | 35.0 | 132 | 96 |
+| 120 s controls | Adaptive | 9.527 / 11.750 | 0.052 / 0.051 | 36.4 | 64 | 28 |
+| Native copies | Fixed | 6.537 / 7.304 | 0.098 / 0.096 | 34.0 | 56 | 24 |
+| Native copies | Adaptive | 29.306 / 34.609 | 0.049 / 0.048 | 34.9 | 40 | 8 |
+| Test folder | Fixed | 93.043 / 96.039 | 0.132 / 0.129 | 137.7 | 1384 | 660 |
+| Test folder | Adaptive | 194.671 / 201.337 | 0.076 / 0.074 | 136.5 | 1368 | 644 |
+
+In the original folder, differences spanned nearly the entire compatible
+timeline. This caused the adaptive pass to refine 336.73 of 338.60
+seconds across the two recordings. A widespread mismatch can make the
+fine pass almost as expensive as comparing every grid position. The two
+light inventories took 7.39 and 6.98 seconds elapsed, or 7.13 and 6.68 CPU
+seconds in fixed and adaptive order. Both started at 724 KiB.
+
+On the two-minute controls the adaptive pass screened 2,160 seconds and
+refined 165.38 seconds across 18 clips. Both modes repeated the same
+decisions and ranges across all four sets without decoding more frames.
+The extra CPU cost depends on the duration, resolution and frame rate of
+the candidates that reach screening. Native camera copies cost about 4.7
+times as much CPU on the first pass. Start with a few likely versions.
+
+The adaptive cache holds a bounded summary for the most recent selection.
+Fixed windows store per-clip signatures. Running both modes in one catalog
+can keep both kinds of evidence. Switching modes does not shrink an
+existing SQLite file. No preview images were saved. Disposable test
+files were removed and the source and existing work file stamps were
+unchanged. File-length budget charges do not measure physical USB reads.
+The controlled pairs share source material and cannot predict accuracy
+on arbitrary recordings or replace independent creator judgments.
+
 ## Bounded edit checks
 
 Use `duplicates --similar --check-edits` to investigate a likely
@@ -273,9 +398,11 @@ Each run uses a fresh temporary catalog, rescans the folder, compares
 the selected recordings and checks source versions again at the end.
 Use `--aligned` to decode to matching sample positions during visual
 comparison. Use `--check-edits` for aligned sampling and the additional
-candidate pass. The latter reports aggregate change and inconclusive
+fixed windows, or `--adaptive` for full-timeline candidate screening.
+Both checks report aggregate change and inconclusive
 counts, excluding those pairs from whole-sequence matches. The evaluator
-withholds scores after incomplete decoding. The quality and exact passes
+accepts completed timing mismatches as inconclusive and withholds
+scores after incomplete decoding. The quality and exact passes
 are unchanged. Leave the
 default preview preference enabled for low CPU use. The
 originals option can cost much more on long groups of pictures. Each
