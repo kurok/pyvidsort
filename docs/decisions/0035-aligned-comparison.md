@@ -59,3 +59,8 @@ validation and resume. [Private accuracy checks](../accuracy.md) compare
 the two modes on separate camera-derived sets and generated examples.
 [Scorer tests](../../test_accuracy.py) cover missing labels, unsupported
 measurements, altered inputs, partial reports and false exact pairs.
+The worksheet includes sidecar stamps in each affected clip's version.
+Both modes reuse the [read-only benchmark](../../tools/benchmark_readonly.py)
+to compare file names and stamps before and after scoring. A sidecar
+edit or a new unrelated file stops the report. This check needs no
+extra reads of media contents.

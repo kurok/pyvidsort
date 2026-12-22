@@ -115,6 +115,8 @@ class WorksheetTests(unittest.TestCase):
         self.source.write_bytes(b"sample")
         self.proxy = self.source.with_suffix(".LRF")
         self.proxy.write_bytes(b"preview")
+        self.sidecar = self.source.with_suffix(".xmp")
+        self.sidecar.write_bytes(b"private")
         (self.root / "another.mp4").write_bytes(b"sample")
         self.assertEqual(trial.measure(self.root, self.path, create=True), {"prepared": 2})
         self.sheet = json.loads(self.path.read_text())
@@ -147,6 +149,16 @@ class WorksheetTests(unittest.TestCase):
                     self.assertRaises(ValueError),
                 ):
                     trial.measure(self.root, self.path)
+
+    def test_same_size_sidecar_replacement_invalidates_the_worksheet(self):
+        replacement = self.base / "replacement"
+        replacement.write_bytes(b"updated")
+        replacement.replace(self.sidecar)
+        with (
+            patch("pyvidsort.media.probe", side_effect=AssertionError),
+            self.assertRaises(ValueError),
+        ):
+            trial.measure(self.root, self.path)
 
     def test_refuse_missing_ambiguous_or_unknown_labels(self):
         for change in (
@@ -202,25 +214,49 @@ class WorksheetTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 trial.measure(self.root, self.path, seconds=invalid)
 
-    def test_late_preview_replacement_discards_the_result(self):
+    def assert_late_change_rejected(self, path):
         real = trial.invoke
 
         def stage(home, *args, **kwargs):
             if args[0] == "scan":
                 return real(home, *args, **kwargs)
             if args[0] == "quality":
-                self.proxy.write_bytes(b"changed during scoring")
-            return {}
+                path.write_bytes(b"changed during scoring")
+            return {
+                "mode": "auto",
+                "aligned": False,
+                "sources": {},
+                "fallbacks": {},
+                "comparisons": 0,
+                "metrics": {},
+                "cache_bytes": 0,
+            }
 
         with (
             patch.object(trial, "invoke", side_effect=stage),
             patch.object(trial, "score", return_value={}) as score,
             patch("pyvidsort.media.tool", return_value="version fd"),
             patch("pyvidsort.media.probe", return_value={"duration": 6, "streams": []}),
-            self.assertRaises(ValueError),
+            patch("sys.argv", ["accuracy", str(self.root), str(self.path)]),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+            contextlib.redirect_stderr(io.StringIO()) as err,
+            self.assertRaises(SystemExit) as stop,
         ):
-            trial.measure(self.root, self.path)
+            trial.main()
         score.assert_called_once()
+        self.assertEqual(out.getvalue() + err.getvalue(), "")
+        self.assertIn("No score", str(stop.exception))
+        self.assertNotIn(path.name, str(stop.exception))
+        self.assertNotIn(str(self.root), str(stop.exception))
+
+    def test_late_preview_replacement_discards_the_result(self):
+        self.assert_late_change_rejected(self.proxy)
+
+    def test_late_sidecar_edit_discards_the_result(self):
+        self.assert_late_change_rejected(self.sidecar)
+
+    def test_new_unrelated_file_discards_the_result(self):
+        self.assert_late_change_rejected(self.root / "private-notes.txt")
 
     def test_false_exact_causes_nonzero_exit_after_aggregate_report(self):
         r = {"exact": {"false_positives": 1, "misses": 0}}
@@ -250,6 +286,8 @@ class WorksheetTests(unittest.TestCase):
         shutil.copyfile(root / "main.mp4", root / "copy.mp4")
         shutil.copyfile(root / "small.mp4", root / "main.LRF")
         (root / "private[0]?.mp4").write_bytes(b"broken")
+        (root / "private[0]?.xmp").write_bytes(b"private sidecar")
+        (root / "notes.txt").write_bytes(b"private notes")
         before = {p.name: p.read_bytes() for p in root.iterdir()}
         path = self.base / "labels.json"
         trial.measure(root, path, create=True)
@@ -269,6 +307,7 @@ class WorksheetTests(unittest.TestCase):
         for original, aligned in ((False, False), (True, False), (False, True)):
             with self.subTest(original=original, aligned=aligned):
                 report = trial.measure(root, path, originals=original, aligned=aligned)
+                self.assertEqual(report["source_stat_changes"], 0)
                 self.assertEqual(report["aligned"], aligned)
                 self.assertTrue(report["exact_agreement"])
                 self.assertEqual(report["exact"]["hits"], 1)

@@ -14,6 +14,7 @@ from pathlib import Path
 from pyvidsort import catalog
 from pyvidsort.cli import parser, run
 from pyvidsort.exchange import read_file
+from tools.benchmark_readonly import roster
 
 SIGNALS = (
     "underexposure",
@@ -154,7 +155,7 @@ def invoke(home, *args, seconds=90):
     return data
 
 
-def snapshot(home):
+def snapshot(home, entries):
     with closing(catalog.connect(home)) as db:
         head = db.execute("SELECT * FROM roots WHERE name='Trial'").fetchone()
         require(head and head["complete"] and catalog.online(head))
@@ -171,6 +172,13 @@ def snapshot(home):
                 row["companions"],
                 row["protections"],
             ]
+            # The catalog stores sidecar names only. Bind their observed stamps
+            # without changing the worksheet format or tokens for other clips.
+            if row["path"] in entries:
+                for name in json.loads(row["companions"]):
+                    sibling = Path(row["path"]).with_name(name).as_posix()
+                    require(sibling in entries)
+                    identity.append(entries[sibling])
             result[row["path"]] = {
                 "version": hashlib.sha256(json.dumps(identity).encode()).hexdigest(),
                 "bytes": row["size"],
@@ -229,8 +237,9 @@ def measure(root, path, *, create=False, originals=False, aligned=False, seconds
     with tempfile.TemporaryDirectory(prefix="pyvidsort-check-") as tmp:
         base = Path(tmp)
         scout = base / "scout"
+        initial = roster(root)
         invoke(scout, "scan", root, "-r", seconds=seconds)
-        inventory = snapshot(scout)
+        inventory = snapshot(scout, initial)
         if create:
             require(
                 not originals
@@ -245,15 +254,16 @@ def measure(root, path, *, create=False, originals=False, aligned=False, seconds
         home = base / "trial"
         exclude = ["--exclude=" + glob.escape(p) for p in inventory if p not in labels]
         scan = invoke(home, "scan", root, "-r", "--profile", "light", *exclude, seconds=seconds)
-        require(snapshot(home) == selected and scan["files"] == len(labels))
+        require(snapshot(home, initial) == selected and scan["files"] == len(labels))
         exact = invoke(home, "duplicates", "--exact", seconds=seconds)
         sampling = ["--aligned"] if aligned else []
         visual = invoke(home, "duplicates", "--similar", *sampling, *options, seconds=seconds)
         quality = invoke(home, "quality", *options, seconds=seconds)
         result = score(labels, exact, visual, quality)
-        # Re-enumerate the full source after reading, including companions and previews.
+        # Also check files outside the catalog, including unpaired previews and notes.
         invoke(scout, "scan", root, "-r", seconds=seconds)
-        require(snapshot(scout) == inventory)
+        final = roster(root)
+        require(final == initial and snapshot(scout, final) == inventory)
         stages = {"scan": scan, "exact": exact, "visual": visual, "quality": quality}
         result.update(
             mode=visual["mode"],

@@ -22,7 +22,10 @@ Preparation uses file statistics. It creates a new file with owner-only
 permissions on a filesystem that supports them. It refuses to overwrite a
 prior worksheet. Keep the file private. It lists relative paths for up to
 10,000 nonempty clips. A version token ties each row to the root, master,
-paired preview and catalog protections. A token cannot prove byte equality.
+paired preview and catalog protections. It also includes file stamps for
+recognized sidecars such as `.xmp` in the folders checked below. The
+worksheet still uses schema 1. If an older worksheet includes a selected
+clip with such a sidecar, prepare a new worksheet and recheck its labels.
 
 Have someone label the recordings before seeing the detector results.
 Choose **2 to 64 clips** by removing the other rows from the worksheet.
@@ -58,10 +61,18 @@ default preview preference enabled for low CPU use. The
 originals option can cost much more on long groups of pictures. Each
 stage has a 128 GiB input charge limit and a 90-second time limit by
 default. `--max-seconds` accepts 1 to 600 per stage. FFmpeg still has
-independent timeouts. The report excludes initial and final inventories
-from the four stage timings. The selected catalog size excludes the
-temporary inventory database. File-length charges and direct byte reads
-are separate. Neither measures physical USB traffic.
+independent timeouts. The four stage timings exclude the initial and
+final inventories and the extra file checks. The selected catalog size
+excludes the temporary inventory database. File-length charges and direct
+byte reads are separate. Neither measures physical USB traffic.
+
+`source_stat_changes` is zero when the catalog versions, file names and
+file stamps agree before and after the run. The extra check covers
+sidecars, unpaired previews, unselected clips and unrelated files. It
+skips dot-prefixed subdirectories and other mounts and does not follow
+symbolic links. A new, removed or changed entry stops the report. These
+checks use metadata only. They cannot prove byte equality or detect
+every change between observations.
 
 - **Exact** compares unordered pairs from full byte verification. Excluded
   clips and expected pairs involving them are counted separately. Any
