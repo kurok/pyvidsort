@@ -62,6 +62,11 @@ that leave the design intact. Link superseded records in both directions.
   still precedes traversal. The [checkpoint tests](../../TESTING.md#changed-recordings-at-a-checkpoint)
   and [macOS trials](../macos-validation.md#interrupted-inventory)
   cover the transaction boundary without a schema migration.
+- [Confirmed root changes](0001-local-catalog.md#confirmed-root-changes)
+  keep the existing root and its recovery identity until the whole
+  replacement inventory can be published. [Read-only remap tests](../macos-validation.md#interrupted-root-changes)
+  cover APFS, exFAT and a FAT32 USB drive. Records 0024 and 0025 still
+  require immediate cache invalidation and recovery before reassignment.
 - [Post-merge verification](../roadmap.md#verification-snapshot) at
   `b94e300`. Records 0009–0011 and 0025 still require separate purge
   approval, survivor verification and filesystem capability checks.

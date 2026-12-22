@@ -80,28 +80,37 @@ def coarse_stamp(stamp):
     return mtime % 10_000_000 == ctime % 10_000_000 == 0
 
 
-def begin(db, name, path, confirm, *, force=False):
+def begin(db, name, path, confirm, *, force=False, check_remap=None):
     device, inode = identity(path)
     old = db.execute("SELECT * FROM roots WHERE name=?", (name,)).fetchone()
-    same = old and (old["path"], old["device"], int(old["inode"])) == (str(path), device, inode)
-    if old and not same and not confirm:
+    remap = old is not None and (old["path"], old["device"], int(old["inode"])) != (
+        str(path),
+        device,
+        inode,
+    )
+    if remap and not confirm:
         raise ValueError(
             f"{name!r} changed location or identity. Check the drive, "
             "then use --confirm-root or choose a new --volume name."
         )
+    if remap and check_remap:
+        check_remap(old)
     generation = old["generation"] + 1 if old else 1
     refresh = old["refresh"] if old else 0
     with db:
-        if force or (old and not same):
+        if force or remap:
             refresh += 1
             # Invalidate the entire volume before traversal, even if the scan is interrupted.
             db.execute("UPDATE clips SET probe_key=NULL, metadata=NULL WHERE root=?", (name,))
             db.execute("DELETE FROM signatures WHERE root=?", (name,))
+        # Existing clip IDs and recovery records still belong to the published mapping.
         db.execute(
-            "INSERT OR REPLACE INTO roots VALUES (?,?,?,?,?,0,?)",
+            """INSERT INTO roots VALUES (?,?,?,?,?,0,?)
+               ON CONFLICT(name) DO UPDATE SET generation=excluded.generation,
+                   complete=0, refresh=excluded.refresh""",
             (name, str(path), device, str(inode), generation, refresh),
         )
-    return generation, device, inode
+    return generation, device, inode, remap
 
 
 def online(root):

@@ -166,6 +166,64 @@ class DisconnectTests(unittest.TestCase):
         self.assertEqual(restored["id"], self.uid)
         self.assertIsNone(restored["duration"])
 
+    def test_confirmed_remap_waits_for_complete_inventory_and_probe(self):
+        original = self.root
+        self.root = original.rename(self.base / "remounted")
+        (self.root / "extra.mp4").write_bytes(b"new")
+        with closing(catalog.connect(self.home)) as db, db:
+            db.execute("UPDATE clips SET probe_key='old', metadata='{}'")
+            db.execute("INSERT INTO signatures SELECT root,path,'auto','k','{}' FROM clips")
+        with (
+            patch.object(media, "tool", return_value="version fd"),
+            patch.object(media, "probe", side_effect=[{"duration": 3}, OSError("disconnect")]),
+        ):
+            result = self.scan("--confirm-root", "--profile", "light", "--details", code=1)
+        self.assertFalse(result["complete"])
+        self.assertEqual(
+            [row["path"] for row in result["clips"]], ["a/take.mp4", "b/take.mp4", "extra.mp4"]
+        )
+        self.assertEqual(result["clips"][-1]["metadata"], {"duration": 3})
+        (old,) = self.invoke("find", "--offline-only", "--tag", "coast")["items"]
+        self.assertEqual((old["id"], old["complete"]), (self.uid, False))
+        self.assertEqual(self.invoke("find", "--offline-only")["files"], 2)
+        with closing(catalog.connect(self.home)) as db:
+            root = db.execute("SELECT * FROM roots").fetchone()
+            self.assertEqual((root["path"], root["refresh"]), (str(original), 1))
+            self.assertEqual(db.execute("SELECT count(metadata) FROM clips").fetchone()[0], 0)
+            self.assertIsNone(db.execute("SELECT 1 FROM signatures").fetchone())
+        self.scan(code=2)
+        self.assertTrue(self.scan("--confirm-root")["complete"])
+        self.assertEqual(self.invoke("find")["files"], 3)
+        (new,) = self.invoke("find", "--path", "b/take.mp4")["items"]
+        self.assertNotEqual(new["id"], self.uid)
+        self.assertEqual(self.invoke("find", "--tag", "coast", "--include-offline")["files"], 0)
+
+    def test_remap_publication_rolls_back_mapping_and_rows_together(self):
+        with self.substitute(self.root), closing(catalog.connect(self.home)) as db:
+            db.execute(
+                """CREATE TEMP TRIGGER fail_completion BEFORE UPDATE OF complete ON roots
+                   WHEN NEW.complete=1 BEGIN SELECT RAISE(ABORT,'stop'); END"""
+            )
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "stop"):
+                scan(db, self.root, "Trial", Budget(self.home), confirm=True)
+            self.assertEqual(self.invoke("find", "--offline-only")["files"], 2)
+            (old,) = self.invoke("find", "--offline-only", "--tag", "coast")["items"]
+            self.assertEqual(old["id"], self.uid)
+            db.execute("DROP TRIGGER fail_completion")
+            result = scan(db, self.root, "Trial", Budget(self.home), confirm=True)
+            self.assertTrue(result["complete"])
+            (new,) = self.invoke("find")["items"]
+            self.assertEqual(new["path"], "foreign.mp4")
+
+    def test_process_exit_during_remap_keeps_only_original_catalog(self):
+        with self.substitute(self.root):
+            for i in range(200):
+                (self.root / f"{i:03}.mp4").write_bytes(b"new")
+            self.exit_after_checkpoint(confirm=True)
+            self.assertEqual(self.invoke("find", "--offline-only")["files"], 2)
+            self.scan(code=2)
+        self.verify_interruption()
+
     def test_process_exit_after_inventory_checkpoint_preserves_prior_identity(self):
         replacement = self.base / "other.mp4"
         replacement.write_bytes(b"replaced")
@@ -174,20 +232,7 @@ class DisconnectTests(unittest.TestCase):
         tail.mkdir()
         for i in range(199):
             (tail / f"{i:03}.mp4").write_bytes(b"test")
-        code = """
-import os, sys
-from pathlib import Path
-from pyvidsort import catalog
-from pyvidsort.resources import Budget
-from pyvidsort.scan import scan
-root, home = map(Path, sys.argv[1:])
-def stop(message):
-    if message == "Inventoried 200 videos":
-        os._exit(83)
-scan(catalog.connect(home), root, "Trial", Budget(home), recursive=True, progress=stop)
-"""
-        child = subprocess.run([sys.executable, "-c", code, self.root, self.home], check=False)
-        self.assertEqual(child.returncode, 83)
+        self.exit_after_checkpoint(confirm=False)
         self.assertEqual(self.invoke("find", "--offline-only")["files"], 200)
         (item,) = self.invoke("find", "--offline-only", "--tag", "coast")["items"]
         self.assertEqual(item["id"], self.uid)
@@ -195,6 +240,25 @@ scan(catalog.connect(home), root, "Trial", Budget(home), recursive=True, progres
         self.assertTrue(self.scan()["complete"])
         self.assertEqual(self.invoke("find")["files"], 201)
         self.assertEqual(self.invoke("find", "--tag", "coast")["files"], 0)
+
+    def exit_after_checkpoint(self, confirm):
+        code = """
+import os, sys
+from pathlib import Path
+from pyvidsort import catalog
+from pyvidsort.resources import Budget
+from pyvidsort.scan import scan
+root, home = map(Path, sys.argv[1:3])
+def stop(message):
+    if message == "Inventoried 200 videos":
+        os._exit(83)
+scan(catalog.connect(home), root, "Trial", Budget(home), recursive=True, progress=stop,
+     confirm=sys.argv[3] == "True")
+"""
+        child = subprocess.run(
+            [sys.executable, "-c", code, self.root, self.home, str(confirm)], check=False
+        )
+        self.assertEqual(child.returncode, 83)
 
     def test_failed_publication_rolls_back_replacement_and_pruning_together(self):
         (self.root / "a" / "take.mp4").rename(self.base / "parked")

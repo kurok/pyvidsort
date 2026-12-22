@@ -8,7 +8,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
-from pyvidsort import media
+from pyvidsort import catalog, media
 
 from .benchmark_macos import Image, call, command, show
 from .fixtures import generate
@@ -64,6 +64,48 @@ def check_replacement(image, home, original):
         resumed_cpu_seconds=resumed["metrics"]["cpu_seconds"],
         catalog_bytes=(home / "catalog.sqlite").stat().st_size,
         source_changes_during_scans=0,
+    )
+
+
+def check_remap(image, home, uid, before):
+    """Interrupt a confirmed change of mount point on the same read-only image."""
+
+    def mapping():
+        with closing(catalog.connect(home)) as db:
+            return catalog.stats(db, home)["roots"][0]["path"]
+
+    old = image.mount
+    with image.offline(change_mount=True):
+        assert not old.is_mount()
+    assert image.mount != old and not image.verify()["WritableVolume"]
+    args = ("scan", str(image.mount), "-r", "--profile", "light", "--details")
+    with drop_before_probe(image):
+        stopped = call(home, *args, "--confirm-root")
+    assert not stopped["complete"] and stopped["errors"] and len(stopped["clips"]) == 2
+    (tagged,) = call(home, "find", "--offline-only", "--tag", "coast")["items"]
+    assert tagged["id"] == uid and not tagged["complete"] and not tagged["online"]
+    assert mapping() == str(old)
+    try:
+        call(home, *args)
+    except ValueError as exc:
+        assert "--confirm-root" in str(exc)
+    else:
+        raise AssertionError("An interrupted attempt authorized the new mapping")
+    result = call(home, *args, "--confirm-root")
+    assert result["complete"] and not result["errors"] and result["metrics"]["probes"] == 2
+    assert mapping() == str(image.mount)
+    assert not call(home, "find", "--include-offline", "--tag", "coast")["files"]
+    assert not image.verify()["WritableVolume"]
+    paths = [image.mount / name / "take.mp4" for name in ("a", "b")]
+    assert before == [(p.stat().st_mtime_ns, p.read_bytes()) for p in paths]
+    show(
+        remap=image.fs,
+        earlier_id_preserved=True,
+        retry_required_confirmation=True,
+        inherited_tags=0,
+        stopped_cpu_seconds=stopped["metrics"]["cpu_seconds"],
+        confirmed_cpu_seconds=result["metrics"]["cpu_seconds"],
+        catalog_bytes=(home / "catalog.sqlite").stat().st_size,
     )
 
 
@@ -159,6 +201,7 @@ def check(image, home, original):
         catalog_bytes=(home / "catalog.sqlite").stat().st_size,
         source_changes=0,
     )
+    check_remap(image, home, tagged["id"], before)
 
 
 def main():

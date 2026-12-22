@@ -424,6 +424,48 @@ class PlanTests(ReviewFixture):
         self.assertEqual(self.proxy.read_bytes(), b"preview")
         self.assertEqual(self.target.read_bytes(), self.original)
 
+    def test_mount_swap_after_recovery_check_preserves_pending_quarantine(self):
+        self.reject()
+        self.freeze()
+        self.approve(*self.q, "--apply")
+        identity = catalog.identity
+        parked = self.home.parent / "parked"
+
+        def swap_after_stat(path):
+            observed = identity(path)
+            if path == self.root and not parked.exists():
+                self.root.rename(parked)
+                self.root.mkdir()
+                (self.root / "foreign.mp4").write_bytes(b"other")
+            return observed
+
+        with patch.object(catalog, "identity", swap_after_stat):
+            result = self.invoke("scan", self.root, "--volume", "Test", "--confirm-root", code=1)
+        self.assertFalse(result["complete"])
+        self.assertEqual(result["files"], 0)
+        self.invoke("scan", self.root, "--volume", "Test", "--confirm-root", code=2)
+        self.root.rename(self.home.parent / "foreign")
+        parked.rename(self.root)
+        self.approve(*self.undo, "--batch", self.rev, "--apply")
+        self.assertEqual(self.target.read_bytes(), self.original)
+        self.assertEqual(self.reference.read_bytes(), self.original)
+
+    def test_remap_uses_candidate_journal_for_generated_edits(self):
+        edited = self.root / "edit.review-fedcba98.mp4"
+        edited.write_bytes(b"generated")
+        journal = quarantine.Journal(Session.recovery(self.db, self.home, "Test"))
+        with edited.open("rb") as stream:
+            journal.save(
+                {"id": "fedcba98", "output": edited.name, "edited": quarantine.fingerprint(stream)},
+                "purged",
+            )
+        other = self.home.parent / "other"
+        other.mkdir()
+        self.invoke("scan", other, "--volume", "Test", "--confirm-root")
+        result = self.invoke("scan", self.root, "--volume", "Test", "--confirm-root", "--details")
+        self.assertEqual(result["excluded_edits"], 1)
+        self.assertEqual({row["path"] for row in result["clips"]}, {"edit.mp4", "master.mp4"})
+
     def test_recover_between_moves_at_different_mount(self):
         self.prepare_pair()
         self.freeze()

@@ -43,16 +43,27 @@ A checkpoint used to replace an earlier row as soon as a different
 recording appeared at its path. If the scan stopped, the library could
 no longer find the previous clip ID and its tags. Keep that earlier
 row until the root passes its final identity and traversal checks.
-Stage only changed master identities and their probe results in a
-temporary SQLite table. Publish them in the same transaction as pruning
-absent rows and completing the generation. Keep checkpointing new and
-unchanged files. The detailed scan report describes observed rows.
-Offline search uses the persistent catalog.
+Within one root mapping, stage only changed master identities and their
+probe results in a temporary SQLite table. Publish them in the same
+transaction as pruning absent rows and completing the generation.
+Keep checkpointing new and unchanged files. The detailed scan report
+describes observed rows. Offline search uses the persistent catalog.
 
-This applies within one root mapping. A confirmed remap still changes
-the root identity. [Forced invalidation](0024-catalog-refresh.md) and
-signature eviction remain immediate. A successful replacement has a
-different ID and gets no tags from the previous recording.
+### Confirmed root changes
+
+The root path, device and inode contribute to every clip ID and identify
+the recovery journal. Compare the observed candidate with the saved
+mapping once. Block a change with pending quarantines on the saved
+mapping. Use that same candidate for generated edit exclusions, the
+opened directory check and the final identity check.
+
+Mark the saved mapping incomplete and advance the generation before
+traversal. [Cache invalidation](0024-catalog-refresh.md) and the refresh
+counter update remain immediate. Stage every candidate row, including
+new paths and unchanged file stamps. Publish the root identity together
+with the staged rows, pruning and completion. A failed attempt leaves
+the previous IDs searchable offline and a retry still needs confirmation.
+A completed remap gives recordings new IDs without transferring tags.
 
 ## Alternatives and consequences
 
@@ -64,10 +75,12 @@ CPU throttling is cooperative. The directory checks cost one extra
 descriptor stat per visited directory and temporary memory for pending
 paths. They add no per-clip fields or media reads. They cannot detect
 every concurrent edit within a directory.
-Temporary space scales with the number of changed entries and their
-probe metadata. An interrupted scan must repeat probes for those
-replacements. Connection loss discards their temporary rows. The
-permanent catalog schema and media access requirements stay unchanged.
+
+Temporary space scales with the number of staged entries and their
+probe metadata. For a remap this includes the entire candidate inventory.
+An interrupted scan must repeat probes for staged recordings. Connection
+loss discards their temporary rows. The permanent catalog schema and
+media access requirements stay unchanged.
 
 ## Verification
 
@@ -77,5 +90,7 @@ cache pruning, root moves, links, read-only inputs and interrupted scans.
 temporarily, end traversal early and simulate device loss before and
 during probing. They also distinguish a decoder deadline from a device
 timeout, exit a process after a checkpoint and abort the final update.
+[Recovery tests](../../test_plans.py) switch roots after the identity
+check, restore a pending quarantine and check generated edit exclusions.
 [Image trials](../macos-validation.md#interrupted-inventory) cover
 normal unmounts during a rescan of a changed file and read-only scans.
