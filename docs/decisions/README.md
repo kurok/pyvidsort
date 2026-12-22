@@ -50,6 +50,14 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 22 December 2026 · The [private benchmark](../walkthrough.md)
+  reports incomplete stages even when an individual command completed
+  with a warning. A later ranking pass cannot restore a preview rejected
+  during visual analysis. This preserves the source checks in
+  [0002](0002-comparison.md) and the shared worker in
+  [0026](0026-shared-worker.md). Measurement status never authorizes
+  a file change.
+
 - 22 December 2026 · [Adaptive screening](0039-adaptive-sampling.md)
   extends [fixed review windows](0038-edit-windows.md) and reuses
   [aligned samples](0035-aligned-comparison.md). The same source checks
