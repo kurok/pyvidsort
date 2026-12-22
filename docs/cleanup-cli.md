@@ -226,6 +226,18 @@ The permanent command requires fresh interactive confirmation. Purging
 a trimmed original requires individual loss acknowledgment. A completed
 purge has no Undo. Check the measured free-space change on the drive.
 
+A rejected recording cannot qualify as a keeper. When there is no
+frozen keeper, preview can find another verified copy. Check its path.
+An existing approval never transfers to a replacement.
+
+If a hold, folder or paired file changes after staging, the operation
+can remain in `purging`. Reconnect the original volume, inspect the
+affected folders and run `pyvidsort restore --volume Trial --history`.
+Preview recovery for the operation ID. Undo can return a verified
+staged original while preserving a hold. Leave the staging name alone.
+Inspect missing or conflicting files manually. A new purge attempt
+requires a new preview and confirmation.
+
 ## Review a batch in the browser
 
 Run `pyvidsort web --volume Trial --allow-cleanup` on a supported

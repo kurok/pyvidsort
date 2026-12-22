@@ -358,6 +358,24 @@ drive had the same free space before and after the rehearsal.
 Native low-space behavior, sudden cable removal and power failure
 remain untested.
 
+## Late hold after purge staging
+
+On macOS 27.2.1 the native driver added a `.keep` file to a generated
+quarantine after the hold check and before final removal. The CLI had
+already staged the approved 9,164,029-byte original. Both attempts
+stopped before unlink. A new recovery session verified the original
+byte for byte and left the marker intact. Neither attempt credited any
+logical bytes. A separate, newly approved purge then succeeded.
+
+| Test location | Stop wall / CPU seconds | Undo wall / CPU seconds |
+| --- | ---: | ---: |
+| Local APFS folder | 0.01933 / 0.01923 | 0.01598 / 0.01584 |
+| Disposable APFS image | 0.02094 / 0.02086 | 0.01748 / 0.01735 |
+
+The exFAT image still refused staging in preview. These are intentional
+software interruptions on local storage. See the [fault matrix](../TESTING.md#changes-during-final-purge-checks)
+and the separate [USB-backed run](#usb-backed-recovery).
+
 ## Recovery runbook
 
 1. Stop all writers. Reconnect the same volume at its original location.

@@ -11,7 +11,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from . import catalog, media
+from . import catalog, library, media
 from . import quarantine as storage
 from .cleanup import exclusive
 from .library import check_hold
@@ -77,7 +77,43 @@ def paired_records(session, record):
     return master, preview
 
 
-def verify_pair(session, record, db):
+def check_archive(folder):
+    if any(n.casefold().endswith((".keep", ".protect", ".lock")) for n in os.listdir(folder)):
+        raise Stale("Hold present in the quarantine folder.")
+
+
+class PurgePaths:
+    """Keep only metadata for dependencies checked before other files were read."""
+
+    def __init__(self):
+        self.folders = {}
+        self.files = {}
+
+    def watch(self, relative, folder):
+        relative = Path(relative)
+        stamp = catalog.stamp(os.fstat(folder))
+        if self.folders.setdefault(relative, stamp) != stamp:
+            raise Stale("Folder changed during purge checks. Inspect recovery.")
+
+    def recheck(self, session):
+        session.check_volume()
+        for relative in self.folders:
+            with storage.directory(session, relative) as folder:
+                if relative.parts and relative.parts[0] == storage.VAULT:
+                    check_archive(folder)
+                self.watch(relative, folder)
+        for path, stamp in self.files.items():
+            with storage.directory(session, path.parent) as folder:
+                check_stamp(folder, path.name, stamp)
+
+
+def rejected(review, root, path, stamp):
+    uid = library.clip_id(root, path, stamp)
+    saved = review.execute("SELECT data FROM library WHERE id=?", (uid,)).fetchone()
+    return saved is not None and json.loads(saved["data"])["choice"] == "reject"
+
+
+def verify_pair(session, record, db, paths):
     pair = paired_records(session, record)
     if not pair:
         return
@@ -90,44 +126,39 @@ def verify_pair(session, record, db):
     live = json.loads(row[0]) if row and row[0] else None
     if not live or live["path"] != proxy["path"] or live["stamp"] != proxy["stamp"]:
         raise Stale("The catalogued LRF pairing changed. Review recovery.")
-    from . import library
-
-    uid = library.clip_id(session.root, keeper["path"], keeper["stamp"])
     with library.connect(session.home) as review:
-        decision = review.execute("SELECT data FROM library WHERE id=?", (uid,)).fetchone()
-        if decision and json.loads(decision["data"])["choice"] == "reject":
+        if rejected(review, session.root, keeper["path"], keeper["stamp"]):
             raise Stale("The paired keeper is now rejected.")
     for member in pair:
         path = live_path(member["path"])
         check_hold(session.home, session.root["name"], path)
         with storage.directory(session, path.parent) as folder:
+            paths.watch(path.parent, folder)
             if storage.info_at(folder, path.name):
                 raise Stale("A paired live path has been reused.")
         survivor = member["survivor"]
-        with media.open_checked(session.directory, survivor["path"], survivor["stamp"]):
-            pass
+        storage.check_proof(session, survivor)
+        paths.files[live_path(survivor["path"])] = survivor["stamp"]
     if record is preview:
         with media.open_checked(session.directory, keeper["path"], keeper["stamp"]) as f:
             if storage.fingerprint(f)[-1] != master["original"][-1]:
                 raise Stale("Master survivor changed since its purge.")
         with storage.directory(session, master["archive"]) as folder:
-            if any(
-                n.casefold().endswith((".keep", ".protect", ".lock")) for n in os.listdir(folder)
-            ):
-                raise Stale("Hold present in the paired master archive.")
+            paths.watch(master["archive"], folder)
+            check_archive(folder)
     else:
         with storage.directory(session, preview["archive"]) as folder:
-            storage.verify(folder, preview["stored"], preview["original"])
-            if any(
-                n.casefold().endswith((".keep", ".protect", ".lock")) for n in os.listdir(folder)
-            ):
-                raise Stale("Hold present in paired quarantine.")
+            paths.watch(preview["archive"], folder)
+            archived = Path(preview["archive"]) / storage.component(preview["stored"])
+            paths.files[archived] = storage.verify(folder, archived.name, preview["original"])
+            check_archive(folder)
         with media.open_checked(session.directory, proxy["path"], proxy["stamp"]) as f:
             if storage.fingerprint(f)[-1] != preview["original"][-1]:
                 raise Stale("Paired LRF survivor changed.")
 
 
 def check_holds(session, record, prior, db):
+    paths = PurgePaths()
     session.check_volume()
     target = record["path"] if prior == "applied" else record["output"]
     check_hold(session.home, session.root["name"], target)
@@ -137,13 +168,11 @@ def check_holds(session, record, prior, db):
     if not session.root["complete"]:
         raise Stale("Complete the scan before purging.")
     if prior == "applied":
-        verify_pair(session, record, db)
+        verify_pair(session, record, db, paths)
         if record.get("last_copy"):
             raise Stale("A last-copy isolation cannot be purged. Restore and review again.")
         marks = record.get("decisions")
         if record.get("whole"):
-            from . import library
-
             with library.connect(session.home) as review:
                 row = review.execute(
                     "SELECT revision,data FROM library WHERE id=?", (record["whole"]["id"],)
@@ -160,10 +189,8 @@ def check_holds(session, record, prior, db):
             raise Stale("A Keep mark or changed decision protects the original.")
     with storage.directory(session, record["archive"]) as vault:
         storage.require_moves(vault)
-        if any(
-            name.casefold().endswith((".keep", ".protect", ".lock")) for name in os.listdir(vault)
-        ):
-            raise Stale("Hold present in the quarantine folder.")
+        paths.watch(record["archive"], vault)
+        check_archive(vault)
     path = live_path(record["path"] if prior == "applied" else record["output"])
     row = db.execute(
         "SELECT protections, companions, failure FROM clips WHERE root=? AND path=?",
@@ -172,6 +199,7 @@ def check_holds(session, record, prior, db):
     if row and (json.loads(row[0]) or json.loads(row[1]) or row[2]):
         raise Stale("Catalog protection or companion blocks purge.")
     with storage.directory(session, path.parent) as folder:
+        paths.watch(path.parent, folder)
         if storage.info_at(folder, path.name):
             raise Stale("The former live path has been reused.")
         companion = (
@@ -181,8 +209,8 @@ def check_holds(session, record, prior, db):
         if companion:
             check_hold(session.home, session.root["name"], companion["path"])
             names.add(Path(companion["path"]).name.casefold())
-            with media.open_checked(session.directory, companion["path"], companion["stamp"]):
-                pass
+            storage.check_proof(session, companion)
+            paths.files[live_path(companion["path"])] = companion["stamp"]
         if record.get("master_path"):
             names.add(Path(record["master_path"]).name.casefold())
         if record.get("preview_id"):
@@ -197,6 +225,7 @@ def check_holds(session, record, prior, db):
                 not companion or name != Path(companion["path"]).name
             ):
                 raise Stale("Unexpected LRF at the former path.")
+    return paths
 
 
 def exact_survivor(session, record, db):
@@ -215,30 +244,25 @@ def exact_survivor(session, record, db):
         (session.root["name"], session.root["generation"], original[2], record["path"]),
     )
     frozen = record.get("survivor")
-    for path, stamp in rows:
-        if frozen and (path != frozen["path"] or stamp != frozen["stamp"]):
-            continue
-        if frozen:
-            from . import library
-
-            uid = library.clip_id(session.root, path, stamp)
-            with library.connect(session.home) as review:
-                saved = review.execute("SELECT data FROM library WHERE id=?", (uid,)).fetchone()
-                if saved and json.loads(saved["data"])["choice"] == "reject":
-                    continue
-        try:
-            live_path(path)
-            with media.open_checked(session.directory, path, stamp) as f:
-                candidate = storage.fingerprint(f)
-            if (
-                candidate[0] == session.root["device"]
-                and candidate[:2] != original[:2]
-                and candidate[2] == original[2]
-                and candidate[-1] == original[-1]
-            ):
-                return path, candidate, stamp
-        except (OSError, ValueError):
-            continue
+    with library.connect(session.home) as review:
+        for path, stamp in rows:
+            if frozen and (path != frozen["path"] or stamp != frozen["stamp"]):
+                continue
+            if rejected(review, session.root, path, stamp):
+                continue
+            try:
+                live_path(path)
+                with media.open_checked(session.directory, path, stamp) as f:
+                    candidate = storage.fingerprint(f)
+                if (
+                    candidate[0] == session.root["device"]
+                    and candidate[:2] != original[:2]
+                    and candidate[2] == original[2]
+                    and candidate[-1] == original[-1]
+                ):
+                    return path, candidate, stamp
+            except (OSError, ValueError):
+                continue
     raise Stale("No independent byte-identical survivor was verified. Restore or rescan.")
 
 
@@ -288,11 +312,12 @@ def inspect(session, record):
     with closing(
         sqlite3.connect((session.home / "catalog.sqlite").as_uri() + "?mode=ro", uri=True)
     ) as db:
-        check_holds(session, record, prior, db)
+        paths = check_holds(session, record, prior, db)
         if risk:
             if record.get("survivor"):
                 # The retained edit and the independent original must both survive.
-                exact_original, _, _ = exact_survivor(session, record, db)
+                exact_original, _, original_stamp = exact_survivor(session, record, db)
+                paths.files[live_path(exact_original)] = original_stamp
             kind = "retained edit"
             survivor, expected = record["output"], record["edited"]
         elif prior == "restored":
@@ -318,6 +343,8 @@ def inspect(session, record):
         if not info or catalog.stamp(info) != stamp:
             raise Stale("Quarantined file changed.")
         allocated = info.st_blocks * 512
+    paths.files[live] = keeper_stamp
+    paths.recheck(session)
     return {
         "id": record["id"],
         "path": record["path"],
@@ -344,6 +371,22 @@ def check_stamp(folder, name, stamp):
     info = storage.info_at(folder, name)
     if not info or catalog.stamp(info) != stamp:
         raise Stale("A checked file changed. Purge stopped.")
+
+
+def recheck_master(session, record, item):
+    """The retained edit can have a second, exact master dependency."""
+    if item["exact_original"]:
+        proof = record["survivor"]
+        storage.check_proof(session, proof)
+        path, stamp = proof["path"], proof["stamp"]
+    elif item["kind"] == "exact copy" and not record.get("master_id"):
+        path, stamp = item["survivor"], item["keeper_stamp"]
+    else:
+        # The paired master for an LRF is checked by verify_pair.
+        return
+    with library.connect(session.home) as review:
+        if rejected(review, session.root, path, stamp):
+            raise Stale("The exact keeper is now rejected.")
 
 
 def remove(session, journal, record, item):
@@ -383,11 +426,13 @@ def remove(session, journal, record, item):
         ):
             if not os.path.samestat(os.fstat(vault), os.fstat(current)):
                 raise Stale("Quarantine directory changed.")
-            check_holds(session, record, prior, db)
-            if item["kind"] == "retained edit" and record.get("survivor"):
-                keeper = record["survivor"]
-                with media.open_checked(session.directory, keeper["path"], keeper["stamp"]):
-                    pass
+            paths = check_holds(session, record, prior, db)
+            recheck_master(session, record, item)
+            paths.recheck(session)
+            # The pinned directories may still be open after a rename or remount.
+            storage.check_folder(session, live.parent, parent)
+            storage.check_folder(session, record["archive"], current)
+            storage.require_moves(current)
             check_stamp(parent, live.name, item["keeper_stamp"])
             check_stamp(current, staged, stamp)
             os.unlink(staged, dir_fd=current)
