@@ -43,6 +43,7 @@
 | [0039](0039-adaptive-sampling.md) | Accepted | Screen long candidate videos and refine possible edits without storing a timeline index |
 | [0040](0040-native-visual.md) | Accepted | Accelerate fingerprint matching and edit signatures with an optional Rust extension |
 | [0041](0041-videotoolbox.md) | Accepted | Request VideoToolbox for adaptive decoding on macOS and separate reports by decoder request |
+| [0042](0042-gemma-routing.md) | Accepted | Recheck uncertain E4B clips with a separate 31B worker and preserve one final producer per clip |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -51,6 +52,14 @@ or record the applicable decisions and validation impact here for changes
 that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
+
+- 22 December 2026 · [Selective Gemma review](0042-gemma-routing.md)
+  extends [MLX isolation](0036-offline-mlx.md) and
+  [trial evidence](0030-tag-trials.md) to sequential workers.
+  [Sample reuse](0033-shared-samples.md), [worker memory limits](0034-runtime-memory.md)
+  and [explicit acceptance](0018-local-proposals.md) still apply.
+  [Offline results](../local-tags.md#selective-review-results) use
+  isolated test catalogs and an agent reference.
 
 - 22 December 2026 · [Replaying agent decisions](0037-timed-review.md#replaying-agent-decisions)
   measures player and queue cost after reviewers have chosen their

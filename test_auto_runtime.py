@@ -1,0 +1,377 @@
+"""Exercise auto routing with synthetic clips and isolated protocol workers."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from contextlib import contextmanager
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from pyvidsort import local_model, mlx_runtime, routing, suggestions
+from pyvidsort.cli import parser, run
+from test_mlx_runtime import STAND_IN
+from test_web import ReviewFixture
+
+WORKER = (
+    STAND_IN.replace(
+        'assert request["schema"] == EXPECTED_SCHEMA',
+        'assert request["schema"] == EXPECTED_SCHEMA\n'
+        '    assert request["image"] in {"YWJj", "YWJk"}',
+    )
+    .replace(' and request["image"]=="YWJj"', "")
+    .replace(
+        'if mode=="bad":',
+        """
+    if mode=="confident":
+        labels.update(setting=["coast"], shot_type=["wide shot"])
+    if mode=="empty":
+        labels["subjects"]=[]
+    if mode=="bad":""",
+    )
+)
+
+
+class AutoTests(ReviewFixture):
+    def invoke(self, *args):
+        return run(parser().parse_args([*map(str, args), "--work-dir", str(self.home)]))
+
+    def setUp(self):
+        super().setUp()
+        self.uid = self.invoke("find")["items"][0]["id"]
+        self.invoke("decide", self.uid, "--keep")
+        self.fast = self.home.parent / "fast"
+        self.fast.mkdir()
+        for name in ("tokenizer.json", "tokenizer_config.json", "processor_config.json"):
+            (self.fast / name).write_text("{}")
+        (self.fast / "config.json").write_text(
+            json.dumps(
+                {
+                    "model_type": "gemma4",
+                    "architectures": ["Gemma4ForConditionalGeneration"],
+                    "text_config": {"hidden_size": 2560, "num_hidden_layers": 42},
+                    "vision_config": {"example": True},
+                }
+            )
+        )
+        (self.fast / "model.safetensors").write_bytes(b"synthetic")
+        (self.fast / "model.safetensors.index.json").write_text(
+            json.dumps(
+                {
+                    "weight_map": {
+                        "vision_tower.layer": "model.safetensors",
+                        "language_model.layer": "model.safetensors",
+                    },
+                }
+            )
+        )
+        self.slow = self.home.parent / "slow"
+        shutil.copytree(self.fast, self.slow)
+        config = json.loads((self.slow / "config.json").read_text())
+        config["text_config"] = {"hidden_size": 5376, "num_hidden_layers": 60}
+        (self.slow / "config.json").write_text(json.dumps(config))
+        self.args = [
+            "suggest-tags",
+            "--model",
+            routing.AUTO,
+            "--clip",
+            self.uid,
+            "--mlx-python",
+            sys.executable,
+            "--mlx-model-dir",
+            self.fast,
+            "--mlx-review-dir",
+            self.slow,
+        ]
+        self.modes = {self.fast: "ok", self.slow: "empty"}
+        self.children = []
+        launch = subprocess.Popen
+
+        def serve(cmd, **kwargs):
+            self.assertIn("(deny network*)", cmd[2])
+            if self.children:
+                self.assertIsNotNone(self.children[-1][0].poll())
+            weights = Path(cmd[-1])
+            self.children.append(
+                (
+                    launch(
+                        [
+                            sys.executable,
+                            "-I",
+                            "-B",
+                            "-u",
+                            "-c",
+                            WORKER,
+                            self.modes[weights],
+                            str(weights),
+                        ],
+                        **kwargs,
+                    ),
+                    Path(kwargs["cwd"]),
+                    weights,
+                )
+            )
+            return self.children[-1][0]
+
+        for mock in (
+            patch.object(mlx_runtime, "sys", SimpleNamespace(platform="darwin")),
+            patch.object(mlx_runtime, "SANDBOX", sys.executable),
+            patch.object(local_model, "available_mib", return_value=8192),
+            patch.object(local_model, "local", side_effect=AssertionError("Ollama fallback")),
+            patch.dict(os.environ, HF_TOKEN="unrelated"),
+            patch.object(mlx_runtime.subprocess, "Popen", side_effect=serve),
+        ):
+            mock.start()
+            self.addCleanup(mock.stop)
+        frames = patch.object(
+            suggestions,
+            "images",
+            return_value=[
+                ("lrf", 1.5, b"abc"),
+                ("lrf", 2.5, b"abd"),
+            ],
+        )
+        self.frames = frames.start()
+        self.addCleanup(frames.stop)
+        self.addCleanup(self.verify_release)
+
+    def verify_release(self):
+        for child, work, _ in self.children:
+            self.assertIsNotNone(child.poll())
+            self.assertFalse(work.exists())
+
+    def proposals(self):
+        return self.invoke("suggestions", "list")["proposals"]
+
+    def test_swapped_model_paths_are_refused_before_starting_a_worker(self):
+        args = self.args.copy()
+        args[-1], args[-3] = args[-3], args[-1]
+        result = self.invoke(*args, "--apply")
+        self.assertIn("gemma4-fast", result["skipped"])
+        self.assertEqual(self.children, [])
+        self.frames.assert_not_called()
+
+    def test_shared_weight_shards_cannot_count_as_a_second_model(self):
+        shard = self.slow / "model.safetensors"
+        shard.unlink()
+        os.link(self.fast / shard.name, shard)
+        result = self.invoke(*self.args, "--apply")
+        self.assertIn("shared", result["skipped"])
+        self.assertEqual(self.children, [])
+        self.frames.assert_not_called()
+
+    def test_preview_and_warm_runs_avoid_the_second_worker(self):
+        preview = self.invoke(*self.args)
+        self.assertFalse(preview["applied"])
+        self.assertEqual(set(preview["digests"]), {routing.FAST, routing.SLOW})
+        self.frames.assert_not_called()
+        self.assertNotIn(self.slow, [root for _, _, root in self.children])
+        self.invoke(*self.args, "--apply")
+        launched = len(self.children)
+        warm = self.invoke(*self.args, "--apply")
+        self.assertEqual(warm["reused"], 1)
+        self.assertNotIn(self.slow, [root for _, _, root in self.children[launched:]])
+        self.frames.assert_called_once()
+
+    def test_empty_second_stage_replaces_existing_pending_proposals(self):
+        self.invoke(
+            "suggest-tags",
+            "--model",
+            routing.FAST,
+            "--clip",
+            self.uid,
+            "--mlx-python",
+            sys.executable,
+            "--mlx-model-dir",
+            self.fast,
+            "--apply",
+        )
+        self.assertEqual([row["label"] for row in self.proposals()], ["boat"])
+        report = self.invoke(*self.args, "--apply")
+        self.assertTrue(report["runtime_released"])
+        self.assertEqual(report["escalated"], 1)
+        self.assertEqual(report["stages"][routing.FAST]["clips"], 1)
+        self.assertEqual(report["stages"][routing.SLOW]["clips"], 1)
+        self.assertEqual(
+            report["analyzed_clips"],
+            [
+                {
+                    "id": self.uid,
+                    "proposal_ids": [],
+                    "producer": routing.SLOW,
+                    "reasons": ["missing_category"],
+                }
+            ],
+        )
+        self.assertEqual(self.proposals(), [])
+        self.assertEqual(self.frames.call_count, 2)
+
+    def test_failed_second_stage_leaves_previous_pending_and_can_retry(self):
+        single = self.args[:-2]
+        single = [routing.FAST if arg == routing.AUTO else arg for arg in single]
+        self.invoke(*single, "--apply")
+        previous = self.proposals()
+        self.modes[self.slow] = "memory"
+        failed = self.invoke(*self.args, "--apply")
+        self.assertIn("allocation limit", failed["skipped"])
+        self.assertEqual(failed["analyzed_clips"], [])
+        self.assertTrue(failed["runtime_released"])
+        self.assertEqual(self.proposals(), previous)
+        self.modes[self.slow] = "ok"
+        report = self.invoke(*self.args, "--apply")
+        (row,) = self.proposals()
+        self.assertEqual(report["reused"], 0)
+        self.assertEqual(row["evidence"]["model"], routing.SLOW)
+        self.assertEqual(row["evidence"]["digest"], report["digests"][routing.SLOW])
+        self.assertEqual(row["evidence"]["policy"], routing.POLICY)
+        self.assertEqual(
+            row["evidence"]["moments"],
+            [
+                {"source": "lrf", "at": 1.5},
+                {"source": "lrf", "at": 2.5},
+            ],
+        )
+
+    def test_confident_only_reports_fast_evidence_without_launching_review(self):
+        self.modes[self.fast] = "confident"
+        result = self.invoke(*self.args, "--apply")
+        self.assertEqual([root for _, _, root in self.children], [self.fast])
+        self.assertEqual(result["escalated"], 0)
+        self.assertEqual(result["stages"][routing.FAST]["clips"], 1)
+        self.assertEqual(result["analyzed_clips"][0]["producer"], routing.FAST)
+        self.assertEqual(result["analyzed_clips"][0]["reasons"], [])
+        self.assertEqual({r["evidence"]["model"] for r in self.proposals()}, {routing.FAST})
+
+    def test_standalone_run_invalidates_auto_completion(self):
+        self.invoke(*self.args, "--apply")
+        standalone = [routing.FAST if arg == routing.AUTO else arg for arg in self.args[:-2]]
+        self.assertEqual(self.invoke(*standalone, "--apply")["proposed"], 1)
+        self.assertEqual(len(self.proposals()), 1)
+        rerun = self.invoke(*self.args, "--apply")
+        self.assertEqual(rerun["reused"], 0)
+        self.assertEqual(self.proposals(), [])
+
+    def test_undo_restoring_old_pending_evidence_invalidates_auto_completion(self):
+        standalone = [routing.FAST if arg == routing.AUTO else arg for arg in self.args[:-2]]
+        self.invoke(*standalone, "--apply")
+        (row,) = self.proposals()
+        dismissed = self.invoke("suggestions", "dismiss", row["id"], "--apply")
+        self.invoke(*self.args, "--apply")
+        self.assertEqual(self.proposals(), [])
+        self.assertEqual(self.invoke(*self.args, "--apply")["reused"], 1)
+        self.invoke("suggestions", "undo", dismissed["batch"], "--apply")
+        self.assertEqual(len(self.proposals()), 1)
+        result = self.invoke(*self.args, "--apply")
+        self.assertEqual(result["reused"], 0)
+        self.assertEqual(self.proposals(), [])
+
+    def test_changed_unused_model_stops_before_first_picture_is_sent(self):
+        def change_model(*args):
+            (self.slow / "model.safetensors").write_bytes(b"changed model")
+            return self.frames.return_value
+
+        self.frames.side_effect = change_model
+        result = self.invoke(*self.args, "--apply")
+        self.assertIn("changed", result["skipped"])
+        self.assertNotIn("mlx_peak_bytes", result)
+        self.assertTrue(result["runtime_released"])
+        self.assertEqual(self.proposals(), [])
+
+    def test_changed_sources_during_handoff_leave_no_completion(self):
+        def change_source():
+            self.proxy.write_bytes(b"changed preview")
+
+        # Modify the source as soon as the fast worker closes, before replay.
+        local = mlx_runtime.local
+
+        @contextmanager
+        def handoff(home, deadline, args, report, *, installation):
+            with local(home, deadline, args, report, installation=installation) as runtime:
+                yield runtime
+            if installation.root == self.fast:
+                change_source()
+
+        with patch.object(mlx_runtime, "local", handoff):
+            result = self.invoke(*self.args, "--apply")
+        self.assertEqual(result["analyzed_clips"], [])
+        self.assertEqual(len(result["errors"]), 1)
+        self.assertEqual(self.proposals(), [])
+
+    def test_undo_of_superseded_auto_evidence_invalidates_same_input_signature(self):
+        self.modes[self.fast] = "confident"
+        first = self.invoke(*self.args, "--apply")
+        boat = next(row for row in self.proposals() if row["label"] == "boat")
+        dismissed = self.invoke("suggestions", "dismiss", boat["id"], "--apply")
+
+        standalone = [routing.FAST if arg == routing.AUTO else arg for arg in self.args[:-2]]
+        self.invoke(*standalone, "--apply")
+        self.modes[self.fast] = "ok"
+        second = self.invoke(*self.args, "--apply")
+        self.assertEqual(second["digest"], first["digest"])
+        self.assertEqual(second["analyzed_clips"][0]["producer"], routing.SLOW)
+        self.assertEqual(self.proposals(), [])
+
+        self.invoke("suggestions", "undo", dismissed["batch"], "--apply")
+        self.assertEqual([row["label"] for row in self.proposals()], ["boat"])
+        refreshed = self.invoke(*self.args, "--apply")
+        self.assertEqual(refreshed["reused"], 0)
+        self.assertEqual(self.proposals(), [])
+
+    def test_undo_of_current_auto_evidence_keeps_completion_reusable(self):
+        self.modes[self.fast] = "confident"
+        self.invoke(*self.args, "--apply")
+        boat = next(row for row in self.proposals() if row["label"] == "boat")
+        dismissed = self.invoke("suggestions", "dismiss", boat["id"], "--apply")
+        self.invoke("suggestions", "undo", dismissed["batch"], "--apply")
+        self.assertEqual(self.invoke(*self.args, "--apply")["reused"], 1)
+        self.frames.assert_called_once()
+
+    def test_replay_does_not_leave_named_jpegs_during_worker_handoff(self):
+        local = mlx_runtime.local
+        checks = []
+        initial = set(self.home.rglob("*"))
+
+        @contextmanager
+        def handoff(home, deadline, args, report, *, installation):
+            with local(home, deadline, args, report, installation=installation) as runtime:
+                yield runtime
+            if installation.root == self.fast:
+                checks.append(set(home.rglob("*")) - initial)
+
+        with patch.object(mlx_runtime, "local", handoff):
+            result = self.invoke(*self.args, "--apply")
+        self.assertEqual(result["analyzed"], 1)
+        self.assertEqual(checks, [set()])
+
+    def test_changed_replay_bytes_are_rejected_before_second_worker_receives_an_image(self):
+        scratch_files = []
+        temporary_file = suggestions.tempfile.TemporaryFile
+        local = mlx_runtime.local
+
+        def capture(*args, **kwargs):
+            scratch = temporary_file(*args, **kwargs)
+            scratch_files.append(scratch)
+            return scratch
+
+        @contextmanager
+        def handoff(home, deadline, args, report, *, installation):
+            with local(home, deadline, args, report, installation=installation) as runtime:
+                yield runtime
+            if installation.root == self.fast:
+                (scratch,) = scratch_files
+                scratch.seek(0)
+                scratch.write(b"abd")
+
+        with (
+            patch.object(mlx_runtime, "local", handoff),
+            patch.object(suggestions.tempfile, "TemporaryFile", side_effect=capture),
+        ):
+            result = self.invoke(*self.args, "--apply")
+        self.assertTrue(result["errors"])
+        self.assertIn("staged picture changed", result["errors"][0]["error"])
+        self.assertEqual(result["analyzed_clips"], [])
+        self.assertNotIn("mlx_peak_bytes", result["stages"][routing.SLOW])
+        self.assertEqual(self.proposals(), [])
+        self.assertTrue(scratch_files[0].closed)

@@ -10,6 +10,7 @@ import threading
 from contextlib import redirect_stderr
 from pathlib import Path
 
+from pyvidsort import routing
 from pyvidsort.cli import parser, run
 from pyvidsort.library import tagset
 from pyvidsort.mlx_runtime import MODELS
@@ -98,17 +99,20 @@ def initialize(root, home, count):
 
 
 def inference(home, model, count):
+    # Give the two serial workers a shared deadline in the observed auto pass.
+    deadline = ("--max-seconds", 240) if model == routing.AUTO else ()
     report = invoke(
         home,
         "suggest-tags",
         "--model",
         model,
         "--frames",
-        1,
+        2 if model == routing.AUTO else 1,
         "--limit",
         count,
         "--max-mib",
-        8192 if model == "gemma4-fast" else 24576,
+        8192 if model == routing.FAST else 24576,
+        *deadline,
         "--apply",
     )
     require(inference_cost(report)["clips"] == count)
@@ -310,7 +314,7 @@ def main():
         action="store_true",
         help="exercise all three passes headlessly with generated media",
     )
-    p.add_argument("--model", choices=MODELS)
+    p.add_argument("--model", choices=(*MODELS, routing.AUTO))
     p.add_argument("--first", choices=("manual", "assisted"))
     p.add_argument("files", nargs="*", type=Path)
     args = p.parse_args()

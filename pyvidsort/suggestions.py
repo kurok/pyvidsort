@@ -6,11 +6,14 @@ import math
 import re
 import secrets
 import subprocess
+import tempfile
+from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 
-from . import library, media, mlx_runtime, previews, visual
+from . import library, media, mlx_runtime, previews, routing, visual
 from . import local_model as model
-from .resources import Budget
+from .resources import Budget, BudgetReached
 from .review import Stale
 
 SCHEMA = """
@@ -34,10 +37,11 @@ def add_commands(commands, common):
     suggest.add_argument(
         "--model",
         required=True,
-        help="installed Ollama tag or local MLX alias gemma4-fast or gemma4",
+        help="installed Ollama tag or local MLX alias gemma4-fast, gemma4 or gemma4-auto",
     )
     suggest.add_argument("--mlx-python", type=Path, help="local Python with mlx-vlm installed")
     suggest.add_argument("--mlx-model-dir", type=Path, help="local Gemma 4 MLX weights directory")
+    suggest.add_argument("--mlx-review-dir", type=Path, help="local 31B weights for gemma4-auto")
     suggest.add_argument("--limit", type=int, default=10)
     suggest.add_argument("--frames", type=int, default=2, choices=[1, 2, 3])
     suggest.add_argument("--max-seconds", type=int, default=120)
@@ -243,10 +247,268 @@ def check_sources(index, item, preview):
             raise Stale("The paired LRF changed or disappeared. Rescan before retrying.") from None
 
 
+AUTO_SIGNATURE = "auto:"
+
+
+def signature(*values):
+    return hashlib.sha256(json.dumps(values).encode()).hexdigest()
+
+
+def clip_proxy(index, item):
+    row = index.execute(
+        "SELECT lrf FROM clips WHERE root=? AND path=?", (item["volume"], item["path"])
+    ).fetchone()
+    if row is None:
+        raise Stale("The clip left the catalog. Rescan before retrying.")
+    return json.loads(row["lrf"] or "null")
+
+
+def use_run(db, uid, key):
+    return db.execute(
+        "SELECT 1 FROM model_runs WHERE clip=? AND signature=?", (uid, key)
+    ).fetchone()
+
+
+def use_auto_run(db, uid, inputs):
+    # A completion generation ties restored proposals to the exact run that made them.
+    row = db.execute(
+        "SELECT signature FROM model_runs WHERE clip=? AND signature LIKE ?",
+        (uid, inputs + ":%"),
+    ).fetchone()
+    return row is not None and all(
+        json.loads(proposal["evidence"]).get("signature") == row["signature"]
+        for proposal in db.execute(
+            "SELECT evidence FROM suggestions WHERE clip=? AND state='pending'", (uid,)
+        )
+    )
+
+
+def store_frames(scratch, frames):
+    replay = []
+    for source, at, image in frames:
+        if not 0 < len(image) <= previews.MAX_JPEG:
+            raise Stale("Invalid staged picture size.")
+        offset = scratch.tell()
+        scratch.write(image)
+        replay.append((source, at, offset, len(image), hashlib.sha256(image).digest()))
+    return replay
+
+
+def replay_frames(scratch, replay):
+    for source, at, offset, size, digest in replay:
+        scratch.seek(offset)
+        image = scratch.read(size)
+        if len(image) != size or hashlib.sha256(image).digest() != digest:
+            raise Stale("A staged picture changed during tagging.")
+        yield source, at, image
+
+
+def predict_frames(runtime, alias, frames, check):
+    predictions = []
+    found = {}
+    for source, at, image in frames:
+        check()
+        predicted = runtime.predict(alias, image)
+        predictions.append(predicted)
+        for label, category in predicted.items():
+            found.setdefault((label, category), []).append({"source": source, "at": at})
+    check()
+    return predictions, found
+
+
+def publish(db, item, key, found, evidence, check):
+    uid = item["id"]
+    words = {library.key(word) for word in item["data"]["keywords"]}
+    created = []
+    with db:
+        if key.startswith(AUTO_SIGNATURE):
+            db.execute("DELETE FROM suggestions WHERE clip=? AND state='pending'", (uid,))
+            db.execute("DELETE FROM model_runs WHERE clip=?", (uid,))
+        else:
+            db.execute("DELETE FROM model_runs WHERE clip=? AND signature LIKE 'auto:%'", (uid,))
+        for (label, category), moments in found.items():
+            if library.key(label) in words:
+                continue
+            proposal_id = secrets.token_hex(12)
+            inserted = db.execute(
+                """INSERT INTO suggestions
+                (id,clip,label,category,evidence) VALUES(?,?,?,?,?)
+                ON CONFLICT(clip,label) DO NOTHING""",
+                (proposal_id, uid, label, category, json.dumps({**evidence, "moments": moments})),
+            )
+            if inserted.rowcount:
+                created.append(proposal_id)
+        db.execute("INSERT INTO model_runs VALUES(?,?)", (uid, key))
+        check()
+    return created
+
+
+def completed(report, uid, created, **routing_details):
+    report["analyzed_clips"].append({"id": uid, "proposal_ids": created, **routing_details})
+    report["proposed"] += len(created)
+    report["analyzed"] += 1
+
+
+@contextmanager
+def auto_stage(home, deadline, args, report, alias, installation):
+    stage = {"clips": 0, "runtime_released": False}
+    try:
+        with mlx_runtime.local(home, deadline, args, stage, installation=installation) as runtime:
+            report["stages"][alias] = stage
+            yield runtime, stage
+    finally:
+        stages = report["stages"].values()
+        report["runtime_released"] = bool(stages) and all(s["runtime_released"] for s in stages)
+        memory = [s["runtime_memory"] for s in stages if "runtime_memory" in s]
+        if memory:
+            peaks = [m["peak_rss_bytes"] for m in memory if m["peak_rss_bytes"] is not None]
+            report["runtime_memory"] = {
+                "samples": sum(m["samples"] for m in memory),
+                "peak_rss_bytes": max(peaks, default=None),
+                "limit_exceeded": any(m["limit_exceeded"] for m in memory),
+            }
+        peaks = [s["mlx_peak_bytes"] for s in stages if "mlx_peak_bytes" in s]
+        if peaks:
+            report["mlx_peak_bytes"] = max(peaks)
+
+
+def check_auto_sources(index, db, item, proxy):
+    row = index.execute(
+        "SELECT lrf,stamp,protections FROM clips WHERE root=? AND path=?",
+        (item["volume"], item["path"]),
+    ).fetchone()
+    if (
+        row is None
+        or row["stamp"] != item["stamp"]
+        or json.loads(row["lrf"] or "null") != proxy
+        or json.loads(row["protections"])
+    ):
+        raise Stale("Clip eligibility or source changed. Rescan before retrying.")
+    state = db.execute("SELECT revision FROM library WHERE id=?", (item["id"],)).fetchone()
+    if state is None or state["revision"] != item["revision"]:
+        raise Stale("Review state changed during tagging. Retry with current decisions.")
+    check_sources(index, item, proxy)
+
+
+def auto_infer(index, db, home, args, items, budget, report):
+    deadline = budget.start + args.max_seconds
+    fast, slow = mlx_runtime.prepare_pair(args)
+
+    def check(runtime, item, proxy):
+        budget.check()
+        fast.verify()
+        slow.verify()
+        check_auto_sources(index, db, item, proxy)
+        runtime.check_memory()
+
+    def finish(runtime, item, proxy, inputs, found, alias, reasons):
+        key = inputs + ":" + secrets.token_hex(12)
+        evidence = {
+            "model": alias,
+            "digest": report["digests"][alias],
+            "prompt": report["prompt_version"],
+            "policy": routing.POLICY,
+            "signature": key,
+        }
+        created = publish(db, item, key, found, evidence, lambda: check(runtime, item, proxy))
+        completed(report, item["id"], created, producer=alias, reasons=reasons)
+
+    # Hold at most 100 × 3 bounded JPEGs in a file with no directory entry.
+    with tempfile.TemporaryFile(dir=home) as scratch:
+        escalations = []
+        with auto_stage(home, deadline, args, report, routing.FAST, fast) as (runtime, stage):
+            first = runtime.inspect(routing.FAST, args.max_mib)
+            second = mlx_runtime.describe(
+                routing.SLOW, slow.inventory, first["runtime_version"], args.max_mib
+            )
+            digests = {routing.FAST: first["digest"], routing.SLOW: second["digest"]}
+            stage["digest"] = first["digest"]
+            report.update(
+                first,
+                model=routing.AUTO,
+                digest=routing.digest(digests),
+                digests=digests,
+                model_bytes=first["model_bytes"] + second["model_bytes"],
+                estimated_mib=max(first["estimated_mib"], second["estimated_mib"]),
+                fits=first["fits"] and second["fits"],
+            )
+            if not report["fits"]:
+                report["skipped"] = "Model and estimated working memory exceed the admission limit."
+                return
+            runtime.monitor(args.max_mib, stage)
+            fast.verify()
+            slow.verify()
+            budget.check()
+            if not args.apply:
+                return
+            report["applied"] = True
+            attempted = 0
+            for item in items:
+                if attempted >= args.limit:
+                    break
+                uid = item["id"]
+                attempted += 1
+                try:
+                    proxy = clip_proxy(index, item)
+                    key = AUTO_SIGNATURE + signature(
+                        report["digest"],
+                        args.frames,
+                        proxy,
+                        sorted(library.key(w) for w in item["data"]["keywords"]),
+                    )
+                    check(runtime, item, proxy)
+                    if use_auto_run(db, uid, key):
+                        report["reused"] += 1
+                        attempted -= 1
+                        continue
+                    frames = images(index, item, proxy, args.frames, budget, report)
+                    predictions, found = predict_frames(
+                        runtime, routing.FAST, frames, partial(check, runtime, item, proxy)
+                    )
+                    reasons = routing.reasons(predictions)
+                    stage["clips"] += 1
+                    if reasons:
+                        report["escalated"] += 1
+                        replay = store_frames(scratch, frames)
+                        escalations.append((item, proxy, key, replay, reasons))
+                    else:
+                        finish(runtime, item, proxy, key, found, routing.FAST, reasons)
+                except model.Unavailable:
+                    raise
+                except (ValueError, OSError) as exc:
+                    report["errors"].append({"clip": uid, "error": str(exc)})
+
+        if not escalations:
+            return
+        budget.check()
+        fast.verify()
+        with auto_stage(home, deadline, args, report, routing.SLOW, slow) as (runtime, stage):
+            info = runtime.inspect(routing.SLOW, args.max_mib)
+            stage["digest"] = info["digest"]
+            if info["digest"] != second["digest"] or not info["fits"]:
+                raise model.Unavailable("MLX review runtime no longer matches preflight admission.")
+            runtime.monitor(args.max_mib, stage)
+            for item, proxy, key, replay, reasons in escalations:
+                try:
+                    frames = replay_frames(scratch, replay)
+                    _, found = predict_frames(
+                        runtime, routing.SLOW, frames, partial(check, runtime, item, proxy)
+                    )
+                    stage["clips"] += 1
+                    finish(runtime, item, proxy, key, found, routing.SLOW, reasons)
+                except model.Unavailable:
+                    raise
+                except (ValueError, OSError) as exc:
+                    report["errors"].append({"clip": item["id"], "error": str(exc)})
+
+
 def infer(index, db, home, args, review_before):
-    mlx = args.model in mlx_runtime.MODELS
+    auto = args.model == routing.AUTO
+    mlx = auto or args.model in mlx_runtime.MODELS
+    if not auto and getattr(args, "mlx_review_dir", None):
+        raise ValueError("--mlx-review-dir requires --model gemma4-auto.")
     if not mlx and (args.mlx_python or args.mlx_model_dir):
-        raise ValueError("MLX options require --model gemma4-fast or gemma4.")
+        raise ValueError("MLX options require --model gemma4-fast, gemma4 or gemma4-auto.")
     if (
         not (mlx or re.fullmatch(r"gemma[0-9]+(?:\.[0-9]+)?:[a-zA-Z0-9_.-]+", args.model))
         or "cloud" in args.model.lower()
@@ -270,6 +532,15 @@ def infer(index, db, home, args, review_before):
         "applied": False,
         "errors": [],
     }
+    if auto:
+        report.update(
+            model=routing.AUTO,
+            runtime="mlx-vlm",
+            policy=routing.POLICY,
+            stages={},
+            escalated=0,
+            runtime_released=False,
+        )
     items = [
         i
         for i in candidates(index, db, args)
@@ -281,6 +552,20 @@ def infer(index, db, home, args, review_before):
             **report,
             "skipped": "No eligible online Keep clips with duration. Run a light scan.",
         }
+    if auto:
+        try:
+            auto_infer(index, db, home, args, items, budget, report)
+        except (model.Unavailable, OSError, BudgetReached) as exc:
+            report["skipped"] = str(exc)
+    else:
+        single_infer(index, db, home, args, items, budget, report, mlx)
+    report["metrics"] = budget.metrics()
+    report["review_growth_bytes"] = (home / "review.sqlite").stat().st_size - review_before
+    report["gpu_usage"] = None
+    return report
+
+
+def single_infer(index, db, home, args, items, budget, report, mlx):
     try:
         deadline = budget.start + args.max_seconds
         service = (
@@ -299,83 +584,39 @@ def infer(index, db, home, args, review_before):
                     if report["analyzed"] + len(report["errors"]) >= args.limit:
                         break
                     budget.check()
-                    raw = index.execute(
-                        "SELECT lrf FROM clips WHERE root=? AND path=?",
-                        (item["volume"], item["path"]),
-                    ).fetchone()[0]
-                    proxy = json.loads(raw or "null")
-                    key = hashlib.sha256(
-                        json.dumps(
-                            [
-                                args.model,
-                                info["digest"],
-                                report["prompt_version"],
-                                args.frames,
-                                proxy,
-                            ]
-                        ).encode()
-                    ).hexdigest()
+                    proxy = clip_proxy(index, item)
+                    key = signature(
+                        args.model, info["digest"], report["prompt_version"], args.frames, proxy
+                    )
                     uid = item["id"]
                     try:
-                        if db.execute(
-                            "SELECT 1 FROM model_runs WHERE clip=? AND signature=?", (uid, key)
-                        ).fetchone():
+                        if use_run(db, uid, key):
                             check_sources(index, item, proxy)
                             report["reused"] += 1
                             continue
-                        found = {}
                         frames = images(index, item, proxy, args.frames, budget, report)
                         sampled_lrf = proxy if any(s == "lrf" for s, _, _ in frames) else None
-                        for source, at, image in frames:
+
+                        def check(item=item, sampled_lrf=sampled_lrf):
                             budget.check()
                             runtime.verify_identity(info)
                             check_sources(index, item, sampled_lrf)
-                            for label, category in runtime.predict(args.model, image).items():
-                                found.setdefault((label, category), []).append(
-                                    {"source": source, "at": at}
-                                )
-                        runtime.verify_identity(info)
-                        check_sources(index, item, sampled_lrf)
-                        budget.check()
+
+                        _, found = predict_frames(runtime, args.model, frames, check)
                     except model.Unavailable:
                         raise
                     except (ValueError, OSError) as exc:
                         report["errors"].append({"clip": uid, "error": str(exc)})
                         continue
-                    created = []
-                    with db:
-                        for (label, category), moments in found.items():
-                            if library.key(label) in {
-                                library.key(w) for w in item["data"]["keywords"]
-                            }:
-                                continue
-                            evidence = {
-                                "model": args.model,
-                                "digest": info["digest"],
-                                "prompt": report["prompt_version"],
-                                "moments": moments,
-                            }
-                            proposal_id = secrets.token_hex(12)
-                            inserted = db.execute(
-                                """INSERT INTO suggestions
-                                (id,clip,label,category,evidence) VALUES(?,?,?,?,?)
-                                ON CONFLICT(clip,label) DO NOTHING""",
-                                (proposal_id, uid, label, category, json.dumps(evidence)),
-                            )
-                            if inserted.rowcount:
-                                created.append(proposal_id)
-                        db.execute("INSERT INTO model_runs VALUES(?,?)", (uid, key))
-                        runtime.check_memory()
-                    # Record completed clips even when the model contributed no labels.
-                    report["analyzed_clips"].append({"id": uid, "proposal_ids": created})
-                    report["proposed"] += len(created)
-                    report["analyzed"] += 1
+                    evidence = {
+                        "model": args.model,
+                        "digest": info["digest"],
+                        "prompt": report["prompt_version"],
+                    }
+                    created = publish(db, item, key, found, evidence, runtime.check_memory)
+                    completed(report, uid, created)
     except (model.Unavailable, OSError) as exc:
         report["skipped"] = str(exc)
-    report["metrics"] = budget.metrics()
-    report["review_growth_bytes"] = (home / "review.sqlite").stat().st_size - review_before
-    report["gpu_usage"] = None
-    return report
 
 
 def review(index, db, home, args, *, expected=None):

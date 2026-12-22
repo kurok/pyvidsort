@@ -24,6 +24,7 @@ Gemma 4 model directory. Only the following aliases select this worker.
 | --- | --- | ---: |
 | `gemma4-fast` | `~/models/mlx/gemma-4-e4b-it-4bit` | 8192 |
 | `gemma4` | `~/models/mlx/gemma-4-31b-it-4bit` | 24576 |
+| [`gemma4-auto`](#e4b-first-with-selective-31b-review) | Both directories above | 24576 |
 
 The default interpreter is `~/.venvs/mlx-vlm/bin/python`. Override it
 with `--mlx-python PATH` or use `--mlx-model-dir DIRECTORY` for another
@@ -65,6 +66,66 @@ about local files. This cache key avoids reading the full weight files.
 It cannot prove byte equality. Keep the installation unchanged during a run. See
 [the generated hardware trial](../TESTING.md#live-mlx-check) for memory
 use, cancellation and repeat costs.
+
+## E4B first with selective 31B review
+
+Use this mode when you can fit 31B but want to spend less time tagging.
+For the smallest memory footprint use `gemma4-fast`. For the best raw
+agreement on our [held-out recordings](#selective-review-results), use
+`gemma4`. All three modes leave suggestions pending for you to review.
+
+Use the same work directory as the light scan and Keep decisions.
+Preview checks both local installations and starts the isolated E4B
+interpreter without loading weights. Check `fits` before applying.
+
+```sh
+pyvidsort suggest-tags --volume Trial --model gemma4-auto --limit 16 \
+  --frames 2 --max-mib 24576 --max-seconds 420 --preview --json
+pyvidsort suggest-tags --volume Trial --model gemma4-auto --limit 16 \
+  --frames 2 --max-mib 24576 --max-seconds 420 --apply --json
+pyvidsort suggestions list --volume Trial
+```
+
+If needed, use `--mlx-model-dir` for E4B and `--mlx-review-dir` for 31B.
+The latter option applies only to auto mode. Supply both supported
+Gemma 4 vision variants in distinct local directories. A missing model,
+swapped configurations or insufficient memory stops the job before it
+sends a picture. There is no download or server fallback.
+
+E4B looks at each new clip first. Any of the following cues sends the
+whole clip to 31B. These cues describe the sampled pictures and can miss
+consistent mistakes. They are not confidence probabilities.
+
+| Reason in the private JSON report | What prompted the second look |
+| --- | --- |
+| `missing_category` | A frame lacks a subject, setting or shot type. |
+| `actions` | Multiple actions occur or frames disagree about actions. A still scene can have none. |
+| `shot_type` | The sets of shot types differ across frames. |
+| `low_overlap` | Two pictures share fewer than half the distinct tags in their combined lists. |
+
+Use two or three frames to detect disagreement. With a single frame only
+missing categories or multiple actions can trigger review. The E4B worker
+must exit before 31B can start. The second worker receives the same
+sampled JPEGs for flagged clips. It never seeks the video again. The
+report gives the count in `escalated`, worker statistics in `stages` and
+the final `producer` and `reasons` for each completed clip in `analyzed_clips`.
+Keep this report private.
+
+**Applying auto replaces earlier pending proposals on each successfully
+processed clip**, including proposals from a single-model run. On a
+flagged clip the final 31B list wins, even when empty. A failed second
+pass leaves that clip's old proposals intact. Inspect `errors` and
+`skipped` and retry. Earlier completed clips stay available. Manual
+keywords and resolved review decisions survive. Pending terms only enter
+the library and offline search after [review](#review-before-adding-keywords).
+
+The job shares one deadline and input byte budget. Allow temporary space
+in the work directory for flagged pictures, at most 150 MiB at the
+100-clip, three-frame limit. The anonymous file closes with the job.
+The larger estimate sets memory admission. `model_bytes` includes both
+installed bundles. Peak memory is the larger observed worker peak.
+Reusing all clips needs no new prediction and leaves 31B unloaded.
+See [ADR 0042](decisions/0042-gemma-routing.md) for cache and retry rules.
 
 ## Gemma with Ollama
 
@@ -140,8 +201,9 @@ rechecks the original and any LRF used for the pictures. If either
 changed or disappeared, the clip appears in `errors`. Its new proposals
 and completion record are discarded, even if the model returned no
 labels. Reconnect and rescan before retrying. If a preview is already
-unavailable when extraction starts, a fresh job can still use the
-unchanged master within the byte budget.
+unavailable when extraction starts, a fresh single-model job can still
+use the unchanged master within the byte budget. Auto requires the paired
+LRF identity to match the scan at both stages. Rescan a missing LRF.
 
 A completed run counts as `reused` only after the original and the
 paired LRF in the scan still match. These checks open files for
@@ -297,7 +359,9 @@ the timer keeps running and you can retry by confirming the clip again.
 Use `--model gemma4 --first assisted` for the larger model with the
 assisted pass first. The worker takes one midpoint sample per copy,
 with a 120-second inference budget and an 8,192 MiB E4B or 24,576 MiB
-31B limit. The tool gives only the temporary copies Keep decisions so
+31B limit. For `--model gemma4-auto` the guided trial requests two
+pictures per clip, a shared 240 seconds and 24,576 MiB. The tool
+gives only the temporary copies Keep decisions so
 they qualify for inference. It never marks the source library.
 
 Timing starts when the tool receives the start click. It includes library
@@ -447,6 +511,81 @@ common vocabulary and still pictures constrained every pass. These
 results describe agreement with the agent reference on this sample.
 Independent creator labels and timed human review remain open in
 [#30](https://github.com/kurok/pyvidsort/issues/30).
+
+## Selective review results
+
+On 22 December 2026 we selected **16 different recordings** at evenly
+spaced positions in 100 eligible master and LRF pairs. We excluded the
+previous 16 recordings and both reserved creator samples. We fixed the
+routing rule before examining the new votes. All three modes used the
+same two cached LRF frames per clip, with zero additional video seeks.
+
+Three independent agents (two Astra and one Sol) labeled each frame
+without seeing proposals. We combined the two frames per agent and
+clip, then required two votes for a tag. The frozen reference contained
+141 clip and tag pairs across 19 terms. All three agreed on 112 pairs
+and two agreed on 29. Mean pairwise F1 was 0.914. A separate Sol agent
+labeled the clips unassisted. Three other Sol agents each reviewed one
+anonymized proposal set. We replayed decisions through the app and
+checked the exports.
+
+| Pass | Precision | Recall | F1 | Matched | Extra | Missed | Exact offline queries |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Unassisted agent | 0.896 | 0.794 | 0.842 | 112 | 13 | 29 | 7/19 |
+| E4B | 0.821 | 0.681 | 0.744 | 96 | 21 | 45 | 4/19 |
+| Auto | 0.851 | 0.730 | 0.786 | 103 | 18 | 38 | 4/19 |
+| 31B | 0.859 | 0.865 | 0.862 | 122 | 20 | 19 | 5/19 |
+| E4B reviewed | 0.875 | 0.943 | 0.908 | 133 | 19 | 8 | 7/19 |
+| Auto reviewed | 0.887 | 0.943 | 0.914 | 133 | 17 | 8 | 6/19 |
+| 31B reviewed | 0.881 | 0.943 | 0.911 | 133 | 18 | 8 | 6/19 |
+
+Auto sent six clips to 31B. Five had changing shot types, three had low
+overlap and one had action uncertainty. These groups overlap. All 16
+final outputs matched their corresponding standalone model. On the six
+rechecked clips F1 rose from 0.759 to 0.857. On the ten retained clips,
+E4B reached 0.733 and 31B would have reached 0.865. **The rule misses
+some consistent errors.** Auto beat E4B against each individual voter,
+but 31B alone had the highest raw agreement against all three.
+
+For auto, the reviewer accepted 113 suggestions, renamed one, dismissed
+seven and added 36 keywords. Each offline query needed exactly the
+reference set of recordings. We ran all 19 queries per pass in
+[isolated catalogs](../TESTING.md#selective-gemma-checks) with disposable
+LRF copies offline. The search results always matched the keywords in
+that catalog. The differences in the table reflect which words were
+assigned. Installing raw terms in scratch catalogs simulated accepting
+every proposal. The original library and media were unchanged.
+
+### Cost of selective review
+
+Measured on an Apple M5 Max with mlx-vlm 0.8.6 and the two local 4-bit
+models. The table shows a fresh run per mode on the final code. Each
+reproduced all the terms from an earlier run before the replay and
+cache safeguards were finalized.
+
+| Mode | Wall s | CPU s | Mean CPU, one core = 100% | Peak RAM GiB | Review growth KiB | Warm s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| E4B | 17.26 | 11.76 | 68.1% | 6.05 | 44 | 0.60 |
+| Auto | 54.55 | 23.66 | 43.4% | 18.31 | 64 | 0.61 |
+| 31B | 92.89 | 22.72 | 24.5% | 18.29 | 60 | 0.60 |
+
+Auto finished 41% sooner than 31B alone on this run. The trade-off
+is clear in elapsed time. CPU time varied between runs. The earlier
+run used 12.67 CPU seconds for E4B, 25.57 for auto and 39.58 for 31B.
+We saw no reliable CPU or peak memory saving over 31B.
+
+Preparation took 3.18 wall seconds and 3.09 CPU seconds for 48 cached
+pictures totaling 390,563 bytes. The two databases started at 192 KiB.
+Preview initialized 20 KiB of review tables. The table counts additional
+growth during apply. Time excludes preparation, preview, agent decisions
+and search. Peak RAM is sampled process-group RSS. GPU utilization was
+unavailable. Every worker exited. Repeating the job in place reused
+all 16 clips. At 8,192 MiB the auto run stopped before inference.
+
+The cost of loading both models can vary. This small sample used still
+frames, a common vocabulary and related agent models. One reviewer per
+pass cannot establish whether the small differences after review will
+repeat. The [creator trial](#guided-browser-trial) remains open.
 
 ## Measure usefulness privately
 
