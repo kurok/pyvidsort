@@ -33,7 +33,8 @@ Discarding the machine data preserves manually approved keywords.
 Reusing an existing model endpoint saves startup cost but cannot prove
 its configuration. Free-form labels risk inventing identities and places.
 A small vocabulary limits coverage and still permits incorrect labels.
-The memory estimate is advisory. Startup checks may be incompatible
+[0034](0034-runtime-memory.md) supplements the admission estimate with
+a sampled limit for the server and runners. Startup checks may be incompatible
 with particular builds. Inference and human trial results are required
 before recommending this feature on constrained machines.
 

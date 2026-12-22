@@ -12,7 +12,8 @@ search disconnected drives. Add `--origins` to see
 with `pyvidsort reference CLIP --at 12 --cache-mib 32`. The frame stays
 in the private work cache and can be evicted.
 [Optional local Gemma suggestions](docs/local-tags.md) require an existing
-model and human review. Manual tagging works independently.
+model and human review. [Set a memory budget](docs/local-tags.md#control-the-cost)
+for the local server and its workers. Manual tagging works independently.
 [Run resumable jobs or exchange decisions, tags and editor ranges](docs/batch-and-exchange.md).
 [Archive reviewed keepers](docs/batch-and-exchange.md#verified-keeper-archives)
 to a separate location with resume and readback verification.
@@ -206,7 +207,12 @@ pyvidsort duplicates --volume Travel --similar --originals --json
   using the same signatures. For a repeated seek or flat frame the sampler
   may retry up to twice per recording, within four seconds of a keyframe.
   JSON distinguishes repeated timestamps, repeated fingerprints, low
-  detail and decoder errors. No persistent frames are generated.
+  detail and decoder errors. By default the sampler saves no pictures.
+* To prepare [optional local tags](docs/local-tags.md#reuse-visual-samples),
+  add `--cache-samples --cache-mib 32` to the first `analyze` command.
+  It also captures a small JPEG for each usable time in the same decode.
+  This step never starts inference. The pictures share the private cache
+  with offline reference frames and may evict older entries.
 * The matcher compares up to 64 preceding neighbors in duration order within
   3% or 0.35 seconds, whichever is larger. Flat and repeated samples are
   discarded. A candidate needs at least three distinct ordered matches and
@@ -758,7 +764,8 @@ and the [Docker measurements](TESTING.md#measuring-recovery-and-purge).
 | `deep` | Explicitly request 8 MiB probe size, 5 s analysis window and 20 s timeout |
 
 Probe sizes and analysis windows guide ffprobe. They do not cap physical
-disk I/O. Analysis creates no image files or permanent proxies. Browser review uses temporary previews.
+disk I/O. Only explicit reference saves and `--cache-samples` retain
+pictures for later reuse. Browser review also uses temporary previews.
 [One media worker](docs/decisions/0026-shared-worker.md) runs across
 catalogs for the same OS user sharing `/tmp`. It requests one decoder
 thread by default. `--threads` adjusts that request. Child tools may use
@@ -791,7 +798,8 @@ requests to eight and runs one decoder at a time.
   `--work-dir`. Keep this private directory outside the media tree.
   `catalog stats` reports database and cache sizes. `cache prune --max-mib 0`
   clears [managed offline frames](docs/library.md#save-a-private-reference-frame)
-  and their interrupted staging files. The default preview budget is
+  and optional sample pictures, including interrupted writes.
+  The default preview budget is
   128 MiB, configurable with `--cache-mib`. The least recently accessed
   frames go first. Inventory creates none.
 - JSON schema 1 includes `command` and `status`. Progress goes to stderr.

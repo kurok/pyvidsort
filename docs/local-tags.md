@@ -44,10 +44,21 @@ model store. This process guard is not an OS network sandbox.
   Jobs request one CPU thread, no GPU layers, one parallel request,
   a 2,048-token context and up to 128 generated tokens per picture.
   Hardware and runtime behavior can differ.
-- `--max-mib` checks a rough admission estimate of model file size plus
-  1,536 MiB. Use the reported memory figure cautiously. Linux can report
-  available memory and cgroup headroom. Other systems may only provide
-  physical RAM or no reading. This is not a hard process memory limit.
+- `--max-mib` defaults to 6,144 MiB. First, `fits` compares the model file
+  size plus 1,536 MiB with your limit and available memory where known.
+  Linux can include cgroup headroom. macOS may report only physical RAM.
+- After that check passes, preview and apply measure the resident memory
+  (RSS) of the private server and workers in its process group. If the
+  reading fails or exceeds your limit, the job stops. A failed initial
+  reading prevents all picture requests. A failed check before commit
+  rolls back that clip's proposals so you can retry it.
+- Inspect `runtime_memory.peak_rss_bytes`, `samples`, `limit_exceeded`
+  and the top-level `skipped` reason. A preview measures the idle service.
+  Only an applied job can measure inference. The sampler checks about
+  every 250 ms and at request and commit boundaries. Brief spikes can
+  escape detection, and shared pages can count twice. The limit excludes
+  pyvidsort, decoders and separate GPU allocations. Leave system headroom
+  and use an OS memory limit if you require strict enforcement.
 - `--max-seconds` defaults to 120 seconds. `--max-bytes` charges the
   input file size for each attempted seek. Ctrl-C cancels the current
   job. The helper stops the job’s process group, including runners
@@ -55,11 +66,43 @@ model store. This process guard is not an OS network sandbox.
   seconds within the remaining budget to shut down, then forcibly stops
   any remaining group members. Previously committed suggestions remain
   available. Model weights stay installed.
-- Prefer validated LRF pictures and reuse checked sample timestamps
-  where available. Each supporting frame is decoded on demand. No
-  prompt images are written by pyvidsort. Unchanged completed clips
-  reuse results by version, model digest, sampling count, preview
-  identity and prompt version. Use the clear operation for a fresh run.
+- The job prefers a validated LRF. Unchanged completed clips reuse
+  results by version, model digest, sampling count, preview identity
+  and prompt version. Clear the proposals to request a fresh run.
+
+## Reuse visual samples
+
+To share work with visual comparison, save small pictures during the
+first sampling pass. This step can run before Keep decisions. It writes
+private images for **all sampled clips** in scope. Use `--clip` with a
+relative path to restrict sampling.
+
+```sh
+pyvidsort analyze --volume Trial --samples 3 --cache-samples --cache-mib 32
+pyvidsort catalog stats
+```
+
+Each usable sample gets a JPEG up to 320 pixels on its longest side.
+The private preview directory shares one size limit with offline
+references. Older frames can be evicted. A repeated sampling pass
+can refill missing pictures. Use `--force` to replace damaged pictures.
+Without this option to save pictures, analysis retains only features
+and timestamps. The tagging command never writes prompt images.
+
+Use the same catalog and reconnect the same source for tagging.
+Only reviewed Keep clips are eligible. A cache hit still checks the
+original and any selected LRF against the scan, then verifies the JPEG
+checksum. The recorded playback time accompanies the label. Missing
+or invalid frames require a new seek. The byte budget still applies.
+Use `--max-bytes 0` on the tagging job to prevent media probes and
+decodes when a picture is missing. A budget failure stops the job.
+The JSON fields `reused_frames` and `reused_frame_bytes` measure JPEG
+reuse. `reused` counts completed clips skipped entirely.
+
+Run `pyvidsort cache prune --max-mib 0` to clear **both** samples and
+saved offline references. Labels and decisions survive eviction.
+See the [generated comparison](../TESTING.md#shared-sample-benchmark)
+for the measured storage and CPU trade-off.
 
 ## Review before adding keywords
 

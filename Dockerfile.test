@@ -7,6 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
 RUN python -m pip install --no-cache-dir 'numpy>=1.24'
 
 FROM base AS core
+COPY tools/benchmark_samples.py tools/benchmark_similarity.py tools/benchmark_model_memory.py ./tools/
 COPY pyvidsort ./pyvidsort
 COPY pyvidsort.py test_*.py ./
 COPY tools/fixtures.py tools/evaluate_tags.py tools/evaluate_review.py tools/benchmark_readonly.py tools/benchmark_purge.py tools/manifest.example.json ./tools/
@@ -30,7 +31,7 @@ COPY pyproject.toml README.md ./
 COPY pyvidsort ./pyvidsort
 RUN python -m pip install --no-cache-dir '.[audio]'
 COPY pyvidsort.py test_*.py ./
-COPY tools/benchmark_signals.py tools/benchmark_similarity.py ./tools/
+COPY tools/benchmark_signals.py tools/benchmark_similarity.py tools/benchmark_samples.py tools/benchmark_model_memory.py ./tools/
 COPY tools/check_web.py tools/fixtures.py tools/evaluate_tags.py tools/evaluate_review.py tools/benchmark_readonly.py tools/benchmark_purge.py tools/manifest.example.json ./tools/
 USER reviewer
 CMD ["sh", "-ec", "python -m unittest -q && python -m tools.check_web"]

@@ -23,7 +23,7 @@ alone never permits a move or purge.
 
 | Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
-| [#9](https://github.com/kurok/pyvidsort/issues/9) | [Sample coverage](decisions/0017-storage-review.md), timestamped features, checked LRF fallback | Tests include variable rate, orientation, HDR markers, missing samples and reuse. |
+| [#9](https://github.com/kurok/pyvidsort/issues/9) | [Sample coverage](decisions/0017-storage-review.md), timestamped features, checked LRF fallback and [optional cached pictures](decisions/0033-shared-samples.md) | Tests include variable rate, orientation, HDR markers, missing samples and reuse. |
 | [#10](https://github.com/kurok/pyvidsort/issues/10) | [Likely versions](../TESTING.md#labeled-visual-and-storage-review), sound differences and weak matches | [Separate generated trial](walkthrough.md#generated-signal-trial) found five true visual pairs and one same-background false positive. |
 | [#11](https://github.com/kurok/pyvidsort/issues/11) | [Ordered overlap](../TESTING.md#ordered-pair-review), unchecked ranges and audio audition | Tested offsets and conflicting audio. Short or ambiguous matches remain inconclusive. |
 | [#12](https://github.com/kurok/pyvidsort/issues/12) | [Quality evidence](../README.md#inspect-and-dismiss-a-technical-flag), timestamped reasons and dismissals | [Generated signals](walkthrough.md#generated-signal-trial) show two additional blur warnings with LRFs. Verify focus on the master. |
@@ -34,7 +34,7 @@ alone never permits a move or purge.
 | Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
 | [#14](https://github.com/kurok/pyvidsort/issues/14) | [Interactive review](library.md#terminal-review), project holds, history and undo | Decisions are separate from cleanup authorization. |
-| [#15](https://github.com/kurok/pyvidsort/issues/15) | [Resumable jobs](batch-and-exchange.md) and decision exchange | Tests cover invalid jobs, stale reports, interruption and offline volumes. |
+| [#15](https://github.com/kurok/pyvidsort/issues/15) | [Resumable jobs](batch-and-exchange.md) and decision exchange | Tests cover invalid jobs, stale reports, interruption, offline volumes and refilling evicted pictures during batch resume. |
 | [#16](https://github.com/kurok/pyvidsort/issues/16) | [Frozen plans](cleanup-cli.md), target gaps and separate last-copy warnings | Tampering and changes invalidate approval. A unique reject can only be isolated. |
 | [#17](https://github.com/kurok/pyvidsort/issues/17) | [Quarantine and restore](cleanup-cli.md#quarantine-and-restore) with a durable journal | [Paired moves](cleanup-cli.md#quarantine-a-duplicate-and-its-lrf), interrupted recovery, alternate mount and keep-both collisions tested. Other companion groups remain protected. |
 | [#18](https://github.com/kurok/pyvidsort/issues/18) | [Separate purge approval](../README.md#permanently-remove-selected-quarantine-files) and survivor verification | Changed and missing survivors, interrupted staging and separately confirmed LRF removal tested. |
@@ -63,15 +63,19 @@ alone never permits a move or purge.
 
 | Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
-| [#29](https://github.com/kurok/pyvidsort/issues/29) | [Local-only suggestions](local-tags.md), opt-in model checks and budgets | Generated frames and [worker shutdown](../TESTING.md#optional-local-vision-model) tested with a simulated service. No installed Ollama runtime or Gemma weights in this trial. |
+| [#29](https://github.com/kurok/pyvidsort/issues/29) | [Local-only suggestions](local-tags.md), opt-in model checks and budgets | [Eight tag frames reused](../TESTING.md#shared-sample-benchmark) without new video decoding. [Sampled memory limit](../TESTING.md#model-memory-guard) interrupted six blocked requests on macOS and Linux. Live Ollama and Gemma checks remain open. |
 | [#30](https://github.com/kurok/pyvidsort/issues/30) | [Proposal review](local-tags.md#review-before-adding-keywords), edits, dismissals, undo and private evaluation | [Trial checks](decisions/0030-tag-trials.md) reject missing and mixed reports. Use manual tagging until live model and creator comparisons are available. |
 | [#31](https://github.com/kurok/pyvidsort/issues/31) | [Private footage measurements and reproducible generated walkthrough](walkthrough.md) | 16 private clips analyzed read-only. Peak observed work files totaled 442,936 bytes. Real USB traffic, creator review time and accuracy on independently labeled camera footage remain open. |
 
 ## Verification snapshot
 
-The 222-test suite passed 218 tests on macOS Python 3.14 and AMD64
-Docker with four optional skips in each. ARM64 Docker passed 207 with
-15 skips. System Python 3.9 on macOS passed 181 with 41 skips.
+For #29 and #30, the [trial report](decisions/0034-runtime-memory.md)
+checks the memory limit, sample count and observed peak separately
+from individual process high-water marks.
+
+The 235-test suite passed 231 tests on macOS Python 3.14 and AMD64
+Docker with four optional skips in each. ARM64 Docker passed 220 with
+15 skips. System Python 3.9 on macOS passed 194 with 41 skips.
 The separate Docker metadata suite passed six tests. Chrome on macOS
 and Chromium in Docker completed the review and recovery checks.
 Use [TESTING.md](../TESTING.md) to reproduce each environment.

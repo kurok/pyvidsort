@@ -245,8 +245,11 @@ Searchable text, selects and their timestamps remain in the database.
 
 The cap and prune command cover only regular, single-link files in the
 private `previews` directory with names reserved by pyvidsort. Saved
-frames use `reference-<clip-id>.preview`. Interrupted writes use
-`<token>.partial.preview`. IDs and tokens contain 32 lowercase hex digits.
+offline frames use `reference-<clip-id>.preview`. Interrupted reference
+writes use `<token>.partial.preview`. IDs and tokens contain 32 lowercase
+hex digits. [Optional visual samples](local-tags.md#reuse-visual-samples)
+share this cap and use `sample-<checksum>.preview` with 64 lowercase
+hex digits. These files include interrupted sample writes.
 Keep personal files outside this directory. Other names and links are
 ignored, even when they end in `.preview`.
 

@@ -66,6 +66,7 @@ flowchart LR
 | [resources.py](../pyvidsort/resources.py) | Coordinate [one media worker across catalogs](decisions/0026-shared-worker.md), apply cooperative limits and collect CPU and memory counters including children. |
 | [duplicates.py](../pyvidsort/duplicates.py) | Narrow equal-length files by fingerprints and verify whole-file equality. For [named keeper reports](decisions/0028-named-keepers.md), count only copies on the target root. |
 | [visual.py](../pyvidsort/visual.py) | Select and validate previews, collect cached observations for both matchers and compare whole clips. |
+| [previews.py](../pyvidsort/previews.py) | Read checked JPEGs, bind optional sample checksums to visual results and share preview space with explicit references. |
 | [quality.py](../pyvidsort/quality.py) | Measure luminance, edges and motion using optional NumPy. Score short windows and coordinate per-clip work. |
 | [segments.py](../pyvidsort/segments.py) | Read keyframes across the timeline, merge evidence and estimate bytes for review. |
 | [redundancy.py](../pyvidsort/redundancy.py) | Reuse the segment decoder, align sparse visual fingerprints by time offset and report non-overlapping evidence and separate estimates for long holds. |
@@ -80,7 +81,8 @@ flowchart LR
 | [library_cli.py](../pyvidsort/library_cli.py) and [library_web.py](../pyvidsort/library_web.py) | Handle terminal decisions, metadata previews, dynamic collections and offline queries. |
 | [web.py](../pyvidsort/web.py) | Serve private loopback sessions, checked media ranges and temporary previews. |
 | [static/](../pyvidsort/static/) | Render the queue and evidence, align players, collect marks and export JSON in the browser. |
-| [local_model.py](../pyvidsort/local_model.py) | Manage a private, short-lived loopback model process, verify capability and constrain responses. |
+| [local_model.py](../pyvidsort/local_model.py) | Manage a private, short-lived loopback model process, verify capability, constrain responses and stop the group at the time or memory limit. |
+| [model_memory.py](../pyvidsort/model_memory.py) | Sample resident bytes for the private server group on macOS and Linux. See [ADR 0034](decisions/0034-runtime-memory.md). |
 | [suggestions.py](../pyvidsort/suggestions.py) | Decode bounded pictures for eligible Keep clips and review proposals independently of approved labels. |
 | [priority.py](../pyvidsort/priority.py) | Build a storage review with separate exact, visual and technical evidence and consistent JSON and CSV ordering. |
 | [plans.py](../pyvidsort/plans.py) | Rebuild frozen selections, verify exact keeper identity and digest, bind a single approval and restore selected journal entries at a checked root. |
@@ -211,8 +213,10 @@ both coverage reports and pair matching. Only the exact column reduces
 the requested gap. No score or suggestion can create an approval.
 
 [Local model suggestions](decisions/0018-local-proposals.md) are optional.
-Only an explicit CLI job can send pictures to its dedicated loopback
-process. The job owns a dedicated process group. Its deadline and
+[Shared samples](decisions/0033-shared-samples.md) let an opt-in visual
+pass supply the JPEG without a second video decode. The batch stage
+only prepares pictures. Only an explicit CLI tagging job can send
+pictures to its dedicated loopback process. The job owns a dedicated process group. Its deadline and
 shutdown logic cover runners even if the server exits first.
 Browser review reads proposals from `review.sqlite`. Only approved
 labels enter the keyword index or exports. Cleanup scoring never consumes

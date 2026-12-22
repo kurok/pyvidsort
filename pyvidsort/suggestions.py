@@ -8,7 +8,7 @@ import secrets
 import subprocess
 from pathlib import Path
 
-from . import library, media, visual
+from . import library, media, previews, visual
 from . import local_model as model
 from .resources import Budget
 from .review import Stale
@@ -37,7 +37,12 @@ def add_commands(commands, common):
     suggest.add_argument("--limit", type=int, default=10)
     suggest.add_argument("--frames", type=int, default=2, choices=[1, 2, 3])
     suggest.add_argument("--max-seconds", type=int, default=120)
-    suggest.add_argument("--max-mib", type=int, default=6144)
+    suggest.add_argument(
+        "--max-mib",
+        type=int,
+        default=6144,
+        help="limit estimated model memory and sampled server group RSS (default 6144 MiB)",
+    )
     suggest.add_argument("--max-bytes", type=int)
     review = commands.add_parser(
         "suggestions",
@@ -73,26 +78,49 @@ def candidates(index, db, args):
     return items
 
 
-def timestamps(index, item, source, frames, proxy):
-    # Reuse the checked visual seek points. Decode a bounded color image only on request.
-    cached = index.execute(
-        "SELECT cache_key,features FROM signatures WHERE root=? AND path=? AND mode='auto'",
+def sample_points(index, item, source, frames, proxy):
+    # Keep each checksum paired with its exact decoded time and source.
+    targets = [round((i + 0.5) * item["duration"] / frames, 6) for i in range(frames)]
+    time_only = None
+    for cached in index.execute(
+        """SELECT mode,cache_key,features FROM signatures WHERE root=? AND path=?
+           AND mode IN ('auto','original') ORDER BY mode""",
         (item["volume"], item["path"]),
-    ).fetchone()
-    if cached:
+    ):
         version, _, stamp, preview, duration = json.loads(cached["cache_key"])
         data = json.loads(cached["features"])
         if (
             version.startswith("2:")
             and stamp == item["stamp"]
             and duration == item["duration"]
-            and proxy == preview
+            and preview == (proxy if cached["mode"] == "auto" else None)
             and source == data["source"]
         ):
-            points = [row[0] for row in data["frames"]["usable"]]
+            points = data["frames"]["usable"]
+            key = (item["volume"], item["path"], cached["mode"], cached["cache_key"])
+            digests = previews.checksums(index, key, cached["features"])
+            if len(digests) != len(points):
+                digests = [None] * len(points)
             if len(points) >= frames:
-                return [points[int((i + 0.5) * len(points) / frames)] for i in range(frames)]
-    return [round((i + 0.5) * item["duration"] / frames, 6) for i in range(frames)]
+                selected = [int((i + 0.5) * len(points) / frames) for i in range(frames)]
+                choices = [(points[i][0], digests[i]) for i in selected]
+                if any(digests):
+                    return choices
+                # A later original-only pass can supply the actual pictures.
+                if time_only is None:
+                    time_only = choices
+                continue
+            if any(digests):
+                # Keep sparse samples and fill the largest uncovered gaps.
+                selected = {row[0]: digest for row, digest in zip(points, digests)}
+                while len(selected) < frames:
+                    candidates = set(targets) - selected.keys()
+                    if not candidates:
+                        break
+                    point = max(candidates, key=lambda p: (min(abs(p - t) for t in selected), -p))
+                    selected[point] = None
+                return sorted(selected.items())
+    return time_only or [(target, None) for target in targets]
 
 
 def picture(f, target, budget):
@@ -156,30 +184,48 @@ def picture(f, target, budget):
     return float(match[1]), p.stdout
 
 
-def images(index, item, proxy, count, budget):
+def images(index, item, proxy, count, budget, report):
     root = library.checked(index, item)
     with media.open_checked(Path(root["path"]), item["path"], item["stamp"]) as original:
 
         def extract(f, source):
             seen = set()
             result = []
-            for point in timestamps(index, item, source, count, proxy):
-                at, image = picture(f, point, budget)
+            hits = []
+            validated = False
+            for point, digest in sample_points(index, item, source, count, proxy):
+                budget.check()
+                image = previews.read(budget.home, previews.sample_name(digest), digest)
+                cached = image is not None
+                if cached:
+                    at = point
+                else:
+                    if source == "lrf" and not validated:
+                        visual.validate_preview(f, item["duration"], budget)
+                        validated = True
+                    at, image = picture(f, point, budget)
                 if not math.isfinite(at) or not 0 <= at <= item["duration"] + 0.1:
                     raise Stale("Invalid image time.")
                 if at not in seen:
                     result.append((source, at, image))
                     seen.add(at)
-            return result
+                    if cached:
+                        hits.append(len(image))
+            return result, hits
 
+        extracted = None
         if proxy:
             try:
                 with media.open_checked(Path(root["path"]), proxy["path"], proxy["stamp"]) as f:
-                    visual.validate_preview(f, item["duration"], budget)
-                    return extract(f, "lrf")
+                    extracted = extract(f, "lrf")
             except (ValueError, OSError):
-                pass
-        return extract(original, "original")
+                extracted = None
+        if extracted is None:
+            extracted = extract(original, "original")
+    result, hits = extracted
+    report["reused_frames"] += len(hits)
+    report["reused_frame_bytes"] += sum(hits)
+    return result
 
 
 def infer(index, db, home, args, review_before):
@@ -199,6 +245,8 @@ def infer(index, db, home, args, review_before):
         "analyzed": 0,
         "analyzed_clips": [],
         "reused": 0,
+        "reused_frames": 0,
+        "reused_frame_bytes": 0,
         "proposed": 0,
         "prompt_version": model.PROMPT_VERSION,
         "applied": False,
@@ -221,7 +269,9 @@ def infer(index, db, home, args, review_before):
             report.update(info)
             if not info["fits"]:
                 report["skipped"] = "Model and estimated working memory exceed the admission limit."
-            elif args.apply:
+            else:
+                runtime.monitor(args.max_mib, report)
+            if info["fits"] and args.apply:
                 report["applied"] = True
                 for item in items:
                     if report["analyzed"] + len(report["errors"]) >= args.limit:
@@ -245,7 +295,9 @@ def infer(index, db, home, args, review_before):
                         continue
                     try:
                         found = {}
-                        for source, at, image in images(index, item, proxy, args.frames, budget):
+                        for source, at, image in images(
+                            index, item, proxy, args.frames, budget, report
+                        ):
                             budget.check()
                             for label, category in runtime.predict(args.model, image).items():
                                 found.setdefault((label, category), []).append(
@@ -281,6 +333,7 @@ def infer(index, db, home, args, review_before):
                             if inserted.rowcount:
                                 created.append(proposal_id)
                         db.execute("INSERT INTO model_runs VALUES(?,?)", (uid, key))
+                        runtime.check_memory()
                     # Record completed clips even when the model contributed no labels.
                     report["analyzed_clips"].append({"id": uid, "proposal_ids": created})
                     report["proposed"] += len(created)

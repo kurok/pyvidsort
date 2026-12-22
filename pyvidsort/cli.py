@@ -6,7 +6,7 @@ import json
 import os
 import sqlite3
 import sys
-from contextlib import closing
+from contextlib import closing, nullcontext
 from pathlib import Path
 
 from . import archive, batch, catalog, exchange, library_cli, media, organize, plans, suggestions
@@ -80,6 +80,11 @@ def parser():
     sample.add_argument("--clip", action="append", default=[])
     sample.add_argument("--originals", action="store_true")
     sample.add_argument("--force", action="store_true")
+    sample.add_argument(
+        "--cache-samples",
+        action="store_true",
+        help="save small color frames in the private preview cache for optional local tagging",
+    )
     dup = commands.add_parser(
         "duplicates", parents=[controls], help="verify exact copies or flag visually similar clips"
     )
@@ -356,7 +361,11 @@ def run(args):
                 result = references.command(db, home, args, budget)
                 result["metrics"] = budget.metrics()
                 return result
-            cache = catalog.cache(home, args.cache_mib << 20)
+            retain = args.command == "analyze" and args.cache_samples
+            if retain and args.cache_mib == 0:
+                raise ValueError("--cache-samples requires a positive --cache-mib limit.")
+            if not retain:
+                cache = catalog.cache(home, args.cache_mib << 20)
             if args.command == "inspect":
                 from . import evidence, library
 
@@ -469,17 +478,24 @@ def run(args):
                 if args.command == "redundancy" and args.audio:
                     review_audio(db, args.volume, data, budget, force=args.force)
             elif args.command == "analyze" or args.similar:
-                data = similar(
-                    db,
-                    args.volume,
-                    budget,
-                    samples=args.samples or 3,
-                    compare=args.command == "duplicates",
-                    clips=getattr(args, "clip", ()),
-                    originals=args.originals,
-                    force=args.force,
-                    progress=progress,
-                )
+                from . import previews
+
+                context = previews.samples(home, args.cache_mib << 20) if retain else nullcontext()
+                with context as store:
+                    data = similar(
+                        db,
+                        args.volume,
+                        budget,
+                        samples=args.samples or 3,
+                        sample_cache=store,
+                        compare=args.command == "duplicates",
+                        clips=getattr(args, "clip", ()),
+                        originals=args.originals,
+                        force=args.force,
+                        progress=progress,
+                    )
+                    if store is not None:
+                        cache = store.report()
             else:
                 data = duplicates(
                     db,
@@ -668,6 +684,7 @@ def display(args, data, status):
                 "comparisons",
                 "truncated",
                 "lrf",
+                "cached_samples",
                 "preview_bytes_used",
                 "preview_review_bytes",
             )
@@ -850,6 +867,8 @@ def display(args, data, status):
                     sample.get("retry_error", ""),
                 )
         print(data["reused"], "cached clips")
+        if "cached_samples" in data:
+            print(data["cached_samples"], "cached pictures,", data["cache_bytes"], "cache bytes")
     elif args.command == "duplicates" and args.similar:
         print(
             f"{data['eligible']} comparable clips, {len(data['insufficient'])} with insufficient frames, "

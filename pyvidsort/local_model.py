@@ -16,6 +16,8 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from .model_memory import group_rss
+
 PROMPT_VERSION = "visible-v1"
 VOCAB = {
     "subjects": [
@@ -166,13 +168,90 @@ def available_mib():
     return None
 
 
+class MemoryWatch:
+    """Sample one dedicated group while a request can be blocked in the server."""
+
+    interval = 0.25
+
+    def __init__(self, runtime, max_mib):
+        self.runtime = runtime
+        self.limit = max_mib * MIB
+        self.stats = {"peak_rss_bytes": None, "samples": 0, "limit_exceeded": False}
+        self.error = None
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def check(self):
+        with self._lock:
+            if self.error:
+                raise Unavailable(self.error)
+            if self.runtime.process.poll() is not None:
+                raise Unavailable("Local runtime exited.")
+            try:
+                rss = group_rss(self.runtime.process.pid)
+            except (AttributeError, ImportError, OSError, ValueError):
+                self.error = "Cannot measure local runtime memory. Stopped the job."
+            else:
+                self.stats["samples"] += 1
+                self.stats["peak_rss_bytes"] = max(self.stats["peak_rss_bytes"] or 0, rss)
+                if rss <= self.limit:
+                    return
+                self.stats["limit_exceeded"] = True
+                self.error = "Local runtime exceeded the sampled memory limit (--max-mib)."
+            self.runtime.signal_group(signal.SIGKILL)
+            raise Unavailable(self.error)
+
+    def _run(self):
+        while not self._stop.wait(self.interval):
+            try:
+                self.check()
+            except Unavailable:
+                return
+
+    def start(self):
+        self.check()
+        self._thread.start()
+
+    def close(self):
+        self._stop.set()
+        if self._thread.is_alive():
+            self._thread.join()
+
+
 class Runtime:
     def __init__(self, process, port, deadline):
         self.process = process
         self.port = port
         self.deadline = deadline
+        self.memory = None
+        self._signal_lock = threading.Lock()
+        self._killed = False
+
+    def signal_group(self, sig):
+        # This is a dedicated session. Its leader can die before its runners.
+        # Never re-signal a group already killed by the deadline or RSS guard.
+        with self._signal_lock:
+            if self._killed:
+                return
+            try:
+                os.killpg(self.process.pid, sig)
+            except ProcessLookupError:
+                self._killed = True
+            else:
+                self._killed = sig == signal.SIGKILL
+
+    def monitor(self, max_mib, report):
+        self.memory = MemoryWatch(self, max_mib)
+        report["runtime_memory"] = self.memory.stats
+        self.memory.start()
+
+    def check_memory(self):
+        if self.memory:
+            self.memory.check()
 
     def call(self, endpoint, payload=None):
+        self.check_memory()
         if self.process.poll() is not None:
             raise Unavailable("Local runtime exited.")
         connection = http.client.HTTPConnection(
@@ -281,8 +360,12 @@ def wait_ready(proc, port, deadline):
             if not block:
                 break
             log += block
-            if b"Ollama cloud disabled: true" in log and re.search(
-                rb"Listening on 127\.0\.0\.1:" + str(port).encode() + rb"(?!\d)", log
+            # A read can end partway through a token or the port number.
+            cloud = re.findall(rb'(?:^|[\s"])Ollama cloud disabled: ([^\s"]+)(?=[\s"])', log)
+            if any(value != b"true" for value in cloud):
+                break
+            if cloud and re.search(
+                rb'(?:^|[\s"])Listening on 127\.0\.0\.1:' + str(port).encode() + rb'(?=[\s"])', log
             ):
                 return
     raise Unavailable("Local-only startup could not be verified. No image sent.")
@@ -295,14 +378,6 @@ def discard(pipe, stop):
         while not stop.is_set():
             if streams.select(0.2) and not os.read(pipe.fileno(), 8192):
                 break
-
-
-def signal_group(proc, sig):
-    # start_new_session gives this job its own group. Its leader can die first.
-    try:
-        os.killpg(proc.pid, sig)
-    except ProcessLookupError:
-        pass
 
 
 @contextmanager
@@ -345,25 +420,35 @@ def local(home, deadline):
 
             stop = threading.Event()
             deadline_timer = threading.Timer(
-                max(0.001, deadline - time.monotonic()), signal_group, (proc, signal.SIGKILL)
+                max(0.001, deadline - time.monotonic()), runtime.signal_group, (signal.SIGKILL,)
             )
             deadline_timer.start()
             try:
                 wait_ready(proc, port, deadline)
                 reader = threading.Thread(target=discard, args=(proc.stdout, stop), daemon=True)
                 reader.start()
-                yield runtime
+                try:
+                    yield runtime
+                finally:
+                    if runtime.memory:
+                        runtime.memory.close()
+                runtime.check_memory()
+            except Unavailable:
+                # A live limit can interrupt a blocking HTTP read. Preserve its reason.
+                if runtime.memory and runtime.memory.error:
+                    raise Unavailable(runtime.memory.error) from None
+                raise
             finally:
                 deadline_timer.cancel()
                 deadline_timer.join()
                 try:
-                    signal_group(proc, signal.SIGTERM)
+                    runtime.signal_group(signal.SIGTERM)
                     proc.wait(timeout=max(0, min(3, deadline - time.monotonic())))
                 except subprocess.TimeoutExpired:
                     pass
                 finally:
                     # Waiting for just the server doesn't account for its runners.
-                    signal_group(proc, signal.SIGKILL)
+                    runtime.signal_group(signal.SIGKILL)
                     stop.set()
                     if reader and reader.is_alive():
                         reader.join()
