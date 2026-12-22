@@ -48,6 +48,11 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- A [physical disconnect](../macos-validation.md#physical-usb-disconnect-during-inventory)
+  verified the incomplete scan behavior in [0001](0001-local-catalog.md)
+  and the offline search rules in [0012](0012-creator-library.md).
+  The rescan preserved both IDs and the tag without a schema change.
+
 - The [near-full USB trial](../macos-validation.md#nearly-full-physical-usb-volume)
   verified [0011](0011-volume-capabilities.md) on native FAT32 and
   the [0009](0009-reversible-cleanup.md) recovery path on a USB-backed

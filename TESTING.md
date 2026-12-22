@@ -155,8 +155,9 @@ ID and one exact group. The catalog occupied 24,576 bytes.
 | Complete rescan after remount | 0.0047 | 0.0016 |
 
 All passes used zero probes and sampled frames. This test controlled
-where enumeration ended. Abrupt cable removal during active I/O,
-power failure and native permission enforcement remain untested.
+where enumeration ended. See the [physical disconnect trial](docs/macos-validation.md#physical-usb-disconnect-during-inventory)
+for a cable pull with directory descriptors open. The permission
+error above was injected. Power loss during a write remains untested.
 
 ## Interrupted inventory
 

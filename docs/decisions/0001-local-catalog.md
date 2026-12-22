@@ -94,3 +94,7 @@ timeout, exit a process after a checkpoint and abort the final update.
 check, restore a pending quarantine and check generated edit exclusions.
 [Image trials](../macos-validation.md#interrupted-inventory) cover
 normal unmounts during a rescan of a changed file and read-only scans.
+The [physical USB test](../macos-validation.md#physical-usb-disconnect-during-inventory)
+interrupted a live read-only traversal after one subfolder. The partial
+pass left both prior IDs and a tag searchable offline. Exact comparison
+remained blocked until a complete rescan.

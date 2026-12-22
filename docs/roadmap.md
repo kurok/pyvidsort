@@ -9,9 +9,9 @@ alone never permits a move or purge.
 
 ## Remaining release checks
 
-After [the latest merges](#latest-merge-verification), 25 of 30 implementation
-issues are complete. We have verified 111 of 119 acceptance items.
-Eight checks remain across the five issues below. The cleanup release
+After the physical USB scan, 26 of 30 implementation
+issues are complete. We have verified 112 of 119 acceptance items.
+Seven checks remain across the four issues below. The cleanup release
 remains experimental.
 
 At the [earlier verification](#verification-snapshot), 23 of 30
@@ -27,7 +27,7 @@ completes #7.
 
 | What is needed | Issues | Next verification |
 | --- | --- | --- |
-| USB disconnect and recovery | [#5](https://github.com/kurok/pyvidsort/issues/5), [#19](https://github.com/kurok/pyvidsort/issues/19) | Verify interrupted inventory, recovery, protected files and survivors across physical removal and reconnection. |
+| USB recovery | [#19](https://github.com/kurok/pyvidsort/issues/19) | Verify recovery, protected files and survivors across physical removal and reconnection. |
 | Independent creator observations | [#2](https://github.com/kurok/pyvidsort/issues/2), [#31](https://github.com/kurok/pyvidsort/issues/31) | Compare manual and assisted review on matched sets. Record missed moments, USB cost and time to the storage goal. Follow up on the missed lookup with a creator after the guide changes. |
 | Independently labeled clips | [#30](https://github.com/kurok/pyvidsort/issues/30) | Measure manual and assisted tagging on the same labeled set, including corrections, missed terms, retrieval and resource costs. |
 
@@ -39,14 +39,16 @@ offline records and a tag across a normal mid-scan unmount. Inventory
 now excludes marked masters and paired previews from exact savings.
 An [interrupted confirmed remap](macos-validation.md#interrupted-root-changes)
 retained the earlier tag on the physical drive and both test images.
-Abrupt physical removal still needs a dedicated test drive.
+After a [physical unplug during traversal](macos-validation.md#physical-usb-disconnect-during-inventory),
+both earlier IDs and a tag remained available offline. A complete
+rescan after reconnect verified one exact group.
 
 | Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
 | [#2](https://github.com/kurok/pyvidsort/issues/2) | Creator research and [walkthrough](walkthrough.md) | The [creator lookup](creator-trial.md#creator-lookup-result) recorded a wrong selection and no reported aids. The [matched review](creator-trial.md#check-both-sets-before-timing) and storage cost comparison remain open. |
 | [#3](https://github.com/kurok/pyvidsort/issues/3) | [18 generated examples](../TESTING.md#labeled-review-examples), private labels and redaction | Exact group, ranges and unchanged bytes checked. |
 | [#4](https://github.com/kurok/pyvidsort/issues/4) | [CLI installation and diagnostics](../README.md#quick-start), shared services and legacy copy preview | macOS and Linux tests. Native Windows unsupported. |
-| [#5](https://github.com/kurok/pyvidsort/issues/5) | [Named volumes](../README.md#scan-a-usb-drive), repeated paths, RAW, card, companion and LRF handling | [Edit exclusions](../README.md#scan-after-a-trim), changed roots and [interrupted APFS and exFAT scans](macos-validation.md#interrupted-inventory) tested. [Earlier tags survive interrupted replacements](../TESTING.md#changed-recordings-at-a-checkpoint). Physical removal open. |
+| [#5](https://github.com/kurok/pyvidsort/issues/5) | [Named volumes](../README.md#scan-a-usb-drive), repeated paths, RAW, card, companion and LRF handling | [Edit exclusions](../README.md#scan-after-a-trim), changed roots and [interrupted APFS and exFAT scans](macos-validation.md#interrupted-inventory) tested. [Earlier tags survive interrupted replacements](../TESTING.md#changed-recordings-at-a-checkpoint). The [physical FAT32 pull](macos-validation.md#physical-usb-disconnect-during-inventory) also passed. |
 | [#6](https://github.com/kurok/pyvidsort/issues/6) | [Local catalog and refresh](decisions/0024-catalog-refresh.md), [bounded preview cache](decisions/0029-preview-eviction.md) | 1,708 bytes per basic entry in the [10k trial](../TESTING.md#inventory-and-comparison-at-scale). Detailed timelines cost more. |
 | [#7](https://github.com/kurok/pyvidsort/issues/7) | [Shared worker](decisions/0026-shared-worker.md), pause, limits and resume | [Read-only FAT32 USB](walkthrough.md#read-only-fat32-usb-results) passed all six scans. Inventory used 0.0017 and 0.0016 CPU seconds with a 24 KiB catalog. Light and deep each probed 16 files per pass. [Repeat the test](../TESTING.md#repeat-the-usb-workload). |
 | [#8](https://github.com/kurok/pyvidsort/issues/8) | [Full byte comparison](decisions/0002-comparison.md), [named keeper roots](../README.md#prefer-a-keeper-on-another-volume) and backup exclusions | Three 2 GiB copies yielded 4 GiB logical potential together or 2 GiB for one target. [Unmounting the keeper](macos-validation.md#read-only-keeper-images) invalidated the report. |
@@ -245,7 +247,7 @@ with them. The metadata container covered the four optional tests skipped
 on Python 3.14. Chrome passed review, recovery and purge. A disposable
 APFS image preserved the original through [late hold recovery](macos-validation.md#late-hold-after-purge-staging).
 A separate paired purge freed 9,388,032 bytes on the image. The exFAT
-image refused staging. Physical disconnection remains untested.
+image refused staging. This earlier run used no physical disconnect.
 
 ## Verification snapshot
 
