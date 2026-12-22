@@ -48,6 +48,14 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 2026-12-22. [Agent collaboration](../../AGENTS.md#delegate-work-on-every-task)
+  assigns implementation, review and pull request monitoring to separate
+  contributors as the task requires. [ADR 0026](0026-shared-worker.md)
+  still limits media work to a single worker. [ADR 0009](0009-reversible-cleanup.md)
+  and [ADR 0010](0010-permanent-purge.md) still require separate user
+  approvals for cleanup and purge. This contribution workflow changes
+  neither runtime behavior nor the approval model.
+
 - [Interrupted rescans](0001-local-catalog.md#replacements-during-a-rescan)
   keep the earlier identity searchable while changed files await a
   complete inventory. [Refresh invalidation](0024-catalog-refresh.md)

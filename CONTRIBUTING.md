@@ -3,7 +3,17 @@
 Start with the [roadmap](https://github.com/kurok/pyvidsort/issues/1) and the
 [architecture overview](docs/architecture.md). Pick one issue or describe a
 reproducible problem, the expected behavior and how to verify the change.
-Use a short-lived branch and open a pull request against `main`.
+Use a short-lived branch. Target `main` for independent changes. For a
+stacked change, target its parent branch and explain the dependency.
+
+## Working with coding agents
+
+Follow the [project instructions](AGENTS.md#delegate-work-on-every-task).
+The lead agent delegates a focused check even for a small task. For larger
+changes, separate implementation, testing and independent review. Assign
+a subagent to monitor pull requests. Only one agent performs each
+user-authorized merge. A separate agent checks the result on the target
+branch and follows stacked changes through to `main`.
 
 ## Set up a checkout
 
