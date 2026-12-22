@@ -234,8 +234,28 @@ Use [the evaluation protocol](../TESTING.md#optional-local-vision-model)
 before adopting this workflow. Missing inference, a test double and
 an unlabeled collection cannot establish real performance.
 
+To measure a model before review, save the private JSON from one
+`suggest-tags --apply --json` pass as `run.json`. Run this command
+from the checkout.
+
+```sh
+python -m tools.evaluate_tags --inference-only run.json
+```
+
+The report includes clip and proposal counts, inference time, CPU time,
+memory, model size and review database growth. It requires a fresh,
+complete pass. A skipped clip, a repeated run that reused results or a
+failed request invalidates the measurement. It omits labels, paths and
+IDs. It makes no claims about accuracy, acceptance or time saved.
+
+For MLX reports, check `mlx_peak_bytes` and
+`runtime_memory.peak_rss_bytes` separately. They may overlap. The
+evaluator also checks `runtime_released`. GPU utilization can be
+unavailable even when MLX reports allocated bytes. See
+[measurements on camera clips](../TESTING.md#measuring-inference-before-review).
+
 You can score a timed manual pass before installing a model. From a
-checkout, use the private label manifest and the whole-clip tag export
+checkout, use the private label manifest and the JSON `tags export`
 for the same set of clips.
 
 ```sh
@@ -243,9 +263,14 @@ python -m tools.evaluate_tags truth.json manual.json --manual-only \
   --manual-seconds "$manual_seconds"
 ```
 
-The result reports wrong and missed keywords and how many reference
-terms retrieve exactly the expected set of exported clips. It makes
-no claim about assisted review or time saved.
+The manual baseline makes no claim about assisted review or time saved.
+For each pass, `exact_retrievals` counts reference terms for which
+`find --tag` would return exactly the expected set of exported clips.
+Like offline search, it includes keywords on saved ranges. A range
+tag can bring in a missing clip or add an unexpected one. Compare
+`whole_clip_exact_retrievals` to see how many searches would succeed
+with whole-clip keywords alone. The `correct`, `wrong` and `missed`
+counts always measure whole-clip keywords.
 
 The private JSON run report includes `analyzed_clips`. Each entry lists
 a completed clip ID and its newly inserted proposal IDs. An empty list
@@ -258,10 +283,11 @@ For a comparison, use the same volume name and unchanged footage for
 both work directories. Export only the labeled set from each. Review
 every proposal, keep the complete review list and avoid combining
 different runs. Export the assisted keywords **after** confirmation.
-The scorer checks every accepted or renamed word on the corresponding
-clip. Include inference in the assisted wall time. A negative
-`seconds_saved` means the assisted pass took longer. The evaluator
-rejects older reports that lack the clip list. These checks detect inconsistent inputs. They cannot establish
-that a real person performed a trial. See
+The scorer checks that every accepted or renamed word is a whole-clip
+keyword on the corresponding clip. Include inference in the assisted
+wall time. A negative `seconds_saved` means the assisted pass took longer.
+The evaluator rejects older reports that lack the clip list. These checks
+detect inconsistent inputs. They cannot establish that a real person
+performed a trial. See
 [ADR 0018](decisions/0018-local-proposals.md) and
 [ADR 0030](decisions/0030-tag-trials.md).

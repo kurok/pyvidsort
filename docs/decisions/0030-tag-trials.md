@@ -27,14 +27,34 @@ Validate numeric metrics before output. [0034](0034-runtime-memory.md)
 adds a separate sampled peak for the runtime group. On malformed input, emit a
 generic local error. Report aggregate counts and resource numbers only.
 
-Check that every accepted or corrected term appears on the corresponding
-clip in the assisted export using the library's normalization rules.
+Use the library's normalization rules to check each accepted or corrected
+term against the whole-clip keywords for that clip in the assisted export.
 Otherwise an export from before review can pass all identity checks.
 Dismissal leaves independent manual labels intact. Require positive
 wall times and allow the assisted duration to include inference plus
 review and correction time. Report the signed difference, manual minus
 assisted. A separate manual-only mode needs no model records and emits
 no comparison.
+
+For each reference term, compare the expected paths with the paths
+that `find --tag` would return within the export. Use the library's
+`tagset` to include keywords on saved ranges in `exact_retrievals`.
+Treat an omitted `ranges` field as an empty list. Keep the original
+whole-clip count as `whole_clip_exact_retrievals`. A range can change
+search results without changing correct, wrong or missed keyword counts
+or proving that a proposal was applied.
+
+### Resource measurements before human review
+
+A fresh, complete inference pass can establish cost before a creator
+reviews anything. Share the clip roster, proposal ID, completion and
+metric checks between this report and the full comparison. The cost
+report cannot infer manual effort or accuracy from proposal counts.
+Require MLX reports to confirm process group exit and include a positive
+allocation peak within the configured limit in addition to the group RSS
+check in [0034](0034-runtime-memory.md). These measurements may overlap.
+Keep GPU utilization unknown when unavailable. Earlier Ollama reports
+do not supply MLX fields. Preserve their existing validation.
 
 ## Alternatives and consequences
 
@@ -52,6 +72,7 @@ generated media. Check omissions, duplicates, mixed trials, stale
 exports, missing timestamps, malformed input, nonfinite metrics and a
 completed clip with no proposals. The [private procedure](../../TESTING.md#optional-local-vision-model)
 describes what still needs a real runtime and human evaluation.
-[The two-catalog test](../../test_tag_workflow.py) compares whole-clip
-retrieval counts with offline searches using two same-named generated
-files, scripted responses and fixed example times.
+[The two-catalog test](../../test_tag_workflow.py) compares retrieval
+counts with offline searches using two same-named generated files,
+scripted responses and fixed example times. It checks both a successful
+search based on range keywords alone and an extra match on the wrong clip.

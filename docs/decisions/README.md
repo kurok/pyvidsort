@@ -214,8 +214,12 @@ that leave the design intact. Link superseded records in both directions.
   playback offsets use matching select text and keywords. The search
   result survives eviction without any extra index or decision changes.
 - Tag trials. Record 0030 extends the report in 0018 using the same
-  clip identities and keyword exports as 0012 and 0013. It changes
-  neither approval rules nor storage of frames.
+  clip identities and keyword exports as 0012 and 0013. Retrieval counts
+  include saved range keywords as in offline search. Label accuracy and
+  approval checks still use whole-clip keywords. The cost report checks
+  completed inference without requiring or implying human review.
+  MLX allocation and shutdown evidence are checked separately from
+  group RSS. Frame storage is unchanged.
 - Keyword sources. Record 0031 reads local history from 0012 and the
   existing import and confirmation origins from 0013 and 0018. No
   additional persistent state, source reads or approval paths are needed.

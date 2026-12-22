@@ -5,15 +5,197 @@ import json
 import shutil
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
 from pyvidsort import local_model
 from pyvidsort.cli import main
 from test_suggestions import DETAILS, NAME
-from tools.evaluate_tags import manual_baseline, score
+from tools.evaluate_tags import inference_cost, manual_baseline, score
+from tools.evaluate_tags import main as evaluate
 from tools.fixtures import generate
+
+
+class InferenceCostTests(unittest.TestCase):
+    def setUp(self):
+        self.report = {
+            "command": "suggest-tags",
+            "status": "ok",
+            "applied": True,
+            "fits": True,
+            "selected": 1,
+            "analyzed": 1,
+            "proposed": 0,
+            "reused": 0,
+            "errors": [],
+            "analyzed_clips": [{"id": "c" * 32, "proposal_ids": []}],
+            "model": "gemma4-fast",
+            "prompt_version": "visible-mlx-v2",
+            "digest": "a" * 64,
+            "runtime": "mlx-vlm",
+            "runtime_released": True,
+            "mlx_peak_bytes": 3 << 20,
+            "runtime_memory": {"samples": 3, "peak_rss_bytes": 2 << 20, "limit_exceeded": False},
+            "max_mib": 3,
+            "model_bytes": 1 << 20,
+            "review_growth_bytes": 0,
+            "metrics": {"cpu_seconds": 1.1, "elapsed_seconds": 0.8, "peak_rss_bytes": 4 << 20},
+            "private": "sensitive",
+        }
+
+    def test_both_reports_require_worker_exit_and_separate_peaks(self):
+        truth = {"clips": {"one": {"path": "private.mp4", "tags": ["coast"]}}}
+        export = {
+            "kind": "tags",
+            "schema": 1,
+            "rows": [
+                {
+                    "id": "c" * 32,
+                    "volume": "Trial",
+                    "path": "private.mp4",
+                    "bytes": 100,
+                    "keywords": [],
+                }
+            ],
+        }
+        review = {"command": "suggestions", "status": "ok", "proposals": []}
+
+        def scored(run):
+            return score(truth, export, export, review, run, 5, 7)
+
+        with self.assertRaises(ValueError):
+            scored({**self.report, "runtime_released": False})
+        costs = inference_cost(self.report)
+        result = scored(self.report)
+        self.assertEqual(costs["mlx_peak_bytes"], 3 << 20)
+        self.assertTrue(costs["runtime_released"])
+        self.assertEqual(costs["peak_rss_bytes"], 4 << 20)
+        self.assertEqual(costs["runtime_memory"]["peak_rss_bytes"], 2 << 20)
+        self.assertIsNone(costs["gpu_usage"])
+        for key, value in costs.items():
+            self.assertEqual(result[key], value)
+        for invalid in (
+            {"runtime_released": 1},
+            {"runtime_released": False},
+            {"runtime": "other"},
+            {"model": NAME},
+            {"mlx_peak_bytes": 0},
+            {"mlx_peak_bytes": True},
+            {"mlx_peak_bytes": 1.5},
+            {"mlx_peak_bytes": (3 << 20) + 1},
+            {"max_mib": 1},
+        ):
+            for check in (scored, inference_cost):
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    check({**self.report, **invalid})
+        for name in ("runtime_memory", "runtime_released", "mlx_peak_bytes", "runtime"):
+            with self.subTest(missing=name), self.assertRaises(ValueError):
+                inference_cost({k: v for k, v in self.report.items() if k != name})
+
+    def test_inference_only_requires_a_fresh_complete_pass(self):
+        one = {"id": "d" * 32, "proposal_ids": ["e" * 24]}
+        pair = {
+            "selected": 2,
+            "analyzed": 2,
+            "proposed": 1,
+            "analyzed_clips": [self.report["analyzed_clips"][0], one],
+        }
+        costs = inference_cost({**self.report, **pair})
+        self.assertEqual((costs["clips"], costs["proposed"]), (2, 1))
+        for invalid in (
+            {"selected": 2},
+            {"proposed": 1},
+            {"reused": 1},
+            {"applied": False},
+            {"skipped": "not run"},
+            {"errors": ["failure"]},
+            {"status": "partial"},
+            {"analyzed": 0, "selected": 0, "analyzed_clips": []},
+            {"analyzed_clips": [{"id": "invalid", "proposal_ids": []}]},
+            {**pair, "analyzed_clips": [one, one], "proposed": 2},
+            {**pair, "analyzed_clips": [one, {**one, "id": "b" * 32}], "proposed": 2},
+            {**pair, "analyzed_clips": [one, {**one, "proposal_ids": []}]},
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                inference_cost({**self.report, **invalid})
+
+    def test_cli_returns_costs_without_labels_timings_or_private_fields(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp) / "sensitive.json"
+            args = ["evaluate", "--inference-only", str(report)]
+            report.write_text(json.dumps(self.report))
+            with patch("sys.argv", args), redirect_stdout(io.StringIO()) as out:
+                evaluate()
+            data = json.loads(out.getvalue())
+            self.assertEqual(data["inference_elapsed_seconds"], 0.8)
+            self.assertEqual(data["proposed"], 0)
+            for name in (
+                "accepted",
+                "manual",
+                "assisted",
+                "seconds_saved",
+                "missed",
+                "analyzed_clips",
+            ):
+                self.assertNotIn(name, data)
+            for value in ("sensitive", self.report["model"], "c" * 32, "a" * 64):
+                self.assertNotIn(value, out.getvalue())
+            for extra in (["--manual-only"], ["--manual-seconds", "10"], [str(report)], []):
+                report.write_text(json.dumps({**self.report, "mlx_peak_bytes": "sensitive"}))
+                with (
+                    patch("sys.argv", args + extra),
+                    redirect_stdout(io.StringIO()) as out,
+                    redirect_stderr(io.StringIO()) as errors,
+                    self.assertRaises(SystemExit) as error,
+                ):
+                    evaluate()
+                self.assertEqual(out.getvalue(), "")
+                self.assertNotIn("sensitive", errors.getvalue() + str(error.exception))
+
+
+class TagTrialTests(unittest.TestCase):
+    def setUp(self):
+        self.truth = {"clips": {"a": {"path": "a.mp4", "tags": ["café"]}}}
+        self.row = {"id": "a" * 32, "volume": "Trial", "path": "a.mp4", "bytes": 1, "keywords": []}
+        self.export = {"kind": "tags", "schema": 1, "rows": [self.row]}
+
+    def test_optional_ranges_and_repeated_normalized_keywords(self):
+        before = manual_baseline(self.truth, self.export, 5)["manual"]
+        self.assertEqual(before["exact_retrievals"], 0)
+        self.row["ranges"] = [{"keywords": ["CAFE\u0301"]}, {"keywords": ["Cafe\u0301"]}]
+        after = manual_baseline(self.truth, self.export, 5)["manual"]
+        self.assertEqual(after, {**before, "exact_retrievals": 1})
+        self.assertEqual(after["whole_clip_exact_retrievals"], 0)
+        self.assertEqual(after["missed"], 1)
+
+    def test_malformed_range_keywords_fail_privately(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            truth = Path(tmp) / "truth.json"
+            manual = Path(tmp) / "sensitive.json"
+            truth.write_text(json.dumps(self.truth))
+            args = ["evaluate", str(truth), str(manual), "--manual-only", "--manual-seconds", "5"]
+            for ranges in (
+                None,
+                {},
+                ["sensitive"],
+                [{}],
+                [{"keywords": "sensitive"}],
+                [{"keywords": ["sensitive", None]}],
+                [{"keywords": []}] * 501,
+            ):
+                self.row["ranges"] = ranges
+                manual.write_text(json.dumps(self.export))
+                with (
+                    self.subTest(ranges=ranges),
+                    patch("sys.argv", args),
+                    redirect_stdout(io.StringIO()) as output,
+                    redirect_stderr(io.StringIO()) as errors,
+                ):
+                    with self.assertRaises(SystemExit) as error:
+                        evaluate()
+                    self.assertEqual(output.getvalue(), "")
+                    self.assertNotIn("sensitive", errors.getvalue() + str(error.exception))
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
@@ -51,6 +233,9 @@ class TagWorkflowTests(unittest.TestCase):
                 return json.loads(path.read_text())
 
             self.invoke(manual, "tag", "add", ids["a/001.mp4"], "--tag", "coast")
+            # Only saved ranges supply both expected boat matches.
+            for uid in ids.values():
+                self.invoke(manual, "tag", "add", uid, "--in", 0, "--out", 1, "--tag", "BOAT")
             baseline = export(manual)
             with patch.object(local_model, "local") as local:
                 runtime = local.return_value.__enter__.return_value
@@ -66,19 +251,30 @@ class TagWorkflowTests(unittest.TestCase):
             self.assertEqual(len(proposals), 2)
             self.invoke(assisted, "suggestions", "accept", *(p["id"] for p in proposals), "--apply")
             self.invoke(assisted, "tag", "add", ids["a/001.mp4"], "--tag", "Coast")
+            # A range on the other clip spoils an otherwise exact coast search.
+            self.invoke(
+                assisted, "tag", "add", ids["b/001.mp4"], "--in", 0, "--out", 1, "--tag", "coast"
+            )
             reviewed = self.invoke(assisted, "suggestions", "list", "--state", "all")
+            # Range-only matches cannot establish that the approvals were applied.
+            with self.assertRaises(ValueError):
+                score(truth, baseline, baseline, reviewed, run, 60, 120)
             # Timings here exercise accounting only.
             trial = score(truth, baseline, export(assisted), reviewed, run, 60, 120)
             self.assertEqual(trial["manual"], manual_baseline(truth, baseline, 60)["manual"])
             self.assertEqual(trial["accepted"], 2)
             self.assertEqual(trial["manual"]["missed"], 2)
+            self.assertEqual(trial["manual"]["whole_clip_exact_retrievals"], 1)
             self.assertEqual(trial["assisted"]["correct"], 3)
+            self.assertEqual(trial["assisted"]["wrong"], 0)
+            self.assertEqual(trial["assisted"]["whole_clip_exact_retrievals"], 2)
             drive.rename(folder / "offline")
             for home in (manual, assisted):
-                exact = 0
+                exact = set()
                 for term in ("boat", "coast"):
                     expected = {p for p in gold if term in gold[p]}
                     found = self.invoke(home, "find", "--tag", term, "--offline-only")
-                    exact += {row["path"] for row in found["items"]} == expected
-                self.assertEqual(trial[home.name]["exact_retrievals"], exact)
-                self.assertEqual(exact, 1 if home == manual else 2)
+                    if {row["path"] for row in found["items"]} == expected:
+                        exact.add(term)
+                self.assertEqual(exact, {"boat", "coast"} if home == manual else {"boat"})
+                self.assertEqual(trial[home.name]["exact_retrievals"], len(exact))
