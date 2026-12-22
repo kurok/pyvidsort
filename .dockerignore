@@ -13,6 +13,7 @@ pyvidsort/static/**
 !test_*.py
 !tools/
 tools/**
+!tools/device_reads.py
 !tools/fixtures.py
 !tools/manifest.example.json
 !tools/evaluate_tags.py

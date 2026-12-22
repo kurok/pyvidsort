@@ -116,6 +116,37 @@ miss short peaks. CPU includes completed children and can exceed one core.
 Fixture creation, drive mounting and final decode are outside these stages.
 Image free space does not predict changes to host storage or USB throughput.
 
+## Read-only profile comparison
+
+The [native driver](../tools/benchmark_macos.py) now also compares
+the three profiles after each generated image is remounted read-only.
+The four disposable recordings include one locked clip. Each profile
+used its own fresh catalog outside the image. The table gives CPU
+seconds including children on the same Mac as the earlier trials.
+
+| Profile | exFAT first / repeat | APFS first / repeat | Repeat probes on exFAT / APFS |
+| --- | ---: | ---: | ---: |
+| Inventory | 0.0008 / 0.0009 | 0.0007 / 0.0009 | 0 / 0 |
+| Light | 0.1150 / 0.1140 | 0.1123 / 0.0405 | 3 / 0 |
+| Deep | 0.1143 / 0.1143 | 0.1149 / 0.0400 | 3 / 0 |
+
+The two probing profiles examined three files each on the first pass.
+Coarse timestamps triggered fresh checks on exFAT. APFS reused all
+three probes. Each catalog stayed at 24,576 bytes. There were no
+sampled frames, preview cache bytes or changes to source stamps.
+The [disk counter](../TESTING.md#whole-disk-read-measurements) correctly
+refused both images. Their host storage cannot measure USB activity.
+
+In the same disposable rehearsal the APFS reserve rejected a trim at
+12,079,104 free bytes. Injected ENOSPC left the original in place.
+Recovery after interrupted apply and purge used 0.00808 and 0.01196
+CPU seconds. Duplicate purge gained 9,183,232 bytes during removal
+and the trim gained 6,541,312 bytes net. After remount, the master and
+LRF pair gained **9,379,840 bytes net** against 9,388,294 projected.
+Both read-only keeper checks withheld every byte of credit while
+disconnected. exFAT rejected moves before staging and reclaimed zero.
+Physical disconnects and power loss remain untested.
+
 ## Frozen CLI workflow on macOS
 
 Two additional trials used the same driver and fresh disposable copies

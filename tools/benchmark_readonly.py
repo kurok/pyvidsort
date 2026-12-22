@@ -16,9 +16,10 @@ from pathlib import Path
 
 from pyvidsort import catalog, media
 from pyvidsort.cli import parser, run
-from pyvidsort.resources import Budget, BudgetReached
+from pyvidsort.resources import Budget, BudgetReached, media_job
 from pyvidsort.review import Stale
 from pyvidsort.suggestions import picture
+from tools.device_reads import DeviceReads, Unavailable
 
 
 def storage(home):
@@ -100,6 +101,7 @@ def execute(home, command, *params, sample_storage=False):
 def totals(home, data):
     return {
         **({"storage": data["storage"]} if "storage" in data else {}),
+        **({"device_read_bytes": data["device_read_bytes"]} if "device_read_bytes" in data else {}),
         "metrics": data["metrics"],
         "errors": len(data.get("errors", [])),
         "warnings": len(data.get("warnings", [])),
@@ -132,6 +134,7 @@ def roster(root):
     return result
 
 
+@media_job()
 def first_preview(home, root, clips, initial, fallbacks):
     b = Budget(home, seconds=10)
     candidates = [c for c in clips if c.get("metadata")]
@@ -156,7 +159,11 @@ def first_preview(home, root, clips, initial, fallbacks):
     return None
 
 
-def measure(root, folder, count, rank=False, sample_storage=False):
+def measure(
+    root, folder, count, rank=False, sample_storage=False, *, device_reads=False, scans_only=False
+):
+    if rank and scans_only:
+        raise ValueError("Choose scans only or ranking.")
     if root.is_symlink() or folder.is_symlink() or not 1 <= count <= 20:
         raise ValueError("Use dedicated directories and a bounded sample.")
     root = root.resolve(strict=True)
@@ -168,14 +175,25 @@ def measure(root, folder, count, rank=False, sample_storage=False):
         or any(folder.iterdir())
     ):
         raise ValueError("Supply a fresh, separate work directory.")
+    counter = DeviceReads(root) if device_reads else None
     initial = roster(root)
 
     def check():
         if roster(root) != initial:
             raise ValueError("Source entries changed.")
 
+    def observed(operation):
+        return counter.measure(operation) if counter else operation()
+
     def stage(home, *args):
-        return execute(home, *args, sample_storage=sample_storage)
+        return observed(lambda: execute(home, *args, sample_storage=sample_storage))
+
+    def finish():
+        check()
+        report["source_stat_changes"] = 0
+        if counter:
+            report["device_reads"] = counter.summary()
+        return report
 
     scout = execute(folder / "scout", "scan", str(root), "-r", "--details")
     if not scout["complete"] or scout["errors"]:
@@ -195,6 +213,11 @@ def measure(root, folder, count, rank=False, sample_storage=False):
             data = stage(home, "scan", str(root), "-r", "--details", "--profile", profile, *exclude)
             if not data["complete"] or {c["path"] for c in data["clips"]} != selected:
                 raise ValueError("Incomplete or inconsistent roster.")
+            if profile == "inventory" and any(
+                data["metrics"][k]
+                for k in ("probes", "sampled_frames", "measured_read_bytes", "charged_bytes")
+            ):
+                raise ValueError("Unexpected media work during inventory.")
             report["scans"][profile + "_" + attempt] = totals(home, data)
             check()
         if profile == "light":
@@ -209,6 +232,8 @@ def measure(root, folder, count, rank=False, sample_storage=False):
                     if s.get("codec_type") == "video"
                 )
             )
+    if scans_only:
+        return finish()
     home = folder / "light"
     copies = stage(home, "duplicates", "--exact", "--max-bytes", str(1 << 30))
     report["exact"] = {
@@ -227,17 +252,28 @@ def measure(root, folder, count, rank=False, sample_storage=False):
                 stats["ranked"] = data["ranked"]
             report[command + "_" + attempt] = stats
             check()
-    report["first_jpeg"] = first_preview(home, root, clips, initial, data.get("fallbacks", {}))
-    check()
-    report["source_stat_changes"] = 0
-    return report
+    report["first_jpeg"] = observed(
+        lambda: first_preview(home, root, clips, initial, data.get("fallbacks", {}))
+    )
+    return finish()
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("input", type=Path)
     p.add_argument("--limit", type=int, choices=range(1, 21), metavar="1-20", default=16)
-    p.add_argument("--rank", action="store_true")
+    stages = p.add_mutually_exclusive_group()
+    stages.add_argument("--rank", action="store_true")
+    stages.add_argument(
+        "--scans-only",
+        action="store_true",
+        help="stop after cold and warm inventory, light and deep scans",
+    )
+    p.add_argument(
+        "--device-reads",
+        action="store_true",
+        help="measure whole-disk read counters around each stage",
+    )
     p.add_argument(
         "--sample-storage", action="store_true", help="sample private work files every 10 ms"
     )
@@ -252,8 +288,21 @@ def main():
         ):
             raise ValueError("Use a dedicated input directory.")
         with tempfile.TemporaryDirectory() as temp:
-            report = measure(root, Path(temp).resolve(), args.limit, args.rank, args.sample_storage)
+            report = measure(
+                root,
+                Path(temp).resolve(),
+                args.limit,
+                args.rank,
+                args.sample_storage,
+                device_reads=args.device_reads,
+                scans_only=args.scans_only,
+            )
         print(json.dumps(report, indent=2))
+    except Unavailable:
+        raise SystemExit(
+            "Disk read counter unavailable, reset or replaced. Check the source disk. "
+            "Omit --device-reads to run without disk counters."
+        ) from None
     except Exception as exc:  # noqa: BLE001 - suppress private media paths in diagnostics
         raise SystemExit(
             "Measurement stopped. Check scan and input privately. " + type(exc).__name__

@@ -10,6 +10,7 @@ FROM base AS core
 COPY pyvidsort ./pyvidsort
 COPY pyvidsort.py test_*.py ./
 COPY tools/fixtures.py tools/evaluate_tags.py tools/evaluate_review.py tools/benchmark_readonly.py tools/benchmark_purge.py tools/manifest.example.json ./tools/
+COPY tools/device_reads.py ./tools/
 USER reviewer
 CMD ["python", "-m", "unittest", "-q"]
 
@@ -19,6 +20,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends libimage-exifto
 COPY pyvidsort ./pyvidsort
 COPY pyvidsort.py test_*.py ./
 COPY tools/fixtures.py tools/evaluate_tags.py tools/evaluate_review.py tools/benchmark_readonly.py ./tools/
+COPY tools/device_reads.py ./tools/
 USER reviewer
 CMD ["python", "-m", "unittest", "-q", "test_embed"]
 
@@ -32,5 +34,6 @@ RUN python -m pip install --no-cache-dir '.[audio]'
 COPY pyvidsort.py test_*.py ./
 COPY tools/benchmark_signals.py tools/benchmark_similarity.py ./tools/
 COPY tools/check_web.py tools/fixtures.py tools/evaluate_tags.py tools/evaluate_review.py tools/benchmark_readonly.py tools/benchmark_purge.py tools/manifest.example.json ./tools/
+COPY tools/device_reads.py ./tools/
 USER reviewer
 CMD ["sh", "-ec", "python -m unittest -q && python -m tools.check_web"]

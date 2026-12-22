@@ -37,6 +37,34 @@ take the global media slot. Direct browser byte ranges can overlap for
 synchronized playback. Metadata lookup in a different catalog can also
 continue while a job runs.
 
+## Read-only measurement
+
+Use the same media slot for the private trial's first JPEG. Taking
+the slot before starting its budget avoids a second simultaneous
+decode and excludes lock setup from preview latency.
+
+Keep disk counters optional and confined to the private benchmark.
+Sample before and after each measured stage. Check the source device
+and inode and require a stable disk identity and nondecreasing counter.
+An unavailable counter aborts a requested measurement. Never substitute
+zero or an estimate. Emit only stage deltas, a connection category,
+method and measurement overhead. Discard raw OS output and identifiers.
+
+On macOS match the device number to the mounted filesystem. Resolve a
+single APFS physical store or the parent of a direct partition. Reject
+disk images, virtual disks and multiple stores. Match the whole medium
+directly under one block storage driver in I/O Registry. Require both
+registry entry IDs to stay unchanged. On Linux resolve the filesystem
+device through sysfs, select the containing disk for a partition and
+check the disk sequence number around each read. Convert the read
+sector count using the [kernel statistics units](https://docs.kernel.org/block/stat.html).
+
+The disk covers all users, other partitions, background work and read-ahead.
+Filesystem caches can supply a full decode with no additional disk reads.
+Keep this observation separate from the application's direct byte count
+and conservative budget. Using it as a throttle could charge another
+process's reads to a user or admit too much work with a warm cache.
+
 ## Alternatives and consequences
 
 A drive-specific lock alone allows simultaneous jobs on other drives.
@@ -56,4 +84,7 @@ a different catalog, release the first by interruption and terminate
 a disposable lock holder. They also check unsafe lock paths, cache
 reuse, a busy decoder, bounded admission, dropped clients and direct
 byte reads. The [resource trial](../walkthrough.md#shared-worker-recheck)
-repeats the private read-only measurements.
+repeats the private read-only measurements. [Counter tests](../../test_device_reads.py)
+exercise identity changes, resets, missing measurements, a busy preview
+and inventory without opening media. See the [two internal SSD passes](../walkthrough.md#whole-disk-reads)
+and [image checks](../macos-validation.md#read-only-profile-comparison).
