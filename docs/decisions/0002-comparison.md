@@ -25,9 +25,10 @@ adds to exact-copy savings.
 
 ## Verification
 
-[Media tests](../../test_inventory.py) include a changed middle byte, mixed
-audio metadata, ambiguous previews, altered files, re-encodes and stale cache.
 [Aligned sampling](0035-aligned-comparison.md) adds an optional seek
 strategy for exports whose keyframes land at different positions.
 [Private scoring](../accuracy.md) counts byte errors separately from
 same-picture candidates and records exclusions.
+
+[Media tests](../../test_inventory.py) include a changed middle byte, mixed
+audio metadata, ambiguous previews, altered files, re-encodes and stale cache.
