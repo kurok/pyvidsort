@@ -625,7 +625,8 @@ Set the goal and tolerances for your sample before comparing results.
 ```sh
 python -m tools.rehearse_review "$set_a" "$set_b" \
   --goal-bytes 18000000 --max-byte-difference 180000 \
-  --max-duration-difference-ms 100 --first manual --evidence auto --usb-reads
+  --max-duration-difference-ms 100 --first manual --evidence auto --usb-reads \
+  --seconds 90
 ```
 
 Cross the two folder assignments with both starting orders and evidence
