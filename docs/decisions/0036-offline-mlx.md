@@ -2,6 +2,9 @@
 
 Status — Accepted
 
+[ADR 0042](0042-gemma-routing.md) adds a mode that uses both aliases
+in sequence. Each worker still follows the isolation rules here.
+
 ## Context
 
 [#29](https://github.com/kurok/pyvidsort/issues/29) requires optional local

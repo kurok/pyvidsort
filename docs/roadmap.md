@@ -178,6 +178,14 @@ also check duplicate originals selected for multiple trims.
 
 ## M6 · Optional model and field trials
 
+The [selective Gemma comparison](local-tags.md#selective-review-results)
+used a fresh sample of 16 clips. [Auto mode](decisions/0042-gemma-routing.md)
+sent six clips to 31B. Raw agreement rose from 0.744 F1 with E4B to
+0.786 with auto, while 31B alone reached 0.862. Auto and E4B each
+matched four of 19 offline queries exactly. After independent agent
+review, auto matched six. Keep single-model choices available and
+compare on fresh creator labels before recommending a default.
+
 For [#30](https://github.com/kurok/pyvidsort/issues/30), the
 [tag comparison](../TESTING.md#guided-tagging-checks) rejects proposals
 that the current runtime could not produce. Both local Gemma models
@@ -266,7 +274,7 @@ review remain open.
 | Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
 | [#29](https://github.com/kurok/pyvidsort/issues/29) | [Local-only suggestions](local-tags.md), opt-in model checks and budgets | [Eight tag frames reused](../TESTING.md#shared-sample-benchmark) without new video decoding. [Sampled memory limit](../TESTING.md#model-memory-guard) interrupted six blocked requests on macOS and Linux. [Live Gemma 4 on MLX](../TESTING.md#live-mlx-check) passed with both models. With [constrained output](../TESTING.md#constrained-mlx-output), both completed four camera clips and reused all four on repeat. Live Ollama remains untested. |
-| [#30](https://github.com/kurok/pyvidsort/issues/30) | [Proposal review](local-tags.md#review-before-adding-keywords), edits, dismissals, undo and private evaluation | [Trial checks](decisions/0030-tag-trials.md) reject missing and mixed reports. Use manual tagging until an independently labeled creator comparison is available. |
+| [#30](https://github.com/kurok/pyvidsort/issues/30) | [E4B with selective 31B review](local-tags.md#e4b-first-with-selective-31b-review), [proposal review](local-tags.md#review-before-adding-keywords), edits, dismissals, undo and private evaluation | [Trial checks](../TESTING.md#selective-gemma-checks) verify the producer for each clip. Independent creator labels and timed manual and assisted trials remain open. |
 | [#31](https://github.com/kurok/pyvidsort/issues/31) | [Private footage measurements and reproducible generated walkthrough](walkthrough.md) | 16 private clips analyzed read-only. Peak observed work files totaled 442,936 bytes. [Four disposable versions](walkthrough.md#offline-replay-on-disposable-camera-previews) verified a scripted byte target and offline recall on APFS and exFAT. USB reads during a creator trial, human review time and accuracy on independently labeled camera footage remain open. |
 
 For [#30](https://github.com/kurok/pyvidsort/issues/30), the browser can
@@ -290,7 +298,7 @@ times. Real creator timings and independent labels remain open.
 ## Latest merge verification
 
 On 22 December 2026 we verified the merge parents and file trees through
-[`05c2a81`](https://github.com/kurok/pyvidsort/commit/05c2a81ec548b3dc774df298d2111f82596bf762).
+[`7471a0f`](https://github.com/kurok/pyvidsort/commit/7471a0f3944a295f01da5ed4874881117fadc6f9).
 The [roadmap check](../TESTING.md#verify-the-github-roadmap) counted
 27 of 30 implementation issues complete and 114 of 119 criteria checked.
 Two criteria remain on #2, one on #30 and two on #31. Scripted reviews
@@ -317,6 +325,7 @@ cannot establish how much time a creator saves or which moments matter.
 | [#90](https://github.com/kurok/pyvidsort/pull/90) · Diagnostics | [Redacted reports](../TESTING.md#check-local-capabilities) distinguished the Rust backend, missing tools and invalid work directories. |
 | [#91](https://github.com/kurok/pyvidsort/pull/91) · Agent labels | A [three-agent reference](local-tags.md#blind-agent-tag-comparison) yielded 139 clip and tag pairs. Raw F1 was 0.721 for E4B and 0.842 for 31B. |
 | [#92](https://github.com/kurok/pyvidsort/pull/92) · Editorial simulation | [Four reviewers](creator-trial.md#simulated-editorial-choices) kept every distinct recording. Three of eight marks overlapped part of the reference interval. |
+| [#93](https://github.com/kurok/pyvidsort/pull/93) · Browser replay | [Eight scripted passes](walkthrough.md#browser-replay-of-agent-decisions) checked both orders and set assignments. Manual and assisted passes gave the same logical copy credit. |
 
 For #82 with the [Rust extension](decisions/0040-native-visual.md), macOS
 Python 3.14 discovered 558 tests, passed 553 and skipped five optional

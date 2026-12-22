@@ -1212,6 +1212,47 @@ reports. The original recordings and existing work files kept their
 stamps. These checks measure report validation and inference cost.
 The proposals remain unverified.
 
+### Selective Gemma checks
+
+Run these tests with synthetic pictures and protocol workers. They
+require no weights or camera files.
+
+```sh
+python -m unittest -v test_tag_routing test_auto_runtime test_auto_scores \
+  test_mlx_runtime test_suggestions test_shared_samples test_tag_workflow test_tag_retrieval
+```
+
+Check the half-overlap boundary, disagreement between nonadjacent
+frames and empty categories. Verify a stable result never starts the
+second process. Reject swapped configurations, shared weights, changed
+sources and changed replay bytes. Simulate failed 31B inference and a
+successful empty answer separately. Check dismissal undo both within
+one completion and after a later completion with identical inputs.
+The scorer must reject mismatched producers, invalid reasons, incorrect
+escalation counts, missing worker shutdown and inconsistent memory totals.
+
+For a [private comparison](docs/local-tags.md#selective-review-results)
+choose a new sample before opening labels. Work outside the checkout.
+Run a light scan and use disposable Keep decisions. Cache three LRF
+samples per clip with `analyze --cache-samples --cache-mib 4` and copy the
+closed work directory once per mode. Use the same two validated frames
+in every pass. Run the [preview and apply commands](docs/local-tags.md#e4b-first-with-selective-31b-review)
+with `--max-bytes 0` to block new video seeks. Require 32 reused frames
+on 16 clips, no errors and worker shutdown. Check each fresh report
+with `python -m tools.evaluate_tags --inference-only REPORT.json`.
+Repeat in place to check that no fresh predictions appear.
+
+Use separate blind votes and one fresh reviewer per condition. Preserve
+the frozen reference and keep assisted reviewers blind to the model name.
+Replay each decision through the normal commands. Export the resulting
+keywords and verify them against the intended edits. On separately
+numbered, hash-checked preview copies, put each keyword set in its own
+scratch catalog. Hide only the temporary media folder. Run
+`find --offline-only --tag WORD` for every reference term and check
+the **complete** returned set against both the export and the reference.
+Restore the folder and verify all copies come online. Never install raw
+model terms in the source library.
+
 ### Guided tagging checks
 
 Run `python -m unittest -v test_observe_tags test_tag_workflow test_tag_retrieval`
@@ -1236,6 +1277,7 @@ models. The following commands accept generated inputs only.
 ```sh
 python -m tools.observe_tags --check --model gemma4-fast --first manual
 python -m tools.observe_tags --check --model gemma4 --first assisted
+python -m tools.observe_tags --check --model gemma4-auto --first manual
 ```
 
 Each check creates four H.264 LRF test patterns, copies them to numbered

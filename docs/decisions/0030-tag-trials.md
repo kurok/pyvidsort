@@ -2,6 +2,9 @@
 
 Status — Accepted
 
+For runs with selective 31B review, [ADR 0042](0042-gemma-routing.md)
+adds checks for each final producer and for costs across workers.
+
 ## Context
 
 [#30](https://github.com/kurok/pyvidsort/issues/30) compares manual

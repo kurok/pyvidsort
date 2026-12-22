@@ -88,6 +88,7 @@ flowchart LR
 | [static/](../pyvidsort/static/) | Render the queue and evidence, align players, collect marks and export JSON in the browser. |
 | [local_model.py](../pyvidsort/local_model.py) | Manage a private, short-lived loopback model process, verify capability, constrain responses and stop the group at the time or memory limit. |
 | [mlx_runtime.py](../pyvidsort/mlx_runtime.py) and [mlx_worker.py](../pyvidsort/mlx_worker.py) | Validate local Gemma 4 files and send single JPEGs over private pipes to an offline Apple silicon worker. See [ADR 0036](decisions/0036-offline-mlx.md). |
+| [routing.py](../pyvidsort/routing.py) | Check for missing or conflicting frame labels and bind the [selective review rule](decisions/0042-gemma-routing.md) to both installed models. |
 | [model_memory.py](../pyvidsort/model_memory.py) | Sample resident bytes for the private server group on macOS and Linux. See [ADR 0034](decisions/0034-runtime-memory.md). |
 | [suggestions.py](../pyvidsort/suggestions.py) | Decode bounded pictures for eligible Keep clips and review proposals independently of approved labels. |
 | [priority.py](../pyvidsort/priority.py) | Build a storage review with separate exact, visual and technical evidence and consistent JSON and CSV ordering. |
@@ -263,8 +264,13 @@ only prepares pictures. Only an explicit CLI tagging job can send
 pictures to a private loopback Ollama server or an isolated MLX worker.
 Both backends use the same JSON schema during generation. The client
 validates each response before recording any suggestions for the clip.
-Each job owns a dedicated process group. Its deadline and shutdown logic
-cover runners even if the server exits first.
+Each worker has a dedicated process group. Its deadline and shutdown
+logic cover runners even if the server exits first.
+[Selective Gemma review](decisions/0042-gemma-routing.md) shares a single
+job deadline across two sequential workers. After E4B exits, 31B can
+recheck the same pictures on flagged clips. The final worker for each
+clip supplies all its pending labels. A failed handoff preserves
+the previous proposals on that clip.
 Browser review reads proposals from `review.sqlite`. Only approved
 labels enter the keyword index or exports. Cleanup scoring never consumes
 machine or manual tags. For a private trial, the CLI reports completed
