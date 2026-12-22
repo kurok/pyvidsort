@@ -1,6 +1,5 @@
 """Collect independent labels or time manual and local MLX review on numbered copies."""
 
-import argparse
 import hashlib
 import io
 import json
@@ -12,14 +11,20 @@ from contextlib import redirect_stderr
 from pathlib import Path
 
 from pyvidsort.cli import parser, run
-from pyvidsort.exchange import read_file
 from pyvidsort.library import tagset
 from pyvidsort.mlx_runtime import MODELS
 from pyvidsort.resources import Budget
 from pyvidsort.web import Server
 from tools.benchmark_reconnect import missing
 from tools.benchmark_samples import generate
-from tools.evaluate_tags import inference_cost, reference, require, score
+from tools.evaluate_tags import (
+    PrivateArgumentParser,
+    inference_cost,
+    read_report,
+    reference,
+    require,
+    score,
+)
 from tools.observe_lookup import copy_clips, inputs
 
 VOLUME = ("--volume", "Trial")
@@ -59,6 +64,7 @@ def make_reference(export, expected):
 def validate_reference(truth, expected):
     require(type(truth["schema"]) is int and truth["schema"] == 1)
     require(truth["clips"].keys() == expected.keys())
+    require(len(set(expected.values())) == len(expected))
     for name, digest in expected.items():
         row = truth["clips"][name]
         require(row["path"] == name and row["sha256"] == digest)
@@ -145,12 +151,18 @@ def rehearse(page, count):
                 "n => video.readyState >= 2 && document.querySelectorAll('.proposal').length === n",
                 arg=pending - 1,
             )
-        page.fill("#keywords", "pattern, even" if i % 2 == 0 else "pattern")
-        page.click("#preview")
-        page.click("#apply")
-        page.wait_for_function(
-            "() => active.data.keywords.includes('pattern') && video.readyState >= 2"
-        )
+        words = ["pattern", "even"] if i % 2 == 0 else ["pattern"]
+        existing = page.evaluate("() => active.data.keywords")
+        missing = [word for word in words if word not in existing]
+        if missing:
+            page.fill("#keywords", ", ".join(missing))
+            page.click("#preview")
+            page.click("#apply")
+            page.wait_for_function(
+                "terms => terms.every(term => active.data.keywords.includes(term)) && "
+                "video.readyState >= 2",
+                arg=words,
+            )
         page.click("#reviewed")
 
 
@@ -200,7 +212,7 @@ def review(browser, root, home, stage, model, count, scripted):
     measured["work_bytes"] = sum(p.stat().st_size for p in home.rglob("*") if p.is_file())
     output = home / "export.json"
     invoke(home, "tags", "export", "--output", output)
-    export = json.loads(read_file(output))
+    export = read_report(output)
     rows = export["rows"]
     require(len(rows) == count and all(not r["ranges"] for r in rows))
     require(confirmed == {r["id"]: r["revision"] for r in rows})
@@ -262,13 +274,14 @@ def trial(base, browser, sources, args):
     root = base / "numbered"
     copy_clips(sources, root)
     before = fingerprints(root)
+    require(len(set(before.values())) == len(before))
     if args.check or args.label:
         export, _, _ = review(
             browser, root, base / "reference", "reference", None, len(sources), args.check
         )
         truth = make_reference(export, before)
     else:
-        truth = json.loads(read_file(args.compare))
+        truth = read_report(args.compare)
     if args.label:
         result = {"labeled_clips": len(sources)}
     else:
@@ -280,7 +293,9 @@ def trial(base, browser, sources, args):
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    p = PrivateArgumentParser(
+        prog="python -m tools.observe_tags", description=__doc__, allow_abbrev=False
+    )
     modes = p.add_mutually_exclusive_group(required=True)
     modes.add_argument(
         "--label",
@@ -300,12 +315,12 @@ def main():
     p.add_argument("files", nargs="*", type=Path)
     args = p.parse_args()
     if not __debug__ or bool(args.files) == args.check:
-        p.error("Provide 3–8 short MP4 or LRF files, or use --check alone with a model.")
+        p.usage_error("Provide 3–8 short MP4 or LRF files, or use --check alone with a model.")
     if args.label:
         if args.model or args.first:
-            p.error("Label independently, without a model or review order.")
+            p.usage_error("Label independently, without a model or review order.")
     elif not args.model or not args.first:
-        p.error("Choose an installed local model and the first timed method.")
+        p.usage_error("Choose an installed local model and the first timed method.")
     try:
         from playwright.sync_api import sync_playwright
 

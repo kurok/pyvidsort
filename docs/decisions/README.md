@@ -50,6 +50,12 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 22 December 2026 · [Tag trial corrections and recovery](0030-tag-trials.md#corrections-and-uncertain-saves)
+  keep confirmation tied to a refreshed roster. A failed request
+  cannot cause an automatic second write. The guided trial still uses
+  the [library approval workflow](0018-local-proposals.md) and keeps
+  independent answers outside the model context.
+
 - 22 December 2026 · [Timed review](0037-timed-review.md#incomplete-reviews-and-distinct-recordings)
   preserves unfinished ranges across navigation and checks distinct
   recording workloads. The player and exported observations share the

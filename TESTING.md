@@ -1090,6 +1090,15 @@ labels or private paths were published.
 
 ### Guided tagging checks
 
+Run `python -m unittest -v test_observe_tags test_tag_workflow test_tag_retrieval`
+with the browser environment. The generated Chrome test cancels an
+edit, refuses empty or unchanged corrections and applies a real rename.
+It interrupts the roster refresh, fails the next clip open and drops
+a successful write response. Each retry must read the roster and
+reopen the clip without duplicating the write. Check that
+the corrected keyword is searchable offline. The scorer tests also
+cover malformed reports, repeated proposals and private diagnostics.
+
 The [guided browser trial](docs/local-tags.md#guided-browser-trial)
 collects independent reference labels first and measures two fresh
 review catalogs. For a rehearsal on macOS, use the
@@ -1121,6 +1130,14 @@ E4B proposed subjects on a generated pattern, including a bird at 4 s.
 A zero-proposal run can still miss relevant words on real footage.
 The automated report omits acceptance, accuracy and human timing fields.
 It cannot establish which model is useful to a creator.
+
+On 22 December 2026 the guided recovery recheck used the commands
+above. E4B returned ten proposals in 5.382 s elapsed and 5.076 CPU s.
+31B returned none in 16.762 s elapsed and 11.489 CPU s. Each review
+store grew by 20 KiB. Both model workers exited and both catalogs
+per model passed the offline lookup check with zero source changes.
+These scripted runs measure inference and exercise the empty and
+nonempty suggestion paths. The independent tagging trial remains open.
 
 The [browser regression](test_observe_tags.py) uses a test model to
 dismiss a suggestion on the first clip, confirm it and undo that dismissal

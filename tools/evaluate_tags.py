@@ -9,11 +9,29 @@ from pathlib import Path
 
 from pyvidsort.exchange import read_file
 from pyvidsort.library import key, keywords, tagset
+from tools.evaluate_accuracy import unique
 
 
 def require(ok):
     if not ok:
         raise ValueError("Incomplete or inconsistent tagging trial.")
+
+
+class PrivateArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        self.usage_error("Check the required arguments and options.")
+
+    def usage_error(self, message):
+        super().error(message)
+
+
+def read_report(path):
+    return json.loads(read_file(path), object_pairs_hook=unique)
+
+
+def require_schema(report, *, legacy=False):
+    schema = report.get("schema", 1 if legacy else None)
+    require(type(schema) is int and schema == 1)
 
 
 def measured(value):
@@ -37,7 +55,8 @@ def labels(words):
 
 
 def roster(export, gold):
-    require(export["kind"] == "tags" and type(export["schema"]) is int and export["schema"] == 1)
+    require_schema(export)
+    require(export["kind"] == "tags")
     rows = export["rows"]
     require(isinstance(rows, list) and len(rows) == len(gold))
     require(len({r["volume"] for r in rows}) == 1)
@@ -63,6 +82,7 @@ def roster(export, gold):
 
 def completed_pass(run):
     """Match the exact proposal IDs saved by a single, fresh inference pass."""
+    require_schema(run, legacy=True)
     if not run.get("analyzed") or run.get("skipped") or run.get("errors"):
         raise ValueError("No complete local inference trial. Do not infer model performance.")
     require(run["command"] == "suggest-tags" and run["status"] == "ok")
@@ -90,14 +110,24 @@ def completed_pass(run):
 def checked_proposals(review, run, identities, assisted):
     completed, expected = completed_pass(run)
     require(completed == identities.keys())
+    require_schema(review, legacy=True)
     require(review["command"] == "suggestions" and review["status"] == "ok")
+    require(review.get("applied", False) is False and "batch" not in review)
     rows = review["proposals"]
     require(isinstance(rows, list) and len(rows) == len(expected))
+    seen = set()
     for row in rows:
         clip = expected.pop(row["id"], None)
         require(clip is not None and row["clip"] == clip and row["path"] == identities[clip][1])
         require(row["state"] in ("accepted", "renamed", "dismissed"))
+        require("resolution" not in row)
+        if "batch" in row:
+            batch = row["batch"]
+            require(isinstance(batch, str) and re.fullmatch("[0-9a-f]{24}", batch))
         require(isinstance(row["label"], str) and key(row["label"]))
+        proposal = (clip, key(row["label"]))
+        require(proposal not in seen)
+        seen.add(proposal)
         if row["state"] == "dismissed":
             require(row["resolved"] is None)
         else:
@@ -144,6 +174,7 @@ def results(gold, whole, searchable, seconds):
 
 
 def reference(truth):
+    require_schema(truth, legacy=True)
     labeled = [clip for clip in truth["clips"].values() if "tags" in clip]
     gold = {clip["path"]: labels(clip["tags"]) for clip in labeled}
     require(0 < len(gold) == len(labeled) <= 100)
@@ -198,8 +229,16 @@ def score(truth, manual, assisted, review, run, manual_s, assisted_s):
     require(identities == compared)
     rows = checked_proposals(review, run, identities, assisted_labels)
     suggested = defaultdict(set)
+    accepted = edited = dismissed = 0
     for row in rows:
-        suggested[row["path"]].add(key(row["label"]))
+        term = key(row["label"])
+        suggested[row["path"]].add(term)
+        if row["state"] == "dismissed":
+            dismissed += 1
+        elif key(row["resolved"]) == term:
+            accepted += 1
+        else:
+            edited += 1
     usage = costs(run)
     require(measured(manual_s) > 0 and measured(assisted_s) > 0)
     require(assisted_s >= usage["inference_elapsed_seconds"])
@@ -208,16 +247,16 @@ def score(truth, manual, assisted, review, run, manual_s, assisted_s):
         "manual": results(gold, baseline, manual_search, manual_s),
         "assisted": results(gold, assisted_labels, assisted_search, assisted_s),
         "seconds_saved": round(manual_s - assisted_s, 4),
-        "accepted": sum(r["state"] == "accepted" for r in rows),
-        "edited": sum(r["state"] == "renamed" for r in rows),
-        "dismissed": sum(r["state"] == "dismissed" for r in rows),
+        "accepted": accepted,
+        "edited": edited,
+        "dismissed": dismissed,
         "incorrect_proposals": sum(key(r["label"]) not in gold[r["path"]] for r in rows),
         "missed_proposals": sum(len(tags - suggested[path]) for path, tags in gold.items()),
     }
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = PrivateArgumentParser(prog="python -m tools.evaluate_tags", description=__doc__)
     files = ("truth", "manual", "assisted", "review", "run")
     for name in files:
         p.add_argument(name, type=Path, nargs="?")
@@ -241,17 +280,19 @@ def main():
     if args.inference_only:
         paths = ("inference_only",)
         if any(v is not None for v in [args.truth, args.manual, args.manual_seconds, *extra]):
-            p.error("Use --inference-only with just the run report.")
+            p.usage_error("Use --inference-only with just the run report.")
     elif None in (args.truth, args.manual, args.manual_seconds):
-        p.error("Supply the reference, manual export and --manual-seconds.")
+        p.usage_error("Supply the reference, manual export and --manual-seconds.")
     elif args.manual_only:
         paths = files[:2]
         if any(v is not None for v in extra):
-            p.error("Use only the reference, manual export and manual timing with --manual-only.")
+            p.usage_error(
+                "Use only the reference, manual export and manual timing with --manual-only."
+            )
     elif any(v is None for v in extra):
-        p.error("Supply all comparison reports and both timings or use --manual-only.")
+        p.usage_error("Supply all comparison reports and both timings or use --manual-only.")
     try:
-        reports = [json.loads(read_file(getattr(args, name))) for name in paths]
+        reports = [read_report(getattr(args, name)) for name in paths]
         if args.inference_only:
             result = inference_cost(*reports)
         elif args.manual_only:
