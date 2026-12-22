@@ -10,8 +10,8 @@ alone never permits a move or purge.
 ## Remaining release checks
 
 After [the latest merges](#latest-merge-verification), 25 of 30 implementation
-issues are complete. We have verified 110 of 119 acceptance items.
-Nine checks remain across the five issues below. The cleanup release
+issues are complete. We have verified 111 of 119 acceptance items.
+Eight checks remain across the five issues below. The cleanup release
 remains experimental.
 
 At the [earlier verification](#verification-snapshot), 23 of 30
@@ -28,7 +28,7 @@ completes #7.
 | What is needed | Issues | Next verification |
 | --- | --- | --- |
 | Dedicated disposable USB drive | [#5](https://github.com/kurok/pyvidsort/issues/5), [#19](https://github.com/kurok/pyvidsort/issues/19) | Test native low space and abrupt disconnection. Check recovery, protected files and survivors. |
-| Independent creator observations | [#2](https://github.com/kurok/pyvidsort/issues/2), [#31](https://github.com/kurok/pyvidsort/issues/31) | Compare manual and assisted review on matched sets. Record missed moments, offline retrieval, USB cost and time to the storage goal. |
+| Independent creator observations | [#2](https://github.com/kurok/pyvidsort/issues/2), [#31](https://github.com/kurok/pyvidsort/issues/31) | Compare manual and assisted review on matched sets. Record missed moments, USB cost and time to the storage goal. Follow up on the missed lookup with a creator after the guide changes. |
 | Independently labeled clips | [#30](https://github.com/kurok/pyvidsort/issues/30) | Measure manual and assisted tagging on the same labeled set, including corrections, missed terms, retrieval and resource costs. |
 
 ## M1 · Inventory and exact duplicates
@@ -43,7 +43,7 @@ Abrupt physical removal still needs a dedicated test drive.
 
 | Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
-| [#2](https://github.com/kurok/pyvidsort/issues/2) | Creator research and [walkthrough](walkthrough.md) | The [private scorer](creator-trial.md#check-both-sets-before-timing) checks matched workloads, exact group sizes and reviewed clip versions. Real creator timing and offline retrieval observations remain open. |
+| [#2](https://github.com/kurok/pyvidsort/issues/2) | Creator research and [walkthrough](walkthrough.md) | The [creator lookup](creator-trial.md#creator-lookup-result) recorded a wrong selection and no reported aids. The [matched review](creator-trial.md#check-both-sets-before-timing) and storage cost comparison remain open. |
 | [#3](https://github.com/kurok/pyvidsort/issues/3) | [18 generated examples](../TESTING.md#labeled-review-examples), private labels and redaction | Exact group, ranges and unchanged bytes checked. |
 | [#4](https://github.com/kurok/pyvidsort/issues/4) | [CLI installation and diagnostics](../README.md#quick-start), shared services and legacy copy preview | macOS and Linux tests. Native Windows unsupported. |
 | [#5](https://github.com/kurok/pyvidsort/issues/5) | [Named volumes](../README.md#scan-a-usb-drive), repeated paths, RAW, card, companion and LRF handling | [Edit exclusions](../README.md#scan-after-a-trim), changed roots and [interrupted APFS and exFAT scans](macos-validation.md#interrupted-inventory) tested. [Earlier tags survive interrupted replacements](../TESTING.md#changed-recordings-at-a-checkpoint). Physical removal open. |
@@ -56,7 +56,7 @@ for #2 use full comparisons to detect a recording in both sets and
 check durations and formats. Of three scripted camera preview trials,
 one matched, one exceeded the duration limit and one repeated a shot.
 The [creator comparison](creator-trial.md#check-the-media) and #31
-still need independent labels and measured human times.
+still need independent labels and measured review times.
 
 For #2, an [independent organizer](creator-trial.md#label-both-sets-in-the-browser)
 can label keepers and important ranges in a local player. A separate

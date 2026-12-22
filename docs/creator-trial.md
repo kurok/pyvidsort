@@ -31,16 +31,20 @@ With `--apfs` it unmounts only its own temporary APFS image, leaving
 the virtual device attached. Without the flag, it simulates absence by
 moving its temporary folder. Neither mode unmounts the source drive.
 
-1. Press **Start lookup** when ready. Match the frame shown in the
-   header to a clip using the ordinary library controls. Try searching
-   by keyword, filtering on duration or selecting **View saved frame**.
-2. Choose **Choose this clip** or **Can't find it** to stop the timer.
-   Indicate which aids actually helped and submit. Leave them blank if
-   none helped. The original files stay in place.
-3. The tool brings the copies online and checks a presented video frame
-   against the target interval. Choose **Close trial** to finish.
-   Closing the browser early cancels the run. The lookup and survey
-   together have a ten-minute timeout.
+1. Click **Start lookup**. The picture at the top is the shot to find.
+   The timer starts now. Leave your drives connected.
+2. Click a clip's **name**. The checkboxes are disabled while offline.
+   Click **View saved frame** and compare the picture with the one at
+   the top. Repeat for other clips. To narrow the list, enter the
+   displayed keyword in **Keywords, comma separated** and click **Find**.
+3. When the selected clip matches, click **Choose this clip**. If you
+   cannot tell, click **Can't find it**. Both choices stop the timer.
+4. Tick only the aids that helped. Leave them blank if none helped.
+   Click **Reconnect and check** or **Finish lookup**. The tool brings
+   the copies online and checks the selected clip against the target range.
+5. On the result screen, click **Close trial** once and let the window
+   close itself. Closing Chrome early cancels the run. The lookup and
+   survey together have a ten-minute timeout.
 
 Only aggregate JSON goes to stdout. To keep a result, redirect it to a
 new private file outside the checkout and the media folder. Check
@@ -56,6 +60,25 @@ clips in a headless browser. On macOS append `--apfs` to exercise an
 actual filesystem unmount. This mode refuses input files. Reports with
 `scripted: true` cannot be used as human observations. Keep this exercise
 separate from the matched review timers below.
+
+### Creator lookup result
+
+In one guided attempt on six temporary camera preview copies, the
+creator selected a different clip after 30.261 seconds. The survey
+recorded no helpful aids. The creator also reported uncertainty about
+what to do. The guide now identifies the clickable clip name and
+explains how to compare a saved frame. An earlier attempt produced
+no report and is excluded.
+
+The APFS test volume was unmounted during the search. Chrome made
+zero media requests while offline. The wrong selection left replay
+of the requested range unverified. This observation answers the
+[lookup question in #2](https://github.com/kurok/pyvidsort/issues/2).
+It gives no estimate of typical creator performance.
+
+A separate [automated check](../TESTING.md#timed-offline-lookup)
+found and replayed all six ranges. Keep these scripted results out of
+creator timings and usability assessments.
 
 ## Label both sets in the browser
 

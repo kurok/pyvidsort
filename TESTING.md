@@ -1334,7 +1334,25 @@ and a temporary APFS image. A separate scripted rehearsal used six
 private camera previews totaling 72,330,593 bytes on a disposable APFS
 image. Search made no media requests while unmounted. A frame was
 presented within the tagged interval after remount. Source stamps and
-test copy contents matched. No human observations were recorded.
+test copy contents matched. This rehearsal was scripted.
+
+The [guided lookup](docs/creator-trial.md#creator-lookup-result) and
+a separate automated sweep used six temporary LRF copies. To reproduce
+the sweep in a local browser test, prepare one catalog and present
+each clip as the target once, in shuffled order. For each lookup,
+unmount the APFS image and use the displayed keyword to filter the list.
+Open each of the three saved frames. Draw each at the reference canvas
+dimensions and choose only a unique pixel match. The selection step
+uses no target ID. Reconnect, check a presented frame against the tagged
+range and close the trial. Mark all six results as scripted.
+
+All six selections matched and replayed in range with zero offline
+media requests. Source stamps and copy hashes matched after the run.
+The catalog occupied 32,768 bytes and cached frames totaled 49,450
+bytes. The full sweep took 15.052 seconds elapsed and 7.982 CPU seconds
+for the driver and its exited children. These timings include preparation
+and image teardown. The built-in `--check` uses generated clips and
+selects a known target directly.
 
 ## Timed browser review
 

@@ -61,3 +61,9 @@ matching range and present a video frame inside it. The
 verified this with a stable mount path on both APFS and exFAT. A different
 mount path still requires verified relinking. Playback grants no cleanup
 authority.
+
+The first [creator lookup result](../creator-trial.md#creator-lookup-result)
+recorded zero offline media requests and a wrong clip. This supports the
+separation between lookup usability, offline isolation and replay
+verification. It does not establish a replay engine failure or require a
+design change.
