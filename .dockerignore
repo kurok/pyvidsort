@@ -25,6 +25,7 @@ tools/**
 !tools/label_review.py
 !tools/timed_review.html
 !tools/check_web.py
+!tools/check_roadmap.py
 !tools/benchmark_purge.py
 !tools/benchmark_readonly.py
 !tools/benchmark_reconnect.py

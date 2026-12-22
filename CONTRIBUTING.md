@@ -5,6 +5,9 @@ Start with the [roadmap](https://github.com/kurok/pyvidsort/issues/1) and the
 reproducible problem, the expected behavior and how to verify the change.
 Use a short-lived branch. Target `main` for independent changes. For a
 stacked change, target its parent branch and explain the dependency.
+When updating issue status or moving a milestone, run the
+[roadmap check](TESTING.md#verify-the-github-roadmap). Keep independent
+creator checks open until the reviewer supplies the observations.
 
 ## Working with coding agents
 
