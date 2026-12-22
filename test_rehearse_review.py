@@ -11,6 +11,7 @@ from contextlib import redirect_stderr
 from pathlib import Path
 from unittest.mock import patch
 
+from pyvidsort.media import tool
 from tools import observe_review, rehearse_review
 from tools.observe_review import MODES, roster
 
@@ -42,9 +43,30 @@ class RehearsalCLITests(unittest.TestCase):
         self.assertNotIn("private-", out.getvalue())
 
 
+class RehearsalPrerequisiteTests(unittest.TestCase):
+    def test_fixture_skips_when_libx264_is_unavailable(self):
+        def capabilities(*args):
+            return "Input:\n  fd\n" if args[-1] == "-protocols" else " V..... mpeg4 MPEG-4\n"
+
+        fixture = RehearsalTests()
+        self.addCleanup(fixture.doCleanups)
+        with (
+            patch(f"{__name__}.tool", side_effect=capabilities),
+            patch(
+                "subprocess.run", side_effect=AssertionError("Attempted to encode without libx264")
+            ),
+            self.assertRaisesRegex(unittest.SkipTest, "libx264"),
+        ):
+            fixture.setUp()
+
+
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
 class RehearsalTests(unittest.TestCase):
     def setUp(self):
+        if "fd" not in tool("ffprobe", "-protocols").split():
+            self.skipTest("FFprobe fd protocol required")
+        if "libx264" not in tool("ffmpeg", "-hide_banner", "-encoders").split():
+            self.skipTest("FFmpeg libx264 encoder required")
         temp = tempfile.TemporaryDirectory(prefix="hidden-rehearsal-")
         self.addCleanup(temp.cleanup)
         self.base = Path(temp.name).resolve()
@@ -94,6 +116,8 @@ class RehearsalTests(unittest.TestCase):
         sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required"
     )
     def test_nonadjacent_duplicate_and_two_controls_with_both_orders_and_counter_brackets(self):
+        if "fd" not in tool("ffmpeg", "-protocols").split():
+            self.skipTest("FFmpeg fd protocol required for all-evidence review")
         before = {m: roster(self.roots[m]) for m in MODES}
         replay = rehearse_review.replay
 
