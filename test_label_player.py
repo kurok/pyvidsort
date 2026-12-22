@@ -1,0 +1,159 @@
+"""Browser checks for independent review labels with mocked video loading."""
+
+import os
+import unittest
+from pathlib import Path
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    sync_playwright = None
+
+
+@unittest.skipUnless(
+    sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required"
+)
+class LabelPlayerTests(unittest.TestCase):
+    def setUp(self):
+        pw = sync_playwright().start()
+        self.addCleanup(pw.stop)
+        browser = pw.chromium.launch(headless=True, executable_path=os.environ["CHROME_PATH"])
+        self.addCleanup(browser.close)
+        self.page = browser.new_page()
+        self.page.set_default_timeout(5000)
+        html = Path(__file__).with_name("tools").joinpath("timed_review.html")
+        self.page.set_content(html.read_text())
+        self.page.evaluate(
+            """() => {
+            Object.defineProperties(player, {
+                src: {value:"", writable:true},
+                currentSrc: {get:() => player.src},
+                currentTime: {value:0, writable:true}
+            });
+            Object.defineProperty(side, "src", {value:"", writable:true});
+            player.requestVideoFrameCallback = undefined;
+            }"""
+        )
+
+    def start(self, mode="reference", elapsed=1801):
+        self.page.evaluate(
+            """([mode, elapsed]) => {
+                const clips = [1, 1, 1, null].map((group, i) =>
+                    ({group, name:"Synthetic " + i, url:"/clip/" + i, bytes:10}));
+                intro({mode, set:2, count:clips.length, goal:20, limit:1800});
+                begin({clips, cues:[], elapsed});
+            }""",
+            [mode, elapsed],
+        )
+
+    def choice(self, name):
+        return self.page.locator(f"[data-choice={name}]")
+
+    def select(self, index):
+        self.page.click(f"#clip{index}")
+        self.page.evaluate("player.onloadeddata()")
+
+    def mark(self, start, stop):
+        self.page.evaluate("at => player.currentTime = at", start)
+        self.page.click("#markIn")
+        self.page.evaluate("at => player.currentTime = at", stop)
+        self.page.click("#markOut")
+
+    def test_only_complete_independent_labels_can_be_saved(self):
+        self.start()
+        page = self.page
+        save = page.locator("#claim")
+        self.assertTrue(page.locator("#study").is_visible())
+        self.assertFalse(page.locator("#clock").is_visible())
+        self.assertFalse(page.locator("#amount").is_visible())
+        self.assertFalse(page.locator("#cue").is_visible())
+        self.assertFalse(self.choice("reject").is_visible())
+        self.assertIn("Group 1", page.locator("#info0").inner_text())
+        self.assertIn("Set 2", page.locator("header").inner_text())
+        self.assertEqual(save.inner_text(), "Save labels")
+        self.assertTrue(self.choice("keep").is_disabled())
+        self.assertTrue(save.is_disabled())
+        self.assertIn("4 left", page.locator("#labelStatus").inner_text())
+
+        self.select(0)
+        self.assertEqual(self.choice("keep").get_attribute("aria-pressed"), "false")
+        self.choice("keep").click()
+        self.select(1)
+        self.choice("keep").click()
+        self.select(2)
+        self.choice("later").click()
+        self.select(3)
+        self.assertFalse(self.choice("keep").is_visible())
+        self.choice("later").click()
+        self.assertTrue(save.is_disabled())
+        self.choice("protected").click()
+        self.select(1)
+        self.choice("later").click()
+        self.assertIn("Mark at least one interval", page.locator("#labelStatus").inner_text())
+        self.assertTrue(save.is_disabled())
+
+        # A distinct recording becomes protected when an interval is completed.
+        self.select(3)
+        self.choice("later").click()
+        self.mark(1, 3)
+        self.assertEqual(self.choice("protected").get_attribute("aria-pressed"), "true")
+        self.assertFalse(save.is_disabled())
+
+        self.select(1)
+        self.choice("keep").click()
+        self.assertTrue(save.is_disabled())
+        self.choice("later").click()
+        self.mark(1, 2)
+        self.assertEqual(self.choice("protected").get_attribute("aria-pressed"), "true")
+        self.assertTrue(save.is_disabled())
+        page.click("#undo")
+        self.assertTrue(save.is_disabled())
+        self.choice("later").click()
+        self.assertFalse(save.is_disabled())
+
+        # An unfinished mark blocks saving even after navigating to another clip.
+        page.click("#markIn")
+        self.select(3)
+        self.assertTrue(save.is_disabled())
+        self.select(1)
+        page.click("#undo")
+        self.assertFalse(save.is_disabled())
+
+        self.select(0)
+        self.mark(4, 5)
+        self.assertEqual(self.choice("keep").get_attribute("aria-pressed"), "true")
+        self.assertTrue(self.choice("later").is_disabled())
+        save.click()
+        answer = page.evaluate("window.answer")
+        self.assertEqual(answer["end"], "claimed")
+        self.assertEqual(
+            [p["choice"] for p in answer["picks"]], ["keep", "later", "later", "protected"]
+        )
+        self.assertEqual(answer["picks"][0]["ranges"], [[4, 5]])
+        self.assertEqual(answer["picks"][3]["ranges"], [[1, 3]])
+        self.assertTrue(all(p["viewed"] and not p["rejected"] for p in answer["picks"]))
+
+    def test_unfinished_labels_can_be_cancelled(self):
+        self.start()
+        self.page.click("#stop")
+        self.assertEqual(self.page.evaluate("window.answer.end"), "stopped")
+
+    def test_timed_pass_retains_review_controls(self):
+        self.start(mode="manual", elapsed=0)
+        page = self.page
+        self.assertTrue(page.locator("#clock").is_visible())
+        self.assertTrue(page.locator("#amount").is_visible())
+        self.assertTrue(self.choice("reject").is_visible())
+        self.assertEqual(self.choice("keep").inner_text(), "Keep")
+        self.assertNotIn("Group 1", page.locator("#info0").inner_text())
+        self.assertNotIn("Set 2", page.locator("header").inner_text())
+        self.assertEqual(page.locator("#claim").inner_text(), "Finish at goal")
+        self.select(3)
+        self.mark(0, 1)
+        self.assertEqual(self.choice("keep").get_attribute("aria-pressed"), "true")
+        self.select(0)
+        self.choice("reject").click()
+        self.select(1)
+        self.choice("reject").click()
+        page.click("#claim")
+        self.assertEqual(page.evaluate("window.answer.end"), "claimed")

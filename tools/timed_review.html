@@ -41,14 +41,20 @@ footer span { margin-right:auto; color:#bed0d7 }
 [hidden] { display:none!important }
 @media(max-width:780px) { #layout { grid-template-columns:1fr } #list { max-height:160px } }
 </style>
-<header><strong>pyvidsort</strong><span> / Private review study</span><span id="clock"></span></header>
+<header><strong>pyvidsort</strong><span> / Private review study</span><span id="labelSet" hidden></span><span id="clock"></span></header>
 <section id="welcome">
   <div class="label" id="step"></div>
   <h1 id="title">Preparing review</h1>
   <p id="summary"></p>
+  <div id="timedInstructions">
   <p>Scrub the videos and listen to the audio. Keep one original for each exact duplicate you reject.
   Protect unique moments with In and Out marks. You can revise your choices until you finish.</p>
   <p>The goal uses logical file sizes. Your choices stay in this study. No footage is changed or removed.</p>
+  </div>
+  <p id="labelInstructions" hidden>Review and label every recording. Choose one preferred keeper per exact duplicate group.
+  Use Protect for other recordings you want held, and Reviewed for recordings without a hold.
+  Mark at least one important interval with In and Out. The two sets need equal numbers of important intervals.
+  If the material doesn't match, cancel and choose new sets. Labels stay private and are saved only after both sets pass validation.</p>
   <button class="primary" id="start">Start timed review</button>
 </section>
 <main hidden id="study">
@@ -70,19 +76,25 @@ footer span { margin-right:auto; color:#bed0d7 }
       <p id="problem" role="alert"></p>
     </section>
   </div>
-  <footer><span id="amount"></span><button id="stop">Stop short</button><button class="primary" id="claim">Finish at goal</button></footer>
+  <footer><span id="amount"></span><span id="labelStatus" role="status" hidden></span><button id="stop">Stop short</button><button class="primary" id="claim">Finish at goal</button></footer>
 </main>
 <script>
 "use strict";
 const $ = id => document.getElementById(id), player = $("player"), side = $("side");
 const bytes = size => size.toLocaleString("en-US") + " B";
 let config, started = false, current = -1, timer;
+const labelNames = {keep:"Preferred keeper", protected:"Protect", later:"Reviewed", undecided:"Unlabeled"};
 function intro(data) {
   config = data;
-  $("step").textContent = data.mode === "manual" ? "Manual scrubbing" : "Assisted review";
-  $("title").textContent = "Find " + bytes(data.goal) + " in duplicate footage";
-  $("summary").textContent = data.count + " recordings · " + data.limit + " second limit. " +
-    (data.mode === "manual" ? "Clips are listed by filename." : "The timer includes building the suggested order.");
+  const labeling = data.mode === "reference";
+  $("labelSet").hidden = $("labelInstructions").hidden = !labeling;
+  $("labelSet").textContent = labeling ? "Set " + data.set : "";
+  $("clock").hidden = $("timedInstructions").hidden = labeling;
+  $("step").textContent = labeling ? "Organizer" : data.mode === "manual" ? "Manual scrubbing" : "Assisted review";
+  $("title").textContent = labeling ? "Label recordings independently" : "Find " + bytes(data.goal) + " in duplicate footage";
+  $("summary").textContent = data.count + " recordings" + (labeling ? " · Up to " + Math.floor(data.limit / 60) + " minutes per set" : " · " + data.limit + " second limit. " +
+    (data.mode === "manual" ? "Clips are listed by filename." : "The timer includes building the suggested order."));
+  $("start").textContent = labeling ? "Start labeling" : "Start timed review";
   $("start").onclick = () => {
     $("start").disabled = true;
     $("start").textContent = "Preparing player…";
@@ -90,6 +102,8 @@ function intro(data) {
   };
 }
 function begin({clips,cues,elapsed}) {
+  const labeling = config.mode === "reference";
+  if (labeling) cues = [];
   const began = performance.now(), deadline = began + 1000 * (config.limit - elapsed);
   let firstFrameSeconds = null, selection = 0;
   function watchFrame(i) {
@@ -112,9 +126,22 @@ function begin({clips,cues,elapsed}) {
   const feedback = cues.map(() => "unrated");
   const order = [...new Set([...cues.map(c => c.index), ...clips.map((_,i) => i)])];
   const choices = Array.from(document.querySelectorAll("[data-choice]"));
+  const groupIds = labeling ? [...new Set(clips.map(c => c.group))].filter(g => g !== null) : [];
+  const pending = new Map();
   let cue = -1, mark = null, ready = false, failed = false, pinned = -1;
   $("welcome").hidden = true;
   $("study").hidden = false;
+  $("amount").hidden = labeling;
+  $("labelStatus").hidden = !labeling;
+  if (labeling) {
+    $("stop").textContent = "Cancel";
+    $("claim").textContent = "Save labels";
+    for (const button of choices) {
+      const choice = button.dataset.choice;
+      button.hidden = choice === "reject";
+      if (!button.hidden) button.textContent = labelNames[choice];
+    }
+  }
   if (cues.length) $("heading").textContent = "Suggested order";
   function finish(end) {
     if (window.answer) return;
@@ -123,21 +150,54 @@ function begin({clips,cues,elapsed}) {
     window.answer = {picks,feedback,end,failed,firstFrameSeconds};
     $("study").hidden = true;
     $("welcome").hidden = false;
-    $("welcome").textContent = "Pass finished. Validating the recordings…";
+    $("welcome").textContent = labeling
+      ? (end === "claimed" ? "Validating labels…" : "Labeling canceled.")
+      : "Pass finished. Validating the recordings…";
+  }
+  function updateLabels() {
+    const missing = [], keepers = new Map(groupIds.map(group => [group, 0]));
+    let unclassified = 0, hasRange = false, eligible = 0;
+    picks.forEach((p,i) => {
+      const {group, bytes: size} = clips[i];
+      if (!p.viewed || p.choice === "undecided") unclassified++;
+      if (p.ranges.length) hasRange = true;
+      if (group === null) return;
+      if (p.choice === "keep") keepers.set(group, keepers.get(group) + 1);
+      if (p.choice === "later" && !p.ranges.length) eligible += size;
+    });
+    if (unclassified) missing.push("Load and label all recordings (" + unclassified + " left).");
+    if (!hasRange) missing.push("Mark at least one interval.");
+    if (pending.size) missing.push("Finish or undo each pending In mark.");
+    const groups = groupIds.filter(id => keepers.get(id) !== 1);
+    if (groups.length) missing.push("Choose exactly one preferred keeper for " +
+      (groups.length === 1 ? "group " : "groups ") + groups.join(", ") + ".");
+    if (!unclassified && !groups.length && eligible < config.goal)
+      missing.push("These holds leave too few copies to meet the goal. Cancel if this set is unsuitable.");
+    $("labelStatus").textContent = missing.length ? missing.join(" ") :
+      "All recordings labeled. Check your choices before continuing.";
+    $("claim").disabled = failed || missing.length > 0;
   }
   function update() {
     const p = picks[current];
     let total = 0;
     picks.forEach((x,i) => {
       $("clip"+i).setAttribute("aria-pressed",i === current);
-      $("info"+i).textContent = bytes(clips[i].bytes) + " · " + x.choice;
+      const group = clips[i].group;
+      $("info"+i).textContent = labeling
+        ? (group === null ? "Distinct" : "Group " + group) + " · " + labelNames[x.choice] +
+          (pending.has(i) ? " · Pending In mark" : "")
+        : bytes(clips[i].bytes) + " · " + x.choice;
       if (x.choice === "reject") total += clips[i].bytes;
     });
-    $("amount").textContent = "Rejected " + bytes(total) + " / " + bytes(config.goal) + " · unverified";
-    $("claim").disabled = failed || total < config.goal;
+    if (labeling) updateLabels();
+    else {
+      $("amount").textContent = "Rejected " + bytes(total) + " / " + bytes(config.goal) + " · unverified";
+      $("claim").disabled = failed || total < config.goal;
+    }
     for (const button of choices) {
+      if (labeling && button.dataset.choice === "keep") button.hidden = clips[current].group === null;
       const dropsMark = ["reject","later"].includes(button.dataset.choice) && (p.ranges.length || mark !== null);
-      button.disabled = !ready || dropsMark;
+      button.disabled = button.hidden || !ready || dropsMark;
       button.setAttribute("aria-pressed",button.dataset.choice === p.choice);
     }
     for (const code of ["unrated","useful","wrong"]) {
@@ -165,7 +225,8 @@ function begin({clips,cues,elapsed}) {
     if (pinned === i && current !== i) pin(current);
     current = i;
     ready = false;
-    mark = null;
+    mark = labeling ? (pending.get(i) ?? null) : null;
+    if (labeling) $("problem").textContent = "";
     cue = cues.findIndex(c => c.index === i);
     $("cue").hidden = cue < 0;
     $("name").textContent = clips[i].name;
@@ -181,7 +242,7 @@ function begin({clips,cues,elapsed}) {
     };
     player.onloadedmetadata = () => { if (cue >= 0 && cues[cue].seek) player.currentTime = cues[cue].seek; };
     player.src = clips[i].url;
-    watchFrame(i);
+    if (!labeling) watchFrame(i);
     update();
   }
   for (const i of order) {
@@ -205,17 +266,32 @@ function begin({clips,cues,elapsed}) {
     update();
   };
   for (const code of ["unrated","useful","wrong"]) $(code).onclick = () => {feedback[cue]=code;update();};
-  $("markIn").onclick = () => { mark = player.currentTime; update(); };
+  $("markIn").onclick = () => {
+    mark = player.currentTime;
+    if (labeling) pending.set(current, mark);
+    update();
+  };
   $("markOut").onclick = () => {
     if (player.currentTime <= mark) { $("problem").textContent = "Move past the In point first."; return; }
     const p = picks[current];
     p.ranges.push([mark,player.currentTime]);
-    if (p.choice !== "protected") p.choice = "keep";
+    if (labeling) {
+      if (p.choice !== "keep") p.choice = "protected";
+      pending.delete(current);
+    } else if (p.choice !== "protected") p.choice = "keep";
     mark = null;
     $("problem").textContent = "";
     update();
   };
-  $("undo").onclick = () => { if (mark === null) picks[current].ranges.pop(); mark = null; update(); };
+  $("undo").onclick = () => {
+    if (mark === null) picks[current].ranges.pop();
+    mark = null;
+    if (labeling) {
+      pending.delete(current);
+      $("problem").textContent = "";
+    }
+    update();
+  };
   $("claim").onclick = () => finish("claimed");
   $("stop").onclick = () => finish("stopped");
   function tick() {
@@ -223,8 +299,10 @@ function begin({clips,cues,elapsed}) {
     $("clock").textContent = Math.max(s,0) + " s left";
     if (s <= 0) finish("timeout");
   }
-  tick();
-  if (!window.answer) {
+  if (labeling) select(order[0]);
+  else {
+    tick();
+    if (window.answer) return;
     select(order[0]);
     timer = setInterval(tick,100);
   }

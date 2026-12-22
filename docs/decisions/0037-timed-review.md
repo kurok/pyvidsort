@@ -58,6 +58,40 @@ clip version and keeper. An incomplete pass retains its observations but
 cannot produce a time advantage. Mark generated rehearsals as scripted
 and withhold comparative deltas. Never authorize a move, edit or purge.
 
+### Worksheet versions
+
+A trial could score the wrong moment after a distinct clip was replaced
+between labeling and the first scan. The new clip could still match the
+expected duration, byte count and format. For schema 2, require the
+organizer's catalog ID at every relative path in both sets. Check it
+against the complete media comparison before timing and again when
+scoring. Retain the separate check against the decision export.
+
+Use the existing [catalog identity](0001-local-catalog.md) without
+another media index or full recording read. Keep versions in the private
+worksheet and report only whether they were checked. Schema 1 without
+versions remains available for older studies. Refuse partial upgrades
+and exact-only evidence for schema 2. This check inherits the limits
+of file stamps and cannot establish who supplied the labels.
+
+### Independent organizer
+
+Use a separate local player session for [independent labeling](../creator-trial.md#label-both-sets-in-the-browser).
+Show exact group membership. Withhold ranking, preferred identities,
+timings and arm names. Ask the organizer to choose each preferred copy
+and mark important ranges. Require complete choices and revalidate them
+against the comparison in Python before writing a schema 2 worksheet.
+The timed reviewer receives fresh player sessions without the labels.
+
+Keep the destination outside the source folders and checkout. Pin the
+directory while the organizer watches. Write an exclusive owner-only
+staging file, flush and sync it, then check the directory and file
+identities before publishing with a hard link. A competing filename
+blocks publication. Reject unsupported filesystems. An abrupt exit can
+leave a private `.worksheet-*.tmp` file. Store no frames, app
+decisions or cleanup approvals. A canceled pass produces no labels.
+This workflow cannot verify that two different people used the device.
+
 ## Alternatives and consequences
 
 The existing [export protocol](../creator-trial.md#run-the-two-methods)

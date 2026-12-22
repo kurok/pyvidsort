@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from pyvidsort import library, priority
 from pyvidsort.media import tool
+from tools import label_review
 from tools import observe_review as study
 from tools.evaluate_review import evaluate
 
@@ -239,7 +240,21 @@ class TimedReviewTests(unittest.TestCase):
             before = {m: study.roster(roots[m]) for m in study.MODES}
             browser = pw.chromium.launch(headless=True, executable_path=os.environ["CHROME_PATH"])
             try:
-                result = study.trial(base, browser, labels, roots, "assisted", 90, scripted=True)
+                reference = label_review.trial(
+                    base / "reference",
+                    browser,
+                    roots,
+                    labels["goal_bytes"],
+                    labels["max_byte_difference"],
+                    0,
+                    scripted=True,
+                )
+                self.assertEqual(reference["schema"], 2)
+                result = study.trial(base, browser, reference, roots, "assisted", 90, scripted=True)
+                self.assertTrue(result["labels_version_checked"])
+                for mode in study.MODES:
+                    for clip in reference[mode]["clips"].values():
+                        self.assertNotIn(clip["version"], json.dumps(result))
                 self.assertTrue(result["scripted"])
                 self.assertEqual(result["evidence"], "auto")
                 self.assertIsNone(result["seconds_saved"])
@@ -265,6 +280,9 @@ class TimedReviewTests(unittest.TestCase):
 
                 def stop(page, assisted):
                     self.assertEqual(page.locator("#cue").is_visible(), assisted)
+                    self.assertTrue(page.locator("#labelInstructions").is_hidden())
+                    self.assertTrue(page.locator("#labelSet").is_hidden())
+                    self.assertEqual(page.locator("[data-choice=keep]").inner_text(), "Keep")
                     self.assertTrue(page.is_disabled("#claim"))
                     page.click("#stop")
 
@@ -288,6 +306,7 @@ class TimedReviewTests(unittest.TestCase):
                         evidence="all",
                     )
                 self.assertEqual(stopped["evidence"], "all")
+                self.assertFalse(stopped["labels_version_checked"])
                 self.assertEqual(
                     stopped["preflight_usb"],
                     {"scope": "whole_disk", "disks": 1, "usb_read_bytes": 512},

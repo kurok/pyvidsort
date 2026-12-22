@@ -8,7 +8,7 @@ import secrets
 import shutil
 import threading
 import time
-from contextlib import closing, redirect_stderr
+from contextlib import closing, contextmanager, redirect_stderr
 from pathlib import Path
 
 from pyvidsort import catalog, duplicates, exchange, library
@@ -36,24 +36,27 @@ def invoke(home, volume, *args):
     return data
 
 
-def preflight(home, labels, roots):
-    volumes = []
-    for mode in MODES:
-        info = labels[mode]
-        require(2 <= len(info["clips"]) <= 20)
-        volume = info["volume"]
-        require(isinstance(volume, str) and volume and not volume.startswith("-"))
-        volumes.append(volume)
+def scan_sets(home, roots, volumes, counts=None):
     require(len(set(volumes)) == 2)
     for mode, volume in zip(MODES, volumes):
+        require(isinstance(volume, str) and volume and not volume.startswith("-"))
         scan = invoke(
             home, volume, "scan", roots[mode], "-r", "--profile", "light", "--max-seconds", "90"
         )
-        require(scan["files"] == len(labels[mode]["clips"]) and not scan["protected"])
+        require(2 <= scan["files"] <= 20 and not scan["protected"])
+        if counts is not None:
+            require(scan["files"] == counts[mode])
     with closing(catalog.connect(home)) as index, media_job():
-        sets = prepare_review.inspect(
+        return prepare_review.inspect(
             index, duplicates.checked_roots(index, volumes), Budget(home, 128 << 30, seconds=90)
         )
+
+
+def preflight(home, labels, roots):
+    counts = {m: len(labels[m]["clips"]) for m in MODES}
+    require(all(2 <= n <= 20 for n in counts.values()))
+    volumes = [labels[m]["volume"] for m in MODES]
+    sets = scan_sets(home, roots, volumes, counts)
     require(not score(labels, sets=sets)["mismatches"])
     for mode in MODES:
         for c in labels[mode]["clips"].values():
@@ -215,13 +218,11 @@ def timed(page, home, volume, mode, items, clips, goal, limit, scripted, evidenc
     }
 
 
-def observe(browser, home, labels, mode, limit, scripted, usb, evidence):
-    volume = labels[mode]["volume"]
-    goal = labels["goal_bytes"]
+@contextmanager
+def player(browser, home, volume):
     session = invoke(home, volume, "web", "--library")
     with closing(catalog.connect(home)) as index, library.connect(home) as db:
         items = sorted(library.records(index, db, {"volume": volume}), key=lambda x: x["path"])
-    require(len(items) == len(labels[mode]["clips"]))
     with Server(session, library_only=True) as server:
         server.RequestHandlerClass = Playback
         server.allowed = set()
@@ -230,28 +231,36 @@ def observe(browser, home, labels, mode, limit, scripted, usb, evidence):
         thread.start()
         try:
             clips = open_player(server, page, items)
-            page.evaluate(
-                "data => intro(data)",
-                {"mode": mode, "limit": limit, "goal": goal, "count": len(items)},
-            )
-            if scripted:
-                page.click("#start")
-            page.wait_for_function("() => started", timeout=600000, polling=50)
-
-            def perform():
-                return timed(
-                    page, home, volume, mode, items, clips, goal, limit, scripted, evidence
-                )
-
-            result = usb.measure(perform, diagnostics=True) if usb else perform()
+            yield page, items, clips
         finally:
-            page.close()
-            server.shutdown()
-            thread.join()
+            try:
+                page.close()
+            finally:
+                server.shutdown()
+                thread.join()
     session.check_volume()
     with closing(catalog.connect(home)) as index:
         for item in items:
             library.checked(index, item)
+
+
+def observe(browser, home, labels, mode, limit, scripted, usb, evidence):
+    volume = labels[mode]["volume"]
+    goal = labels["goal_bytes"]
+    with player(browser, home, volume) as (page, items, clips):
+        require(len(items) == len(labels[mode]["clips"]))
+        page.evaluate(
+            "data => intro(data)",
+            {"mode": mode, "limit": limit, "goal": goal, "count": len(items)},
+        )
+        if scripted:
+            page.click("#start")
+        page.wait_for_function("() => started", timeout=600000, polling=50)
+
+        def perform():
+            return timed(page, home, volume, mode, items, clips, goal, limit, scripted, evidence)
+
+        result = usb.measure(perform, diagnostics=True) if usb else perform()
     rows, log = freeze(items, labels[mode], result["answer"], result["suggestions"])
     log.update(
         elapsed_seconds=result["elapsed_seconds"],

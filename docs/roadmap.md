@@ -58,7 +58,10 @@ one matched, one exceeded the duration limit and one repeated a shot.
 The [creator comparison](creator-trial.md#check-the-media) and #31
 still need independent labels and measured human times.
 
-For #2, the [timed study](creator-trial.md#use-the-timed-player) accepts
+For #2, an [independent organizer](creator-trial.md#label-both-sets-in-the-browser)
+can label keepers and important ranges in a local player. A separate
+reviewer gets fresh sessions without the answers. The
+[timed study](creator-trial.md#use-the-timed-player) accepts
 `--evidence all` to include visual and technical suggestions even when
 exact copies already cover the goal. The report separates available,
 rated and wrong suggestions by kind. The generated regression rejected
@@ -137,6 +140,10 @@ For [#31](https://github.com/kurok/pyvidsort/issues/31), the
 [private detection checks](accuracy.md) cover 12 short recordings
 and two controlled sets of re-encodes. Technical measurements and known
 transformations establish the reference labels. Human judgments remain open.
+
+The [worksheet check](creator-trial.md#check-labels-against-the-recordings)
+for #31 rejects a stale label after a same-size replacement outside
+the exact groups. Independent creator labels remain outstanding.
 
 The [timed browser trial](creator-trial.md#use-the-timed-player) checks a
 creator's claimed goal against the labeled keeper and exact copies.

@@ -45,7 +45,10 @@ def check_exact(report, volume, expected, rows):
     seen = set()
     total = 0
     for group in report["groups"]:
-        require(group["verification"] == "full byte comparison" and "keeper_volume" not in group)
+        require(isinstance(group, dict))
+        require(
+            group.get("verification") == "full byte comparison" and "keeper_volume" not in group
+        )
         copies = group["copies"]
         require(isinstance(copies, list) and copies)
         members = frozenset([group["keeper"], *copies])
@@ -99,8 +102,10 @@ def resource_change(manual, assisted):
 
 
 def evaluate(labels, log, rows, goal, exact):
+    require(isinstance(labels, dict))
     clips = labels["clips"]
     require(isinstance(clips, dict) and 1 <= len(clips) <= 10000)
+    require(all(isinstance(clip, dict) for clip in clips.values()))
     names = {clip["path"]: uid for uid, clip in clips.items()}
     require(len(names) == len(clips) and all(isinstance(p, str) and p for p in names))
     require(all(type(c["protected"]) is bool for c in clips.values()))
@@ -114,6 +119,7 @@ def evaluate(labels, log, rows, goal, exact):
     groups = labels["expected_exact"]
     require(isinstance(groups, list))
     for group in groups:
+        require(isinstance(group, dict))
         members, preferred, size = group["members"], group["preferred"], count(group["bytes"])
         require(isinstance(members, list) and len(set(members)) == len(members) >= 2 and size > 0)
         members = set(members)
@@ -204,7 +210,7 @@ def evaluate(labels, log, rows, goal, exact):
     }
 
 
-def matched_media(labels, sets, exports, results, mismatches):
+def matched_media(labels, sets, exports, results, mismatches, *, versioned):
     """Check the complete preflight roster, including clips outside exact groups."""
     require(count(sets["schema"]) == 1 and sets["command"] == "review-sets")
     tolerance = count(labels.get("max_duration_difference_ms", 0))
@@ -214,9 +220,10 @@ def matched_media(labels, sets, exports, results, mismatches):
     profiles = []
     for mode, rows in zip(("manual", "assisted"), exports):
         data = sets[mode]
-        clips = data["clips"]
+        clips = data.get("clips")
         paths = {c["path"]: c for c in labels[mode]["clips"].values()}
         require(isinstance(clips, dict) and clips.keys() == paths.keys())
+        require(all(isinstance(clip, dict) for clip in clips.values()))
         members = set()
         for group in data["exact"]["groups"]:
             for path, uid in group["member_ids"].items():
@@ -229,8 +236,12 @@ def matched_media(labels, sets, exports, results, mismatches):
                 require(all(end <= entry["duration"] for _, end in row["evidence"]))
         profile = {}
         for path, clip in clips.items():
-            uid = clip["id"]
-            require(re.fullmatch("[0-9a-f]{32}", uid) and uid not in versions)
+            uid = clip.get("id")
+            require(
+                isinstance(uid, str) and re.fullmatch("[0-9a-f]{32}", uid) and uid not in versions
+            )
+            if versioned:
+                require(paths[path].get("version") == uid)
             versions.add(uid)
             duration = seconds(clip["duration"])
             require(duration > 0 and count(clip["bytes"]) > 0 and count(clip["format"]) > 0)
@@ -253,14 +264,18 @@ def matched_media(labels, sets, exports, results, mismatches):
 
 
 def score(labels, observations=None, manual=None, assisted=None, *, exact=None, sets=None):
-    require(count(labels["schema"]) == 1)
+    schema = count(labels["schema"])
+    require(schema in (1, 2))
+    versioned = schema == 2
+    require(not versioned or sets is not None)
     goal = count(labels["goal_bytes"])
     tolerance = count(labels.get("max_byte_difference", 0))
     require(goal > 0)
     modes = ("manual", "assisted")
     if sets is not None:
-        require(exact is None)
-        exact = [sets[mode]["exact"] for mode in modes]
+        require(exact is None and isinstance(sets, dict))
+        require(all(isinstance(sets.get(mode), dict) for mode in modes))
+        exact = [sets[mode].get("exact") for mode in modes]
     else:
         require("max_duration_difference_ms" not in labels)
     if observations is None:
@@ -282,6 +297,12 @@ def score(labels, observations=None, manual=None, assisted=None, *, exact=None, 
         )
         for i, (mode, rows) in enumerate(zip(modes, (manual, assisted)))
     }
+    if not versioned:
+        require("version" not in labels)
+        for mode in modes:
+            require("version" not in labels[mode])
+            require(all("version" not in clip for clip in labels[mode]["clips"].values()))
+            require(all("version" not in group for group in labels[mode]["expected_exact"]))
     if labels["manual"]["volume"] == labels["assisted"]["volume"]:
         paths = [{c["path"] for c in labels[mode]["clips"].values()} for mode in modes]
         require(not paths[0] & paths[1])
@@ -295,12 +316,15 @@ def score(labels, observations=None, manual=None, assisted=None, *, exact=None, 
     if abs(left["eligible_logical_bytes"] - right["eligible_logical_bytes"]) > tolerance:
         mismatches.append("eligible_logical_bytes")
     if sets is not None:
-        largest = matched_media(labels, sets, (manual, assisted), results, mismatches)
+        largest = matched_media(
+            labels, sets, (manual, assisted), results, mismatches, versioned=versioned
+        )
     result = {
         "goal_bytes": goal,
         "max_byte_difference": tolerance,
         "exact_reports_checked": exact is not None,
         "media_checked": sets is not None,
+        "labels_version_checked": versioned,
         "mismatches": mismatches,
         **results,
     }
