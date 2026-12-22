@@ -151,6 +151,25 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
         raise OSError("Inventory ended before all selected folders were visited. Rescan the drive.")
 
 
+def _details(db, name, generation, staged):
+    # Include the observed replacements on an interrupted scan. Offline search
+    # still uses the earlier identities from the persistent catalog.
+    query = "SELECT * FROM clips WHERE root=? AND generation=?"
+    if staged:
+        query += " UNION ALL SELECT * FROM temp.replacements"
+    return [
+        {
+            "path": row["path"],
+            "size": row["size"],
+            "companions": json.loads(row["companions"]),
+            "metadata": json.loads(row["metadata"] or "null"),
+            "lrf": json.loads(row["lrf"])["path"] if row["lrf"] else None,
+            "issue": row["failure"],
+        }
+        for row in db.execute(query + " ORDER BY path", (name, generation))
+    ]
+
+
 def scan(
     db,
     root,
@@ -206,8 +225,6 @@ def scan(
         "excluded_edit_bytes": 0,
         "complete": False,
     }
-    if details:
-        result["clips"] = []
     probe_key = None
     if profile != "inventory":
         version = media.tool("ffprobe", "-version").partition("\n")[0]
@@ -217,6 +234,7 @@ def scan(
             warnings.append(
                 "ffprobe with fd protocol unavailable. Only file statistics were collected."
             )
+    replacements = False
     try:
         result["free_bytes"] = shutil.disk_usage(root).free
         pending = []
@@ -241,6 +259,15 @@ def scan(
             key = metadata = None
             coarse = catalog.coarse_stamp(stamp)
             unchanged = prev and prev["stamp"] == stamp
+            table = "clips"
+            if prev and not unchanged:
+                # A checkpoint must not hide the earlier clip's tags if the drive
+                # disappears later. Only changed identities need temporary rows.
+                if not replacements:
+                    db.execute("CREATE TEMP TABLE replacements AS SELECT * FROM clips WHERE 0")
+                    replacements = True
+                    db.execute("CREATE UNIQUE INDEX temp.by_path ON replacements(path)")
+                table = "temp.replacements"
             if prev and (not unchanged or coarse or (lrf and catalog.coarse_stamp(lrf["stamp"]))):
                 db.execute("DELETE FROM signatures WHERE root=? AND path=?", (name, path))
             if unchanged and not (force or coarse):
@@ -271,9 +298,9 @@ def scan(
                 if key == probe_key:
                     result["reused_probes"] += 1
                 else:
-                    pending.append((path, stamp, info.st_size))
+                    pending.append((path, stamp, info.st_size, table))
             db.execute(
-                "INSERT OR REPLACE INTO clips VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                f"INSERT OR REPLACE INTO {table} VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     name,
                     path,
@@ -300,7 +327,7 @@ def scan(
         db.commit()
         if pending:
             progress(f"{len(pending)} probes planned ({result['planned_probe_bytes']} input bytes)")
-        for path, stamp, _ in pending:
+        for path, stamp, _, table in pending:
             reasons = protected.get(path, [])
             key = metadata = failure = None
             # Exit the checked handle normally even after a decoder error so
@@ -328,7 +355,8 @@ def scan(
                 protected[path] = reasons
                 errors.append({"path": path, "error": failure})
             db.execute(
-                "UPDATE clips SET probe_key=?, metadata=?, failure=?, protections=? WHERE root=? AND path=?",
+                f"UPDATE {table} SET probe_key=?, metadata=?, failure=?, protections=? "
+                "WHERE root=? AND path=?",
                 (key, metadata, failure, json.dumps(reasons), name, path),
             )
             if budget.probes % 25 == 0:
@@ -337,33 +365,29 @@ def scan(
         if catalog.identity(root) != (device, inode):
             raise OSError("Drive identity changed during scan")
         if inventory_complete:
-            db.execute(
-                "DELETE FROM signatures WHERE root=? AND path NOT IN "
-                "(SELECT path FROM clips WHERE root=? AND generation=?)",
-                (name, name, generation),
-            )
-            db.execute("DELETE FROM clips WHERE root=? AND generation<>?", (name, generation))
-        # A corrupt video is protected, but other files can still be verified.
-        result["complete"] = inventory_complete
-        if result["complete"]:
-            db.execute("UPDATE roots SET complete=1 WHERE name=?", (name,))
+            # Publish replacements and prune in the same transaction as completion.
+            with db:
+                if replacements:
+                    db.execute("INSERT OR REPLACE INTO clips SELECT * FROM temp.replacements")
+                db.execute(
+                    "DELETE FROM signatures WHERE root=? AND path NOT IN "
+                    "(SELECT path FROM clips WHERE root=? AND generation=?)",
+                    (name, name, generation),
+                )
+                db.execute("DELETE FROM clips WHERE root=? AND generation<>?", (name, generation))
+                db.execute("UPDATE roots SET complete=1 WHERE name=?", (name,))
+            result["complete"] = True
     except (BudgetReached, OSError) as exc:
         errors.append({"path": str(root), "error": str(exc)})
     finally:
         errors.extend(traversal_errors)
-        db.commit()
-    if details:
-        for row in db.execute(
-            "SELECT * FROM clips WHERE root=? AND generation=? ORDER BY path", (name, generation)
-        ):
-            result["clips"].append(
-                {
-                    "path": row["path"],
-                    "size": row["size"],
-                    "companions": json.loads(row["companions"]),
-                    "metadata": json.loads(row["metadata"] or "null"),
-                    "lrf": json.loads(row["lrf"])["path"] if row["lrf"] else None,
-                    "issue": row["failure"],
-                }
-            )
+        try:
+            db.commit()
+            if details:
+                result["clips"] = _details(
+                    db, name, generation, replacements and not result["complete"]
+                )
+        finally:
+            if replacements:
+                db.execute("DROP TABLE IF EXISTS temp.replacements")
     return result

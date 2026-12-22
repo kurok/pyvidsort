@@ -14,6 +14,59 @@ from .benchmark_macos import Image, call, command, show
 from .fixtures import generate
 
 
+@contextmanager
+def drop_before_probe(image):
+    original_open = media.open_checked
+
+    @contextmanager
+    def disconnected(*args):
+        # Remount before the open error reaches the scanner.
+        with image.offline(), original_open(*args) as stream:
+            yield stream
+
+    with patch.object(media, "open_checked", side_effect=disconnected) as opened:
+        yield
+        assert opened.call_count == 1
+
+
+def check_replacement(image, home, original):
+    """Finish a disposable transfer, then interrupt its first metadata scan."""
+    root = image.mount
+    path = root / "b" / "take.mp4"
+    with path.open("xb") as f:
+        f.write(original[:-1])
+    assert call(home, "scan", str(root), "-r")["complete"]
+    (tagged,) = call(home, "find", "--path", "b/take.mp4")["items"]
+    call(home, "tag", "add", tagged["id"], "--tag", "earlier")
+    with path.open("ab") as f:
+        f.write(original[-1:])
+    paths = [root / name / "take.mp4" for name in ("a", "b")]
+    before = [(p.stat().st_mtime_ns, p.read_bytes()) for p in paths]
+    args = ("scan", str(root), "-r", "--profile", "light", "--details")
+    with drop_before_probe(image):
+        stopped = call(home, *args)
+    assert not stopped["complete"] and stopped["errors"]
+    assert [c["size"] for c in stopped["clips"]] == [len(original)] * 2
+    (saved,) = call(home, "find", "--offline-only", "--tag", "earlier")["items"]
+    assert saved["id"] == tagged["id"] and saved["bytes"] == len(original) - 1
+    assert not saved["online"] and not saved["complete"]
+    resumed = call(home, *args)
+    assert resumed["complete"] and not resumed["errors"] and resumed["metrics"]["probes"] == 2
+    (updated,) = call(home, "find", "--path", "b/take.mp4")["items"]
+    assert updated["id"] != tagged["id"] and updated["bytes"] == len(original)
+    assert not call(home, "find", "--include-offline", "--tag", "earlier")["files"]
+    assert before == [(p.stat().st_mtime_ns, p.read_bytes()) for p in paths]
+    show(
+        filesystem=image.fs,
+        earlier_tag_found_offline=True,
+        inherited_tags=0,
+        stopped_cpu_seconds=stopped["metrics"]["cpu_seconds"],
+        resumed_cpu_seconds=resumed["metrics"]["cpu_seconds"],
+        catalog_bytes=(home / "catalog.sqlite").stat().st_size,
+        source_changes_during_scans=0,
+    )
+
+
 def check(image, home, original):
     root = image.mount
     recordings = [root / name / "take.mp4" for name in ("a", "b")]
@@ -56,26 +109,17 @@ def check(image, home, original):
             for key in ("elapsed_seconds", "cpu_seconds", "measured_read_bytes", "probes")
         }
 
-    original_open = media.open_checked
-
-    @contextmanager
-    def disconnected_before_probe(*args):
-        # The walk is complete. The mount returns before scan handles the
-        # missing file, so a final root identity check alone would pass.
-        with image.offline(), original_open(*args) as stream:
-            yield stream
-
     cold = scan()
     warm = scan()
     assert all(r["complete"] and r["files"] == 2 and not r["errors"] for r in (cold, warm))
     (tagged,) = call(home, "find", "--path", "b/take.mp4")["items"]
     call(home, "tag", "add", tagged["id"], "--tag", "coast")
     outcomes = []
-    for fault, files in ((missing, 0), (interrupted, 1), (disconnected_before_probe, 2)):
-        if fault is disconnected_before_probe:
-            with patch.object(media, "open_checked", side_effect=fault) as opened:
+    for fault, files in ((missing, 0), (interrupted, 1), (drop_before_probe, 2)):
+        if fault is drop_before_probe:
+            with drop_before_probe(image):
                 report = call(home, "scan", str(root), "-r", "--profile", "light")
-            assert opened.call_count == 1 and report["planned_probes"] == 2
+            assert report["planned_probes"] == 2
             assert not report["recording_issues"] and report["metrics"]["probes"] == 0
         else:
             with patch.object(os, "fwalk", fault):
@@ -140,9 +184,9 @@ def main():
         try:
             image.attach()
             for name in ("a", "b"):
-                folder = image.mount / name
-                folder.mkdir()
-                shutil.copyfile(source, folder / "take.mp4")
+                (image.mount / name).mkdir()
+            shutil.copyfile(source, image.mount / "a" / "take.mp4")
+            check_replacement(image, base / (fs + "-replacement"), source.read_bytes())
             image.detach()
             image.attach(readonly=True)
             check(image, base / (fs + "-catalog"), source.read_bytes())

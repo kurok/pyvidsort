@@ -4,14 +4,19 @@ import errno
 import io
 import json
 import os
+import sqlite3
+import subprocess
+import sys
 import tempfile
 import unittest
-from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from contextlib import closing, contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from pyvidsort import media
+from pyvidsort import catalog, media
 from pyvidsort.cli import main
+from pyvidsort.resources import Budget
+from pyvidsort.scan import scan
 
 
 class DisconnectTests(unittest.TestCase):
@@ -112,6 +117,105 @@ class DisconnectTests(unittest.TestCase):
         report = self.scan("--confirm-root")
         self.assertTrue(report["complete"])
         self.assertEqual(self.invoke("catalog", "stats")["roots"][0]["catalog_entries"], 0)
+
+    def test_replacement_before_probe_loss_keeps_old_offline_tag_until_success(self):
+        path = self.root / "b" / "take.mp4"
+        path.write_bytes(b"new recording")
+        with (
+            patch.object(media, "tool", return_value="version fd"),
+            patch.object(media, "probe", side_effect=OSError(errno.EIO, "disconnect")),
+        ):
+            report = self.scan("--profile", "light", "--details", code=1)
+        self.assertFalse(report["complete"])
+        self.assertEqual([c["size"] for c in report["clips"]], [8, 13])
+        (old,) = self.invoke("find", "--offline-only", "--tag", "coast")["items"]
+        self.assertEqual((old["id"], old["bytes"], old["complete"]), (self.uid, 8, False))
+        self.invoke("decide", self.uid, "--keep", code=2)
+
+        with (
+            patch.object(media, "tool", return_value="version fd"),
+            patch.object(media, "probe", return_value={"duration": 5, "streams": []}),
+        ):
+            report = self.scan("--profile", "light", "--details")
+        self.assertTrue(report["complete"])
+        self.assertEqual(report["clips"][1]["metadata"]["duration"], 5)
+        (new,) = self.invoke("find", "--path", "b/take.mp4")["items"]
+        self.assertNotEqual(new["id"], self.uid)
+        self.assertEqual((new["bytes"], new["duration"]), (13, 5))
+        self.assertEqual(self.invoke("find", "--tag", "coast", "--include-offline")["files"], 0)
+
+    def test_original_returns_after_replacement_was_probed(self):
+        folder = self.root / "b"
+        with self.substitute(folder):
+            (folder / "take.mp4").write_bytes(b"another version")
+            with (
+                patch.object(media, "tool", return_value="version fd"),
+                patch.object(media, "probe", return_value={"duration": 7, "streams": []}),
+                patch.object(
+                    catalog, "identity", side_effect=[catalog.identity(self.root), (0, 0)]
+                ),
+            ):
+                report = self.scan("--profile", "light", "--details", code=1)
+            self.assertFalse(report["complete"])
+            self.assertEqual(report["clips"][-1]["metadata"]["duration"], 7)
+        (old,) = self.invoke("find", "--offline-only", "--tag", "coast")["items"]
+        self.assertEqual(old["id"], self.uid)
+        self.assertIsNone(old["duration"])
+        self.assertTrue(self.scan()["complete"])
+        (restored,) = self.invoke("find", "--tag", "coast")["items"]
+        self.assertEqual(restored["id"], self.uid)
+        self.assertIsNone(restored["duration"])
+
+    def test_process_exit_after_inventory_checkpoint_preserves_prior_identity(self):
+        replacement = self.base / "other.mp4"
+        replacement.write_bytes(b"replaced")
+        replacement.replace(self.root / "b" / "take.mp4")
+        tail = self.root / "c"
+        tail.mkdir()
+        for i in range(199):
+            (tail / f"{i:03}.mp4").write_bytes(b"test")
+        code = """
+import os, sys
+from pathlib import Path
+from pyvidsort import catalog
+from pyvidsort.resources import Budget
+from pyvidsort.scan import scan
+root, home = map(Path, sys.argv[1:])
+def stop(message):
+    if message == "Inventoried 200 videos":
+        os._exit(83)
+scan(catalog.connect(home), root, "Trial", Budget(home), recursive=True, progress=stop)
+"""
+        child = subprocess.run([sys.executable, "-c", code, self.root, self.home], check=False)
+        self.assertEqual(child.returncode, 83)
+        self.assertEqual(self.invoke("find", "--offline-only")["files"], 200)
+        (item,) = self.invoke("find", "--offline-only", "--tag", "coast")["items"]
+        self.assertEqual(item["id"], self.uid)
+        self.assertFalse(item["complete"])
+        self.assertTrue(self.scan()["complete"])
+        self.assertEqual(self.invoke("find")["files"], 201)
+        self.assertEqual(self.invoke("find", "--tag", "coast")["files"], 0)
+
+    def test_failed_publication_rolls_back_replacement_and_pruning_together(self):
+        (self.root / "a" / "take.mp4").rename(self.base / "parked")
+        (self.root / "b" / "take.mp4").write_bytes(b"different")
+        with closing(catalog.connect(self.home)) as db:
+            db.execute(
+                """CREATE TEMP TRIGGER fail_completion BEFORE UPDATE OF complete ON roots
+                   WHEN NEW.complete=1 BEGIN SELECT RAISE(ABORT,'stop'); END"""
+            )
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "stop"):
+                scan(db, self.root, "Trial", Budget(self.home), recursive=True)
+            self.assertEqual(self.invoke("find", "--offline-only")["files"], 2)
+            (old,) = self.invoke("find", "--offline-only", "--tag", "coast")["items"]
+            self.assertEqual(old["id"], self.uid)
+            db.execute("DROP TRIGGER fail_completion")
+            result = scan(db, self.root, "Trial", Budget(self.home), recursive=True)
+            self.assertTrue(result["complete"])
+            self.assertFalse(db.execute("SELECT 1 FROM sqlite_temp_master").fetchall())
+        (new,) = self.invoke("find")["items"]
+        self.assertNotEqual(new["id"], self.uid)
+        self.assertEqual(new["bytes"], 9)
 
     def test_silent_early_end_keeps_the_unvisited_branch(self):
         walk = os.fwalk

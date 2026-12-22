@@ -64,11 +64,30 @@ use the application services. The browser workflow is tested separately.
 
 With the same prerequisites, run `python -m tools.benchmark_scan_disconnect`
 from the checkout. The [driver](../tools/benchmark_scan_disconnect.py)
-takes no arguments. It creates two 256 MiB images, places identical
-generated clips in separate folders under the same filename and reattaches
-each image read-only. Only the local catalog receives the tag.
+takes no arguments. It creates two 256 MiB images. Only the local catalog
+receives tags. Each image goes through two stages with separate catalogs.
 
-The driver interrupts the scan at three points on each filesystem.
+**Changed recording.** During fixture setup the driver writes two copies
+in different folders under the same filename, leaving the last byte off
+the second copy. It inventories both, tags the shorter recording, then
+appends the missing byte. The image remains writable for this stage.
+The driver unmounts just before the first probe and remounts before the
+error reaches the scanner. The partial report sees the new length. Offline
+search returns the previous ID, length and tag. A full rescan probes both
+recordings, publishes the changed version and leaves it untagged.
+
+| Image | Interrupted CPU s | Rescan CPU s | Catalog bytes | Tags inherited |
+| --- | ---: | ---: | ---: | ---: |
+| APFS | 0.2148 | 0.0815 | 24,576 | 0 |
+| exFAT | 0.2029 | 0.0841 | 24,576 | 0 |
+
+CPU includes the completed helper processes, including unmount and
+remount during the interrupted scan. Both files kept the same contents
+and modification times from the end of fixture setup through the rescan.
+
+**Read-only scans.** The driver detaches and reattaches each image
+read-only. Both files now contain the same generated video. The driver
+interrupts the scan at three points on each filesystem.
 
 1. Unmount during enumeration so the scanner opens the empty host mount
    point. Restore the volume before the final path check.

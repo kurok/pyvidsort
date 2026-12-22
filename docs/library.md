@@ -150,6 +150,14 @@ recordings still have old catalog entries. The library labels these
 results **Scan incomplete**. Use the offline filter to see them. The
 terminal's default search omits them until the scan completes.
 
+Suppose you tagged `take.mp4` and a different recording then appeared at
+that path. On the same named root, an interrupted rescan keeps the earlier
+clip ID, tags and ranges available offline. The partial `scan --details`
+report describes the file the scanner just observed, so its byte count can
+differ from the offline entry. After a full rescan, the replacement gets
+its own ID and does not inherit the earlier tags. If the original returns
+with its previous file identity, its tags are available again.
+
 ```sh
 pyvidsort catalog stats
 pyvidsort find --volume Travel --offline-only --tag coast

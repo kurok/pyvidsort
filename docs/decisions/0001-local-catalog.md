@@ -28,6 +28,23 @@ checks even when the decoder reports unsupported content. Only record a
 clip-specific failure after those checks pass. Retry a decoder timeout
 on the next metadata pass. An OS timeout still ends the scan.
 
+### Replacements during a rescan
+
+A checkpoint used to replace an earlier row as soon as a different
+recording appeared at its path. If the scan stopped, the library could
+no longer find the previous clip ID and its tags. Keep that earlier
+row until the root passes its final identity and traversal checks.
+Stage only changed master identities and their probe results in a
+temporary SQLite table. Publish them in the same transaction as pruning
+absent rows and completing the generation. Keep checkpointing new and
+unchanged files. The detailed scan report describes observed rows.
+Offline search uses the persistent catalog.
+
+This applies within one root mapping. A confirmed remap still changes
+the root identity. [Forced invalidation](0024-catalog-refresh.md) and
+signature eviction remain immediate. A successful replacement has a
+different ID and gets no tags from the previous recording.
+
 ## Alternatives and consequences
 
 A stateless scan would repeat probing. Per-folder metadata files would write
@@ -38,6 +55,10 @@ CPU throttling is cooperative. The directory checks cost one extra
 descriptor stat per visited directory and temporary memory for pending
 paths. They add no per-clip fields or media reads. They cannot detect
 every concurrent edit within a directory.
+Temporary space scales with the number of changed entries and their
+probe metadata. An interrupted scan must repeat probes for those
+replacements. Connection loss discards their temporary rows. The
+permanent catalog schema and media access requirements stay unchanged.
 
 ## Verification
 
@@ -46,5 +67,6 @@ cache pruning, root moves, links, read-only inputs and interrupted scans.
 [Interruption tests](../../test_scan_disconnect.py) replace directories
 temporarily, end traversal early and simulate device loss before and
 during probing. They also distinguish a decoder deadline from a device
-timeout. [Image trials](../macos-validation.md#interrupted-inventory)
-repeat these checks with read-only filesystems and normal unmounts.
+timeout, exit a process after a checkpoint and abort the final update.
+[Image trials](../macos-validation.md#interrupted-inventory) cover
+normal unmounts during a rescan of a changed file and read-only scans.

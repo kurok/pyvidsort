@@ -151,6 +151,39 @@ video bytes, probes, sampled frames or cache bytes. Filesystem caching
 and scheduling affect these small differences. This exercise measures
 local inventory only. USB throughput and decoding costs are outside it.
 
+### Changed recordings at a checkpoint
+
+Run `python -m unittest -v test_scan_disconnect`. The tests use a replacement
+at a tagged path. They stop before the first probe, simulate a root change
+after probing, exit a child process at the 200-file checkpoint and abort
+the final database update. Check the earlier tag offline, including after
+process exit. Check that the replacement inherits neither that tag nor
+the previous identity after a complete rescan. The
+[macOS image trial](docs/macos-validation.md#interrupted-inventory)
+also unmounts two disposable filesystems during probing.
+
+For a cost comparison, put 10,000 one-byte placeholders named
+`clip-00000.mp4` through `clip-09999.mp4` in a single disposable folder.
+Use a separate work directory for each version. Run inventory in a new
+process each time. Scan once, repeat unchanged, grow the first 100 files
+to two bytes, scan, then grow all files to three bytes and scan again.
+Both versions see the same inputs at each stage. Repeat five times with
+fresh directories, alternating which version runs first.
+
+| Stage | CPU ms at `f5146b9` | CPU ms with staging | Wall ms with staging | Catalog bytes in both |
+| --- | ---: | ---: | ---: | ---: |
+| First inventory | 142.1 | 142.8 | 145.7 | 1,540,096 |
+| Unchanged | 160.1 | 160.6 | 164.1 | 1,556,480 |
+| 100 changed | 163.8 | 163.1 | 170.0 | 1,556,480 |
+| All changed | 160.5 | 148.0 | 148.7 | 1,568,768 |
+
+These medians use Python 3.14 on internal macOS storage. With all entries
+changed, median peak process RSS rose from 39,469,056 to 41,385,984 bytes.
+The catalog sizes measure persistent storage only. Temporary rows can
+grow with metadata on a light or deep pass. All 40 inventories recorded
+zero media bytes read, probes and sampled frames. Cache and scheduling
+effects limit timing comparisons.
+
 ## Local baseline
 
 On an Apple M5 Max Mac with internal storage, Python 3.14 and ffprobe 9.0.2,

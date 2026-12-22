@@ -101,6 +101,11 @@ against the device and inode recorded for the root or observed in its
 parent. It keeps only pending directories in memory. A mismatch or an
 unvisited selection leaves the root incomplete even if the mount returns
 before the final path check. Unvisited rows remain in the catalog.
+When a master file's stamp changes at an existing path, the scanner
+stages the new row and any probe result in a connection-local SQLite
+temporary table. The final transaction publishes those rows, prunes
+absent paths and marks the root complete together. New and unchanged
+entries retain their normal checkpoints. See [ADR 0001](decisions/0001-local-catalog.md).
 Search treats this volume as offline until a complete rescan. Comparisons
 require a complete traversal, which can still include individual protected
 probe failures.

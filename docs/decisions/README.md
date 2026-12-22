@@ -47,6 +47,12 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- [Interrupted rescans](0001-local-catalog.md#replacements-during-a-rescan)
+  keep the earlier identity searchable while changed files await a
+  complete inventory. [Refresh invalidation](0024-catalog-refresh.md)
+  still precedes traversal. The [checkpoint tests](../../TESTING.md#changed-recordings-at-a-checkpoint)
+  and [macOS trials](../macos-validation.md#interrupted-inventory)
+  cover the transaction boundary without a schema migration.
 - [Post-merge verification](../roadmap.md#verification-snapshot) at
   `b94e300`. Records 0009–0011 and 0025 still require separate purge
   approval, survivor verification and filesystem capability checks.

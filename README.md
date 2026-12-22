@@ -113,7 +113,9 @@ pyvidsort duplicates --volume Travel --prefer 'Originals/*' --backup 'Backup/*'
   disappears during a metadata probe, the scan stays incomplete. A device
   I/O error also stops the pass. An unsupported recording or decoder timeout
   on an unchanged file protects only that clip. Search retained clips with
-  `find --offline-only`.
+  `find --offline-only`. If a recording changed at the same path, an
+  interrupted rescan keeps the previous version's tags searchable offline.
+  A complete rescan identifies the replacement separately.
   Reconnect the expected volume and repeat the scan with the same root
   and options before playback or comparison. See [interrupted scans](docs/library.md#interrupted-scans).
 - Duplicate checks narrow by length and edge fingerprints, then perform full
