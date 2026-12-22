@@ -39,6 +39,13 @@ frame on the selected clip after reconnection. Report a wrong clip,
 a failed search and an unverified replay separately. A scripted run
 always carries a marker and provides no evidence about a human.
 
+In the scripted check, read the same keyword hint and saved frames a
+reviewer can see. Use a unique pixel match at the reference dimensions
+and confirm it a second time. Reserve the target ID for scoring.
+When the disposable APFS filesystem is offline, its virtual device
+can still be attached. Track attachment through the whole trial.
+Preserve the working directory if detachment remains uncertain.
+
 ## Alternatives and consequences
 
 Automatic thumbnails add decoder work, retain private pictures and grow
