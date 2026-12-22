@@ -149,6 +149,20 @@ The [camera replay](../walkthrough.md#matched-playback-in-both-orders)
 exercised playback and byte accounting with these controls. It leaves
 the default queue, required human review and cleanup rules unchanged.
 
+Provide a [separate rehearsal command](../creator-trial.md#rehearse-on-two-prepared-folders)
+for prepared sets. Derive temporary control roles from the checked
+preflight inventory inside the same USB measurement. Reuse the
+version and workload checks. The scripted driver receives the roles
+in Python. Keep them out of the browser configuration and never accept
+an independent worksheet in this mode. This avoids a second scan and
+prevents scripted choices from appearing in a creator's trial.
+
+Follow the player's displayed order and verify playback advances after
+seeking. Credit only verified copies with a retained original. Require
+all clips to load and all control intervals to be covered. Withhold
+the result on a shortfall, a protected rejection or incomplete playback.
+Keep the generated smoke test separate from prepared folders.
+
 ## Alternatives and consequences
 
 The existing [export protocol](../creator-trial.md#run-the-two-methods)

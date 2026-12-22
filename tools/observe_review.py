@@ -9,6 +9,7 @@ import shutil
 import threading
 import time
 from contextlib import closing, contextmanager, redirect_stderr
+from functools import partial
 from pathlib import Path
 
 from pyvidsort import catalog, duplicates, exchange, library
@@ -190,7 +191,7 @@ def exercise(page, assisted):
     page.click("#claim")
 
 
-def timed(page, home, volume, mode, items, clips, goal, limit, scripted, evidence):
+def timed(page, home, volume, mode, items, clips, goal, limit, scripted, evidence, *, replay=None):
     start = time.monotonic()
     cpu = usage()[0]
     with observe_storage(home) as disk:
@@ -200,7 +201,10 @@ def timed(page, home, volume, mode, items, clips, goal, limit, scripted, evidenc
         elapsed = time.monotonic() - start
         page.evaluate("data => begin(data)", {"clips": clips, "cues": cues, "elapsed": elapsed})
         if scripted and elapsed < limit:
-            exercise(page, mode == "assisted")
+            if replay is None:
+                exercise(page, mode == "assisted")
+            else:
+                replay(page, items, clips)
         page.wait_for_function("() => !!window.answer", timeout=(limit + 10) * 1000, polling=25)
         end = time.monotonic()
         spent, rss = usage()
@@ -246,7 +250,7 @@ def player(browser, home, volume):
             library.checked(index, item)
 
 
-def observe(browser, home, labels, mode, limit, scripted, usb, evidence):
+def observe(browser, home, labels, mode, limit, scripted, usb, evidence, *, replay=None):
     volume = labels[mode]["volume"]
     goal = labels["goal_bytes"]
     with player(browser, home, volume) as (page, items, clips):
@@ -260,7 +264,19 @@ def observe(browser, home, labels, mode, limit, scripted, usb, evidence):
         page.wait_for_function("() => started", timeout=600000, polling=50)
 
         def perform():
-            return timed(page, home, volume, mode, items, clips, goal, limit, scripted, evidence)
+            return timed(
+                page,
+                home,
+                volume,
+                mode,
+                items,
+                clips,
+                goal,
+                limit,
+                scripted,
+                evidence,
+                replay=replay,
+            )
 
         result = usb.measure(perform, diagnostics=True) if usb else perform()
     rows, log = freeze(items, labels[mode], result["answer"], result["suggestions"])
@@ -307,8 +323,19 @@ def summarize(labels, sets, runs, first, scripted):
 
 
 def trial(
-    base, browser, labels, roots, first, limit, usb_reads=False, scripted=False, *, evidence="auto"
+    base,
+    browser,
+    labels,
+    roots,
+    first,
+    limit,
+    usb_reads=False,
+    scripted=False,
+    *,
+    evidence="auto",
+    rehearsal=None,
 ):
+    require(rehearsal is None or (scripted is True and labels is None))
     require(first in MODES and 10 <= limit <= 3600 and evidence in EVIDENCE)
     require(not any(roots[a].is_relative_to(roots[b]) for a, b in (MODES, MODES[::-1])))
     counters = {m: DeviceReads(roots[m]) if usb_reads else None for m in MODES}
@@ -317,12 +344,19 @@ def trial(
     before = {m: roster(roots[m]) for m in MODES}
     source = base / "preflight"
     preparation = None
+
+    def prepare():
+        if rehearsal is None:
+            return preflight(source, labels, roots), labels
+        comparison = scan_sets(source, roots, MODES)
+        reference = rehearsal[0](comparison)
+        require(not score(reference, sets=comparison)["mismatches"])
+        return comparison, reference
+
     if usb_reads:
-        sets, preparation = DeviceReads.measure_usb(
-            counters.values(), lambda: preflight(source, labels, roots)
-        )
+        (sets, labels), preparation = DeviceReads.measure_usb(counters.values(), prepare)
     else:
-        sets = preflight(source, labels, roots)
+        sets, labels = prepare()
     runs = {}
     for mode in MODES if first == "manual" else MODES[::-1]:
         # Isolate cache changes. Each arm starts with the same checked light scans.
@@ -330,7 +364,10 @@ def trial(
         with closing(catalog.connect(source)) as src, closing(catalog.connect(home)) as dst:
             src.backup(dst)
         require(roster(roots[mode]) == before[mode])
-        runs[mode] = observe(browser, home, labels, mode, limit, scripted, counters[mode], evidence)
+        options = {} if rehearsal is None else {"replay": partial(rehearsal[1], labels[mode])}
+        runs[mode] = observe(
+            browser, home, labels, mode, limit, scripted, counters[mode], evidence, **options
+        )
     with closing(catalog.connect(source)) as index:
         duplicates.checked_roots(index, [labels[m]["volume"] for m in MODES])
     require(all(roster(roots[m]) == before[m] for m in MODES))

@@ -52,6 +52,11 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 22 December 2026 · [Scripted playback](0037-timed-review.md#replaying-the-comparison)
+  now accepts prepared sets through a dedicated command. A single
+  checked inventory supplies the test roles. Reports remain separate
+  from creator observations.
+
 - 22 December 2026 · [Inference costs](0030-tag-trials.md#resource-measurements-before-human-review)
   validate the same model and prompt combinations as paired tag
   scoring. Historical MLX reports still require memory and shutdown

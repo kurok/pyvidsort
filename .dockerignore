@@ -22,6 +22,7 @@ tools/**
 !tools/evaluate_review.py
 !tools/prepare_review.py
 !tools/observe_review.py
+!tools/rehearse_review.py
 !tools/label_review.py
 !tools/timed_review.html
 !tools/check_web.py

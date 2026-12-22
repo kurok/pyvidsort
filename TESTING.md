@@ -1549,6 +1549,14 @@ different inputs and disconnect methods. Neither measures creator speed.
 
 ## Timed browser review
 
+Run `python -m unittest -v test_rehearse_review` with the
+[browser dependencies](#local-browser-review). Two generated sets
+contain a nonadjacent exact pair and two distinct recordings each.
+Check that playback advances in the displayed order and both test
+intervals are marked. The tests also cover shared recordings, an
+unreachable goal, incomplete playback and simulated USB counters.
+For a hardware run, use the [prepared folder instructions](docs/creator-trial.md#rehearse-on-two-prepared-folders).
+
 The [matched-set regressions](test_review_sets.py) use two sets with
 1,000 eligible bytes each. At a 700-byte goal both need two rejections,
 but the groups offer 600 + 400 bytes on one side and 800 + 200 on the

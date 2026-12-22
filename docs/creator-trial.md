@@ -319,6 +319,38 @@ extra groups, partial reports and multi-volume comparisons. Each
 Those reads can come from the OS cache. Record this preparation cost
 separately and keep the cache conditions the same for both reviews.
 
+## Rehearse on two prepared folders
+
+Use this headless check to verify playback, matching and resource
+measurements before inviting a reviewer. It takes two separate folders
+with 2–20 playable recordings each. In each folder include at least one
+exact copy and enough redundant bytes to meet the goal. Use different
+recordings in the two folders. Match the stream formats, durations,
+copy opportunities and counts of distinct clips. The [browser setup](../TESTING.md#local-browser-review)
+is the same as for the timed player.
+
+```sh
+python -m tools.rehearse_review "$set_a" "$set_b" \
+  --goal-bytes 18000000 --max-byte-difference 180000 \
+  --max-duration-difference-ms 100 --first manual --evidence auto
+```
+
+Set the target and both tolerances before testing. The example permits
+a 180,000-byte difference in eligible totals and a 100 ms duration
+gap. Use `--usb-reads` only for folders on verified USB devices.
+For the reverse assignment swap the two folders. Change `--first` to
+`assisted` to change the playback order. Use `--evidence all` to
+include deeper analysis even when exact copies cover the goal.
+
+The script plays every clip in the displayed order. Within an exact
+group it keeps the first relative path in lexical order. It protects
+and marks a short test interval in every clip outside those groups.
+These choices live only in memory. No worksheet or cleanup plan is
+saved. The report identifies the run as `scripted`. Use
+`scripted_seconds` for elapsed time. Suggestions stay unrated.
+Zero scripted mistakes or rescues cannot establish creator accuracy.
+Time to a human decision and paired savings stay null.
+
 ## Use the timed player
 
 For [#31](https://github.com/kurok/pyvidsort/issues/31), an organizer
