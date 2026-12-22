@@ -69,9 +69,10 @@ use, cancellation and repeat costs.
 
 ## E4B first with selective 31B review
 
-Use this mode when you can fit 31B but want to spend less time tagging.
-For the smallest memory footprint use `gemma4-fast`. For the best raw
-agreement on our [held-out recordings](#selective-review-results), use
+Use this mode when you can fit 31B and want to limit how often it runs.
+The extra pass can cost more than using 31B alone if many clips need
+review. For the smallest memory footprint use `gemma4-fast`. For the best
+raw agreement on our [new recordings](#checking-stable-e4b-labels), use
 `gemma4`. All three modes leave suggestions pending for you to review.
 
 Use the same work directory as the light scan and Keep decisions.
@@ -92,9 +93,10 @@ Gemma 4 vision variants in distinct local directories. A missing model,
 swapped configurations or insufficient memory stops the job before it
 sends a picture. There is no download or server fallback.
 
-E4B looks at each new clip first. Any of the following cues sends the
-whole clip to 31B. These cues describe the sampled pictures and can miss
-consistent mistakes. They are not confidence probabilities.
+E4B looks at each new clip first. These checks use visible labels, with
+no calibrated confidence score. Any of the first four cues sends the
+whole clip to 31B. If none fires, the current policy checks for two
+kinds of incomplete descriptions, in the order shown.
 
 | Reason in the private JSON report | What prompted the second look |
 | --- | --- |
@@ -102,9 +104,20 @@ consistent mistakes. They are not confidence probabilities.
 | `actions` | Multiple actions occur or frames disagree about actions. A still scene can have none. |
 | `shot_type` | The sets of shot types differ across frames. |
 | `low_overlap` | Two pictures share fewer than half the distinct tags in their combined lists. |
+| `sparse_context` | The clip has at most five distinct tags and either an action or only generic settings such as indoors or outdoors. |
+| `motion_scale_only` | E4B describes travel or movement but the only shot tags describe size, such as a wide shot. |
 
-Use two or three frames to detect disagreement. With a single frame only
-missing categories or multiple actions can trigger review. The E4B worker
+For example, a boat, coast and wide shot can be a complete quiet scene.
+Add sailing and the short list qualifies for a second look. On a longer
+list, sailing with only a wide shot still qualifies. Adding an aerial or
+point-of-view tag to that longer list clears the motion check. Only a
+model's observed tags can enter the proposal list. The rule never adds
+an action, object or viewpoint on its own.
+
+Use two or three frames to detect disagreement. Even one picture can
+trigger the coverage checks. A tag repeated on two frames counts once.
+See [ADR 0043](decisions/0043-gemma-coverage.md) for the exact vocabulary.
+The E4B worker
 must exit before 31B can start. The second worker receives the same
 sampled JPEGs for flagged clips. It never seeks the video again. The
 report gives the count in `escalated`, worker statistics in `stages` and
@@ -118,6 +131,18 @@ pass leaves that clip's old proposals intact. Inspect `errors` and
 `skipped` and retry. Earlier completed clips stay available. Manual
 keywords and resolved review decisions survive. Pending terms only enter
 the library and offline search after [review](#review-before-adding-keywords).
+
+**Upgrading from the first auto version** changes the default policy to
+`clip-coverage-v2`. To keep the original behavior and its existing
+completions, add `--auto-policy clip-disagreement-v1` to both commands.
+That policy uses only the first four checks. The option is exclusive
+to `gemma4-auto`.
+
+Switching policies causes one fresh inference per eligible clip when
+you apply. Preview first and finish any pending review you want to
+preserve. Cached JPEGs can still be reused. The standalone modes keep
+their existing cache keys. The trial scorers accept both versions
+with their original evidence.
 
 The job shares one deadline and input byte budget. Allow temporary space
 in the work directory for flagged pictures, at most 150 MiB at the
@@ -514,6 +539,10 @@ Independent creator labels and timed human review remain open in
 
 ## Selective review results
 
+These historical results use `clip-disagreement-v1`. The
+[current comparison](#checking-stable-e4b-labels) tests both policies
+on the same new sample.
+
 On 22 December 2026 we selected **16 different recordings** at evenly
 spaced positions in 100 eligible master and LRF pairs. We excluded the
 previous 16 recordings and both reserved creator samples. We fixed the
@@ -586,6 +615,108 @@ The cost of loading both models can vary. This small sample used still
 frames, a common vocabulary and related agent models. One reviewer per
 pass cannot establish whether the small differences after review will
 repeat. The [creator trial](#guided-browser-trial) remains open.
+
+## Checking stable E4B labels
+
+The revised auto mode caught **one additional reference term** on a
+fresh 16-clip sample. It lost none and added no extra terms. It also
+required 13.16 more seconds and 9.94 more CPU seconds than the original
+auto mode. For this batch, 31B alone gave the highest raw agreement and
+used less CPU time than either auto policy. E4B alone finished fastest
+and used much less memory.
+
+On 22 December 2026 we selected 16 evenly spaced recordings from 84
+candidate pairs outside the two previous 16-clip studies and the
+reserved creator samples. We set the coverage rules using the previous
+study and froze them before examining the new votes. Three independent
+agents labeled the same 32 cached LRF pictures without seeing any
+predictions. Each agent's two frame lists were combined before a
+two-of-three vote per recording and keyword. The reference contained
+133 pairs across 21 terms, including 113 unanimous pairs. Mean
+pairwise F1 was 0.920.
+
+| Pass | Precision | Recall | F1 | Matched | Extra | Missed | Exact offline sets |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| E4B | 0.723 | 0.707 | 0.715 | 94 | 36 | 39 | 2/21 |
+| Original auto (v1) | 0.780 | 0.744 | 0.762 | 99 | 28 | 34 | 2/21 |
+| Coverage auto (v2) | 0.781 | 0.752 | 0.766 | 100 | 28 | 33 | 2/21 |
+| 31B | 0.821 | 0.827 | 0.824 | 110 | 24 | 23 | 3/21 |
+| Unassisted agent | 0.872 | 0.925 | 0.898 | 123 | 18 | 10 | 11/21 |
+| E4B reviewed | 0.854 | 0.970 | 0.908 | 129 | 22 | 4 | 8/21 |
+| Original auto reviewed | 0.880 | 0.940 | 0.909 | 125 | 17 | 8 | 9/21 |
+| Coverage auto reviewed | 0.853 | 0.872 | 0.862 | 116 | 20 | 17 | 8/21 |
+| 31B reviewed | 0.853 | 0.917 | 0.884 | 122 | 21 | 11 | 6/21 |
+
+V1 sent nine clips to 31B. V2 sent those nine and two more with
+movement described only by shot size. On the seven clips that v1
+kept with E4B, matches rose from 38 to 39 of 58 and F1 from 0.704 to
+0.716. All 16 outputs under each policy matched the corresponding
+standalone producer. Both policies returned at least one expected clip
+for 19 terms. Exact matches require the entire expected set.
+
+One agent labeled without help and four others reviewed one anonymized
+proposal set each. We replayed all edits through the application.
+The v2 reviewer accepted 116 terms, renamed two, dismissed ten and
+added 18. We ran all 189 searches with separately numbered preview
+copies offline and checked every answer against the stored keywords.
+Raw search simulated accepting every proposal in disposable catalogs.
+The original library was unchanged. Reviewers differed, so a change
+in reviewed scores cannot be attributed to routing alone. These small
+agent trials measure agreement on still frames. Creator accuracy and
+time savings remain open.
+
+### Resources on the 16 new clips
+
+| Mode | Wall s | CPU s | Mean CPU, one core = 100% | Peak worker GiB | Review growth KiB | Warm s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| E4B | 23.17 | 25.70 | 110.9% | 6.06 | 48 | 0.88 |
+| Original auto | 84.99 | 45.36 | 53.4% | 18.40 | 68 | 1.44 |
+| Coverage auto | 98.15 | 55.30 | 56.3% | 18.40 | 68 | 1.00 |
+| 31B | 103.84 | 34.55 | 33.3% | 18.29 | 56 | 0.75 |
+
+Each row measures one fresh apply on an M5 Max using local 4-bit
+weights and mlx-vlm 0.8.6. We ran E4B, v1 from the previous release,
+31B and v2 in sequence. The two databases began at 200 KiB. Sample
+preparation took 4.05 wall seconds and 3.82 CPU seconds and cached 48
+pictures in 428,017 bytes. Preview initialized 20 KiB of review tables
+before the measured growth. Each job used 32 pictures with no new video
+seeks. The workers exited and every warm run reused all 16 completions.
+CPU time includes child processes. Peak memory is sampled worker group
+RSS. GPU utilization was unavailable. These costs exclude preparation,
+preview, agent review and offline search and can vary between runs.
+
+### Additional clips selected by the new checks
+
+We screened the remaining 68 candidate recordings separately. One
+failed the light probe and stayed protected. E4B analyzed 134 cached
+pictures from the other 67 clips in 74.65 wall seconds and 78.12 CPU
+seconds with a 6.07 GiB peak worker group. Replaying both policies on
+those predictions selected 45 clips for 31B under v1 and 49 under v2.
+Three additional clips triggered the motion rule and one triggered the
+sparse rule.
+
+We tested **all four differences** with live v2 inference and a fresh
+three-agent blind panel. These four were selected for a routing change,
+so their scores cannot estimate the expected gain on a whole library.
+The v1 comparison uses the unchanged E4B answers it would have retained.
+The panel agreed on 31 clip and tag pairs covering 14 terms.
+
+| Four changed clips only | F1 | Matched | Extra | Missed | Exact offline sets |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| E4B retained by v1 | 0.733 | 22 | 7 | 9 | 7/14 |
+| Coverage auto | 0.892 | 29 | 5 | 2 | 10/14 |
+
+The new policy recovered seven terms across three clips and lost none.
+It removed four extra terms and introduced two. One sparse clip supplied
+four of the seven gains. The four-clip confirmation took 31.68 wall
+seconds and 17.25 CPU seconds with an 18.39 GiB peak worker group.
+We verified the same labels twice and reused all four results on repeat.
+
+Two earlier attempts stopped during the handoff with a macOS permission
+error. Neither published proposals or completions. Both subsequent
+runs verified worker shutdown. The cause did not recur under tracing
+and remains unresolved. The figures exclude the interrupted attempts.
+Check `runtime_released`, `skipped` and `errors` before relying on a job.
 
 ## Measure usefulness privately
 

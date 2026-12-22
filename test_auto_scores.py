@@ -15,9 +15,16 @@ from tools.observe_tags import inference as observe_inference
 from tools.observe_tags import main as observe
 
 MIB = 1 << 20
+LEGACY = "clip-disagreement-v1"
+COVERAGE = "clip-coverage-v2"
+POLICY_DIGESTS = {
+    LEGACY: "9069cd6871eb5e908cde8e3b843355b99be96317dc5519519650e74830ec41fa",
+    COVERAGE: "c3a794875db0f54f93e94f6fc28326697a3fabaae91b0ef3b6a37d2784e5edbf",
+    "unknown": "7bff2baf7b06a7116a5a07f6b786460585ce05ec8e2018c23c35297b2ff64a81",
+}
 
 
-def routed_reports(*clips, escalated=True):
+def routed_reports(*clips, escalated=True, policy=routing.POLICY):
     run, review = reports(*clips)
     digests = {routing.FAST: "2" * 64, routing.SLOW: "3" * 64}
     first = {
@@ -38,9 +45,9 @@ def routed_reports(*clips, escalated=True):
         }
     run.update(
         model=routing.AUTO,
-        digest=routing.digest(digests),
+        digest=POLICY_DIGESTS[policy],
         digests=digests,
-        policy=routing.POLICY,
+        policy=policy,
         escalated=int(escalated),
         stages=stages,
         mlx_peak_bytes=3 * MIB if escalated else MIB,
@@ -56,7 +63,7 @@ def routed_reports(*clips, escalated=True):
         producers[clip["id"]] = producer
     for row in review["proposals"]:
         producer = producers[row["clip"]]
-        row["evidence"].update(model=producer, digest=digests[producer], policy=routing.POLICY)
+        row["evidence"].update(model=producer, digest=digests[producer], policy=policy)
     return run, review
 
 
@@ -139,13 +146,87 @@ class AutoScoreTests(unittest.TestCase):
         self.assertEqual(result["accepted"], 2)
         self.assertEqual(result["incorrect_proposals"], 0)
 
-    def test_rejects_wrong_producer_digest_and_policy_in_both_review_tools(self):
-        for scorer in (retrieval_score, human_score):
-            for field, value in (("model", routing.FAST), ("digest", "2" * 64), ("policy", None)):
-                with self.subTest(scorer=scorer, field=field), self.assertRaises(ValueError):
-                    run, review = routed_reports(*PAIR)
-                    review["proposals"][1]["evidence"][field] = value
+    def test_scores_archived_and_current_routing_policies(self):
+        for policy, reasons in (
+            (LEGACY, ["missing_category", "low_overlap"]),
+            (COVERAGE, ["missing_category", "low_overlap"]),
+            (COVERAGE, ["sparse_context"]),
+            (COVERAGE, ["motion_scale_only"]),
+        ):
+            with self.subTest(policy=policy, reasons=reasons):
+                run, review = routed_reports(*PAIR, policy=policy)
+                run["analyzed_clips"][1]["reasons"] = reasons
+                totals = inference_cost(run)
+                self.assertEqual(totals["clips"], 2)
+                for private in (policy, "reasons", *reasons):
+                    self.assertNotIn(private, json.dumps(totals))
+                self.assertEqual(retrieval_score(run, review)["strict_top1"], 2)
+                self.assertEqual(human_score(run, review)["accepted"], 2)
+
+    def test_rejects_incompatible_routing_reasons_in_all_scorers(self):
+        for policy, reasons in (
+            (LEGACY, ["sparse_context"]),
+            (LEGACY, ["motion_scale_only"]),
+            (COVERAGE, ["missing_category", "sparse_context"]),
+            (COVERAGE, ["motion_scale_only", "low_overlap"]),
+            (COVERAGE, ["sparse_context", "motion_scale_only"]),
+            (COVERAGE, ["sparse_context", "sparse_context"]),
+            (COVERAGE, [["sparse_context"]]),
+            (COVERAGE, "sparse_context"),
+        ):
+            with self.subTest(policy=policy, reasons=reasons):
+                run, review = routed_reports(*PAIR, policy=policy)
+                run["analyzed_clips"][1]["reasons"] = reasons
+                with self.assertRaises(ValueError):
+                    inference_cost(run)
+                for scorer in (retrieval_score, human_score):
+                    with self.assertRaises(ValueError):
+                        scorer(run, review)
+
+    def test_rejects_forged_and_malformed_policies_in_all_scorers(self):
+        for policy, digest_policy in (
+            (LEGACY, COVERAGE),
+            (COVERAGE, LEGACY),
+            ("unknown", "unknown"),
+            (["clip-coverage-v2"], COVERAGE),
+            (None, COVERAGE),
+        ):
+            with self.subTest(policy=policy, digest_policy=digest_policy):
+                run, review = routed_reports(*PAIR, policy=digest_policy)
+                run["policy"] = policy
+                for row in review["proposals"]:
+                    row["evidence"]["policy"] = policy
+                with self.assertRaises(ValueError):
+                    inference_cost(run)
+                for scorer in (retrieval_score, human_score):
+                    with self.assertRaises(ValueError):
+                        scorer(run, review)
+
+    def test_rejects_mixed_fallback_sources_under_both_policies(self):
+        for policy in (LEGACY, COVERAGE):
+            for scorer in (retrieval_score, human_score):
+                with self.subTest(policy=policy, scorer=scorer), self.assertRaises(ValueError):
+                    run, review = routed_reports(*PAIR, policy=policy)
+                    review["proposals"][1]["evidence"]["moments"][0]["source"] = "original"
                     scorer(run, review)
+
+    def test_rejects_wrong_producer_digest_prompt_and_policy_in_both_review_tools(self):
+        for policy, other in ((LEGACY, COVERAGE), (COVERAGE, LEGACY)):
+            for scorer in (retrieval_score, human_score):
+                for field, value in (
+                    ("model", routing.FAST),
+                    ("digest", "2" * 64),
+                    ("prompt", "visible-mlx-v1"),
+                    ("policy", other),
+                    ("policy", None),
+                ):
+                    with (
+                        self.subTest(policy=policy, scorer=scorer, field=field),
+                        self.assertRaises(ValueError),
+                    ):
+                        run, review = routed_reports(*PAIR, policy=policy)
+                        review["proposals"][1]["evidence"][field] = value
+                        scorer(run, review)
 
     def test_rejects_forged_or_incomplete_routing_records(self):
         for field, value in (

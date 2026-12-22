@@ -44,6 +44,7 @@
 | [0040](0040-native-visual.md) | Accepted | Accelerate fingerprint matching and edit signatures with an optional Rust extension |
 | [0041](0041-videotoolbox.md) | Accepted | Request VideoToolbox for adaptive decoding on macOS and separate reports by decoder request |
 | [0042](0042-gemma-routing.md) | Accepted | Recheck uncertain E4B clips with a separate 31B worker and preserve one final producer per clip |
+| [0043](0043-gemma-coverage.md) | Accepted | Check stable E4B descriptions for sparse context or missing viewpoint information |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -52,6 +53,11 @@ or record the applicable decisions and validation impact here for changes
 that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
+
+- 22 December 2026 · [Gemma coverage](0043-gemma-coverage.md) extends
+  [selective review](0042-gemma-routing.md) and preserves its worker,
+  memory and approval boundaries. [Trial scoring](0030-tag-trials.md)
+  checks both policy versions and rejects incompatible evidence.
 
 - 22 December 2026 · [Selective Gemma review](0042-gemma-routing.md)
   extends [MLX isolation](0036-offline-mlx.md) and

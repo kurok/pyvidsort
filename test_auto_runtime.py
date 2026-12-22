@@ -5,7 +5,8 @@ import os
 import shutil
 import subprocess
 import sys
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stderr
+from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -27,6 +28,12 @@ WORKER = (
         """
     if mode=="confident":
         labels.update(setting=["coast"], shot_type=["wide shot"])
+    if mode in {"sparse", "motion"}:
+        labels.update(setting=["coast"], actions=["sailing"], shot_type=["wide shot"])
+    if mode=="motion":
+        labels["subjects"] += ["sky", "water"]
+    if mode=="review":
+        labels["subjects"]=["ship"]
     if mode=="empty":
         labels["subjects"]=[]
     if mode=="bad":""",
@@ -175,6 +182,81 @@ class AutoTests(ReviewFixture):
         self.assertNotIn(self.slow, [root for _, _, root in self.children[launched:]])
         self.frames.assert_called_once()
 
+    def test_explicit_policy_is_only_available_with_auto_model(self):
+        for model in (routing.FAST, routing.SLOW, "gemma4:local"):
+            with (
+                self.subTest(model=model),
+                self.assertRaisesRegex(ValueError, "--auto-policy requires"),
+            ):
+                self.invoke(
+                    "suggest-tags", "--model", model, "--auto-policy", routing.LEGACY_POLICY
+                )
+        self.assertEqual(self.children, [])
+
+    def test_unknown_auto_policy_is_rejected(self):
+        errors = StringIO()
+        with redirect_stderr(errors), self.assertRaises(SystemExit) as raised:
+            self.invoke(*self.args, "--auto-policy", "unknown")
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("invalid choice: 'unknown'", errors.getvalue())
+
+    def test_switching_auto_policy_reanalyzes_and_matching_policy_reuses(self):
+        self.modes[self.fast] = "sparse"
+        self.modes[self.slow] = "review"
+        legacy = [*self.args, "--auto-policy", "clip-disagreement-v1"]
+        preview = self.invoke(*legacy, "--preview")
+        self.assertEqual(preview["policy"], "clip-disagreement-v1")
+        self.assertEqual(
+            preview["digest"], routing.digest(preview["digests"], policy="clip-disagreement-v1")
+        )
+        self.frames.assert_not_called()
+
+        old = self.invoke(*legacy, "--apply")
+        self.assertEqual(old["digest"], preview["digest"])
+        self.assertEqual(old["analyzed_clips"][0]["producer"], routing.FAST)
+        self.assertEqual(old["analyzed_clips"][0]["reasons"], [])
+        self.assertEqual({row["evidence"]["policy"] for row in self.proposals()}, {old["policy"]})
+        self.assertEqual(self.invoke(*legacy, "--apply")["reused"], 1)
+        self.assertNotIn(self.slow, [root for _, _, root in self.children])
+
+        report = self.invoke(*self.args, "--apply")
+        self.assertEqual(report["reused"], 0)
+        self.assertEqual(report["policy"], "clip-coverage-v2")
+        self.assertNotEqual(report["digest"], old["digest"])
+        self.assertEqual(report["digests"], old["digests"])
+        self.assertEqual(report["analyzed_clips"][0]["reasons"], ["sparse_context"])
+        self.assertEqual(report["analyzed_clips"][0]["producer"], routing.SLOW)
+        self.assertEqual([row["label"] for row in self.proposals()], ["ship"])
+        self.assertEqual(self.proposals()[0]["evidence"]["policy"], "clip-coverage-v2")
+        explicit = self.invoke(*self.args, "--auto-policy", "clip-coverage-v2", "--apply")
+        self.assertEqual(explicit["reused"], 1)
+        self.assertEqual(explicit["digest"], report["digest"])
+
+        switched_back = self.invoke(*legacy, "--apply")
+        self.assertEqual(switched_back["reused"], 0)
+        self.assertEqual(switched_back["digest"], old["digest"])
+        self.assertEqual(switched_back["analyzed_clips"][0]["producer"], routing.FAST)
+        self.assertEqual(self.invoke(*legacy, "--apply")["reused"], 1)
+        self.assertEqual(self.frames.call_count, 3)
+
+    def test_motion_scale_handoff_uses_review_worker_evidence(self):
+        self.modes[self.fast] = "motion"
+        self.modes[self.slow] = "review"
+        report = self.invoke(*self.args, "--apply")
+        self.assertTrue(report["runtime_released"])
+        self.assertEqual(report["escalated"], 1)
+        self.assertEqual(report["analyzed_clips"][0]["reasons"], ["motion_scale_only"])
+        self.assertEqual(report["analyzed_clips"][0]["producer"], routing.SLOW)
+        self.assertEqual([root for _, _, root in self.children], [self.fast, self.slow])
+        (row,) = self.proposals()
+        self.assertEqual(row["label"], "ship")
+        self.assertEqual(row["evidence"]["digest"], report["digests"][routing.SLOW])
+        self.assertEqual(
+            row["evidence"]["moments"],
+            [{"source": "lrf", "at": 1.5}, {"source": "lrf", "at": 2.5}],
+        )
+        self.frames.assert_called_once()
+
     def test_empty_second_stage_replaces_existing_pending_proposals(self):
         self.invoke(
             "suggest-tags",
@@ -279,7 +361,9 @@ class AutoTests(ReviewFixture):
         self.assertTrue(result["runtime_released"])
         self.assertEqual(self.proposals(), [])
 
-    def test_changed_sources_during_handoff_leave_no_completion(self):
+    def test_changed_sources_during_sparse_handoff_leave_no_completion(self):
+        self.modes[self.fast] = "sparse"
+
         def change_source():
             self.proxy.write_bytes(b"changed preview")
 
@@ -295,8 +379,10 @@ class AutoTests(ReviewFixture):
 
         with patch.object(mlx_runtime, "local", handoff):
             result = self.invoke(*self.args, "--apply")
+        self.assertEqual(result["escalated"], 1)
         self.assertEqual(result["analyzed_clips"], [])
         self.assertEqual(len(result["errors"]), 1)
+        self.assertIn("paired LRF changed", result["errors"][0]["error"])
         self.assertEqual(self.proposals(), [])
 
     def test_undo_of_superseded_auto_evidence_invalidates_same_input_signature(self):

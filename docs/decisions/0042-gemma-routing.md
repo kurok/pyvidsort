@@ -2,6 +2,10 @@
 
 Status — Accepted
 
+[ADR 0043](0043-gemma-coverage.md) extends the original rule with
+checks for gaps in stable descriptions. The worker and review
+boundaries in this record still apply.
+
 ## Context
 
 For [#30](https://github.com/kurok/pyvidsort/issues/30), running 31B

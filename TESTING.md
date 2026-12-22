@@ -1223,13 +1223,21 @@ python -m unittest -v test_tag_routing test_auto_runtime test_auto_scores \
 ```
 
 Check the half-overlap boundary, disagreement between nonadjacent
-frames and empty categories. Verify a stable result never starts the
-second process. Reject swapped configurations, shared weights, changed
+frames and empty categories. Verify that a batch with no routing cues
+skips the second worker. Reject swapped configurations, shared weights, changed
 sources and changed replay bytes. Simulate failed 31B inference and a
 successful empty answer separately. Check dismissal undo both within
 one completion and after a later completion with identical inputs.
 The scorer must reject mismatched producers, invalid reasons, incorrect
 escalation counts, missing worker shutdown and inconsistent memory totals.
+
+Check the [coverage rules](docs/decisions/0043-gemma-coverage.md) with
+one to three frames. A repeated tag counts once. Test the boundary
+between five and six words, active and quiet scenes, and scale alone
+versus scale plus viewpoint. When an original trigger fires, neither
+coverage reason should appear. Reject a coverage reason on v1 and mixed
+reasons on v2. A v1 completion should stay warm with its own policy
+and trigger a fresh prediction after switching policies.
 
 For a [private comparison](docs/local-tags.md#selective-review-results)
 choose a new sample before opening labels. Work outside the checkout.
@@ -1241,6 +1249,16 @@ with `--max-bytes 0` to block new video seeks. Require 32 reused frames
 on 16 clips, no errors and worker shutdown. Check each fresh report
 with `python -m tools.evaluate_tags --inference-only REPORT.json`.
 Repeat in place to check that no fresh predictions appear.
+
+For a four-way comparison, run `gemma4-fast`, `gemma4` and two
+`gemma4-auto` jobs. Use `--auto-policy clip-disagreement-v1` and
+`--auto-policy clip-coverage-v2` in separate fresh auto catalogs.
+Compare original and new routing by clip ID. Check that every clip sent
+to 31B by v1 also goes there under v2. Count both newly recovered and
+lost reference terms, and track changes in extra terms. Report
+previously stable clips separately. If checking more recordings by
+selecting clips whose routing changed, keep that sample separate from
+the general comparison. Selection by this rule overrepresents changes.
 
 Use separate blind votes and one fresh reviewer per condition. Preserve
 the frozen reference and keep assisted reviewers blind to the model name.
