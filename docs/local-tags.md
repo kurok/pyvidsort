@@ -1,8 +1,9 @@
 # Optional local tag suggestions
 
 **Recommendation for low-power computers** — keep manual tagging as the
-default. Live MLX tests measured costs on generated footage. Accuracy
-and creator time savings still need independent trials. The integration
+default. On [16 camera recordings](#can-tags-find-the-source-clip),
+E4B was faster and used less memory. Label accuracy and creator
+time savings still need independent trials. The integration
 is experimental. The [library](library.md) works without any model.
 
 ## Check eligibility
@@ -296,6 +297,67 @@ with the exports. It prints aggregate JSON. `seconds_saved` is manual
 time minus assisted time. Check both retrieval counts and errors before
 deciding whether any time saving is useful. See the
 [measurement notes](../TESTING.md#guided-tagging-checks).
+
+## Can tags find the source clip?
+
+This test asks whether the words from the middle sample distinguish
+the right clip from others in a small collection. It needs no answer
+key beyond the source clip identity. It cannot tell whether the words
+describe the scene correctly.
+
+From a checkout, use a fresh private work directory with 2–100 eligible
+Keep clips on one volume and [cached LRF samples](#reuse-visual-samples).
+Use a separate copy of that directory for each model. Set `home` to the
+copy. Keep the input reports private. They contain paths and proposal
+details. Save them outside the media tree before reviewing any proposal.
+
+```sh
+umask 077
+trial=$(mktemp -d)
+pyvidsort suggest-tags --work-dir "$home" --volume Trial --model gemma4-fast \
+  --limit 16 --frames 3 --max-bytes 0 --max-mib 8192 --max-seconds 420 --preview
+pyvidsort suggest-tags --work-dir "$home" --volume Trial --model gemma4-fast \
+  --limit 16 --frames 3 --max-bytes 0 --max-mib 8192 --max-seconds 420 --apply --json > "$trial/run.json"
+pyvidsort suggestions list --work-dir "$home" --state all --json > "$trial/pending.json"
+python -m tools.evaluate_tag_retrieval "$trial/run.json" "$trial/pending.json"
+```
+
+Verify the eligible roster separately in the library. Set `--limit` to
+its size in both commands. Before applying, check the preview's selected
+count and memory fit. Use `gemma4` and 24576 MiB for the larger model. A warm reuse
+report, a reviewed proposal or a clip without three distinct labeled
+LRF times invalidates the trial. Only counts leave the scorer.
+
+On 22 December 2026, we ran both 4-bit Gemma 4 models sequentially on an
+M5 Max with 128 GiB, macOS 27.2.1, mlx-vlm 0.8.6 and `visible-mlx-v2`.
+We spaced the sample across 110 candidates outside the reserved trials.
+A protected recording failed the light scan eligibility check, so we
+replaced it with the next candidate before either inference run. We
+confirmed identical input images for all 48 samples from 16 recordings.
+Each model ran once from a fresh catalog and once with saved proposals.
+
+| Model | Unique first | Tied first | Missed first | Strict top three | Proposals | Wall s | CPU s | Mean CPU, one core | Peak group RSS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| E4B | 9/16 | 0 | 7 | 12/16 | 148 | 25.399 | 21.028 | 82.8% | 6.00 GiB |
+| 31B | 6/16 | 6 | 4 | 13/16 | 154 | 127.932 | 32.258 | 25.2% | 18.33 GiB |
+
+The [scoring rule](decisions/0030-tag-trials.md#source-clip-retrieval)
+counts a top-three hit only when the entire tie fits. E4B took about a
+fifth of the time. 31B's lower average CPU percentage reflects its longer
+elapsed time. It consumed more total CPU. GPU utilization was unavailable.
+Both jobs released their workers, read zero additional media bytes and
+grew the review database by 65,536 bytes. Each work directory ended at
+684,166 bytes including 405,638 bytes of cached images, excluding weights.
+Repeats reused all 16 clips in 0.625 and 0.849 seconds respectively.
+
+The models shared 118 of 184 distinct clip and word combinations.
+In disposable catalogs a script temporarily accepted those 118 and
+dismissed the rest. All 21 word searches returned the expected clip sets
+for each model with the volume reported offline by a test double and
+again online. Rename and undo also passed. Undo restored every pending
+proposal. No suggestion entered the user's library. These checks measure
+search behavior and model agreement. Only an independent reviewer can
+measure wrong or missing labels and time saved.
 
 ## Measure usefulness privately
 

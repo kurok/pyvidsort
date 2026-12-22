@@ -338,6 +338,10 @@ that leave the design intact. Link superseded records in both directions.
   revision, so the trial also verifies pending proposals before finishing.
   [MLX isolation](0036-offline-mlx.md) remains in effect.
   See the [generated browser checks](../../TESTING.md#guided-tagging-checks).
+- [Source clip retrieval](0030-tag-trials.md#source-clip-retrieval)
+  uses existing proposal times and completed-run IDs. The private
+  [camera trial](../local-tags.md#can-tags-find-the-source-clip) separates
+  retrieval, model agreement and human label accuracy.
 - Keyword sources. Record 0031 reads local history from 0012 and the
   existing import and confirmation origins from 0013 and 0018. No
   additional persistent state, source reads or approval paths are needed.
