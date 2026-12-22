@@ -322,8 +322,9 @@ pyvidsort suggestions list --work-dir "$home" --state all --json > "$trial/pendi
 python -m tools.evaluate_tag_retrieval "$trial/run.json" "$trial/pending.json"
 ```
 
-Check that the preview fits and selects the intended roster before
-applying. Use `gemma4` and 24576 MiB for the larger model. A warm reuse
+Verify the eligible roster separately in the library. Set `--limit` to
+its size in both commands. Before applying, check the preview's selected
+count and memory fit. Use `gemma4` and 24576 MiB for the larger model. A warm reuse
 report, a reviewed proposal or a clip without three distinct labeled
 LRF times invalidates the trial. Only counts leave the scorer.
 
