@@ -303,6 +303,9 @@ that leave the design intact. Link superseded records in both directions.
   uses the matched sets from 0002 to create a private worksheet before
   the timed passes. Group membership is visible during labeling, while
   preferred keepers and reference ranges stay out of reviewer sessions.
+- [Order and set swaps](0037-timed-review.md#replaying-the-comparison)
+  test goal credit and timing across four automated comparisons. Repeated
+  copies cannot count as additional savings or human observations.
 - [Playback and device timing](0037-timed-review.md) records the first
   main-player frame and separates preparation from each review.
   The [USB rehearsal](../walkthrough.md#first-frame-and-usb-reads) uses

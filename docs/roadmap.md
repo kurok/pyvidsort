@@ -44,7 +44,7 @@ rescan after reconnect verified one exact group.
 
 | Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
-| [#2](https://github.com/kurok/pyvidsort/issues/2) | Creator research and [walkthrough](walkthrough.md) | The [creator lookup](creator-trial.md#creator-lookup-result) recorded a wrong selection and no reported aids. The [matched review](creator-trial.md#check-both-sets-before-timing) and storage cost comparison remain open. |
+| [#2](https://github.com/kurok/pyvidsort/issues/2) | Creator research and [walkthrough](walkthrough.md) | The [creator lookup](creator-trial.md#creator-lookup-result) recorded a wrong selection and no reported aids. All eight [scripted passes](walkthrough.md#matched-playback-in-both-orders) reached the byte goal. Creator review and the USB cost comparison remain open. |
 | [#3](https://github.com/kurok/pyvidsort/issues/3) | [18 generated examples](../TESTING.md#labeled-review-examples), private labels and redaction | Exact group, ranges and unchanged bytes checked. |
 | [#4](https://github.com/kurok/pyvidsort/issues/4) | [CLI installation and diagnostics](../README.md#quick-start), shared services and legacy copy preview | macOS and Linux tests. Native Windows unsupported. |
 | [#5](https://github.com/kurok/pyvidsort/issues/5) | [Named volumes](../README.md#scan-a-usb-drive), repeated paths, RAW, card, companion and LRF handling | [Edit exclusions](../README.md#scan-after-a-trim), changed roots and [interrupted APFS and exFAT scans](macos-validation.md#interrupted-inventory) tested. [Earlier tags survive interrupted replacements](../TESTING.md#changed-recordings-at-a-checkpoint). The [physical FAT32 pull](macos-validation.md#physical-usb-disconnect-during-inventory) also passed. |
