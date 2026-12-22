@@ -3,7 +3,9 @@
 The current delivery supports local inventory, read-only analysis, browser
 review of ranked segments, optional reversible cleanup, separately confirmed
 quarantine purge, verified copies and optional local label proposals.
-Model evaluation, broader project workflows and physical drive validation remain on the
+The [USB field checks](macos-validation.md#recovery-across-a-physical-usb-reconnect)
+cover read-only physical removal and restoration on a USB-backed APFS
+image. Independent creator comparisons remain on the
 [roadmap](https://github.com/kurok/pyvidsort/issues/1).
 
 ## Data flow

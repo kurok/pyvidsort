@@ -9,8 +9,10 @@ and may create a second file. Finalizing a choice requires surrendering
 Undo, and a duration estimate cannot predict free space. This extends
 the local journal for [#18](https://github.com/kurok/pyvidsort/issues/18)
 and the browser in [#23](https://github.com/kurok/pyvidsort/issues/23).
-[Physical drive validation](https://github.com/kurok/pyvidsort/issues/19)
-remains open.
+The [USB-backed pair trial](../macos-validation.md#recovery-across-a-physical-usb-reconnect)
+for [#19](https://github.com/kurok/pyvidsort/issues/19) verified both
+survivors after separate master and LRF approvals. Count measured free
+space only on the filesystem that held the archived files.
 
 ## Decision
 
