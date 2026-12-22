@@ -15,6 +15,7 @@ pyvidsort/static/**
 tools/**
 !tools/fixtures.py
 !tools/manifest.example.json
+!tools/evaluate_accuracy.py
 !tools/evaluate_tags.py
 !tools/evaluate_review.py
 !tools/check_web.py

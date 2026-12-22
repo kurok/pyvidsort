@@ -20,6 +20,7 @@ STAGES = {
     "cache-samples": ["analyze", "--cache-samples"],
     "exact": ["duplicates", "--exact"],
     "similar": ["duplicates", "--similar"],
+    "aligned": ["duplicates", "--similar", "--aligned"],
     "quality": ["quality"],
     "segments": ["quality", "--segments"],
     "redundancy": ["redundancy"],
@@ -106,8 +107,9 @@ def load(path):
             or entry.get("profile", "inventory") not in ("inventory", "light", "deep")
         ):
             raise ValueError("Invalid or repeated root.")
-        if "cache-samples" in stages and entry.get("profile", "inventory") == "inventory":
-            raise ValueError("Use light or deep inventory for the cache-samples stage.")
+        for stage in ("cache-samples", "aligned"):
+            if stage in stages and entry.get("profile", "inventory") == "inventory":
+                raise ValueError(f"Use light or deep inventory for the {stage} stage.")
         media = path.parent / entry["path"]
         if media.is_symlink() or media.resolve() in locations:
             raise ValueError("Use distinct real roots.")

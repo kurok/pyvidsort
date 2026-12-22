@@ -40,7 +40,7 @@ as protected recordings. The default skips [recorded edits](../README.md#scan-af
 Keep explicit exclusions for other generated output folders.
 
 Choose each stage once. Start with scan. Additional choices are exact,
-similar, quality, segments, redundancy, audio, rank, cache-samples and
+similar, aligned, quality, segments, redundancy, audio, rank, cache-samples and
 tags. The optional `cache-samples` stage saves [private color frames](local-tags.md#reuse-visual-samples)
 for later tagging. Use `stages = ["scan", "cache-samples", "similar"]`
 with a light or deep scan on every root and a positive `cache_mib` limit.
@@ -50,6 +50,13 @@ clips missing cached pictures. No batch stage invokes a model. The tags
 stage reads current local labels. It never applies new labels. Optional
 analysis requires the same extras as its individual command. Jobs cannot
 contain arbitrary commands, approvals, imports or destructive actions.
+
+Choose `aligned` with a light or deep scan for a more CPU-intensive
+comparison when exports may use different keyframe intervals. It runs
+`duplicates --similar --aligned` on each named volume and records its own
+checkpoint. For two selected paths, use the [terminal comparison](../README.md#dji-previews-and-visual-comparison).
+You can run both `similar` and `aligned` to study the differences. Their
+results can overlap. Neither stage verifies savings or permits file changes.
 
 The job shares byte and elapsed budgets across stages. Limits are
 best-effort checkpoints. Use 0–3 retries for transient I/O exceptions.

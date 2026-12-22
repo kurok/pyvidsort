@@ -187,6 +187,22 @@ pyvidsort duplicates --volume Travel --similar
 pyvidsort duplicates --volume Travel --similar --originals --json
 ```
 
+If you suspect a missed re-encode, compare the two recordings at matching
+positions. Pass each catalog path relative to the scanned folder.
+
+```sh
+pyvidsort duplicates --volume Travel --similar --aligned \
+  --clip "Camera/scene.mp4" --clip "Exports/scene-small.mp4"
+```
+
+`--aligned` decodes forward from each seek. It can recover matches when
+an export uses different keyframe spacing. It still prefers checked LRF
+previews. It costs more CPU, so start with the normal comparison. Both
+modes accept repeated `--clip` options for two or more recordings. Omit
+them to compare the entire volume. Each mode reuses its own measurements.
+See [accuracy and costs](docs/accuracy.md#camera-preview-trials) and the
+[aligned batch stage](docs/batch-and-exchange.md).
+
 * A scan counts paired LRF bytes separately from master videos. Pairing needs
   one MP4 or MOV and one LRF with the same case-insensitive stem in the same
   folder. Ambiguous matches and symlinks are never used as proxies.

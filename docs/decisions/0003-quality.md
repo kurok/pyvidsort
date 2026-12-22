@@ -26,3 +26,6 @@ before editing. No scoring path changes a recording.
 
 [Quality tests](../../test_quality.py) cover dark and bright frames, sharp and
 soft edges, shake versus pans, missing measurements and preview reuse.
+[Private scoring](../accuracy.md) counts technical false positives once
+per labeled clip and flag. Unknown labels or unavailable measurements
+cannot earn credit for a correct negative.

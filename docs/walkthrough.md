@@ -35,6 +35,11 @@ pass. The controls charge complete file lengths per external pass. The
 drive traffic was unavailable. The private set lacks independent labels.
 Its results measure cost only.
 
+For a separate 12-recording sample with checked LRFs, see
+[the camera preview trials](accuracy.md#camera-preview-trials). They
+include comparisons against originals and two disposable sets of
+re-encodes with deliberately changed soundtracks.
+
 ## Sampled working space
 
 Two further runs on the same Mac and 16 clips enabled

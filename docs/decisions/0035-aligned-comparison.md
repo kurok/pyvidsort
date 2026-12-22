@@ -1,0 +1,57 @@
+# 0035 · Offer aligned timestamps for re-encoded video
+
+Status — Accepted
+
+## Context
+
+The keyframes of an export can drift from those of the camera even
+when playback shows the same sequence. With three timestamps per
+recording, one mismatched sample can prevent a candidate in
+[#10](https://github.com/kurok/pyvidsort/issues/10). On four camera
+previews converted with different keyframe spacing, corresponding
+keyframes differed by about half a second. The default report missed
+all twelve non-exact pairs involving those conversions.
+
+## Decision
+
+Keep the fast default and [coverage policy](0017-storage-review.md).
+Offer `duplicates --similar --aligned` and a separate `aligned` batch
+stage. Repeated `--clip` options select a smaller comparison. An aligned
+seek asks the decoder for the first frame at or after the same fractional
+position in each recording. Record the requested and returned timestamps.
+Reject early samples beyond 1 ms rounding tolerance, frames outside the
+duration, low detail, repeated times and repeated fingerprints. Use
+one bounded attempt per target per source and the existing three-second
+forward decode timeout. Retain checked preview preference, original
+fallback, read charges, duty cycle and job limits.
+
+Give aligned fingerprints their own signature namespace. Reuse requires
+the usual clip stamp, preview, duration, FFmpeg version and sample count.
+The optional JPEGs in [0033](0033-shared-samples.md) still belong to
+the default analyzer. Batch checkpoints distinguish the two stages.
+No database migration or new dependency is needed. Older clients should
+use jobs without the new stage. Reverting leaves unused cached signatures.
+
+Retain the same duration limit, candidate bound, ordered match threshold,
+weak-pair rule and unverified audio status. A visual match cannot reduce
+a storage goal, choose a survivor or approve an operation. No score or
+worksheet enters the cleanup workflow.
+
+## Alternatives and consequences
+
+Relaxing the time or distance thresholds would accept more differences
+without seeing the intended picture. Decoding every frame would consume
+more resources. Forward decoding costs extra CPU up to the next sample
+and can time out on long intervals between keyframes. It cannot solve
+trims, changed speed, similar backgrounds or new endings. Use
+[ordered overlap](0019-pair-overlap.md) for a selected partial match.
+
+## Verification
+
+[Inventory tests](../../test_inventory.py) cover a shifted re-encode,
+separate warm caches, budgets, stale inputs, unavailable frames and
+restricted comparisons. [Batch tests](../../test_batch.py) check profile
+validation and resume. [Private accuracy checks](../accuracy.md) compare
+the two modes on separate camera-derived sets and generated examples.
+[Scorer tests](../../test_accuracy.py) cover missing labels, unsupported
+measurements, altered inputs, partial reports and false exact pairs.

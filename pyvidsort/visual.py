@@ -8,6 +8,7 @@ import subprocess
 import time
 from collections import Counter, deque
 from contextlib import ExitStack
+from functools import partial
 from pathlib import Path
 
 from . import catalog, media, previews
@@ -114,12 +115,12 @@ def sample(f, target, budget, *, accurate=False, pictures=None):
                 os.set_blocking(reader, False)
                 gray = os.read(reader, 273)
     except subprocess.SubprocessError as exc:
-        raise OSError("Keyframe decode failed or timed out") from exc
+        raise OSError("Frame decode failed or timed out") from exc
     finally:
         budget.throttle(started)
     found = re.search(rb"Parsed_showinfo[^\n]+?\bpts_time:([0-9.eE+-]+)", output.stderr)
     if not found or len(gray) != 272:
-        raise OSError("Missing keyframe or presentation timestamp")
+        raise OSError("Missing frame or presentation timestamp")
     budget.sampled += 1
     at = float(found[1])
     code = fingerprint(gray)
@@ -139,7 +140,9 @@ def validate_preview(f, duration, budget):
         raise OSError("LRF duration mismatch")
 
 
-def extract(directory, path, stamp, duration, samples, budget, preview, *, pictures=None):
+def extract(
+    directory, path, stamp, duration, samples, budget, preview, *, pictures=None, aligned=False
+):
     size = json.loads(stamp)[2]
     frames = []
     attempts = []
@@ -150,12 +153,17 @@ def extract(directory, path, stamp, duration, samples, budget, preview, *, pictu
         for index in range(samples):
             budget.check(size)
             target = round(duration * (index + 0.5) / samples, 6)
-            pts, code = sample(f, target, budget, pictures=pictures)
-            report = {"target": target, "keyframe": pts, "time": pts}
+            pts, code = sample(f, target, budget, accurate=aligned, pictures=pictures)
+            report = {"target": target, "time": pts}
+            if aligned:
+                report["accurate"] = True
+            else:
+                report["keyframe"] = pts
             attempts.append(report)
             # Re-seeking to one sync frame says nothing about motion between requests.
             if (
-                retries < 2
+                not aligned
+                and retries < 2
                 and 0 < target - pts <= 4
                 and (not code or any(pts <= old[0] for old in frames))
             ):
@@ -166,7 +174,11 @@ def extract(directory, path, stamp, duration, samples, budget, preview, *, pictu
                     report.update(time=pts, accurate=True)
                 except OSError as exc:
                     report["retry_error"] = str(exc)
-            if not 0 <= pts <= duration + 0.1:
+            if not math.isfinite(pts):
+                raise OSError("Invalid presentation timestamp")
+            if aligned and pts < target - 0.001:
+                report["state"] = "before target"
+            elif not 0 <= pts <= duration + 0.1:
                 report["state"] = "outside duration"
             elif not code:
                 report["state"] = "low detail"
@@ -475,6 +487,7 @@ def similar(
     clips=(),
     compare=True,
     sample_cache=None,
+    aligned=False,
     progress=lambda message: None,
 ):
     observations, result = collect_features(
@@ -482,16 +495,22 @@ def similar(
         name,
         budget,
         samples=samples,
-        extractor=extract,
+        extractor=partial(extract, aligned=True) if aligned else extract,
         sample_cache=sample_cache,
-        namespace="",
+        namespace="aligned:" if aligned else "",
         version_prefix="2:",
         clips=clips,
         originals=originals,
         force=force,
         progress=progress,
     )
-    result.update(samples=samples, insufficient=[], preview_bytes_used=0, preview_review_bytes=0)
+    result.update(
+        samples=samples,
+        aligned=aligned,
+        insufficient=[],
+        preview_bytes_used=0,
+        preview_review_bytes=0,
+    )
     if sample_cache is not None:
         result["cached_samples"] = sum(sample_cache.count(item["frames"]) for item in observations)
     records = []

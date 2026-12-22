@@ -98,9 +98,20 @@ def parser():
         "--samples",
         type=int,
         choices=[3, 4, 5],
-        help="keyframe samples per visual comparison (default 3)",
+        help="samples per visual comparison (default 3)",
     )
     dup.add_argument("--force", action="store_true", help="resample visual features")
+    dup.add_argument(
+        "--aligned",
+        action="store_true",
+        help="decode to matching positions for --similar (higher CPU)",
+    )
+    dup.add_argument(
+        "--clip",
+        action="append",
+        default=[],
+        help="limit --similar to a relative path (repeat for each recording)",
+    )
     match.add_argument("--exact", action="store_true", help="compare all bytes (default)")
     dup.add_argument(
         "--keeper-volume",
@@ -298,8 +309,14 @@ def run(args):
     if args.command == "duplicates":
         if args.similar and (args.prefer or args.backup or args.keeper_volume):
             raise ValueError("--prefer, --backup and --keeper-volume apply only to exact copies")
-        if not args.similar and (args.originals or args.samples or args.force):
-            raise ValueError("--originals, --samples and --force require --similar")
+        if not args.similar and (
+            args.originals or args.samples or args.force or args.clip or args.aligned
+        ):
+            raise ValueError(
+                "--originals, --samples, --clip, --aligned and --force require --similar"
+            )
+        if args.clip and len(set(args.clip)) < 2:
+            raise ValueError("Compare at least two distinct --clip paths.")
     if args.command == "scan":
         if args.root.is_symlink():
             raise ValueError("Choose a real folder, not a symlink")
@@ -488,6 +505,7 @@ def run(args):
                         budget,
                         samples=args.samples or 3,
                         sample_cache=store,
+                        aligned=args.command == "duplicates" and args.aligned,
                         compare=args.command == "duplicates",
                         clips=getattr(args, "clip", ()),
                         originals=args.originals,
@@ -682,6 +700,7 @@ def display(args, data, status):
                 "sampled_seconds",
                 "scoring_version",
                 "comparisons",
+                "aligned",
                 "truncated",
                 "lrf",
                 "cached_samples",
@@ -874,6 +893,8 @@ def display(args, data, status):
             f"{data['eligible']} comparable clips, {len(data['insufficient'])} with insufficient frames, "
             f"{len(data['skipped'])} skipped, {data['reused']} cached"
         )
+        if data.get("aligned"):
+            print("Aligned timestamps · decoded forward from each seek")
         print(f"Sources: {dict(data['sources'])}. Visual candidates only. Audio is unverified.")
         if data["preview_review_bytes"]:
             print(

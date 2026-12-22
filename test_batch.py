@@ -39,6 +39,25 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(status, code, buf.getvalue())
         return json.loads(buf.getvalue()) if status != 130 else None
 
+    def test_aligned_is_a_separate_resumable_visual_stage(self):
+        self.spec["stages"] = ["scan", "similar", "aligned"]
+        self.invoke(code=2)
+        self.spec["roots"][0]["profile"] = "light"
+        with (
+            patch("pyvidsort.media.tool", return_value="version fd"),
+            patch("pyvidsort.media.probe", return_value={"duration": 6, "streams": []}),
+            patch(
+                "pyvidsort.visual.sample", side_effect=lambda f, t, b, **kw: (t, str(int(t)) * 64)
+            ) as seek,
+        ):
+            first = self.invoke()["stages"]
+            self.assertFalse(first[1]["report"]["aligned"])
+            self.assertTrue(first[2]["report"]["aligned"])
+            self.assertEqual(seek.call_count, 12)
+            again = self.invoke("--resume")["stages"]
+            self.assertTrue(again[2]["report"]["aligned"])
+            self.assertEqual(seek.call_count, 12)
+
     def test_resume_rechecks_roster_and_skips_unchanged_exact(self):
         before = snapshot(self.root)
         first = self.invoke()

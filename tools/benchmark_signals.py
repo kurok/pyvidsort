@@ -1,5 +1,6 @@
 """Out-of-sample signal checks. Use only generated patterns and a disposable catalog."""
 
+import argparse
 import itertools
 import json
 import shutil
@@ -197,7 +198,7 @@ def pair(names):
     return tuple(sorted(Path(path).stem for path in names))
 
 
-def run_cases(base):
+def run_cases(base, *, aligned=False):
     root, work = base / "media", base / "work"
     generate(root)
     before = state(root)
@@ -220,7 +221,9 @@ def run_cases(base):
     assert found == EXACT, compare(found, EXACT)
     trials = {}
     for mode, options in (("auto", []), ("originals", ["--originals"])):
-        similar = invoke("duplicates", "--similar", *options)
+        alignment = ["--aligned"] if aligned else []
+        similar = invoke("duplicates", "--similar", *alignment, *options)
+        assert similar["aligned"] is aligned
         quality = invoke("quality", *options)
         assert quality["scored"] == len(SAME) + len(CASES)
         expected_lrf = set() if options else set(PROXIES)
@@ -271,6 +274,7 @@ def run_cases(base):
     assert before == state(root)
     return {
         "clips": scan["files"],
+        "aligned": aligned,
         "exact": compare(found, EXACT),
         "trials": trials,
         "ranked": ranked["ranked"],
@@ -290,8 +294,13 @@ def run_cases(base):
 def main():
     if not __debug__:
         raise SystemExit("Use assertions for this trial.")
+    flags = argparse.ArgumentParser(description=__doc__)
+    flags.add_argument(
+        "--aligned", action="store_true", help="test forward decoding in the visual pass"
+    )
+    args = flags.parse_args()
     with tempfile.TemporaryDirectory() as directory:
-        print(json.dumps(run_cases(Path(directory).resolve()), indent=2))
+        print(json.dumps(run_cases(Path(directory).resolve(), aligned=args.aligned), indent=2))
 
 
 if __name__ == "__main__":

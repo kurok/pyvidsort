@@ -24,7 +24,7 @@ alone never permits a move or purge.
 | Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
 | [#9](https://github.com/kurok/pyvidsort/issues/9) | [Sample coverage](decisions/0017-storage-review.md), timestamped features, checked LRF fallback and [optional cached pictures](decisions/0033-shared-samples.md) | Tests include variable rate, orientation, HDR markers, missing samples and reuse. |
-| [#10](https://github.com/kurok/pyvidsort/issues/10) | [Likely versions](../TESTING.md#labeled-visual-and-storage-review), sound differences and weak matches | [Separate generated trial](walkthrough.md#generated-signal-trial) found five true visual pairs and one same-background false positive. |
+| [#10](https://github.com/kurok/pyvidsort/issues/10) | [Likely versions](../TESTING.md#labeled-visual-and-storage-review), sound differences and weak matches | [Aligned comparison](accuracy.md#camera-preview-trials) found all 20 labeled pairs on each of two controlled sets. [Generated scenes](walkthrough.md#generated-signal-trial) include a same-background false positive. |
 | [#11](https://github.com/kurok/pyvidsort/issues/11) | [Ordered overlap](../TESTING.md#ordered-pair-review), unchecked ranges and audio audition | Tested offsets and conflicting audio. Short or ambiguous matches remain inconclusive. |
 | [#12](https://github.com/kurok/pyvidsort/issues/12) | [Quality evidence](../README.md#inspect-and-dismiss-a-technical-flag), timestamped reasons and dismissals | [Generated signals](walkthrough.md#generated-signal-trial) show two additional blur warnings with LRFs. Verify focus on the master. |
 | [#13](https://github.com/kurok/pyvidsort/issues/13) | [Storage queue](library.md#rank-a-storage-review) with exact and speculative totals, preferences and CSV or JSON | Conflicting holds, differing audio, ranking and shortfalls tested. |
@@ -65,7 +65,7 @@ alone never permits a move or purge.
 | --- | --- | --- |
 | [#29](https://github.com/kurok/pyvidsort/issues/29) | [Local-only suggestions](local-tags.md), opt-in model checks and budgets | [Eight tag frames reused](../TESTING.md#shared-sample-benchmark) without new video decoding. [Sampled memory limit](../TESTING.md#model-memory-guard) interrupted six blocked requests on macOS and Linux. Live Ollama and Gemma checks remain open. |
 | [#30](https://github.com/kurok/pyvidsort/issues/30) | [Proposal review](local-tags.md#review-before-adding-keywords), edits, dismissals, undo and private evaluation | [Trial checks](decisions/0030-tag-trials.md) reject missing and mixed reports. Use manual tagging until live model and creator comparisons are available. |
-| [#31](https://github.com/kurok/pyvidsort/issues/31) | [Private footage measurements and reproducible generated walkthrough](walkthrough.md) | 16 private clips analyzed read-only. Peak observed work files totaled 442,936 bytes. Real USB traffic, creator review time and accuracy on independently labeled camera footage remain open. |
+| [#31](https://github.com/kurok/pyvidsort/issues/31) | [Private footage measurements and reproducible generated walkthrough](walkthrough.md) | 16 private clips analyzed read-only. Peak sampled work files totaled 442,936 bytes. [Private detection checks](accuracy.md) cover 12 short recordings and two controlled sets. Real USB traffic, creator timing and human labels on native footage remain open. |
 
 ## Verification snapshot
 

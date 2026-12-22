@@ -581,6 +581,29 @@ quality windows. `test_priority.py` covers sparse keyframes, slow seek
 failure, VFR, rotation, HDR markers, a short dark leader, audio conflicts,
 held paths, distinct totals, report order and CSV or JSON export.
 
+## Aligned comparison and private accuracy
+
+```sh
+python -m unittest -v test_accuracy test_inventory test_batch
+python -m tools.benchmark_signals
+python -m tools.benchmark_signals --aligned
+```
+
+Use the audio environment for the complete generated signal benchmark.
+It runs both automatic preview selection and original-only decoding.
+Compare the visual hits, false matches, misses, CPU seconds and actual
+source counts. Both methods should keep audio unverified. The
+[shifted keyframe case](test_inventory.py) transcodes a nine-second
+clip with different keyframe intervals. Tests cover independent cache
+reuse, selecting two paths, preview preference, an empty read budget,
+a decoder timeout and [job resume](test_batch.py).
+
+For private footage use [the worksheet procedure and results](docs/accuracy.md).
+The [evaluator](tools/evaluate_accuracy.py) emits aggregate values
+only. A private preparation file is required. Its [tests](test_accuracy.py)
+exercise a changed master and LRF, mismatched labels, an incomplete
+stage, known exact errors, insufficient frames and missing measurements.
+
 ## Independent generated signals
 
 Use the audio extra, FFmpeg with libx264, MPEG-4, AAC and the fd protocol,
