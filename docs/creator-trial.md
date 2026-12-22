@@ -486,6 +486,12 @@ stays null. Unlike costs, `seconds_saved` uses manual minus assisted.
 
 ## Interpret the comparison
 
+The [scripted camera comparison](walkthrough.md#matched-playback-in-both-orders)
+swaps the two sets and the starting order to check playback, byte credit
+and repeatability. Keep its answer key away from a human reviewer. Use
+fresh, unseen footage for a creator trial if anyone has learned the answers.
+Count each rejected copy once, even if a rehearsal visits it repeatedly.
+
 From the checkout with the virtual environment active, set `trial` to the
 private report directory and run the following.
 

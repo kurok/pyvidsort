@@ -92,6 +92,20 @@ leave a private `.worksheet-*.tmp` file. Store no frames, app
 decisions or cleanup approvals. A canceled pass produces no labels.
 This workflow cannot verify that two different people used the device.
 
+### Replaying the comparison
+
+For automated verification, cross both set assignments with both
+starting orders. Use a fresh work directory for each pair. Verify the
+matched workload again after swapping. Charge queue preparation to the
+assisted arm and report shared exact reads separately. Summarize by
+mode. Replaying a copy never increases the amount of distinct storage
+available. Keep creator times, independently rated mistakes and rescues
+unknown when a script supplies the choices.
+
+The [camera replay](../walkthrough.md#matched-playback-in-both-orders)
+exercised playback and byte accounting with these controls. It leaves
+the default queue, required human review and cleanup rules unchanged.
+
 ## Alternatives and consequences
 
 The existing [export protocol](../creator-trial.md#run-the-two-methods)

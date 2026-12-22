@@ -501,6 +501,47 @@ All test files matched their hashes. No footage was deleted and no
 human speed or accuracy comparison is implied. Playback order, cache
 state and unrelated activity on the device can affect these results.
 
+### Matched playback in both orders
+
+On 22 December 2026 we replayed the [matched review](creator-trial.md#check-both-sets-before-timing)
+on the M5 Max with Chrome and internal storage. Eight disposable preview
+copies represented six camera recordings. Each set had four clips, one
+exact pair and two scripted moments. Both sets passed the existing
+180,000-byte and 100 ms tolerances. The largest duration difference was
+85.334 ms. The two sets shared no exact group.
+
+We started the four pairs with manual, assisted, assisted and manual
+controls respectively. The manual arm used sets A, B, A and B in that
+order. Start a new trial directory for each pair.
+Use all queue evidence, play each clip until the picture advances, mark
+the scripted intervals and reject only the redundant exact copy. Finish
+at the 18,000,000-byte goal. The table reports medians across four runs
+per mode, including the assisted queue preparation in its timer.
+
+| Controls | First frame, s | Script to verified goal, s | Observer CPU, s | Peak work files, bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Manual | 0.053 | 0.904 | 0.074 | 86,016 |
+| Assisted | 0.920 | 1.813 | 1.059 | 90,632 |
+
+Every pass credited one exact copy, either 20,635,462 or 20,744,806
+logical bytes depending on the set. The same copies recur across runs.
+All four displayed exact suggestions matched the scripted keeper. No
+version or technical suggestions appeared. Both scripted moments were
+fully marked on every pass. No protected rejection received credit.
+There was no cleanup. All eight copy hashes and file stamps were stable.
+
+The shared exact check directly read 83,022,680 bytes per comparison
+outside both timers. The catalog occupied 32,768 bytes. The 10 ms
+monitor saw no preview cache. Observer CPU excludes Chrome. Physical USB
+traffic and reclaimed space were unmeasured here. See the separate
+[generated USB run](#first-frame-and-usb-reads) for device counters.
+
+Preparing the queue cost about a second on these small sets and earned
+the same logical credit as the scripted manual route. Keep deeper analysis
+optional. A script already knows which copy to reject. A creator still
+needs to judge the footage, identify unique moments and report rescues.
+These timings cannot establish a time saving for that person.
+
 ## Offline replay on disposable camera previews
 
 A separate trial used two private 1280 × 720 H.264/AAC camera previews.
