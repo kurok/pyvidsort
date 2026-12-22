@@ -303,6 +303,68 @@ class CounterTests(unittest.TestCase):
             self.assertEqual(counter.measure(dict), {"device_read_bytes": 256})
             self.assertEqual(counter.summary()["samples"], 5)
 
+    def test_shared_preparation_counts_each_usb_disk_once(self):
+        def counters(*tokens):
+            for token in tokens:
+                # Advance a shared total only while the measured work is running.
+                with patch.object(
+                    device,
+                    "reader",
+                    return_value=("ioreg", "usb", lambda t=token: (t, 100000 + reads[t])),
+                ):
+                    yield device.DeviceReads(self.root)
+
+        def prepare():
+            reads[left] += 512
+            reads[right] += 2048
+            return "prepared"
+
+        left, right = (13, 17), (25, 28)
+        for tokens, disks, total in [((left, left), 1, 512), ((left, right), 2, 2560)]:
+            with self.subTest(disks=disks):
+                reads = {left: 0, right: 0}
+                sources = list(counters(*tokens))
+                result, summary = device.DeviceReads.measure_usb(sources, prepare)
+                self.assertEqual(result, "prepared")
+                self.assertEqual(
+                    summary, {"scope": "whole_disk", "disks": disks, "usb_read_bytes": total}
+                )
+
+    def test_pass_diagnostics_exclude_initial_and_shared_disk_samples(self):
+        counters = iter([0, 0, 100, 612, 2000, 2000, 3000, 4024])
+        with (
+            patch.object(
+                device, "reader", return_value=("sysfs", "usb", lambda: (9, next(counters)))
+            ),
+            patch.object(device, "time") as clock,
+            patch.object(device, "usage", side_effect=[(n / 32, 0) for n in range(16)]),
+        ):
+            clock.monotonic.side_effect = [n / 8 for n in range(16)]
+            manual, assisted = [device.DeviceReads(self.root) for _ in range(2)]
+            _, shared = device.DeviceReads.measure_usb([manual, assisted], dict)
+            self.assertEqual(shared["usb_read_bytes"], 512)
+            for source, delta in ((assisted, 0), (manual, 1024)):
+                result = source.measure(dict, diagnostics=True)
+                self.assertEqual(result["device_read_bytes"], delta)
+                stats = result["device_reads"]
+                self.assertEqual(stats["samples"], 2)
+                self.assertEqual(stats["observer_elapsed_seconds"], 0.25)
+                self.assertEqual(stats["observer_cpu_seconds"], 0.0625)
+            self.assertEqual(manual.summary()["samples"], 5)
+            self.assertEqual(assisted.summary()["samples"], 3)
+
+    def test_preparation_preserves_zero_and_rejects_counter_replacement(self):
+        for final in ((9, 64), (8, 64), (9, 32)):
+            values = iter([(9, 64), (9, 64), final])
+            with patch.object(device, "reader", return_value=("sysfs", "usb", values.__next__)):
+                source = device.DeviceReads(self.root)
+                if final == (9, 64):
+                    _, result = device.DeviceReads.measure_usb([source], dict)
+                    self.assertEqual(result["usb_read_bytes"], 0)
+                else:
+                    with self.assertRaises(device.Unavailable):
+                        device.DeviceReads.measure_usb([source], dict)
+
     def test_counter_failure_after_operation_does_not_publish_a_result(self):
         samples = iter([50, 70, 30])
         with patch.object(

@@ -801,6 +801,10 @@ only. A private preparation file is required. Its [tests](test_accuracy.py)
 exercise a changed master and LRF, mismatched labels, an incomplete
 stage, known exact errors, insufficient frames and missing measurements.
 
+`test_all_evidence_after_exact_goal` in [test_observe_review.py](test_observe_review.py)
+requires FFmpeg and FFprobe with the `fd` protocol, plus FFmpeg's `libx264`
+and `aac` encoders.
+
 ## Independent generated signals
 
 Use the audio extra, FFmpeg with libx264, MPEG-4, AAC and the fd protocol,
@@ -1330,6 +1334,7 @@ Follow [local browser setup](#local-browser-review). From the checkout run
 python -m unittest -v test_observe_review test_review_sets test_review_trial
 python -m tools.observe_review --check --first manual
 python -m tools.observe_review --check --first assisted
+python -m tools.observe_review --check --first assisted --evidence all
 ```
 
 The generated sets have three clips each with one verified duplicate
@@ -1338,6 +1343,28 @@ a queue. Each pass must credit one eligible copy with the preferred
 keeper, record one rescued clip and cover the entire labeled range.
 The early stop test earns zero bytes. Expect `scripted: true` and null
 time and cost differences. Browser tests skip without the dependencies.
+
+The all-evidence unit test uses generated clips with one exact copy,
+two visually similar clips with different sound, and one dark clip.
+It checks the default exact-only queue at a reached goal and the
+additional version and technical cues under `--evidence all`. It verifies
+counts by kind, warning counts and exact-copy-only storage credit.
+The test needs FFmpeg with fd support, FFprobe and NumPy.
+
+Check that each completed generated pass reports `first_preview_seconds`
+within its scripted time. The browser test switches from A to B and
+back to A, then delivers stale frame callbacks. Only the current frame
+earns credit. A missing callback or unavailable API leaves the value
+null. Without `--usb-reads`, `preflight_usb` is also null.
+
+Run `python -m unittest -v test_device_reads test_observe_review` to check
+shared and separate USB counters. The scripted stop case simulates two
+folders on one USB disk. It reports 512 bytes during shared preparation,
+zero during manual review and 1,024 during assisted review. These are
+injected counter deltas. They do not establish physical USB performance.
+Both passes must report two samples under `device_reads`. The observer
+timings cover those two samples alone, even when assisted review runs
+first and one counter also measured preparation.
 
 For a private study use the [timed player](docs/creator-trial.md#use-the-timed-player).
 Check the time limit, end reason, shortfall and uncredited rejections.

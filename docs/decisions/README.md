@@ -38,7 +38,7 @@
 | [0034](0034-runtime-memory.md) | Accepted | Stop a private model job when the sampled server group exceeds its memory budget |
 | [0035](0035-aligned-comparison.md) | Accepted | Compare corresponding playback positions when keyframe spacing differs |
 | [0036](0036-offline-mlx.md) | Accepted | Run local Gemma 4 through a network-isolated MLX worker on Apple silicon |
-| [0037](0037-timed-review.md) | Accepted | Time manual and assisted reviews on matched sets with temporary catalogs and checked playback |
+| [0037](0037-timed-review.md) | Accepted | Time matched reviews, first presented frames and shared USB preparation with temporary catalogs |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -260,6 +260,13 @@ that leave the design intact. Link superseded records in both directions.
   before applying the [export checks](0013-batches-and-exchange.md#verification).
   Records 0016 and 0017 keep reviewed logical bytes separate
   from authorization and physical free space.
+- [Playback and device timing](0037-timed-review.md) records the first
+  main-player frame and separates preparation from each review.
+  The [USB rehearsal](../walkthrough.md#first-frame-and-usb-reads) uses
+  the whole-disk counters from 0026 once per physical device.
+- [Optional study evidence](0037-timed-review.md) uses the existing
+  queue under 0017. Visual matches and technical warnings can be rated
+  separately. They cannot contribute bytes to the verified goal.
 - Worker coordination. Record 0026 extends the per-catalog lock in 0001
   and limits outstanding decodes under 0008. Existing identity, journal
   and approval checks in 0009–0011, 0016, 0021 and 0025 remain separate.
