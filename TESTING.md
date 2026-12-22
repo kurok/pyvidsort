@@ -58,7 +58,8 @@ the wheel from it. Install that wheel in a separate virtual environment
 and run `pyvidsort --help` and `python -I -m pyvidsort doctor --redact`
 outside the checkout. Keep the core install free of optional dependencies.
 
-The [CI workflow](.github/workflows/ci.yml) compares every installed
+The [CI workflow](.github/workflows/ci.yml) is included with the source
+distribution. It compares every installed
 HTML, CSS and JavaScript asset with its source. It runs the synthetic
 tests on Linux with Python 3.9 and 3.14, FFmpeg and NumPy. Each matrix
 job has a separate runner. On a local machine, running two media suites

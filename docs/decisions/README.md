@@ -63,6 +63,8 @@ that leave the design intact. Link superseded records in both directions.
   separates new reports from accepted roadmap work. The
   [contributor checks](../../CONTRIBUTING.md#your-first-contribution)
   cover Python compatibility, wheel contents and the offline CLI.
+  The source distribution includes the workflow referenced by its
+  testing guide.
   The existing media, review and cleanup decisions remain unchanged.
 
 - 22 December 2026 · [Combined review](0047-gemma-combined.md) combines
