@@ -11,13 +11,20 @@ alone never permits a move or purge.
 
 | Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
-| [#2](https://github.com/kurok/pyvidsort/issues/2) | Creator research and [walkthrough](walkthrough.md) | The [private scoring tool](creator-trial.md) checks matched exports. Observations from real creators remain open. |
+| [#2](https://github.com/kurok/pyvidsort/issues/2) | Creator research and [walkthrough](walkthrough.md) | The [private scorer](creator-trial.md#check-both-sets-before-timing) checks matched workloads, exact group sizes and reviewed clip versions. Real creator timing and offline retrieval observations remain open. |
 | [#3](https://github.com/kurok/pyvidsort/issues/3) | [18 generated examples](../TESTING.md#labeled-review-examples), private labels and redaction | Exact group, ranges and unchanged bytes checked. |
 | [#4](https://github.com/kurok/pyvidsort/issues/4) | [CLI installation and diagnostics](../README.md#quick-start), shared services and legacy copy preview | macOS and Linux tests. Native Windows unsupported. |
 | [#5](https://github.com/kurok/pyvidsort/issues/5) | [Named volumes](../README.md#scan-a-usb-drive), repeated paths, RAW, card, companion and LRF handling | [Recorded edit exclusions](../README.md#scan-after-a-trim), read-only images, interrupted traversal and changed roots tested. Physical removal open. |
 | [#6](https://github.com/kurok/pyvidsort/issues/6) | [Local catalog and refresh](decisions/0024-catalog-refresh.md), [bounded preview cache](decisions/0029-preview-eviction.md) | 1,708 bytes per basic entry in the [10k trial](../TESTING.md#inventory-and-comparison-at-scale). Detailed timelines cost more. |
 | [#7](https://github.com/kurok/pyvidsort/issues/7) | [Shared worker](decisions/0026-shared-worker.md), pause, limits and resume | [Read-only rerun](walkthrough.md#shared-worker-recheck) and two-process contention passed. Physical USB throughput remains unknown. |
 | [#8](https://github.com/kurok/pyvidsort/issues/8) | [Full byte comparison](decisions/0002-comparison.md), [named keeper roots](../README.md#prefer-a-keeper-on-another-volume) and backup exclusions | Three 2 GiB copies yielded 4 GiB logical potential together or 2 GiB for one target. [Unmounting the keeper](macos-validation.md#read-only-keeper-images) invalidated the report. |
+
+For #2 and #31, the [matched review checks](../TESTING.md#matched-creator-review)
+added three regression cases to the #32 baseline. Across 225 tests the
+trial branch passed 221 on macOS Python 3.14 and Linux AMD64, 210 on
+Linux ARM64 and 184 on macOS Python 3.9. The remaining cases skipped
+optional dependencies. Both browser checks passed. The six-clip
+rehearsal used scripted decisions. It cannot establish a time saving.
 
 ## M2 · Similarity and quality
 
@@ -61,7 +68,7 @@ also check duplicate originals selected for multiple trims.
 | Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
 | [#24](https://github.com/kurok/pyvidsort/issues/24) | [Labels, ratings and reusable selects](library.md#metadata-and-selects), bulk edits and undo | Overlapping ranges stay protected. Keyword merges have a preview. |
-| [#25](https://github.com/kurok/pyvidsort/issues/25) | [Offline search](library.md#offline-and-browser-search), collections, optional frames and verified relinking | [10k search trial](../TESTING.md#offline-references-and-relinking), protected cache eviction and seeking to a later matching note on reconnect. |
+| [#25](https://github.com/kurok/pyvidsort/issues/25) | [Offline search](library.md#offline-and-browser-search), collections, optional frames and verified relinking | [10k search trial](../TESTING.md#offline-references-and-relinking), protected cache eviction and [browser playback after remount](walkthrough.md#offline-replay-on-disposable-camera-previews). |
 | [#26](https://github.com/kurok/pyvidsort/issues/26) | [Portable JSON, CSV and XMP](batch-and-exchange.md#tags-sidecars-and-editor-ranges) | [Keyword sources](library.md#keyword-sources) work offline across merge and undo. Some formats lose range data. |
 | [#27](https://github.com/kurok/pyvidsort/issues/27) | [Embedded keyword matrix](embedded-keywords.md) for new MP4, MOV and MKV copies | Six isolated copy tests passed, including two-reader verification of selected SDR derivatives. Use sidecars for camera masters. |
 | [#28](https://github.com/kurok/pyvidsort/issues/28) | [Select lists and verified archives](batch-and-exchange.md#verified-keeper-archives) | Resume, duplicate basenames, low space, failed verification and disconnect tested. Unsupported card layouts are blocked. |
@@ -77,7 +84,7 @@ transformations establish the reference labels. Human judgments remain open.
 | --- | --- | --- |
 | [#29](https://github.com/kurok/pyvidsort/issues/29) | [Local-only suggestions](local-tags.md), opt-in model checks and budgets | [Eight tag frames reused](../TESTING.md#shared-sample-benchmark) without new video decoding. [Sampled memory limit](../TESTING.md#model-memory-guard) interrupted six blocked requests on macOS and Linux. Live Ollama and Gemma checks remain open. |
 | [#30](https://github.com/kurok/pyvidsort/issues/30) | [Proposal review](local-tags.md#review-before-adding-keywords), edits, dismissals, undo and private evaluation | [Trial checks](decisions/0030-tag-trials.md) reject missing and mixed reports. Use manual tagging until live model and creator comparisons are available. |
-| [#31](https://github.com/kurok/pyvidsort/issues/31) | [Private footage measurements and reproducible generated walkthrough](walkthrough.md) | 16 private clips analyzed read-only. Peak observed work files totaled 442,936 bytes. Real USB traffic, creator review time and accuracy on independently labeled camera footage remain open. |
+| [#31](https://github.com/kurok/pyvidsort/issues/31) | [Private footage measurements and reproducible generated walkthrough](walkthrough.md) | 16 private clips analyzed read-only. Peak observed work files totaled 442,936 bytes. [Four disposable versions](walkthrough.md#offline-replay-on-disposable-camera-previews) verified a scripted byte target and offline recall on APFS and exFAT. Real USB traffic, creator review time and accuracy on independently labeled camera footage remain open. |
 
 ## Verification snapshot
 

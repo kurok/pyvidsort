@@ -275,9 +275,12 @@ before publishing the counters. The separate
 decisions, offline lookup and checked playback. See [measurements](walkthrough.md).
 
 [Creator comparison](creator-trial.md) uses `tools/evaluate_review.py`
-outside the application. The shared decision export reader validates
-format and identity columns. The scorer reads no catalog, drive, plan or
-journal. It counts labeled logical bytes and emits aggregate observations.
+outside the application. Private single-volume exact reports use
+`library.clip_id` for each verified member. The scorer can compare group
+membership and byte lengths to the worksheet before review, then match
+the same member IDs to the decision exports. It checks both workloads
+before reporting a time difference. It reads no catalog, drive, plan
+or journal. Only aggregate observations leave the scorer.
 
 ## Selected pair inspection
 

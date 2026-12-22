@@ -2,18 +2,19 @@
 
 Use [issue #2](https://github.com/kurok/pyvidsort/issues/2) and
 [issue #31](https://github.com/kurok/pyvidsort/issues/31) to record aggregate
-outcomes. The [scorer](../tools/evaluate_review.py) reads four local reports.
-It never opens footage or the catalog. It cannot verify identities, measure
-free space or approve any file operation. This is a study of human decisions.
+outcomes. The [scorer](../tools/evaluate_review.py) compares the study
+worksheet and local exports. It can check exact members against their
+reviewed clip IDs. It never opens footage or the catalog and cannot
+authenticate a report, measure free space or authorize a file operation.
 
 ## Before either review
 
 1. Prepare two separate sets, matched for clip count, duration, format,
    number of duplicate groups, available duplicate bytes and difficulty.
    Include useful sound, different takes and bad openings. Use different
-   material to minimize recall. The scorer checks counts, distinct catalog
-   IDs and distinct volume/path pairs. Matching content and difficulty
-   requires a human.
+   material to minimize recall. Check duration, format, content and
+   difficulty yourself. The scorer can check the duplicate workload,
+   distinct catalog IDs and distinct volume/path pairs.
 2. Have a separate person label important clips, intervals and preferred
    originals privately. Verify exact group memberships and byte lengths
    before review. Set the same achievable byte target for both sets. Keep
@@ -56,6 +57,42 @@ one clip and a zero-based index into its good ranges. Seconds use an
 exclusive end. A preferred survivor and any clip with good ranges count
 as protected even without an explicit hold in the catalog.
 
+## Check both sets before timing
+
+Set `trial` to your private report directory. Use fresh light scans named
+`SetA` and `SetB`. Before recording any decisions, have the organizer run
+the following from the checkout with the virtual environment active.
+Keep the answers and exact reports hidden from the reviewer. Each command
+uses one volume. A prior Keep decision or other hold could exclude a copy.
+
+```sh
+pyvidsort duplicates --volume SetA --exact --json > "$trial/manual-exact.json"
+pyvidsort duplicates --volume SetB --exact --json > "$trial/assisted-exact.json"
+python -m tools.evaluate_review "$trial/labels.json" \
+  --exact "$trial/manual-exact.json" "$trial/assisted-exact.json"
+```
+
+Check that `mismatches` is empty. Both sets need the same number of clips,
+exact groups and eligible copies. They also need the same minimum number
+of rejections to reach the byte goal, calculated largest eligible copy
+first. This is a lower bound on work. Reviewers choose their own order.
+A set with too few eligible bytes cannot be scored.
+
+By default the two eligible totals must match exactly. For different
+camera recordings, the organizer can set a nonnegative integer
+`max_byte_difference` beside `goal_bytes` in the worksheet. Choose this
+tolerance **before** collecting results. It applies only to the difference
+between the two sets' eligible totals. Each exact member must still agree
+with its stated byte length. A 4,096-byte tolerance would allow totals of
+69,970 and 69,408 bytes for a 50,000-byte goal if both require one copy.
+
+The check compares all reported exact groups with the worksheet,
+independent of which path the CLI listed first. It rejects missing and
+extra groups, partial reports and multi-volume comparisons. Each
+`exact_check` gives CPU seconds and bytes read by the exact command.
+Those reads can come from the OS cache. Record this preparation cost
+separately and keep the cache conditions the same for both reviews.
+
 ## Run the two methods
 
 Use identical [light scans](../README.md#scan-a-usb-drive) and the same
@@ -84,8 +121,8 @@ the shortfall. Never clean up media during this trial.
 From the private directory, export each volume at its stopping point.
 
 ```sh
-pyvidsort decisions export --volume SetA --format json --output manual.json
-pyvidsort decisions export --volume SetB --format json --output assisted.json
+pyvidsort decisions export --volume SetA --format json --output "$trial/manual.json"
+pyvidsort decisions export --volume SetB --format json --output "$trial/assisted.json"
 ```
 
 Use a separate `observations.json`. The values below demonstrate the fields
@@ -125,14 +162,23 @@ private report directory and run the following.
 
 ```sh
 python -m tools.evaluate_review "$trial/labels.json" "$trial/observations.json" \
-  "$trial/manual.json" "$trial/assisted.json"
+  "$trial/manual.json" "$trial/assisted.json" \
+  --exact "$trial/manual-exact.json" "$trial/assisted-exact.json"
 ```
+
+Use the same reports as before review. The scorer checks each exact
+member's clip ID against its decision export. A fresh comparison of a
+replacement file can preserve its name and length while changing that ID.
+Older exact reports without `member_ids` cannot support this check.
+The four-file form without `--exact` accepts manually verified worksheets
+and reports `exact_reports_checked: false`. Identify those results as
+worksheet-only observations.
 
 A rejected copy earns credit only in a labeled exact group whose preferred
 survivor was marked Keep or Protect. Near matches, unlabeled files,
 protected members and saved moments earn zero credit. Each copy counts
 at most once. `seconds_saved` subtracts assisted time from manual time.
-It is null if either set falls short or has any uncredited rejection.
+It is null for a workload mismatch, a shortfall or an uncredited rejection.
 Negative time indicates slower assisted review. No free space is claimed.
 
 `moments_in_rejected_clips` is a count of risky decisions.
@@ -142,4 +188,4 @@ the target clip and a replay time inside the requested interval. Treat
 self-reported times, suggestions and rescues as observations. Cross-check
 against the private exports. Withhold comparisons for mismatched sets or
 inconsistent stopwatch boundaries. Report human observations separately
-from [automated trials](walkthrough.md). Never publish the four inputs.
+from [automated trials](walkthrough.md). Keep all inputs private.

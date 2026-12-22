@@ -38,3 +38,12 @@ See [reference tests](../../test_references.py) and
 [the library protocol](../library.md#save-a-private-reference-frame).
 Tests cover no-read offline retrieval, stale IDs, linked entries, cache
 pressure, identical destinations and protected range recovery.
+
+The [reconnect check](../../TESTING.md#offline-replay-in-a-browser)
+opens the library while the volume is absent. A tag search must make
+zero media requests. After remount, the same search must select the
+matching range and present a video frame inside it. The
+[disposable trial](../walkthrough.md#offline-replay-on-disposable-camera-previews)
+verified this with a stable mount path on both APFS and exFAT. A different
+mount path still requires verified relinking. Playback grants no cleanup
+authority.

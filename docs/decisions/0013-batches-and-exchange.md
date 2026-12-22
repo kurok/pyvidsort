@@ -46,3 +46,11 @@ budgets, repeated work, Unicode and invalid actions. [Exchange tests](../../test
 cover multilingual sidecars, revision conflicts, changed paths, interrupted
 imports, FFmpeg keywords, XMP and bounded handles. See the
 [walkthrough](../batch-and-exchange.md).
+
+For the [private trial](../creator-trial.md), match exact members in
+[0002](0002-comparison.md) to existing decision IDs. Preserve the export
+and import schemas. The external evaluator checks duplicate opportunities
+before comparing times. Matching clip counts alone allowed a comparison
+of 200 eligible bytes with two billion. The evaluator can still
+report each review separately when the joint comparison is withheld.
+Study results cannot be imported as approvals.

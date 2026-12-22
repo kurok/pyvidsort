@@ -9,7 +9,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 from . import catalog, media
-from .library import held_paths
+from .library import clip_id, held_paths
 from .resources import BudgetReached
 
 EDGE = 32 * 1024
@@ -188,7 +188,15 @@ def collect(db, root, budget, backups, excluded, sizes, identities, *, peer):
 
 
 def duplicates(
-    db, name, budget, *, prefer=(), backups=(), keeper_volumes=(), progress=lambda message: None
+    db,
+    name,
+    budget,
+    *,
+    prefer=(),
+    backups=(),
+    keeper_volumes=(),
+    include_ids=False,
+    progress=lambda message: None,
 ):
     roots = checked_roots(db, [name, *keeper_volumes])
     groups, errors, excluded = [], [], {}
@@ -236,7 +244,13 @@ def duplicates(
         except OSError as exc:
             errors.append({"path": clip.label(target is not None), "error": str(exc)})
             continue
-        groups.append(report_group(group, prefer, target=target, keeper_volumes=keeper_volumes))
+        entry = report_group(group, prefer, target=target, keeper_volumes=keeper_volumes)
+        if include_ids and target is None:
+            # Let a private trial match exact members to decision export versions.
+            entry["member_ids"] = {
+                clip.path: clip_id(roots[0], clip.path, clip.stamp) for clip in group
+            }
+        groups.append(entry)
     for root in roots:
         if not catalog.online(root):
             groups.clear()
