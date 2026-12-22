@@ -1,11 +1,23 @@
 # Implementation and release checks
 
-[Roadmap](https://github.com/kurok/pyvidsort/issues/1) · [Milestones](https://github.com/kurok/pyvidsort/milestones) · [PR #32](https://github.com/kurok/pyvidsort/pull/32) · [Decisions](decisions/README.md)
+[Roadmap](https://github.com/kurok/pyvidsort/issues/1) · [Milestones](https://github.com/kurok/pyvidsort/milestones) · [Verification](#verification-snapshot) · [Decisions](decisions/README.md)
 
 This index tracks implementation and testing. Each issue retains its acceptance
 criteria. Keep cleanup experimental until the hardware checks in #19 pass.
 Use generated copies for write tests. An estimate, tag, score or rejection
 alone never permits a move or purge.
+
+## Remaining release checks
+
+At the [post-merge verification](#verification-snapshot), 23 of 30
+implementation issues had all acceptance items checked. Seven still need
+field evidence. The cleanup release remains experimental.
+
+| What is needed | Issues | Next verification |
+| --- | --- | --- |
+| Disposable physical USB drive | [#5](https://github.com/kurok/pyvidsort/issues/5), [#7](https://github.com/kurok/pyvidsort/issues/7), [#19](https://github.com/kurok/pyvidsort/issues/19) | Run read-only and nearly full drive trials. Measure cold and warm reads, verify interruption recovery and check protected files and survivors. |
+| Independent creator observations | [#2](https://github.com/kurok/pyvidsort/issues/2), [#31](https://github.com/kurok/pyvidsort/issues/31) | Compare manual and assisted review on matched sets. Record missed moments, offline retrieval, USB cost and time to the storage goal. |
+| Installed vision model and labeled clips | [#29](https://github.com/kurok/pyvidsort/issues/29), [#30](https://github.com/kurok/pyvidsort/issues/30) | Verify local-only inference, memory limits and shutdown. Measure manual and assisted tagging, including corrections and retrieval. |
 
 ## M1 · Inventory and exact duplicates
 
@@ -19,12 +31,9 @@ alone never permits a move or purge.
 | [#7](https://github.com/kurok/pyvidsort/issues/7) | [Shared worker](decisions/0026-shared-worker.md), pause, limits and resume | [Whole-disk measurements](walkthrough.md#whole-disk-reads) on internal storage and [read-only image profiles](macos-validation.md#read-only-profile-comparison) passed. Physical USB throughput remains unknown. |
 | [#8](https://github.com/kurok/pyvidsort/issues/8) | [Full byte comparison](decisions/0002-comparison.md), [named keeper roots](../README.md#prefer-a-keeper-on-another-volume) and backup exclusions | Three 2 GiB copies yielded 4 GiB logical potential together or 2 GiB for one target. [Unmounting the keeper](macos-validation.md#read-only-keeper-images) invalidated the report. |
 
-For #2 and #31, the [matched review checks](../TESTING.md#matched-creator-review)
-added three regression cases to the #32 baseline. Across 225 tests the
-trial branch passed 221 on macOS Python 3.14 and Linux AMD64, 210 on
-Linux ARM64 and 184 on macOS Python 3.9. The remaining cases skipped
-optional dependencies. Both browser checks passed. The six-clip
-rehearsal used scripted decisions. It cannot establish a time saving.
+The [matched review checks](../TESTING.md#matched-creator-review) compare
+the workloads for #2 and #31. Scripted decisions on generated clips
+cannot establish a creator's time saving.
 
 ## M2 · Similarity and quality
 
@@ -94,21 +103,35 @@ A creator comparison with an installed model remains open.
 
 ## Verification snapshot
 
-For #29 and #30, the [trial report](decisions/0034-runtime-memory.md)
-checks the memory limit, sample count and observed peak separately
-from individual process high-water marks.
+The post-merge run used [`b94e300`](https://github.com/kurok/pyvidsort/commit/b94e3007975a770619e9b6282cb97b7c2daff474)
+on `main`. Each merge produced the same files as the pre-merge integration
+test. [#33](https://github.com/kurok/pyvidsort/pull/33) supplied the shared
+samples used by [#37](https://github.com/kurok/pyvidsort/pull/37).
+The remaining merges covered [cleanup holds and survivors](https://github.com/kurok/pyvidsort/pull/35),
+[offline replay](https://github.com/kurok/pyvidsort/pull/34),
+[interrupted inventories](https://github.com/kurok/pyvidsort/pull/36),
+[disk reads](https://github.com/kurok/pyvidsort/pull/38) and
+[group keyword review](https://github.com/kurok/pyvidsort/pull/39).
 
-The 235-test suite passed 231 tests on macOS Python 3.14 and AMD64
-Docker with four optional skips in each. ARM64 Docker passed 220 with
-15 skips. System Python 3.9 on macOS passed 194 with 41 skips.
-The separate Docker metadata suite passed six tests. Chrome on macOS
-and Chromium in Docker completed the review and recovery checks.
-Use [TESTING.md](../TESTING.md) to reproduce each environment.
+| Environment | Passed | Skipped | Failed |
+| --- | ---: | ---: | ---: |
+| macOS ARM64 · Python 3.14 | 310 | 4 | 0 |
+| macOS ARM64 · system Python 3.9 | 272 | 42 | 0 |
+| Docker Desktop · Linux AMD64 full | 310 | 4 | 0 |
+| Docker Desktop · Linux ARM64 core | 299 | 15 | 0 |
 
-The [saved mark](../TESTING.md#saved-marks-across-queues) and
-[live survivor](../TESTING.md#two-previews-for-the-last-live-copy)
-checks added 23 cases to the merged #32 baseline. Of 245 tests,
-macOS Python 3.14 and AMD64 Docker each passed 241 with 4 skips.
-macOS Python 3.9 passed 204 with 41 skips. ARM64 Docker passed 230
-with 15 skips. Chrome and Chromium completed the separate review,
-Undo and purge checks. Physical USB validation remains open.
+Each run discovered the same 314 tests. The separate metadata container
+passed all six checks, including the four requiring optional media tools.
+The core and system Python environments skip additional optional features.
+These runs overlap. See [Testing](../TESTING.md) for setup and commands.
+
+Chrome and Chromium passed review, recovery and purge. A generated
+four-clip walkthrough found one exact pair and both expected visual
+matches. Offline search made zero media requests. Playback resumed
+at the marked range after reconnect, and source files stayed unchanged.
+The [macOS image run](macos-validation.md#post-merge-recovery-check)
+recovered the master and LRF and measured 9,379,840 bytes of net space
+after separate APFS purges. The tested exFAT driver blocked cleanup.
+
+Ruff, JavaScript syntax checks and the offline wheel install passed.
+Installed Python modules and browser assets matched the checkout.

@@ -5,6 +5,32 @@ remains open. The tested macOS exFAT driver rejected exclusive rename.
 Use exFAT for inventory, comparison and review. The APFS results below
 cover disposable copies only. Keep a separate backup.
 
+## Post-merge recovery check
+
+At [`b94e300`](https://github.com/kurok/pyvidsort/commit/b94e3007975a770619e9b6282cb97b7c2daff474),
+the local folder and two disposable disk images passed the native
+rehearsal. On APFS the low-space edit stopped with 12,079,104 bytes free.
+Recovery from interrupted apply used 0.00901 CPU seconds and recovery
+from interrupted purge used 0.01302 CPU seconds.
+
+The driver restored the master and LRF at a changed mount point and
+verified their contents. A fresh quarantine and two separate purge
+confirmations then yielded the following APFS measurements.
+
+| Stage | Free space after stage, bytes | Change, bytes | CPU seconds |
+| --- | ---: | ---: | ---: |
+| Before quarantine | 199,503,872 | — | — |
+| Quarantine pair | 199,491,584 | −12,288 | 0.04496 |
+| Purge master | 208,674,816 | +9,183,232 | 0.02544 |
+| Purge LRF | 208,883,712 | +208,896 | 0.01822 |
+
+The logical estimate was 9,388,294 bytes. Net free space grew by
+9,379,840 bytes from before quarantine through the final purge.
+The exFAT driver blocked cleanup before a write and reclaimed zero.
+Both read-only images preserved protected bytes and verified the
+survivor. Disconnecting the keeper reduced credited savings to zero.
+The disk images provide no physical USB traffic or power-loss evidence.
+
 ## Repeat the native checks
 
 Follow the [installation guide](../README.md#quick-start). Use a Mac with

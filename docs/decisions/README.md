@@ -46,6 +46,14 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- [Post-merge verification](../roadmap.md#verification-snapshot) at
+  `b94e300`. Records 0009–0011 and 0025 still require separate purge
+  approval, survivor verification and filesystem capability checks.
+  The [disposable recovery run](../macos-validation.md#post-merge-recovery-check)
+  exercised those rules. Records 0033–0035 keep sample reuse optional,
+  model resource limits explicit and visual matches advisory. Physical
+  USB and live model validation remain open. No design change.
+
 - Initial segment release. The same source identity checks, preview validation,
   CPU accounting and optional dependency boundary apply to all segment runs.
   Segment results use their own cache entries. See `test_segments.py`.
