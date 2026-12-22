@@ -563,6 +563,118 @@ class InventoryTests(unittest.TestCase):
             valid = self.scan("--profile", "light", "--force", "--details")
             self.assertEqual(len(valid["clips"][1]["metadata"]["streams"]), 1)
 
+    def test_aligned_checks_selected_paths_and_separate_caches(self):
+        for name in ("one.mp4", "two.mp4", "other.mp4", "one.lrf"):
+            self.video(name)
+        before = snapshot(self.root)
+        chosen = ("--clip", "one.mp4", "--clip", "two.mp4")
+
+        def sample(f, target, budget, *, accurate=False, pictures=None):
+            budget.sampled += 1
+            return (target if accurate else target - 0.5, str(int(target)) * 64)
+
+        with (
+            patch.object(media, "tool", return_value="version fd"),
+            patch.object(media, "probe", return_value={"duration": 6, "streams": []}),
+            patch("pyvidsort.visual.sample", side_effect=sample) as seek,
+        ):
+            self.scan("--profile", "light")
+            fast = self.visual(*chosen)
+            self.assertFalse(fast["aligned"])
+            self.assertEqual(seek.call_count, 6)
+            self.assertFalse(
+                self.visual("--aligned", *chosen, "--max-bytes", "0", code=1)["complete"]
+            )
+            self.assertEqual(seek.call_count, 6)
+            aligned = self.visual("--aligned", *chosen)
+            self.assertEqual(seek.call_count, 12)
+            self.assertTrue(aligned["aligned"])
+            self.assertEqual(aligned["sources"], {"lrf": 1, "original": 1})
+            self.assertEqual(aligned["reused"], 0)
+            self.assertEqual(set(aligned["coverage"]), {"one.mp4", "two.mp4"})
+            self.assertEqual(aligned["comparisons"], 1)
+            self.assertEqual(len(aligned["pairs"]), 1)
+            self.assertFalse(aligned["pairs"][0]["audio_verified"])
+            self.assertNotIn("logical_potential_bytes", aligned)
+            for entry in aligned["coverage"].values():
+                for point in entry["samples"]:
+                    self.assertNotIn("keyframe", point)
+                    self.assertTrue(point["accurate"])
+                    self.assertEqual(point["time"], point["target"])
+            for opts in (("--aligned",), ()):
+                stored = self.visual(*opts, *chosen, "--max-bytes", "0", "--redact")
+                self.assertEqual(stored["reused"], 2)
+                self.assertEqual(stored["aligned"], bool(opts))
+                self.assertEqual(stored["metrics"]["sampled_frames"], 0)
+                self.assertNotIn(".mp4", json.dumps(stored))
+            self.assertEqual(self.visual("--aligned", "--force", *chosen)["reused"], 0)
+            self.assertEqual(seek.call_count, 18)
+            self.visual("--clip", "one.mp4", code=2)
+            self.visual("--clip", "one.mp4", "--clip", "missing.mp4", code=2)
+            self.duplicates("--aligned", code=2)
+            self.duplicates(*chosen, code=2)
+        self.assertEqual(before, snapshot(self.root))
+
+    def test_aligned_missing_frames_and_timeout_remain_visible(self):
+        self.video("one.mp4")
+        with (
+            patch.object(media, "tool", return_value="version fd"),
+            patch.object(media, "probe", return_value={"duration": 6, "streams": []}),
+        ):
+            self.scan("--profile", "light")
+            with patch("pyvidsort.visual.sample", side_effect=OSError("timeout")):
+                report = self.visual("--aligned", code=1)
+                self.assertFalse(report["complete"])
+                self.assertEqual(report["errors"][0]["error"], "timeout")
+            with patch(
+                "pyvidsort.visual.sample", side_effect=[(0, "a"), (3, None), (5, "b")]
+            ) as seek:
+                report = self.visual("--aligned")
+                self.assertEqual(seek.call_count, 3)
+                self.assertEqual(report["reused"], 0)
+                self.assertEqual(report["insufficient"], ["one.mp4"])
+                self.assertFalse(report["pairs"])
+                points = report["coverage"]["one.mp4"]["samples"]
+                self.assertEqual(
+                    [p["state"] for p in points], ["before target", "low detail", "used"]
+                )
+                self.assertTrue(all(x.kwargs["accurate"] for x in seek.call_args_list))
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg unavailable")
+    def test_reencode_with_shifted_keyframes(self):
+        a = self.root / "a.mp4"
+        b = self.root / "b.mp4"
+        ff = ["ffmpeg", "-v", "error", "-nostdin", "-threads", "1"]
+        opts = ["-threads", "1", "-c:v", "libx264", "-sc_threshold", "0"]
+        subprocess.run(
+            [
+                *ff,
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=384x216:rate=24:duration=9",
+                *opts,
+                "-g",
+                "48",
+                a,
+            ],
+            check=True,
+        )
+        subprocess.run([*ff, "-i", a, "-vf", "scale=256:144", *opts, "-g", "12", b], check=True)
+        before = snapshot(self.root)
+        self.scan("--profile", "light")
+        default = self.visual()
+        self.assertEqual(default["pairs"], [])
+        accurate = self.visual("--aligned")
+        self.assertEqual(len(accurate["pairs"]), 1, accurate)
+        self.assertFalse(accurate["pairs"][0]["audio_verified"])
+        self.assertEqual(accurate["metrics"]["sampled_frames"], 6)
+        for a, b, _ in accurate["pairs"][0]["evidence"]:
+            self.assertAlmostEqual(a, b, places=2)
+        self.assertEqual(self.visual("--aligned")["reused"], 2)
+        self.assertEqual(self.visual()["pairs"], [])
+        self.assertEqual(before, snapshot(self.root))
+
     def test_candidate_bounds_and_uninformative_frames(self):
         from pyvidsort.visual import fingerprint, match_pairs
 

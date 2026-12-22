@@ -36,6 +36,7 @@
 | [0032](0032-generated-edits.md) | Accepted | Filter generated trim outputs from inventory using local operation records |
 | [0033](0033-shared-samples.md) | Accepted | Reuse opt-in color samples under the shared preview cap for local tagging |
 | [0034](0034-runtime-memory.md) | Accepted | Stop a private model job when the sampled server group exceeds its memory budget |
+| [0035](0035-aligned-comparison.md) | Accepted | Compare corresponding playback positions when keyframe spacing differs |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -108,6 +109,16 @@ that leave the design intact. Link superseded records in both directions.
 - Batch quarantine in the browser. Record 0021 reuses 0016 and extends
   0009. The single-use purge workflow and drive gates in 0010–0011 are
   unchanged. See `test_web_plans.py` and the native measurements.
+- Aligned comparison. Record 0035 extends 0002 and 0017. The private
+  [accuracy worksheet](../accuracy.md) evaluates byte matches, visual
+  candidates and 0003 signals separately. The default image cache in
+  0033 and the review and cleanup boundaries remain unchanged.
+- Different takes on the same background. Record 0017 now checks shared
+  and nearby changes on the fingerprints from both modes of 0035.
+  Record 0013 requires compatible visual reports for resume. See the
+  [generated tests](../accuracy.md#similar-backgrounds) and `test_change_regions.py`.
+  The Docker test image includes the generator only. Media and
+  private worksheets stay outside the build context.
 - Technical flags. Record 0022 extends the interpretation of 0003 and
   0017. Dismissals leave raw measurements, clip metadata and authorization
   boundaries intact. See `test_evidence.py`.

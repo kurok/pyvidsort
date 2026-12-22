@@ -581,6 +581,29 @@ quality windows. `test_priority.py` covers sparse keyframes, slow seek
 failure, VFR, rotation, HDR markers, a short dark leader, audio conflicts,
 held paths, distinct totals, report order and CSV or JSON export.
 
+## Aligned comparison and private accuracy
+
+```sh
+python -m unittest -v test_accuracy test_inventory test_batch
+python -m tools.benchmark_signals
+python -m tools.benchmark_signals --aligned
+```
+
+Use the audio environment for the complete generated signal benchmark.
+It runs both automatic preview selection and original-only decoding.
+Compare the visual hits, false matches, misses, CPU seconds and actual
+source counts. Both methods should keep audio unverified. The
+[shifted keyframe case](test_inventory.py) transcodes a nine-second
+clip with different keyframe intervals. Tests cover independent cache
+reuse, selecting two paths, preview preference, an empty read budget,
+a decoder timeout and [job resume](test_batch.py).
+
+For private footage use [the worksheet procedure and results](docs/accuracy.md).
+The [evaluator](tools/evaluate_accuracy.py) emits aggregate values
+only. A private preparation file is required. Its [tests](test_accuracy.py)
+exercise a changed master and LRF, mismatched labels, an incomplete
+stage, known exact errors, insufficient frames and missing measurements.
+
 ## Independent generated signals
 
 Use the audio extra, FFmpeg with libx264, MPEG-4, AAC and the fd protocol,
@@ -611,6 +634,29 @@ The fixtures use seeded colored tiles and a moving foreground. Their
 labels were set before comparing the two modes. This set is separate
 from the seven examples used to develop the changing-edge rule. See the
 [results and limitations](docs/walkthrough.md#generated-signal-trial).
+
+## Different takes on the same background
+
+Use the same dependencies or the full test image above. The
+[region benchmark](tools/benchmark_regions.py) needs no input folder.
+The full image includes the script by name in `.dockerignore` and
+`Dockerfile.test`. Run it without mounting any host directories.
+
+```sh
+python -m unittest -q test_change_regions test_batch
+python -m tools.benchmark_regions
+python -m tools.benchmark_regions --seed 1771
+```
+
+Each seed generates four textured backgrounds, two motion paths per
+background, a smaller export per take and four LRFs. The benchmark
+compares every mode on the same files. It checks source selection,
+unchanged inputs and identical results with zero new frames on a
+zero-byte repeat. Compare `primary`, `weak_true` and `weak_other`
+against the [recorded results](docs/accuracy.md#similar-backgrounds).
+The default is three samples per clip. Repeat with `--samples 4` or
+`--samples 5` to measure the effect of extra observations. Accuracy
+counts can vary with FFmpeg and sampling position.
 
 ## Optional local vision model
 

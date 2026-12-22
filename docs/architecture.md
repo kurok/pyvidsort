@@ -241,6 +241,17 @@ consequences and the tests that validate these boundaries.
 
 ## Measurement boundary
 
+[Private accuracy checks](accuracy.md) use `tools/evaluate_accuracy.py`
+to bind a local worksheet to file versions, execute the existing read-only
+commands in temporary catalogs and compare unordered pairs and sampled
+quality conditions. Labels never enter the operational review database.
+[ADR 0035](decisions/0035-aligned-comparison.md) separates the aligned
+sampling cache from default keyframes and opt-in tagging images.
+Both modes compare edge changes on the same 16 × 16 fingerprint grid.
+[ADR 0017](decisions/0017-storage-review.md) keeps weak resemblances
+out of the storage queue. The comparison version invalidates old batch
+reports independently of the sample cache. No extra media index is needed.
+
 `tools/benchmark_readonly.py` restricts private input to the scan, exact
 comparison, visual analysis, ranking and in-memory frame readers. It checks
 source stamps between passes and emits aggregate counters. An opt-in worker

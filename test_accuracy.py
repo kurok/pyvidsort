@@ -1,0 +1,281 @@
+"""Private scoring must distinguish misses, excluded inputs and unlabelled evidence."""
+
+import contextlib
+import io
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from tools import evaluate_accuracy as trial
+
+
+def group(label, picture, **flags):
+    return {"exact": label, "picture": picture, "flags": flags}
+
+
+class ScoreTests(unittest.TestCase):
+    def setUp(self):
+        self.labels = {
+            "a": group("1", "X", underexposure=True),
+            "b": group("1", "X", underexposure=True),
+            "c": group("2", "X", underexposure=False),
+            "d": group("3", "Y"),
+        }
+        self.exact = {
+            "excluded": {},
+            "groups": [{"keeper": "b", "copies": ["a"], "verification": "full byte comparison"}],
+        }
+        self.visual = {
+            "pairs": [{"paths": ["a", "b"]}, {"paths": ["c", "a"]}, {"paths": ["a", "d"]}],
+            "weak_pairs": [{"paths": ["b", "c"]}],
+            "insufficient": [],
+            "truncated": 0,
+            "coverage": dict.fromkeys(self.labels),
+        }
+        self.quality = {
+            "clips": [
+                {
+                    "path": p,
+                    "windows": [
+                        {"penalties": {"underexposure": 50} if p != "b" else {}, "shake": None}
+                    ]
+                    * 2,
+                }
+                for p in self.labels
+            ]
+        }
+
+    def score(self):
+        return trial.score(self.labels, self.exact, self.visual, self.quality)
+
+    def test_pairs_weak_candidates_and_unknown_flags(self):
+        r = self.score()
+        self.assertEqual(r["exact"]["hits"], 1)
+        self.assertEqual(r["visual"]["hits"], 1)
+        self.assertEqual(r["visual"]["precision"], 0.5)
+        self.assertEqual(r["visual"]["recall"], 0.5)
+        self.assertEqual(r["weak"]["hits"], 1)
+        dark = r["signals"]["underexposure"]
+        self.assertEqual((dark["hits"], dark["misses"], dark["false_positives"]), (1, 1, 1))
+        self.assertEqual(dark["unlabeled"], 1)
+        self.assertEqual(dark["false_positive_rate"], 1)
+        self.assertIsNone(r["signals"]["possible blur"]["precision"])
+
+    def test_absent_motion_does_not_count_as_correct(self):
+        self.labels["a"]["flags"]["possible shake"] = False
+        shake = self.score()["signals"]["possible shake"]
+        self.assertEqual(shake["unmeasured"], 1)
+        self.assertIsNone(shake["false_positive_rate"])
+
+    def test_exclusions_and_insufficient_samples_remain_visible(self):
+        self.exact.update(excluded={"a": ["companion"]}, groups=[])
+        self.visual.update(pairs=[], weak_pairs=[], insufficient=["c"])
+        r = self.score()
+        self.assertEqual(r["exact"]["excluded_positive_pairs"], 1)
+        self.assertEqual(r["exact"]["misses"], 0)
+        self.assertIsNone(r["exact"]["recall"])
+        self.assertEqual(r["visual"]["misses"], 2)
+        self.assertEqual(r["insufficient"], 1)
+
+    def test_false_exact_and_missed_pairs_are_reported(self):
+        self.exact["groups"][0]["copies"] = ["c"]
+        r = self.score()
+        self.assertEqual(r["exact"]["false_positives"], 1)
+        self.assertEqual(r["exact"]["misses"], 1)
+        self.assertFalse(r["exact_agreement"])
+
+    def test_incomplete_or_unexpected_evidence_fails(self):
+        for item, field, bad in [
+            (self.visual, "truncated", 1),
+            (self.visual, "coverage", {"a": {}}),
+            (self.visual, "pairs", [{"paths": ["a", "a"]}]),
+            (self.quality, "clips", []),
+            (self.exact["groups"][0], "verification", "size"),
+        ]:
+            with (
+                self.subTest(field=field),
+                patch.dict(item, {field: bad}),
+                self.assertRaises(ValueError),
+            ):
+                self.score()
+
+
+class WorksheetTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name).resolve()
+        self.root = self.base / "sources"
+        self.root.mkdir()
+        self.path = self.base / "private.json"
+        self.source = self.root / "personal.mp4"
+        self.source.write_bytes(b"sample")
+        self.proxy = self.source.with_suffix(".LRF")
+        self.proxy.write_bytes(b"preview")
+        (self.root / "another.mp4").write_bytes(b"sample")
+        self.assertEqual(trial.measure(self.root, self.path, create=True), {"prepared": 2})
+        self.sheet = json.loads(self.path.read_text())
+        for c in self.sheet["clips"].values():
+            c.update(group("copy", "same"))
+        self.path.write_text(json.dumps(self.sheet))
+
+    def test_worksheet_is_exclusive_and_separate(self):
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+        for bad in (self.path, self.root / "other.json", self.source):
+            with self.assertRaises((OSError, ValueError)):
+                trial.measure(self.root, bad, create=True)
+        self.assertFalse((self.root / "other.json").exists())
+        self.assertEqual(self.source.read_bytes(), b"sample")
+        self.assertEqual(json.loads(self.path.read_text()), self.sheet)
+
+    def test_changed_preview_and_master_fail_before_any_probe(self):
+        for path in (self.proxy, self.source):
+            with self.subTest(subject=path.suffix):
+                if path == self.source:
+                    self.path.unlink()
+                    trial.measure(self.root, self.path, create=True)
+                    doc = json.loads(self.path.read_text())
+                    for c in doc["clips"].values():
+                        c.update(group("copy", "same"))
+                    self.path.write_text(json.dumps(doc))
+                path.write_bytes(b"changed and replaced")
+                with (
+                    patch("pyvidsort.media.probe", side_effect=AssertionError),
+                    self.assertRaises(ValueError),
+                ):
+                    trial.measure(self.root, self.path)
+
+    def test_refuse_missing_ambiguous_or_unknown_labels(self):
+        for change in (
+            {"exact": None},
+            {"picture": "contradiction"},
+            {"flags": {"possible shake": 0}},
+            {"flags": {"unlisted": True}},
+            {"path": "../other"},
+            {"bytes": True},
+        ):
+            with (
+                self.subTest(change=change),
+                patch.dict(self.sheet["clips"][self.source.name], change),
+                self.assertRaises(ValueError),
+            ):
+                self.path.write_text(json.dumps(self.sheet))
+                trial.measure(self.root, self.path)
+        self.path.write_text('{"schema":1,"schema":1,"clips":{}}')
+        with self.assertRaises(ValueError):
+            trial.measure(self.root, self.path)
+
+    def test_incomplete_stage_never_scores_or_leaks(self):
+        with (
+            patch.object(
+                trial, "run", return_value={"complete": False, "errors": [{"path": "secret"}]}
+            ),
+            patch("sys.argv", ["accuracy", str(self.root), str(self.path)]),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+            contextlib.redirect_stderr(io.StringIO()) as err,
+            self.assertRaises(SystemExit) as stop,
+        ):
+            trial.main()
+        self.assertEqual(out.getvalue() + err.getvalue(), "")
+        self.assertIn("scan stopped", str(stop.exception))
+        self.assertNotIn("secret", str(stop.exception))
+        self.assertNotIn(str(self.base), str(stop.exception))
+
+    def test_time_budget_and_private_stage_diagnostic(self):
+        data = {
+            "complete": False,
+            "errors": [{"path": "sensitive"}],
+            "metrics": {"elapsed_seconds": 2.14},
+        }
+        with (
+            patch.object(trial, "run", return_value=data) as call,
+            self.assertRaisesRegex(
+                trial.Interrupted, "visual stopped after 2.14 s.*Time limit reached"
+            ),
+        ):
+            trial.invoke(self.base, "duplicates", "--similar", seconds=2)
+        self.assertEqual(call.call_args.args[0].max_seconds, 2)
+        for invalid in (0, True, 601):
+            with self.assertRaises(ValueError):
+                trial.measure(self.root, self.path, seconds=invalid)
+
+    def test_late_preview_replacement_discards_the_result(self):
+        real = trial.invoke
+
+        def stage(home, *args, **kwargs):
+            if args[0] == "scan":
+                return real(home, *args, **kwargs)
+            if args[0] == "quality":
+                self.proxy.write_bytes(b"changed during scoring")
+            return {}
+
+        with (
+            patch.object(trial, "invoke", side_effect=stage),
+            patch.object(trial, "score", return_value={}) as score,
+            patch("pyvidsort.media.tool", return_value="version fd"),
+            patch("pyvidsort.media.probe", return_value={"duration": 6, "streams": []}),
+            self.assertRaises(ValueError),
+        ):
+            trial.measure(self.root, self.path)
+        score.assert_called_once()
+
+    def test_false_exact_causes_nonzero_exit_after_aggregate_report(self):
+        r = {"exact": {"false_positives": 1, "misses": 0}}
+        with (
+            patch.object(trial, "measure", return_value=r),
+            patch("sys.argv", ["accuracy", "input", "labels"]),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+            self.assertRaises(SystemExit) as stop,
+        ):
+            trial.main()
+        self.assertEqual(stop.exception.code, 1)
+        self.assertEqual(json.loads(out.getvalue()), r)
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
+    def test_live_subset_and_lrf_with_private_names(self):
+        from pyvidsort.media import tool
+        from tools.fixtures import generate_pairs
+
+        if "fd" not in tool("ffprobe", "-protocols") or "fd" not in tool("ffmpeg", "-protocols"):
+            self.skipTest("FFmpeg fd protocol required")
+        try:
+            import numpy  # noqa: F401
+        except ImportError:
+            self.skipTest("Quality extra required")
+        root = self.base / "cameras"
+        generate_pairs(root)
+        shutil.copyfile(root / "main.mp4", root / "copy.mp4")
+        shutil.copyfile(root / "small.mp4", root / "main.LRF")
+        (root / "private[0]?.mp4").write_bytes(b"broken")
+        before = {p.name: p.read_bytes() for p in root.iterdir()}
+        path = self.base / "labels.json"
+        trial.measure(root, path, create=True)
+        doc = json.loads(path.read_text())
+        keep = {"main.mp4", "copy.mp4", "small.mp4", "alternate.mp4", "dark.mp4"}
+        doc["clips"] = {p: c for p, c in doc["clips"].items() if p in keep}
+        for p, c in doc["clips"].items():
+            dark = p == "dark.mp4"
+            c.update(
+                group(
+                    "main.mp4" if p == "copy.mp4" else p,
+                    "black" if dark else "private-label",
+                    underexposure=dark,
+                )
+            )
+        path.write_text(json.dumps(doc))
+        for original, aligned in ((False, False), (True, False), (False, True)):
+            with self.subTest(original=original, aligned=aligned):
+                report = trial.measure(root, path, originals=original, aligned=aligned)
+                self.assertEqual(report["aligned"], aligned)
+                self.assertTrue(report["exact_agreement"])
+                self.assertEqual(report["exact"]["hits"], 1)
+                self.assertEqual(report["visual"]["positives"], 5)
+                self.assertEqual(report["visual"]["hits"], 5)
+                self.assertEqual(report["signals"]["underexposure"]["hits"], 1)
+                self.assertEqual(report["sources"]["visual"].get("lrf", 0), int(not original))
+                for private in (str(self.base), "private-label", ".mp4", "private[0]"):
+                    self.assertNotIn(private, json.dumps(report))
+        self.assertEqual(before, {p.name: p.read_bytes() for p in root.iterdir()})

@@ -1,0 +1,263 @@
+# Measuring detection accuracy privately
+
+Use this procedure for [#31](https://github.com/kurok/pyvidsort/issues/31)
+when you have recordings with independently known relationships. It
+measures detection. The [creator comparison](creator-trial.md) covers
+review time, retrieval and rescues. Neither test authorizes cleanup.
+
+## Make a private worksheet
+
+Install the [quality extra and FFmpeg](../README.md#quick-start). Choose a
+stable local input folder. Put the worksheet and temporary work space
+outside that folder and the checkout. Use a private directory on the
+computer. From the checkout, with the virtual environment active, run
+
+```sh
+root="$HOME/Movies/pyvidsort-test/input"
+sheet="$HOME/Movies/pyvidsort-test/work/accuracy.json"
+python -m tools.evaluate_accuracy "$root" "$sheet" --prepare
+```
+
+Preparation uses file statistics. It creates a new file with owner-only
+permissions on a filesystem that supports them. It refuses to overwrite a
+prior worksheet. Keep the file private. It lists relative paths for up to
+10,000 nonempty clips. A version token ties each row to the root, master,
+paired preview and catalog protections. A token cannot prove byte equality.
+
+Have someone label the recordings before seeing the detector results.
+Choose **2 to 64 clips** by removing the other rows from the worksheet.
+Keep the original path keys, `version` and `bytes`. For every remaining row
+fill in these fields.
+
+| Field | Meaning |
+| --- | --- |
+| `exact` | Use the same short string for independently verified byte copies. Give every distinct file its own group, including singletons. |
+| `picture` | Use the same short string for the same full picture sequence across copies, codecs and different soundtracks. Give separate takes, partial overlaps and unique endings separate groups. |
+| `flags` | For each condition, set `true` if present anywhere in the clip, `false` if checked and absent, or `null` if unknown. |
+
+For example, a master and its renamed copy could both use `"exact": "A"`
+and `"picture": "P"`. A dubbed copy with unchanged pictures would have a
+new exact group and the same picture group. Judge physical conditions
+separately from whether the creator would keep the footage. A deliberate
+night scene can be dark and valuable. If a pair relationship is uncertain,
+leave one recording out of the worksheet.
+
+## Run and interpret the check
+
+```sh
+python -m tools.evaluate_accuracy "$root" "$sheet"
+python -m tools.evaluate_accuracy "$root" "$sheet" --aligned
+python -m tools.evaluate_accuracy "$root" "$sheet" --originals --max-seconds 240
+```
+
+Each run uses a fresh temporary catalog, rescans the folder, compares
+the selected recordings and checks source versions again at the end.
+Use `--aligned` to decode to matching sample positions during visual
+comparison. The quality and exact passes are unchanged. Leave the
+default preview preference enabled for low CPU use. The
+originals option can cost much more on long groups of pictures. Each
+stage has a 128 GiB input charge limit and a 90-second time limit by
+default. `--max-seconds` accepts 1 to 600 per stage. FFmpeg still has
+independent timeouts. The report excludes initial and final inventories
+from the four stage timings. The selected catalog size excludes the
+temporary inventory database. File-length charges and direct byte reads
+are separate. Neither measures physical USB traffic.
+
+- **Exact** compares unordered pairs from full byte verification. Excluded
+  clips and expected pairs involving them are counted separately. Any
+  incorrect or missed eligible exact pair prints the aggregate result
+  and exits with status 1. Investigate before relying on cleanup. A false
+  `exact_agreement` can also indicate that the test had exclusions.
+- **Visual** excludes labeled byte copies. A gap in usable samples can
+  cause a missed pair. Such misses stay in the denominator. `comparisons`
+  counts candidate pairs tested after duration filtering. `weak` reports
+  weak resemblances separately. Sound remains unverified.
+- **Signals** counts a condition once per clip when any sampled window
+  carries that penalty. Unknown labels and labels lacking an applicable
+  measurement are separate. Blur needs texture, shake needs a motion
+  estimate and freeze detection needs enough frames.
+- **Precision** is the share of reported positives that were correct.
+  **Recall** is the share of labeled positives found. The **false positive
+  rate** is the share of evaluated negatives flagged. A zero denominator
+  gives `null`. A set without positive examples cannot establish recall.
+
+A missing, changed, malformed or incomplete trial stops without a score.
+Check the connected volume, free space, decoder support and per-stage
+limits. If a recording changed, prepare a fresh worksheet and recheck the
+labels. Never edit version tokens to make a mismatch disappear.
+
+## Camera preview trials
+
+The macOS trial used the same Apple M5 Max, local storage, Python 3.14
+and FFmpeg 9.0.2 as the [private walkthrough](walkthrough.md). All
+private paths, individual labels and media stayed local. Scripts checked
+source file stamps before and after the trials, including the LRFs.
+Only the separate, temporary control sets received new media files.
+No recording was removed or approved for cleanup. Reclaimed space was
+zero.
+
+### Twelve camera recordings
+
+From 28 unprotected, successfully probed recordings lasting 5–20 seconds
+with paired LRFs, select twelve at equal intervals in size order before
+scoring. The masters totaled 2,442,240,059 bytes and the previews
+186,481,098 bytes. All sizes differed. To check for distinct picture
+sequences independently of the matcher, FFmpeg sampled each checked
+preview at four frames per second in 160 × 90 grayscale. At eight
+evenly distributed positions, the smallest pairwise mean absolute
+difference was 31.46 on the 0–255 scale. These were treated as distinct
+sequences for a negative control. Similar subjects or partial overlaps
+are possible.
+
+The independent checks used conservative negative labels. For every
+sample in each of the twelve sequences, mean brightness was between
+65 and 190, brightness standard deviation was at least 15 and the mean
+absolute change between successive frames was at least 1.5. This
+provided 48 checks for sustained underexposure, overexposure, blank
+frames and freezing. Focus, low detail and shake were left unlabeled.
+These are sampled reference conditions from previews. They cannot
+establish human judgments, physical camera settings or what happened
+between frames.
+
+| Pass | Visual CPU s | Quality CPU s | Catalog bytes | Preview cache bytes |
+| --- | ---: | ---: | ---: | ---: |
+| LRF, default | 1.8051 | 5.8577 | 155,648 | 0 |
+| LRF, aligned | 3.7048 | 5.8086 | 167,936 | 0 |
+| Originals, default | 3.4918 | 141.4982 | 102,400 | 0 |
+
+Both LRF runs used all twelve previews without falling back. Each pass
+sampled 36 visual frames and 288 quality frames. The duration window
+admitted three of the 66 possible pairs for fingerprint comparison.
+No exact or visual match was reported and none of the 48 labeled checks
+triggered an alarm. With no positive labels, recall is undefined. The
+original quality pass needed more than the default 90 seconds. The first
+attempt stopped without a score. The table uses a completed run with
+240 seconds allowed per stage. An earlier completed comparison used
+5.8263 CPU seconds for LRF quality and 134.3757 for originals. Both
+comparisons showed about 96% lower quality CPU time with previews.
+The final originals trial overlapped container testing. These are
+individual observations and scheduling can affect them.
+
+### Re-encodes and changed sound
+
+Two separate sets each used four different camera previews. Each preview
+was copied to a temporary MP4 with an independent renamed byte copy,
+a downscaled H.264 re-encode without audio and a version retaining the
+compressed picture stream with a generated stereo soundtrack. Each set
+also contained black, white and frozen examples. The second set used
+different source previews and different encoder settings after the
+comparison mode was implemented.
+
+Each set had 19 files, 171 unordered pairs and four true byte pairs.
+Excluding those four pairs left 167 pairs for visual scoring. Each of the
+four families contributed five same-picture pairs. Three uninformative
+controls lacked enough usable visual samples. The duration window
+admitted 24 comparisons, including the four exact pairs.
+
+| Set and re-encode | Method | Visual hits / 20 | False positives | Visual wall / CPU s |
+| --- | --- | ---: | ---: | ---: |
+| A, 384 × 216, 15-frame GOP | Keyframes | 8 | 0 | 2.2077 / 2.1744 |
+| A | Aligned | 20 | 0 | 4.1908 / 4.5150 |
+| B, 320 × 180, 37-frame GOP | Keyframes | 8 | 0 | 1.9556 / 1.9227 |
+| B | Aligned | 20 | 0 | 3.2788 / 3.4982 |
+
+On set A all twelve misses involved a re-encode. Keyframe gaps of
+0.500–0.501 seconds fell to at most 0.033 seconds with forward decoding.
+On both sets visual recall rose from 40% to 100%. Precision was 100%
+for both methods on these specific sets. Both found all four exact
+pairs without false matches. Each set had seven positive flags across
+76 labeled clip and condition combinations and no measured errors.
+The selected catalog occupied 77,824 bytes per run. A separate check
+verified temporary file contents before and after scoring.
+
+At [acd800f](https://github.com/kurok/pyvidsort/commit/acd800f83522e69a156bb03ce87aa634ff52b281)
+the [16 generated examples](walkthrough.md#generated-signal-trial)
+exposed a limitation. Both seek methods found all five visual pairs
+but also flagged two different takes with a common backdrop. That
+gave 83.3% precision with both automatic previews and originals.
+
+## Similar backgrounds
+
+The two takes called `upper` and `lower` followed different paths in
+front of the same scene. In the default three-sample run, 24 and 16
+edge positions changed in the first interval. Only one position was
+common to both. In the next interval the counts were 21 and 15, again
+with one in common. In a genuine re-encode of another clip, 18 of 19
+and then 15 of 15 possible changes coincided.
+
+[Comparison version 2](decisions/0017-storage-review.md) checks where
+changes occur. On the two different takes, just 2 of 31 possible
+changes coincided, and most were far apart in both clips. The pair now
+appears in `weak_pairs` with `weak_reason` set to `separate_regions`.
+All five expected pairs stayed in the main list with either source and
+seek method. A weak pair contributes zero verified bytes.
+
+To inspect a weak pair, use `change_evidence`. Each `from_match` is a
+zero-based index into `evidence`. That row and the next give the start
+and end times for each video. `changed` counts edge changes in each
+clip, `shared` counts positions common to both and `nearby` counts the
+changes on each side with a counterpart within one grid cell, including
+the same position. Watch both intervals and listen for different sound.
+
+### Trials on generated backgrounds
+
+Each [trial](../TESTING.md#different-takes-on-the-same-background)
+produced 16 clips and four previews. Each of the four backgrounds has
+two takes and two smaller exports. Among 120 pairs, eight are true
+re-encodes and 16 are different takes against the same backdrop.
+Seed 771 informed the rule. We ran seed 1771 after choosing the rule.
+It changes textures but uses the same motion paths.
+
+| Seek and source | False recommendations, 771 before → after | False recommendations, 1771 before → after | CPU seconds, 771 cold / repeat | Catalog bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Keyframes, auto | 10 → 0 | 8 → 0 | 1.242 / 0.043 | 45,056 |
+| Keyframes, originals | 9 → 0 | 5 → 0 | 1.195 / 0.045 | 57,344 |
+| Aligned, auto | 10 → 0 | 10 → 0 | 1.245 / 0.043 | 77,824 |
+| Aligned, originals | 9 → 0 | 8 → 0 | 1.164 / 0.042 | 90,112 |
+
+Both versions found all eight re-encodes in every row. The new rule
+moved all 16 unrelated same-background pairs into weak resemblances.
+On Docker Desktop, the Linux amd64 full test image reproduced the
+three-sample counts for the new rule on both seeds. It ran with two
+virtual CPUs, 2 GiB RAM and no network or host volumes.
+
+The baseline used the matcher at acd800f with the same generator.
+CPU times are for the updated visual pass on macOS including children.
+The earlier default pass on seed 771 used 1.186 CPU seconds cold and
+0.043 on repeat. These single runs can vary with concurrent workloads.
+Catalog sizes are cumulative in table order and agreed across versions
+and seeds. Each new mode sampled 48 frames. Repeating it with a zero-byte
+budget decoded none. Source hashes and modification times agreed.
+
+For the default pass on seed 771, cold and repeat wall times were
+1.204 and 0.044 seconds before, 1.259 and 0.044 after. Peak RSS was
+93.5 and 93.7 MiB before, 90.6 and 90.7 MiB after. These are process
+high-water marks including the fixture generator, with the larger of
+the parent and child readings reported. Both runs charged 6,500,494
+bytes cold and zero on repeat. Read charges are budget estimates.
+
+**More samples can still give false matches.** With four samples on
+seed 1771, all four modes retained eight true pairs and no false
+recommendations. With five, both automatic preview passes also suggested
+two unrelated pairs. In one interval at least half the changes on one
+side were near changes on the other, so both pairs stayed visible.
+The five-sample originals passes found eight true and zero false pairs.
+Default keyframe CPU time on that seed rose from 1.25 seconds at three
+samples to 1.64 at four and 2.04 at five. Try `--originals` on selected
+clips before relying on additional preview samples.
+
+### Recheck on camera previews
+
+The [two camera-derived sets](#re-encodes-and-changed-sound) retained
+8/20 visual pairs by default and 20/20 aligned, with no false matches
+or weak pairs. Visual CPU seconds were 2.20 and 4.67 on A, 2.08 and
+3.68 on B, respectively. Exact comparison still agreed with the labels.
+On the twelve separate camera recordings, visual comparison used 1.93
+CPU seconds by default and 3.95 aligned with all twelve LRFs. Neither
+pass found a candidate. Source stamps stayed unchanged throughout.
+
+These small controls cannot establish accuracy on unseen scenes. Cropping
+or a camera move can separate corresponding changes. Different subjects
+can cross the same part of the frame. Keep the fast first pass, reserve
+aligned sampling for suspected re-encodes and check the original before
+acting. Human review times and broader labeled accuracy remain open.

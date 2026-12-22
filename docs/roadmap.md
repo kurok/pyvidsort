@@ -24,7 +24,7 @@ alone never permits a move or purge.
 | Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
 | [#9](https://github.com/kurok/pyvidsort/issues/9) | [Sample coverage](decisions/0017-storage-review.md), timestamped features, checked LRF fallback and [optional cached pictures](decisions/0033-shared-samples.md) | Tests include variable rate, orientation, HDR markers, missing samples and reuse. |
-| [#10](https://github.com/kurok/pyvidsort/issues/10) | [Likely versions](../TESTING.md#labeled-visual-and-storage-review), sound differences and weak matches | [Separate generated trial](walkthrough.md#generated-signal-trial) found five true visual pairs and one same-background false positive. |
+| [#10](https://github.com/kurok/pyvidsort/issues/10) | [Likely versions](../TESTING.md#labeled-visual-and-storage-review), sound differences and weak matches | [Aligned comparison](accuracy.md#camera-preview-trials) found all 20 labeled pairs on each of two controlled sets. [Change locations](accuracy.md#similar-backgrounds) separated two takes in the original failure and kept all eight re-encodes in each of two generated trials. |
 | [#11](https://github.com/kurok/pyvidsort/issues/11) | [Ordered overlap](../TESTING.md#ordered-pair-review), unchecked ranges and audio audition | Tested offsets and conflicting audio. Short or ambiguous matches remain inconclusive. |
 | [#12](https://github.com/kurok/pyvidsort/issues/12) | [Quality evidence](../README.md#inspect-and-dismiss-a-technical-flag), timestamped reasons and dismissals | [Generated signals](walkthrough.md#generated-signal-trial) show two additional blur warnings with LRFs. Verify focus on the master. |
 | [#13](https://github.com/kurok/pyvidsort/issues/13) | [Storage queue](library.md#rank-a-storage-review) with exact and speculative totals, preferences and CSV or JSON | Conflicting holds, differing audio, ranking and shortfalls tested. |
@@ -60,6 +60,11 @@ alone never permits a move or purge.
 | [#28](https://github.com/kurok/pyvidsort/issues/28) | [Select lists and verified archives](batch-and-exchange.md#verified-keeper-archives) | Resume, duplicate basenames, low space, failed verification and disconnect tested. Unsupported card layouts are blocked. |
 
 ## M6 · Optional model and field trials
+
+For [#31](https://github.com/kurok/pyvidsort/issues/31), the
+[private detection checks](accuracy.md) cover 12 short recordings
+and two controlled sets of re-encodes. Technical measurements and known
+transformations establish the reference labels. Human judgments remain open.
 
 | Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |

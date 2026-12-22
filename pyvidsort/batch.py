@@ -10,7 +10,7 @@ import zlib
 from contextlib import closing
 from pathlib import Path
 
-from . import catalog
+from . import catalog, visual
 from .exchange import read_file
 from .library import held_paths
 from .resources import BudgetReached, usage
@@ -20,6 +20,7 @@ STAGES = {
     "cache-samples": ["analyze", "--cache-samples"],
     "exact": ["duplicates", "--exact"],
     "similar": ["duplicates", "--similar"],
+    "aligned": ["duplicates", "--similar", "--aligned"],
     "quality": ["quality"],
     "segments": ["quality", "--segments"],
     "redundancy": ["redundancy"],
@@ -106,8 +107,9 @@ def load(path):
             or entry.get("profile", "inventory") not in ("inventory", "light", "deep")
         ):
             raise ValueError("Invalid or repeated root.")
-        if "cache-samples" in stages and entry.get("profile", "inventory") == "inventory":
-            raise ValueError("Use light or deep inventory for the cache-samples stage.")
+        for stage in ("cache-samples", "aligned"):
+            if stage in stages and entry.get("profile", "inventory") == "inventory":
+                raise ValueError(f"Use light or deep inventory for the {stage} stage.")
         media = path.parent / entry["path"]
         if media.is_symlink() or media.resolve() in locations:
             raise ValueError("Use distinct real roots.")
@@ -147,12 +149,20 @@ def save(db, job, name, stage, version, result):
 
 
 def status(db, job):
-    return {
-        (row[0], row[1]): (row[2], json.loads(zlib.decompress(row[3])))
-        for row in db.execute(
-            "SELECT root,stage,version,data FROM steps WHERE job=? ORDER BY rowid", (job,)
-        )
-    }
+    current = {}
+    for root, stage, version, payload in db.execute(
+        "SELECT root,stage,version,data FROM steps WHERE job=? ORDER BY rowid", (job,)
+    ):
+        result = json.loads(zlib.decompress(payload))
+        # Match policy can change independently of the stored frame fingerprints.
+        if (
+            stage in ("similar", "aligned")
+            and "report" in result
+            and result["report"].get("comparison_version") != visual.COMPARISON_VERSION
+        ):
+            continue
+        current[root, stage] = (version, result)
+    return current
 
 
 def invocation(parser, home, entry, stage, budget):

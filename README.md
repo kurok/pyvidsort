@@ -187,6 +187,22 @@ pyvidsort duplicates --volume Travel --similar
 pyvidsort duplicates --volume Travel --similar --originals --json
 ```
 
+If you suspect a missed re-encode, compare the two recordings at matching
+positions. Pass each catalog path relative to the scanned folder.
+
+```sh
+pyvidsort duplicates --volume Travel --similar --aligned \
+  --clip "Camera/scene.mp4" --clip "Exports/scene-small.mp4"
+```
+
+`--aligned` decodes forward from each seek. It can recover matches when
+an export uses different keyframe spacing. It still prefers checked LRF
+previews. It costs more CPU, so start with the normal comparison. Both
+modes accept repeated `--clip` options for two or more recordings. Omit
+them to compare the entire volume. Each mode reuses its own measurements.
+See [accuracy and costs](docs/accuracy.md#camera-preview-trials) and the
+[aligned batch stage](docs/batch-and-exchange.md).
+
 * A scan counts paired LRF bytes separately from master videos. Pairing needs
   one MP4 or MOV and one LRF with the same case-insensitive stem in the same
   folder. Ambiguous matches and symlinks are never used as proxies.
@@ -219,9 +235,12 @@ pyvidsort duplicates --volume Travel --similar --originals --json
   at least 80% of requested samples, each within 40 differing bits out of 256.
   The JSON evidence is a list of [first seconds, second seconds, bit agreement].
   Check `media` and `differences` for codec, timing, rotation, color and
-  audio layout or language changes. `weak_pairs` records a matching
-  background with disjoint changes in the pictures. Those pairs are
-  excluded from version recommendations.
+  audio layout or language changes. If most movement appears in different
+  places, two takes can still match on the background. Look for these in
+  `weak_pairs`, outside version recommendations and the storage queue.
+  The terminal shows each informative interval on both clips. In JSON,
+  `change_evidence` links counts of shared and nearby edge changes to
+  [the matched times](docs/accuracy.md#similar-backgrounds).
   Agreement measures sampled frames only. Sound is unverified. Similarity
   cannot establish byte equality, project usage or safe deletion.
 * Short clips, sparse keyframes, static scenes and low-contrast shots can yield

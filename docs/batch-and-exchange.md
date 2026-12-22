@@ -40,7 +40,7 @@ as protected recordings. The default skips [recorded edits](../README.md#scan-af
 Keep explicit exclusions for other generated output folders.
 
 Choose each stage once. Start with scan. Additional choices are exact,
-similar, quality, segments, redundancy, audio, rank, cache-samples and
+similar, aligned, quality, segments, redundancy, audio, rank, cache-samples and
 tags. The optional `cache-samples` stage saves [private color frames](local-tags.md#reuse-visual-samples)
 for later tagging. Use `stages = ["scan", "cache-samples", "similar"]`
 with a light or deep scan on every root and a positive `cache_mib` limit.
@@ -51,6 +51,13 @@ stage reads current local labels. It never applies new labels. Optional
 analysis requires the same extras as its individual command. Jobs cannot
 contain arbitrary commands, approvals, imports or destructive actions.
 
+Choose `aligned` with a light or deep scan for a more CPU-intensive
+comparison when exports may use different keyframe intervals. It runs
+`duplicates --similar --aligned` on each named volume and records its own
+checkpoint. For two selected paths, use the [terminal comparison](../README.md#dji-previews-and-visual-comparison).
+You can run both `similar` and `aligned` to study the differences. Their
+results can overlap. Neither stage verifies savings or permits file changes.
+
 The job shares byte and elapsed budgets across stages. Limits are
 best-effort checkpoints. Use 0–3 retries for transient I/O exceptions.
 An unavailable drive produces a partial job while independent drives
@@ -58,7 +65,12 @@ continue. A pause file in the work directory stops new work. Remove it
 and resume. Interrupted jobs exit 130. Partial jobs return 1 and invalid
 configurations return 2. A complete job returns 0.
 
-Status shows the last checkpoint of each stage. Resume rescans the roots
+Status shows the last compatible checkpoint of each stage. Older
+`similar` and `aligned` reports without the current `comparison_version`
+appear as pending. Use `--resume` to apply the current matching rules
+to valid cached samples. Exact checkpoints are independent.
+
+Resume rescans the roots
 and reads current tags. Successful analysis can reuse a previous report
 if the job, roster, identity, metadata, protections, holds and catalog refresh
 counter still match. A forced rescan, a confirmed change of root or coarse

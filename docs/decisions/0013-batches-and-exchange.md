@@ -17,6 +17,11 @@ services. Keep a job lock and checkpoint each root and stage independently
 in local SQLite. Resume after inventory, matching a versioned job and
 input snapshot. Reuse completed evidence only. Never resume a write.
 
+Require a matching comparison version on visual reports. The same
+fingerprints can lead to a different recommendation after an update to
+[0017](0017-storage-review.md). Treat outdated or unversioned reports as
+pending in status and resume. Leave unrelated checkpoints intact.
+
 Apply metadata separately through the revision checks, protection rules
 and atomic batches of [ADR 0012](0012-creator-library.md). Require explicit
 application. Reject stale decisions, new imported rejections, releases of

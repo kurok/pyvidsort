@@ -1,0 +1,320 @@
+"""Check a private worksheet against a fresh read-only trial. Print aggregate results only."""
+
+import argparse
+import glob
+import hashlib
+import io
+import itertools
+import json
+import os
+import tempfile
+from contextlib import closing, redirect_stderr
+from pathlib import Path
+
+from pyvidsort import catalog
+from pyvidsort.cli import parser, run
+from pyvidsort.exchange import read_file
+
+SIGNALS = (
+    "underexposure",
+    "overexposure",
+    "near blank",
+    "low contrast or detail",
+    "possible blur",
+    "possible shake",
+    "static or frozen",
+)
+
+
+def require(condition):
+    if not condition:
+        raise ValueError("Missing or inconsistent trial evidence.")
+
+
+def counts(universe, expected, observed):
+    require(expected <= universe and observed <= universe)
+    hits = len(observed & expected)
+    negatives = len(universe - expected)
+    false = len(observed - expected)
+    return {
+        "evaluated": len(universe),
+        "positives": len(expected),
+        "hits": hits,
+        "false_positives": false,
+        "misses": len(expected - observed),
+        "precision": hits / len(observed) if observed else None,
+        "recall": hits / len(expected) if expected else None,
+        "false_positive_rate": false / negatives if negatives else None,
+    }
+
+
+def available(signal, window):
+    if signal == "possible shake":
+        return window["shake"] is not None
+    if signal == "possible blur":
+        return window["detail"] >= 4 and window["contrast"] >= 6
+    if signal == "static or frozen":
+        return window["frames"] >= 5 and window["change"] is not None
+    return True
+
+
+def technical(labels, quality):
+    clips = {c["path"]: c["windows"] for c in quality["clips"]}
+    require(clips.keys() == labels.keys() and len(clips) == len(quality["clips"]))
+    require(all(clips.values()))
+    observed = {}
+    for path, windows in clips.items():
+        observed[path] = {signal for w in windows for signal in w["penalties"]}
+        require(observed[path] <= set(SIGNALS))
+    result = {}
+    for signal in SIGNALS:
+        known = {p for p, c in labels.items() if c["flags"].get(signal) is not None}
+        measured = {p for p in known if any(available(signal, w) for w in clips[p])}
+        expected = {p for p in measured if labels[p]["flags"][signal]}
+        actual = {p for p in measured if signal in observed[p]}
+        result[signal] = {
+            **counts(measured, expected, actual),
+            "unlabeled": len(labels) - len(known),
+            "unmeasured": len(known - measured),
+        }
+    return result
+
+
+def score(labels, exact, visual, quality):
+    """Evaluate unordered pairs once. Exclude true byte copies from picture metrics."""
+    universe = set(itertools.combinations(sorted(labels), 2))
+    truth = {(a, b) for a, b in universe if labels[a]["exact"] == labels[b]["exact"]}
+    pictures = {(a, b) for a, b in universe if labels[a]["picture"] == labels[b]["picture"]}
+    require(truth <= pictures)
+    excluded = set(exact["excluded"])
+    require(excluded <= labels.keys())
+    eligible = {(a, b) for a, b in universe if a not in excluded and b not in excluded}
+    verified = set()
+    seen = set()
+    for group in exact["groups"]:
+        require(group["verification"] == "full byte comparison" and group["copies"])
+        members = [group["keeper"], *group["copies"]]
+        require(len(set(members)) == len(members) and not seen.intersection(members))
+        seen.update(members)
+        verified.update(itertools.combinations(sorted(members), 2))
+    exact_stats = counts(eligible, truth & eligible, verified)
+    exact_stats.update(excluded_clips=len(excluded), excluded_positive_pairs=len(truth - eligible))
+
+    require(not visual["truncated"] and visual["coverage"].keys() == labels.keys())
+    insufficient = set(visual["insufficient"])
+    require(insufficient <= labels.keys())
+
+    def pairs(key):
+        found = {tuple(sorted(p["paths"])) for p in visual[key]}
+        require(found <= universe and len(found) == len(visual[key]))
+        require(not any(insufficient.intersection(pair) for pair in found))
+        return found - truth
+
+    primary, weak = pairs("pairs"), pairs("weak_pairs")
+    require(not primary & weak)
+    return {
+        "clips": len(labels),
+        "exact": exact_stats,
+        "exact_agreement": verified == truth and not excluded,
+        "visual": counts(universe - truth, pictures - truth, primary),
+        "weak": counts(universe - truth, pictures - truth, weak),
+        "insufficient": len(insufficient),
+        "signals": technical(labels, quality),
+    }
+
+
+class Interrupted(ValueError):
+    """Safe diagnostics for an unfinished stage, without source paths or media metadata."""
+
+
+def invoke(home, *args, seconds=90):
+    # The command and its options are fixed here. The worksheet never supplies CLI flags.
+    options = parser().parse_args(
+        [
+            *map(str, args),
+            "--work-dir",
+            str(home),
+            "--volume",
+            "Trial",
+            "--max-seconds",
+            str(seconds),
+            "--max-bytes",
+            str(128 << 30),
+        ]
+    )
+    with redirect_stderr(io.StringIO()):
+        data = run(options)
+    if not data["complete"] or data["errors"]:
+        stage = "visual" if "--similar" in args else str(args[0])
+        elapsed = data.get("metrics", {}).get("elapsed_seconds", 0)
+        reason = "time limit reached" if elapsed >= seconds else "check inputs and decoder support"
+        raise Interrupted(
+            f"{stage} stopped after {elapsed:.2f} s with {len(data['errors'])} errors. {reason.capitalize()}."
+        )
+    return data
+
+
+def snapshot(home):
+    with closing(catalog.connect(home)) as db:
+        head = db.execute("SELECT * FROM roots WHERE name='Trial'").fetchone()
+        require(head and head["complete"] and catalog.online(head))
+        result = {}
+        for row in db.execute("SELECT * FROM clips WHERE root='Trial'"):
+            require(row["generation"] == head["generation"])
+            identity = [
+                head["path"],
+                head["device"],
+                head["inode"],
+                row["path"],
+                row["stamp"],
+                row["lrf"],
+                row["companions"],
+                row["protections"],
+            ]
+            result[row["path"]] = {
+                "version": hashlib.sha256(json.dumps(identity).encode()).hexdigest(),
+                "bytes": row["size"],
+            }
+        return result
+
+
+def unique(items):
+    require(len(dict(items)) == len(items))
+    return dict(items)
+
+
+def prepare(path, inventory):
+    clips = {
+        name: {**item, "exact": None, "picture": None, "flags": dict.fromkeys(SIGNALS)}
+        for name, item in inventory.items()
+        if item["bytes"]
+    }
+    require(2 <= len(clips) <= 10000)
+    text = json.dumps({"schema": 1, "clips": clips}, indent=2)
+    require(len(text.encode()) <= 16 << 20)
+    with os.fdopen(
+        os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf8"
+    ) as f:
+        f.write(text)
+    return {"prepared": len(clips)}
+
+
+def read_labels(path, inventory):
+    doc = json.loads(read_file(path), object_pairs_hook=unique)
+    require(doc.keys() == {"schema", "clips"} and type(doc["schema"]) is int and doc["schema"] == 1)
+    clips = doc["clips"]
+    require(isinstance(clips, dict) and 2 <= len(clips) <= 64 and clips.keys() <= inventory.keys())
+    groups = {}
+    for name, clip in clips.items():
+        require(clip.keys() == {"version", "bytes", "exact", "picture", "flags"})
+        require(type(clip["bytes"]) is int and clip["bytes"] > 0)
+        require(all(clip[k] == v for k, v in inventory[name].items()))
+        for key in ("exact", "picture"):
+            group = clip[key]
+            require(isinstance(group, str) and group.strip() == group and 1 <= len(group) <= 80)
+        expected = (clip["bytes"], clip["picture"])
+        require(groups.setdefault(clip["exact"], expected) == expected)
+        require(clip["flags"].keys() <= set(SIGNALS))
+        require(all(v is None or type(v) is bool for v in clip["flags"].values()))
+    return clips
+
+
+def measure(root, path, *, create=False, originals=False, aligned=False, seconds=90):
+    require(type(seconds) is int and 1 <= seconds <= 600)
+    require(not root.is_symlink() and not path.is_symlink())
+    root = root.resolve(strict=True)
+    path = path.parent.resolve(strict=True) / path.name
+    require(root.is_dir() and not path.is_relative_to(root))
+    require(not Path(tempfile.gettempdir()).resolve().is_relative_to(root))
+    with tempfile.TemporaryDirectory(prefix="pyvidsort-check-") as tmp:
+        base = Path(tmp)
+        scout = base / "scout"
+        invoke(scout, "scan", root, "-r", seconds=seconds)
+        inventory = snapshot(scout)
+        if create:
+            require(
+                not originals
+                and not aligned
+                and not path.is_relative_to(Path(__file__).resolve().parents[1])
+            )
+            return prepare(path, inventory)
+
+        labels = read_labels(path, inventory)
+        selected = {p: inventory[p] for p in labels}
+        options = ["--originals"] if originals else []
+        home = base / "trial"
+        exclude = ["--exclude=" + glob.escape(p) for p in inventory if p not in labels]
+        scan = invoke(home, "scan", root, "-r", "--profile", "light", *exclude, seconds=seconds)
+        require(snapshot(home) == selected and scan["files"] == len(labels))
+        exact = invoke(home, "duplicates", "--exact", seconds=seconds)
+        sampling = ["--aligned"] if aligned else []
+        visual = invoke(home, "duplicates", "--similar", *sampling, *options, seconds=seconds)
+        quality = invoke(home, "quality", *options, seconds=seconds)
+        result = score(labels, exact, visual, quality)
+        # Re-enumerate the full source after reading, including companions and previews.
+        invoke(scout, "scan", root, "-r", seconds=seconds)
+        require(snapshot(scout) == inventory)
+        stages = {"scan": scan, "exact": exact, "visual": visual, "quality": quality}
+        result.update(
+            mode=visual["mode"],
+            aligned=visual["aligned"],
+            max_seconds_per_stage=seconds,
+            sources={key: dict(stages[key]["sources"]) for key in ("visual", "quality")},
+            fallbacks={key: len(stages[key]["fallbacks"]) for key in ("visual", "quality")},
+            comparisons=visual["comparisons"],
+            metrics={key: stage["metrics"] for key, stage in stages.items()},
+            catalog_bytes=(home / "catalog.sqlite").stat().st_size,
+            cache_bytes=quality["cache_bytes"],
+            source_stat_changes=0,
+        )
+        return result
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("root", type=Path)
+    p.add_argument("worksheet", type=Path)
+    p.add_argument(
+        "--max-seconds",
+        type=int,
+        choices=range(1, 601),
+        metavar="1-600",
+        default=90,
+        help="time limit for each stage in seconds (default 90)",
+    )
+    p.add_argument(
+        "--aligned",
+        action="store_true",
+        help="decode to the requested timestamps for visual comparison",
+    )
+    options = p.add_mutually_exclusive_group()
+    options.add_argument(
+        "--prepare",
+        action="store_true",
+        help="create a private worksheet outside the source and checkout",
+    )
+    options.add_argument("--originals", action="store_true", help="bypass LRF sampling")
+    args = p.parse_args()
+    try:
+        result = measure(
+            args.root,
+            args.worksheet,
+            create=args.prepare,
+            originals=args.originals,
+            aligned=args.aligned,
+            seconds=args.max_seconds,
+        )
+    except Interrupted as exc:
+        raise SystemExit(f"No score. {exc}") from None
+    except Exception as exc:  # noqa: BLE001 - keep paths, labels and decoder diagnostics private.
+        raise SystemExit(
+            "No score. Check the worksheet, input versions, budgets and decoder support privately. "
+            + type(exc).__name__
+        ) from None
+    print(json.dumps(result, indent=2, allow_nan=False))
+    if "exact" in result and (result["exact"]["false_positives"] or result["exact"]["misses"]):
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()
