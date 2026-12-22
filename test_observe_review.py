@@ -188,6 +188,7 @@ class TimedReviewTests(unittest.TestCase):
                 self.assertNotIn("hidden", json.dumps(stopped))
                 for mode in study.MODES:
                     self.assertEqual(stopped[mode]["end"], "stopped")
+                    self.assertEqual(stopped[mode]["device_reads"]["samples"], 2)
                     self.assertEqual(stopped[mode]["reviewed_logical_bytes"], 0)
                     self.assertEqual(study.roster(roots[mode]), before[mode])
             finally:

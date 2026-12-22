@@ -29,6 +29,9 @@ and comparison. Count each whole disk once using its private lifetime
 identifier. Retain only the number of disks and total read delta.
 Do not charge shared preparation to the first reviewer. Cached footage
 may cost zero extra disk reads during playback.
+Each pass reports the cost of its opening and closing samples only.
+Subtract the observer totals before rounding so neither the initial probe
+nor shared preparation contributes to either pass's diagnostics.
 
 For first preview latency, add the elapsed preparation inside the timer
 to the first main-player frame's browser presentation time relative to

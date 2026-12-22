@@ -1331,6 +1331,9 @@ shared and separate USB counters. The scripted stop case simulates two
 folders on one USB disk. It reports 512 bytes during shared preparation,
 zero during manual review and 1,024 during assisted review. These are
 injected counter deltas. They do not establish physical USB performance.
+Both passes must report two samples under `device_reads`. The observer
+timings cover those two samples alone, even when assisted review runs
+first and one counter also measured preparation.
 
 For a private study use the [timed player](docs/creator-trial.md#use-the-timed-player).
 Check the time limit, end reason, shortfall and uncredited rejections.

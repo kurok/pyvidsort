@@ -218,7 +218,7 @@ def observe(browser, home, labels, mode, limit, scripted, usb):
             def perform():
                 return timed(page, home, volume, mode, items, clips, goal, limit, scripted)
 
-            result = usb.measure(perform) if usb else perform()
+            result = usb.measure(perform, diagnostics=True) if usb else perform()
         finally:
             page.close()
             server.shutdown()
@@ -243,7 +243,7 @@ def observe(browser, home, labels, mode, limit, scripted, usb):
         clips_loaded=sum(p["viewed"] for p in result["answer"]["picks"]),
     )
     if usb:
-        stats["device_reads"] = usb.summary()
+        stats["device_reads"] = result["device_reads"]
     return rows, log, stats
 
 

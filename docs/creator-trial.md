@@ -229,6 +229,9 @@ Each pass reports its own `resources.usb_read_bytes`. Preparation can
 warm the OS cache, so a measured zero during review can follow a large
 preflight read. Keep preparation separate from the difference between
 passes. Without counters, `preflight_usb` and both read deltas are null.
+Each pass's `device_reads` reports the two counter samples that bracket
+its timer. The sample count and observer elapsed and CPU seconds exclude
+the initial device probe and both preflight samples.
 
 For each pass, `first_preview_seconds` measures the time to the first
 main-player video frame submitted to the browser compositor. This includes

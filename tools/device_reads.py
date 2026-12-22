@@ -150,12 +150,15 @@ class DeviceReads:
         self.samples += 1
         return count
 
-    def measure(self, operation):
+    def measure(self, operation, *, diagnostics=False):
+        start = self.samples, self.elapsed, self.cpu
         before = self._sample()
         result = operation()
         delta = self._sample() - before
         if result is not None:
             result["device_read_bytes"] = delta
+            if diagnostics:
+                result["device_reads"] = self.summary(since=start)
         return result
 
     @staticmethod
@@ -173,12 +176,14 @@ class DeviceReads:
         total = sum(disk._sample() - start for disk, start in before)
         return result, {"scope": "whole_disk", "disks": len(disks), "usb_read_bytes": total}
 
-    def summary(self):
+    def summary(self, *, since=(0, 0.0, 0.0)):
+        """Report cumulative costs by default. Subtract raw amounts before rounding."""
+        samples, elapsed, cpu = since
         return {
             "scope": "whole_disk",
             "method": self.method,
             "connection": self.connection,
-            "samples": self.samples,
-            "observer_elapsed_seconds": round(self.elapsed, 6),
-            "observer_cpu_seconds": round(self.cpu, 6),
+            "samples": self.samples - samples,
+            "observer_elapsed_seconds": round(self.elapsed - elapsed, 6),
+            "observer_cpu_seconds": round(self.cpu - cpu, 6),
         }
