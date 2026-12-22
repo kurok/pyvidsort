@@ -346,17 +346,24 @@ def trial(
     preparation = None
 
     def prepare():
+        start, cpu = time.monotonic(), usage()[0]
         if rehearsal is None:
-            return preflight(source, labels, roots), labels
-        comparison = scan_sets(source, roots, MODES)
-        reference = rehearsal[0](comparison)
-        require(not score(reference, sets=comparison)["mismatches"])
-        return comparison, reference
+            comparison = preflight(source, labels, roots)
+            reference = labels
+        else:
+            comparison = scan_sets(source, roots, MODES)
+            reference = rehearsal[0](comparison)
+            require(not score(reference, sets=comparison)["mismatches"])
+        totals = {
+            "elapsed_seconds": round(time.monotonic() - start, 4),
+            "cpu_seconds": round(usage()[0] - cpu, 4),
+        }
+        return comparison, reference, totals
 
     if usb_reads:
-        (sets, labels), preparation = DeviceReads.measure_usb(counters.values(), prepare)
+        (sets, labels, totals), preparation = DeviceReads.measure_usb(counters.values(), prepare)
     else:
-        sets, labels = prepare()
+        sets, labels, totals = prepare()
     runs = {}
     for mode in MODES if first == "manual" else MODES[::-1]:
         # Isolate cache changes. Each arm starts with the same checked light scans.
@@ -372,6 +379,7 @@ def trial(
         duplicates.checked_roots(index, [labels[m]["volume"] for m in MODES])
     require(all(roster(roots[m]) == before[m] for m in MODES))
     report = summarize(labels, sets, runs, first, scripted)
+    report["preflight_totals"] = totals
     report["preflight_usb"] = preparation
     report["limit_seconds"] = limit
     report["evidence"] = evidence

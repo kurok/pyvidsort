@@ -1549,6 +1549,13 @@ different inputs and disconnect methods. Neither measures creator speed.
 
 ## Timed browser review
 
+The [preparation timing test](test_observe_review.py) gives the
+two scans, comparison, validation, USB counter samples and playback
+different simulated wall and CPU costs. Check that `preflight_totals`
+includes the first three and waited child CPU, with identical totals
+when counter sampling is enabled. Test the real player separately
+using the [USB camera procedure](docs/walkthrough.md#camera-previews-on-a-physical-usb-drive).
+
 Run `python -m unittest -v test_rehearse_review` with the
 [browser dependencies](#local-browser-review). Two generated sets
 contain a nonadjacent exact pair and two distinct recordings each.

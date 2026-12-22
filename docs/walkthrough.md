@@ -606,6 +606,96 @@ optional. A script already knows which copy to reject. A creator still
 needs to judge the footage, identify unique moments and report rescues.
 These timings cannot establish a time saving for that person.
 
+## Camera previews on a physical USB drive
+
+On 22 December 2026 we repeated the [prepared folder rehearsal](creator-trial.md#rehearse-on-two-prepared-folders)
+on a 32 GB FAT32 flash drive. We used an Apple M5 Max, macOS 27.2.1,
+Python 3.14.10, FFmpeg 9.0.2 and headless Chrome. The eight files were
+disposable MP4 copies of six distinct DJI previews with 1280 × 720
+H.264 video and AAC audio, totaling 172,894,536 bytes. Each set held
+one exact pair and two distinct recordings. These were preview-sized
+files served directly to the player. The trial did not stream 4K masters.
+
+### Reproduce the comparison
+
+Prepare two folders on USB and keep work files on internal storage.
+Use the following command from a checkout with the [browser dependencies](../TESTING.md#local-browser-review).
+Set the goal and tolerances for your sample before comparing results.
+
+```sh
+python -m tools.rehearse_review "$set_a" "$set_b" \
+  --goal-bytes 18000000 --max-byte-difference 180000 \
+  --max-duration-difference-ms 100 --first manual --evidence auto --usb-reads
+```
+
+Cross the two folder assignments with both starting orders and evidence
+settings. Each invocation opens fresh catalogs. In the table, A means
+the first folder supplied to the command is set A. Swap the arguments
+for B. The second folder always takes the assisted role.
+
+| Run | Manual set | First pass | Evidence | Whole-disk bytes read during preparation and playback |
+| ---: | --- | --- | --- | ---: |
+| 1 | A | Manual | Auto | 169,822,720 |
+| 2 | B | Assisted | All | 6,488,064 |
+| 3 | A | Manual | All | 0 |
+| 4 | B | Assisted | Auto | 0 |
+| 5 | A | Assisted | All | 65,536 |
+| 6 | B | Manual | Auto | 20,480 |
+| 7 | A | Assisted | Auto | 32,768 |
+| 8 | B | Manual | All | 16,384 |
+
+### Preparation and playback costs
+
+Median shared preparation took 0.335 s elapsed and 0.321 CPU seconds.
+The comparison alone used a median 0.0059 CPU seconds and directly
+read 83,022,680 file bytes each time. Use `preflight_totals` to include
+both light scans and validation. The comparison is already included.
+The first run recorded 97,968,640 USB bytes during preparation,
+30,752,768 during manual playback and 41,101,312 during assisted playback.
+
+The table reports medians per pass. The assisted timer includes building
+the queue. CPU covers the observer and completed child processes.
+Chrome and its driver run separately. The first frame measures submission
+to the browser compositor.
+
+| Scripted controls | Passes | First frame s | Elapsed s | CPU s | Largest observed work folder, bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Manual | 8 | 0.104 | 0.925 | 0.068 | 86,016 |
+| Assisted, auto | 4 | 0.120 | 0.979 | 0.100 | 86,016 |
+| Assisted, all | 4 | 1.019 | 1.795 | 1.042 | 94,736 |
+
+Each copied catalog held all eight entries in 32,768 bytes, or 4,096
+bytes per clip including SQLite overhead. The 10 ms sampler observed
+up to 8,720 temporary journal bytes and zero preview cache bytes. Short
+peaks can be missed. The largest process high-water mark reported
+during the passes was 92,979,200 bytes. It excludes the browser and
+does not sum concurrent processes.
+
+The eight pairs recorded **176,445,952 whole-disk bytes read** in
+the measured intervals. File preparation, checksum verification and
+removal of the test copies are outside those intervals. The OS cache
+stayed enabled across runs. Background reads can contribute. The
+first run bore most of the physical reads, so these counters cannot
+rank the two modes by USB traffic.
+
+### What the duplicate credit means
+
+All 16 passes played every clip and covered both control intervals.
+Each set contributed one eligible copy, 20,744,806 or 20,635,462
+bytes. Counting each once gives **41,380,268 logical bytes** across
+the two sets. Each assisted pass presented one exact suggestion and
+no additional version or technical suggestions. Keep `auto` as the
+default. On these sets the broader check used about ten times the
+observer CPU for the same exact-copy credit. Request `all` to inspect
+other warnings or versions.
+
+No source was trimmed or deleted. All eight USB copies matched the
+expected hashes before removal of the disposable test folder, including
+its macOS AppleDouble metadata. The local copies retained their original
+hashes and stamps. The script left suggestions unrated. Only a creator
+can assess the value of the retained moments and the time spent reviewing
+them. Repeated runs grant no extra storage credit or cleanup permission.
+
 ## Offline replay on disposable camera previews
 
 A separate trial used two private 1280 × 720 H.264/AAC camera previews.

@@ -236,6 +236,13 @@ measured 7,418,880 bytes during preparation and 2,310,144 bytes across
 the first two passes. Independent timing, label accuracy and offline
 retrieval remain open.
 
+On the [physical USB camera trial](walkthrough.md#camera-previews-on-a-physical-usb-drive),
+each assisted pass found the same one eligible exact copy per set.
+Median CPU was 0.100 s with automatic analysis and 1.042 s with full
+analysis. Keep automatic analysis as the default. Full analysis added
+no suggestions on these eight preview copies. Shared preparation used
+0.321 CPU seconds at the median, including the light scans.
+
 | Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
 | [#29](https://github.com/kurok/pyvidsort/issues/29) | [Local-only suggestions](local-tags.md), opt-in model checks and budgets | [Eight tag frames reused](../TESTING.md#shared-sample-benchmark) without new video decoding. [Sampled memory limit](../TESTING.md#model-memory-guard) interrupted six blocked requests on macOS and Linux. [Live Gemma 4 on MLX](../TESTING.md#live-mlx-check) passed with both models. With [constrained output](../TESTING.md#constrained-mlx-output), both completed four camera clips and reused all four on repeat. Live Ollama remains untested. |
@@ -263,7 +270,7 @@ times. Real creator timings and independent labels remain open.
 ## Latest merge verification
 
 On 22 December 2026 we verified the merge parents and file trees through
-[`b2f1fea`](https://github.com/kurok/pyvidsort/commit/b2f1fea936617edf381b973f99bc7bbb97defcb4).
+[`50f150b`](https://github.com/kurok/pyvidsort/commit/50f150ba777aa3625f4a14018937a9a64e834ff9).
 The [roadmap check](../TESTING.md#verify-the-github-roadmap) counted
 27 of 30 implementation issues complete and 114 of 119 criteria checked.
 Two criteria remain on #2, one on #30 and two on #31. Scripted reviews
@@ -283,6 +290,9 @@ cannot establish how much time a creator saves or which moments matter.
 | [#83](https://github.com/kurok/pyvidsort/pull/83) · macOS decoding | All four runs on [216 camera recordings](accuracy.md#switching-decoders-on-216-recordings) produced the same pair evidence. VideoToolbox used more peak memory on the first pass. |
 | [#84](https://github.com/kurok/pyvidsort/pull/84) · Timed comparison | A generated pair opened at 2.4 s and 1.3 s. Chrome ignored stale seeks after navigation, closing and repinning. |
 | [#85](https://github.com/kurok/pyvidsort/pull/85) · Tag export identity | An ordinary export had zero hash matches, a portable export had one, and changing the worksheet digest stopped scoring without disclosing the path. |
+| [#86](https://github.com/kurok/pyvidsort/pull/86) · Matched workloads | A difference in required keepers suppressed a false six-second saving. Repeated fields stopped scoring across seven private input files. |
+| [#87](https://github.com/kurok/pyvidsort/pull/87) · Inference costs | Both local Gemma models completed four camera clips. Four altered model or prompt reports were refused. |
+| [#88](https://github.com/kurok/pyvidsort/pull/88) · Prepared folder rehearsal | Chrome played the displayed order on generated sets. Both assignments passed on eight camera copies with no source changes. |
 
 For #82 with the [Rust extension](decisions/0040-native-visual.md), macOS
 Python 3.14 discovered 558 tests, passed 553 and skipped five optional
