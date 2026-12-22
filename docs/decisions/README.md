@@ -51,8 +51,12 @@ that leave the design intact. Link superseded records in both directions.
   approval, survivor verification and filesystem capability checks.
   The [disposable recovery run](../macos-validation.md#post-merge-recovery-check)
   exercised those rules. Records 0033–0035 keep sample reuse optional,
-  model resource limits explicit and visual matches advisory. Physical
-  USB and live model validation remain open. No design change.
+  model resource limits explicit and visual matches advisory.
+- The [live MLX follow-up](https://github.com/kurok/pyvidsort/blob/51ed18c290eedd370d958b45b82d001846440a32/TESTING.md#live-mlx-check)
+  verified admission, process shutdown and cached picture reuse on
+  generated footage. The [matched sample](https://github.com/kurok/pyvidsort/blob/17dd2dcadaf3fcfcdbcff621b2de86f6a3649547/docs/walkthrough.md#matching-the-worksheet-to-the-benchmark)
+  ties performance measurements to a blank worksheet. Neither trial
+  authorizes cleanup or establishes human review accuracy.
 
 - Initial segment release. The same source identity checks, preview validation,
   CPU accounting and optional dependency boundary apply to all segment runs.

@@ -10,14 +10,21 @@ alone never permits a move or purge.
 ## Remaining release checks
 
 At the [post-merge verification](#verification-snapshot), 23 of 30
-implementation issues had all acceptance items checked. Seven still need
-field evidence. The cleanup release remains experimental.
+implementation issues had all acceptance items checked. The follow-up
+[MLX run for #29](https://github.com/kurok/pyvidsort/blob/51ed18c290eedd370d958b45b82d001846440a32/TESTING.md#live-mlx-check)
+verified both Gemma 4 models, memory admission, cancellation, retry
+and worker exit in [PR #45](https://github.com/kurok/pyvidsort/pull/45).
+The [matched worksheet run](https://github.com/kurok/pyvidsort/blob/17dd2dcadaf3fcfcdbcff621b2de86f6a3649547/docs/walkthrough.md#matching-the-worksheet-to-the-benchmark)
+in [PR #47](https://github.com/kurok/pyvidsort/pull/47) verified all six
+scans against the same 16 recordings on internal storage. Only aggregate
+numbers are published. Six issues still need field observations.
+The cleanup release remains experimental.
 
 | What is needed | Issues | Next verification |
 | --- | --- | --- |
 | Disposable physical USB drive | [#5](https://github.com/kurok/pyvidsort/issues/5), [#7](https://github.com/kurok/pyvidsort/issues/7), [#19](https://github.com/kurok/pyvidsort/issues/19) | Run read-only and nearly full drive trials. Measure cold and warm reads, verify interruption recovery and check protected files and survivors. |
 | Independent creator observations | [#2](https://github.com/kurok/pyvidsort/issues/2), [#31](https://github.com/kurok/pyvidsort/issues/31) | Compare manual and assisted review on matched sets. Record missed moments, offline retrieval, USB cost and time to the storage goal. |
-| Installed vision model and labeled clips | [#29](https://github.com/kurok/pyvidsort/issues/29), [#30](https://github.com/kurok/pyvidsort/issues/30) | Verify local-only inference, memory limits and shutdown. Measure manual and assisted tagging, including corrections and retrieval. |
+| Independently labeled clips | [#30](https://github.com/kurok/pyvidsort/issues/30) | Measure manual and assisted tagging on the same labeled set, including corrections, missed terms, retrieval and resource costs. |
 
 ## M1 · Inventory and exact duplicates
 
