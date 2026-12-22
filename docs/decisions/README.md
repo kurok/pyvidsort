@@ -52,6 +52,11 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 22 December 2026 · [Agent-selected ranges](0037-timed-review.md#agent-selected-ranges)
+  separate partial highlight coverage from loss of a distinct recording.
+  The [editorial simulation](../creator-trial.md#simulated-editorial-choices)
+  leaves creator timing and cleanup authorization unchanged.
+
 - 22 December 2026 · [Agent references](0030-tag-trials.md#agent-references)
   apply the existing tag scoring decision to a frozen three-agent
   reference and offline keyword checks. Independent creator evidence

@@ -135,6 +135,18 @@ leave a private `.worksheet-*.tmp` file. Store no frames, app
 decisions or cleanup approvals. A canceled pass produces no labels.
 This workflow cannot verify that two different people used the device.
 
+### Agent-selected ranges
+
+The [editorial simulation](../creator-trial.md#simulated-editorial-choices)
+used an independent reference organizer and fresh reviewers for each
+set and mode. Score full coverage of the reference ranges separately
+from partial overlap and rejections of distinct recordings. All three
+partial marks in this run overlapped their references, and both assisted
+exact suggestions were rated useful. Keep wall time for contact-sheet
+decisions separate from browser playback and creator timing. The
+simulation carried no cleanup authority. The human study still needs
+independent labeling and review in the player.
+
 ### Replaying the comparison
 
 For automated verification, cross both set assignments with both
