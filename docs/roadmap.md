@@ -227,7 +227,9 @@ retrieval remain open.
 For [#30](https://github.com/kurok/pyvidsort/issues/30), the browser can
 review one suggestion across checked clips. The [trial scorer](local-tags.md#measure-usefulness-privately)
 accepts a standalone manual baseline and verifies approved labels in a
-paired export. Offline searches on generated clips agree with the scorer.
+paired export. It also rejects [conflicting file hashes](decisions/0030-tag-trials.md#file-identity-in-exported-tag-trials)
+and reports how many clips had comparable hashes. Offline searches on
+generated clips agree with the scorer.
 The [inference cost report](../TESTING.md#measuring-inference-before-review)
 measured both Gemma 4 models on four recordings. The
 [guided trial](local-tags.md#guided-browser-trial) collects independent

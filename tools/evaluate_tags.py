@@ -55,6 +55,25 @@ def labels(words):
     return {key(w) for w in keywords(words)}
 
 
+def file_hashes(rows):
+    hashes = {}
+    for row in rows:
+        digest = row.get("sha256", "")
+        if digest == "":
+            continue
+        require(isinstance(digest, str) and re.fullmatch("[0-9a-fA-F]{64}", digest))
+        digest = digest.lower()
+        require(hashes.setdefault(row["path"], digest) == digest)
+    return hashes
+
+
+def matching_hashes(first, second):
+    """Count agreement between supplied digests for the same path."""
+    shared = first.keys() & second.keys()
+    require(all(first[path] == second[path] for path in shared))
+    return len(shared)
+
+
 def roster(export, gold):
     require_schema(export)
     require(export["kind"] == "tags")
@@ -78,7 +97,7 @@ def roster(export, gold):
             require(isinstance(saved, dict))
             keywords(saved.get("keywords"))
         searchable[path] = tagset({"keywords": row["keywords"], "ranges": ranges})
-    return identities, whole, searchable
+    return identities, whole, searchable, file_hashes(rows)
 
 
 def completed_pass(run):
@@ -188,7 +207,7 @@ def checked_proposals(review, run, identities, assisted):
     return rows
 
 
-def results(gold, whole, searchable, seconds):
+def results(gold, whole, searchable, seconds, reference_hash_matches):
     def by_term(data):
         index = defaultdict(set)
         for path, terms in data.items():
@@ -204,6 +223,7 @@ def results(gold, whole, searchable, seconds):
     correct = sum(len(paths & observed.get(term, set())) for term, paths in expected.items())
     return {
         "elapsed_seconds": measured(seconds),
+        "reference_hash_matches": reference_hash_matches,
         "correct": correct,
         "wrong": sum(map(len, whole.values())) - correct,
         "missed": sum(map(len, gold.values())) - correct,
@@ -213,19 +233,26 @@ def results(gold, whole, searchable, seconds):
     }
 
 
-def reference(truth):
+def reference_data(truth):
     require_schema(truth, legacy=True)
-    labeled = [clip for clip in truth["clips"].values() if "tags" in clip]
+    rows = truth["clips"].values()
+    labeled = [clip for clip in rows if "tags" in clip]
     gold = {clip["path"]: labels(clip["tags"]) for clip in labeled}
     require(0 < len(gold) == len(labeled) <= 100)
+    return gold, file_hashes(rows)
+
+
+def reference(truth):
+    gold, _ = reference_data(truth)
     return gold
 
 
 def manual_baseline(truth, manual, seconds):
-    gold = reference(truth)
-    _, baseline, searchable = roster(manual, gold)
+    gold, reference_hashes = reference_data(truth)
+    _, baseline, searchable, manual_hashes = roster(manual, gold)
+    matches = matching_hashes(reference_hashes, manual_hashes)
     require(measured(seconds) > 0)
-    return {"clips": len(gold), "manual": results(gold, baseline, searchable, seconds)}
+    return {"clips": len(gold), "manual": results(gold, baseline, searchable, seconds, matches)}
 
 
 def inference_cost(run):
@@ -263,10 +290,13 @@ def costs(run):
 
 
 def score(truth, manual, assisted, review, run, manual_s, assisted_s):
-    gold = reference(truth)
-    identities, baseline, manual_search = roster(manual, gold)
-    compared, assisted_labels, assisted_search = roster(assisted, gold)
+    gold, reference_hashes = reference_data(truth)
+    identities, baseline, manual_search, manual_hashes = roster(manual, gold)
+    compared, assisted_labels, assisted_search, assisted_hashes = roster(assisted, gold)
     require(identities == compared)
+    manual_matches = matching_hashes(reference_hashes, manual_hashes)
+    assisted_matches = matching_hashes(reference_hashes, assisted_hashes)
+    export_matches = matching_hashes(manual_hashes, assisted_hashes)
     rows = checked_proposals(review, run, identities, assisted_labels)
     suggested = defaultdict(set)
     accepted = edited = dismissed = 0
@@ -284,8 +314,9 @@ def score(truth, manual, assisted, review, run, manual_s, assisted_s):
     require(assisted_s >= usage["inference_elapsed_seconds"])
     return {
         **usage,
-        "manual": results(gold, baseline, manual_search, manual_s),
-        "assisted": results(gold, assisted_labels, assisted_search, assisted_s),
+        "manual": results(gold, baseline, manual_search, manual_s, manual_matches),
+        "assisted": results(gold, assisted_labels, assisted_search, assisted_s, assisted_matches),
+        "export_hash_matches": export_matches,
         "seconds_saved": round(manual_s - assisted_s, 4),
         "accepted": accepted,
         "edited": edited,

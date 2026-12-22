@@ -1273,7 +1273,15 @@ to limit the reports when the catalog includes other footage. Set
 use the same relative paths. Keep clip IDs and proposal IDs private.
 
 The scorer checks volume, path, size and clip version in both exports.
-It checks all completed clip IDs against the assisted pass, including
+With `tags export --portable`, check that matching SHA-256 values in
+both exports and the worksheet give three match counts equal to
+`clips`. Change a single hex digit in one copy of a digest and expect
+the scorer to stop without printing the digest, path or scores. Omit
+the worksheet digest and only the export-to-export count should remain
+positive for that clip. [Regression tests](test_tag_workflow.py) cover
+manual-only and paired trials.
+
+The scorer checks all completed clip IDs against the assisted pass, including
 clips with no proposed terms. It requires one resolved review per new
 proposal with matching clip, model, digest and prompt, plus valid sample
 sources and timestamps.
