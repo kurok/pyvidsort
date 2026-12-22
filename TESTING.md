@@ -716,7 +716,7 @@ manual bulk edit. Undo hides the panel when no clip labels remain.
 ## Embedded keyword compatibility
 
 The optional metadata target includes ExifTool, MKVToolNix and MediaInfo.
-It runs six generated-media tests with no network or mounted host files.
+It runs eight tests with no network or mounted host files.
 
 ```sh
 docker build --target metadata -f Dockerfile.test -t pyvidsort:metadata .
@@ -724,11 +724,18 @@ docker run --rm --network none --read-only --cpus=2 --memory=1g \
   --tmpfs /tmp:rw,nosuid,size=256m pyvidsort:metadata
 ```
 
-All six passed in Docker Desktop on Linux ARM64. The [matrix](docs/embedded-keywords.md)
+All eight passed in Docker Desktop on Linux ARM64. The [matrix](docs/embedded-keywords.md)
 records versions and fields. Check cancellation, a changed title, a simulated
 packet mismatch, a publication race, space loss during staging, single and
 multiple keywords, conflicting tags, timecode, HDR rejection and separate
-rescan identities. Four tests skip where optional writers are absent.
+rescan identities. Five tests skip where optional writers are absent.
+
+The MKV test sets two fixed track IDs on a generated file before scanning.
+Each ID occupies seven significant bytes in an eight-byte field. On the
+original exporter the tagged copy failed verification despite matching
+numeric targets. The test now checks both target IDs after export. A
+second test reassigns one tag during staging and requires refusal, an
+empty destination and unchanged source bytes.
 
 ## Frozen terminal plans
 

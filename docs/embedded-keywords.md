@@ -49,6 +49,12 @@ The test also checks a single Matroska label. These results cover the
 named readers. Finder, editing software and native macOS metadata tools
 have not been qualified.
 
+An MKV tag can refer to a short track ID stored with leading zero
+bytes. ExifTool may display that target as blank on the source and as
+hexadecimal on the tagged copy. Pyvidsort checks both displays against
+the [full Matroska tag targets](decisions/0015-copy-only-keywords.md#padded-matroska-tag-targets).
+A tag that changes tracks still blocks the copy.
+
 ## When the command stops
 
 The supported input profile has an FFmpeg Lavf encoder tag, H.264 video

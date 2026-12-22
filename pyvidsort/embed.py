@@ -213,6 +213,38 @@ def inspect(src, ext, expected=None):
     return (report, evidence, mkv), group
 
 
+def same_metadata(before, after):
+    """Allow a padded Matroska tag target to become visible in ExifTool."""
+    if before == after:
+        return True
+    report, old, tags = before
+    if not tags or tags != after[2] or report != after[0] or len(old) != len(after[1]):
+        return False
+
+    # ExifTool 13.25 treats this unsigned integer as a NUL-terminated string.
+    # mkvpropedit removes leading zero bytes. Only a blank display may change,
+    # and mkvextract must still report the exact same targets on the same tags.
+    key = "Matroska:TagTrackUID"
+    if (key, '""') not in old:
+        return False
+    prior = [field for field in old if field[0] != key]
+    expected = prior.copy()
+    for tag in tags:
+        for target in ET.fromstring(tag).findall("Targets/TrackUID"):
+            text = target.text or ""
+            if not re.fullmatch(r"[0-9]{1,20}", text) or not 0 < int(text) < 2**64:
+                return False
+            raw = int(text).to_bytes(8, "big")
+            display = raw.lstrip(b"\0").split(b"\0", 1)[0].hex()
+            # Numeric-looking hex can appear as a JSON number in ExifTool output.
+            if re.fullmatch(r"[1-9][0-9]*(?:e[0-9]+)?", display):
+                display = json.loads(display)
+            value = json.dumps(display)
+            prior.append((key, '""' if raw.startswith(b"\0") else value))
+            expected.append((key, value))
+    return sorted(prior) == old and sorted(expected) == after[1]
+
+
 def write_keywords(folder, name, words, group):
     joined = ",".join(words)
     if group is not None:
@@ -275,7 +307,7 @@ def publish(index, item, dest, fd, target, src, ext, words, before, group):
         with os.fdopen(os.open(name, os.O_RDWR | os.O_NOFOLLOW, dir_fd=child), "r+b") as staged:
             os.fsync(staged.fileno())
             after, _ = inspect(staged, ext, words)
-            if before != after or packets(staged) != payload:
+            if not same_metadata(before, after) or packets(staged) != payload:
                 raise Stale(f"Metadata or encoded packets changed. {SIDECAR}")
             proof = storage.fingerprint(staged)
             if proof[-1] == source_proof[-1]:

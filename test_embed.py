@@ -7,6 +7,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from xml.etree import ElementTree as ET
 
 from pyvidsort import embed
 from pyvidsort.cli import main
@@ -15,9 +16,38 @@ from test_inventory import snapshot
 TOOLS = all(
     shutil.which(tool) for tool in ("exiftool", "mkvpropedit", "mkvextract", "ffprobe", "ffmpeg")
 )
+SHORT_TRACK_UIDS = (0x7CF7F9BF8633B6, 0x3456789ABCDEFA)
 
 
 class EmbedTests(unittest.TestCase):
+    def test_only_matching_padded_tag_targets_can_change_display(self):
+        # A numeric-looking hexadecimal value, an internal NUL, and a full-width UID.
+        uids = (0x123456, 0xAB00CD, 0xFEDCBA9876543210)
+        tags = [
+            f"<Tag><Targets><TrackUID>{uid}</TrackUID></Targets></Tag>".encode() for uid in uids
+        ]
+
+        def report(*values, title="Example"):
+            fields = [("Matroska:TagTrackUID", json.dumps(value)) for value in values]
+            fields.append(("Matroska:Title", json.dumps(title)))
+            return {}, sorted(fields), tags
+
+        full = "fedcba9876543210"
+        old = report("", "", full)
+        new = report(123456, "ab", full)
+        self.assertTrue(embed.same_metadata(old, new))
+        self.assertFalse(embed.same_metadata(new, old))
+        for changed in (
+            report(123456, "ac", full),
+            report(123456, "ab"),
+            report(123456, "ab", full, title="Other"),
+            ({"duration": 9}, new[1], tags),
+            ({}, new[1], tags[:-1]),
+            ({}, new[1], None),
+        ):
+            self.assertFalse(embed.same_metadata(old, changed))
+        self.assertFalse(embed.same_metadata(report("", "", ""), new))
+
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -35,7 +65,24 @@ class EmbedTests(unittest.TestCase):
         self.assertEqual(rc, code, out.getvalue())
         return json.loads(out.getvalue()) if code != 130 else None
 
-    def prepare(self, ext="mp4", *extra, real=True):
+    def mkv_tags(self, source):
+        return ET.fromstring(subprocess.check_output(["mkvextract", str(source), "tags"]))
+
+    def set_fixture_track_uids(self, source):
+        targets = self.mkv_tags(source).findall("Tag/Targets/TrackUID")
+        self.assertEqual(len(targets), len(SHORT_TRACK_UIDS))
+        data = source.read_bytes()
+        for target, uid in zip(targets, SHORT_TRACK_UIDS):
+            old = int(target.text).to_bytes(8, "big")
+            new = uid.to_bytes(8, "big")
+            # FFmpeg encodes both unsigned UID elements with an eight-byte payload.
+            # The replacement preserves element sizes and puts a NUL before each UID.
+            for header in (b"\x73\xc5\x88", b"\x63\xc5\x88"):
+                self.assertEqual(data.count(header + old), 1)
+                data = data.replace(header + old, header + new, 1)
+        source.write_bytes(data)
+
+    def prepare(self, ext="mp4", *extra, real=True, short_track_uids=False):
         source = self.root / ("clip." + ext)
         if real:
             subprocess.run(
@@ -63,6 +110,7 @@ class EmbedTests(unittest.TestCase):
                     "title=Example",
                     "-colorspace",
                     "bt709",
+                    *(("-write_crc32", "0") if short_track_uids else ()),
                     *extra,
                     str(source),
                 ],
@@ -70,6 +118,8 @@ class EmbedTests(unittest.TestCase):
             )
         else:
             source.write_bytes(b"untouched")
+        if short_track_uids:
+            self.set_fixture_track_uids(source)
         self.invoke("scan", self.root)
         uid = next(
             i["id"]
@@ -108,7 +158,7 @@ class EmbedTests(unittest.TestCase):
     def test_verified_matrix_and_rescan(self):
         for ext in ("mov", "mp4", "mkv"):
             with self.subTest(ext=ext):
-                src = self.prepare(ext)
+                src = self.prepare(ext, short_track_uids=ext == "mkv")
                 preview = self.invoke(*self.args, "--preview")
                 self.assertFalse(preview["applied"])
                 self.assertEqual(preview["streams"], ["h264", "aac"])
@@ -119,6 +169,14 @@ class EmbedTests(unittest.TestCase):
                 self.assertNotEqual(src.read_bytes(), self.target.read_bytes())
                 self.assertNotIn(b"private", self.target.read_bytes())
                 self.assertEqual(self.before, snapshot(self.root))
+                if ext == "mkv":
+                    self.assertCountEqual(
+                        [
+                            int(target.text)
+                            for target in self.mkv_tags(self.target).findall("Tag/Targets/TrackUID")
+                        ],
+                        SHORT_TRACK_UIDS,
+                    )
         self.invoke("scan", self.dest)
         exported = self.invoke("find", "--volume", "outputs")["items"]
         self.assertEqual(len(exported), 3)
@@ -130,6 +188,30 @@ class EmbedTests(unittest.TestCase):
                 next(i for i in found if i["id"] == item["id"])["data"]["keywords"],
                 ["café", "夕日"],
             )
+
+    @unittest.skipUnless(TOOLS, "optional metadata test image")
+    def test_mkv_rejects_changed_track_target(self):
+        self.prepare("mkv", short_track_uids=True)
+        original = embed.write_keywords
+
+        def retarget(folder, name, *args):
+            original(folder, name, *args)
+            tags = self.mkv_tags(folder / name)
+            targets = tags.findall("Tag/Targets/TrackUID")
+            self.assertCountEqual([int(target.text) for target in targets], SHORT_TRACK_UIDS)
+            targets[0].text = targets[1].text
+            ET.ElementTree(tags).write(folder / "tags.xml", encoding="utf-8")
+            embed.run(
+                ["mkvpropedit", name, "--disable-language-ietf", "--tags", "all:tags.xml"],
+                cwd=folder,
+            )
+            rewritten = self.mkv_tags(folder / name).findall("Tag/Targets/TrackUID")
+            self.assertEqual([target.text for target in rewritten], [targets[1].text] * 2)
+
+        with patch.object(embed, "write_keywords", retarget):
+            self.assertIn("changed", str(self.invoke(*self.args, "--apply", code=2)))
+        self.assertEqual(self.before, snapshot(self.root))
+        self.assertEqual(list(self.dest.iterdir()), [])
 
     @unittest.skipUnless(TOOLS, "optional metadata test image")
     def test_single_mkv_keyword_and_space_loss(self):
