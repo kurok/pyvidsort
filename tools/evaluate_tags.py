@@ -122,15 +122,19 @@ def completed_pass(run):
     return completed, expected
 
 
-def require_current_prompt(run):
-    model = run["model"]
+def require_supported_prompt(run):
+    """Validate the model and prompt pair and return whether the prompt is current."""
+    model, prompt = run["model"], run["prompt_version"]
     if model in mlx_runtime.MODELS:
-        require(run["prompt_version"] == mlx_runtime.PROMPT_VERSION)
-    else:
-        require(re.fullmatch(r"gemma[0-9]+(?:\.[0-9]+)?:[a-zA-Z0-9_.-]+", model))
-        require(
-            "cloud" not in model.lower() and run["prompt_version"] == local_model.PROMPT_VERSION
-        )
+        require(prompt in (mlx_runtime.PROMPT_VERSION, "visible-mlx-v1"))
+        return prompt == mlx_runtime.PROMPT_VERSION
+    require(re.fullmatch(r"gemma[0-9]+(?:\.[0-9]+)?:[a-zA-Z0-9_.-]+", model))
+    require("cloud" not in model.lower() and prompt == local_model.PROMPT_VERSION)
+    return True
+
+
+def require_current_prompt(run):
+    require(require_supported_prompt(run))
 
 
 def proposal_moments(row, run, category_counts=None):
@@ -165,9 +169,7 @@ def checked_proposals(review, run, identities, assisted):
     rows = review["proposals"]
     require(isinstance(rows, list) and len(rows) == len(expected))
     # Only the original MLX reports predate the current category checks.
-    current = not (run["model"] in mlx_runtime.MODELS and run["prompt_version"] == "visible-mlx-v1")
-    if current:
-        require_current_prompt(run)
+    current = require_supported_prompt(run)
     category_counts = Counter() if current else None
     sources = {}
     times = defaultdict(set)
@@ -253,6 +255,7 @@ def manual_baseline(truth, manual, seconds):
 def inference_cost(run):
     """Summarize only resource use for a fresh run without claiming human review."""
     completed_pass(run)
+    require_supported_prompt(run)
     return costs(run)
 
 
@@ -273,7 +276,7 @@ def costs(run):
         "gpu_usage": None if gpu is None else measured(gpu),
     }
     # Ollama reports predate the MLX allocation and shutdown fields.
-    mlx = run["model"] in ("gemma4-fast", "gemma4")
+    mlx = run["model"] in mlx_runtime.MODELS
     if mlx or any(name in run for name in ("runtime", "runtime_released", "mlx_peak_bytes")):
         require(mlx and run.get("runtime") == "mlx-vlm" and run.get("runtime_released") is True)
         peak = run.get("mlx_peak_bytes")
