@@ -38,6 +38,7 @@
 | [0034](0034-runtime-memory.md) | Accepted | Stop a private model job when the sampled server group exceeds its memory budget |
 | [0035](0035-aligned-comparison.md) | Accepted | Compare corresponding playback positions when keyframe spacing differs |
 | [0036](0036-offline-mlx.md) | Accepted | Run local Gemma 4 through a network-isolated MLX worker on Apple silicon |
+| [0037](0037-timed-review.md) | Accepted | Time manual and assisted reviews on matched sets with temporary catalogs and checked playback |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index

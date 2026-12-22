@@ -193,6 +193,59 @@ extra groups, partial reports and multi-volume comparisons. Each
 Those reads can come from the OS cache. Record this preparation cost
 separately and keep the cache conditions the same for both reviews.
 
+## Use the timed player
+
+For [#31](https://github.com/kurok/pyvidsort/issues/31), an organizer
+can run both passes using the [browser test environment](../TESTING.md#local-browser-review).
+Prepare the [private worksheet](#before-either-review) independently.
+Use distinct volume names and two separate folders of 2–20 playable
+clips each. Include the complete relative paths, exact byte lengths
+and preferred originals. Choose browser-compatible video and audio
+such as H.264/AAC in MP4. Avoid names that give away the answers.
+Leave independent labels and study results outside the source folders.
+
+Try the generated rehearsal first. Then run the second command only for
+the actual reviewer. Set `manual_folder` and `assisted_folder` to the
+corresponding test roots and `trial` to your private worksheet directory.
+
+```sh
+python -m tools.observe_review --check
+python -m tools.observe_review "$trial/labels.json" "$manual_folder" "$assisted_folder" --seconds 600
+```
+
+The player creates fresh light scans, checks both workloads and refuses
+mismatches before showing any clips. It chooses the first method at
+random. For a second matched pair, pass `--first manual` or
+`--first assisted` to reverse the order. The limit applies separately
+to each pass. Add `--usb-reads` only if both roots are on verified USB
+storage with working whole-disk counters. Keep the temporary directory
+on the computer. A failed counter stops the trial.
+
+1. Start the review when ready. The manual list follows filename order.
+   The assisted list includes the cost of generating the storage queue.
+   Read the reason, inspect both recordings and listen to the audio.
+   **Pin for comparison** keeps a reference beside the next clip.
+2. Mark Keep, Protect, Later or Reject. Use **Mark In** and **Mark Out**
+   to retain a range. A complete range also keeps the clip. **Undo mark**
+   removes the last mark on that clip. Revising a rejection to a final
+   Keep or Protect counts as one rescue.
+3. In assisted review, rate each suggestion you inspect as Useful or
+   Wrong. Leave uninspected suggestions Unrated. These are reviewer
+   observations. Compare them with the independent labels separately.
+4. The rejected total is provisional. Choose **Finish at goal** when
+   you believe you have enough confirmed copies, or **Stop short**.
+   Repeat on the second set. Keep the terminal output private.
+
+Credit requires the independently labeled original to be kept or
+protected. A timeout, early stop, missing keeper, shortfall or uncredited
+rejection withholds the time and resource differences. The report also
+counts missed intervals and risky rejections. A loaded clip does not
+prove the reviewer watched the full recording. The tool discards
+individual decisions and temporary catalogs when it exits. No cleanup
+operation is available. Use the [separate lookup](#try-an-offline-lookup-by-itself)
+to test retrieval, or the export workflow below for a study requiring
+private per-clip records.
+
 ## Run the two methods
 
 Use identical [light scans](../README.md#scan-a-usb-drive) and the same

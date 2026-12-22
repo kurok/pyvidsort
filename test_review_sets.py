@@ -2,6 +2,7 @@
 
 import io
 import json
+import shutil
 import tempfile
 import unittest
 from contextlib import closing, redirect_stdout
@@ -11,7 +12,7 @@ from unittest.mock import patch
 from pyvidsort import catalog
 from pyvidsort.cli import parser, run
 from pyvidsort.resources import BudgetReached
-from tools import evaluate_review, prepare_review
+from tools import evaluate_review, observe_review, prepare_review
 
 
 class ReviewSetsTests(unittest.TestCase):
@@ -99,6 +100,57 @@ class ReviewSetsTests(unittest.TestCase):
         return evaluate_review.score(
             self.labels, self.log, *self.rows, sets=self.report() if data is None else data
         )
+
+    def test_trial_withholds_comparison_on_stops_timeouts_and_missing_keeper(self):
+        self.prepare()
+        sets = self.report()
+        runs = {
+            m: (rows, self.log[m], {"end": "claimed"}) for m, rows in zip(self.names, self.rows)
+        }
+
+        def finish(scripted=False):
+            return observe_review.summarize(self.labels, sets, runs, "manual", scripted)
+
+        complete = finish()
+        self.assertEqual(complete["seconds_saved"], 6)
+        self.assertEqual(complete["manual"]["seconds_to_goal"], 22)
+        self.assertNotIn(".mp4", json.dumps(complete))
+        for end in ("stopped", "timeout"):
+            runs["manual"][2]["end"] = end
+            out = finish()
+            self.assertIsNone(out["manual"]["seconds_to_goal"])
+            self.assertIsNone(out["seconds_saved"])
+            self.assertIsNone(out["resource_change"])
+        runs["manual"][2]["end"] = "claimed"
+        out = finish(True)
+        self.assertIsNone(out["seconds_saved"])
+        self.assertIsNone(out["resource_change"])
+        self.assertNotIn("review_seconds", out["manual"])
+        self.assertEqual(out["manual"]["scripted_seconds"], 22)
+        keeper = next(r for r in runs["manual"][0] if r["path"] == "original.mp4")
+        keeper["choice"] = "undecided"
+        self.assertEqual(finish()["manual"]["reviewed_logical_bytes"], 0)
+        self.assertIsNone(finish()["seconds_saved"])
+
+    def test_trial_rechecks_first_set_after_second_review(self):
+        self.prepare()
+        roots = {m: self.base / m for m in self.names}
+        scratch = self.base / "study"
+        shutil.copytree(self.home, scratch / "preflight")
+
+        def change(*args):
+            if args[3] == "assisted":
+                (roots["manual"] / "copy.mp4").write_bytes(b"replaced")
+
+        with (
+            patch.object(observe_review, "preflight", return_value=self.report()),
+            patch.object(observe_review, "observe", side_effect=change) as observed,
+            patch.object(observe_review, "summarize") as final,
+            self.assertRaises(ValueError),
+        ):
+            observe_review.trial(scratch, None, self.labels, roots, "manual", 20)
+        self.assertEqual(observed.call_count, 2)
+        final.assert_not_called()
 
     def test_complete_rosters_bound_to_all_ids_including_unique_clips(self):
         self.prepare()

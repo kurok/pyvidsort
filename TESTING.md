@@ -1103,6 +1103,29 @@ image. Search made no media requests while unmounted. A frame was
 presented within the tagged interval after remount. Source stamps and
 test copy contents matched. No human observations were recorded.
 
+## Timed browser review
+
+Follow [local browser setup](#local-browser-review). From the checkout run
+
+```sh
+python -m unittest -v test_observe_review test_review_sets test_review_trial
+python -m tools.observe_review --check --first manual
+python -m tools.observe_review --check --first assisted
+```
+
+The generated sets have three clips each with one verified duplicate
+and one protected moment. Check that only the assisted player presents
+a queue. Each pass must credit one eligible copy with the preferred
+keeper, record one rescued clip and cover the entire labeled range.
+The early stop test earns zero bytes. Expect `scripted: true` and null
+time and cost differences. Browser tests skip without the dependencies.
+
+For a private study use the [timed player](docs/creator-trial.md#use-the-timed-player).
+Check the time limit, end reason, shortfall and uncredited rejections.
+Read the [measurement scope](docs/walkthrough.md#timed-review-rehearsal)
+before comparing CPU or storage. Never publish individual clip names,
+study worksheets, screenshots of private material or session URLs.
+
 ## Matched creator review
 
 Follow the [private protocol](docs/creator-trial.md) for the two real
