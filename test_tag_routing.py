@@ -131,17 +131,23 @@ class TagRoutingTests(unittest.TestCase):
             self.assertNotEqual(value, routing.digest({**ids, model: "c" * 64}))
         with patch.object(routing, "POLICY", "next"):
             self.assertNotEqual(value, routing.digest(ids))
-        with patch.object(mlx_runtime, "EVIDENCE_PROMPT_VERSION", "future"):
-            self.assertNotEqual(routing.digest(ids, policy=routing.EVIDENCE_POLICY), value)
+        for policy, version in (
+            ("clip-evidence-v3", "EVIDENCE_PROMPT_VERSION"),
+            ("clip-terrain-v4", "TERRAIN_PROMPT_VERSION"),
+        ):
+            original = routing.digest(ids, policy=policy)
+            with self.subTest(policy=policy), patch.object(mlx_runtime, version, "future"):
+                self.assertNotEqual(routing.digest(ids, policy=policy), original)
         with patch.object(mlx_runtime, "PROMPT_VERSION", "future"):
             self.assertEqual(value, routing.digest(ids))
 
     def test_evidence_policy_preserves_coverage_rules_with_a_distinct_prompt(self):
         ids = {routing.FAST: "a" * 64, routing.SLOW: "b" * 64}
         self.assertEqual(routing.resolve_policy(None), "clip-evidence-v3")
-        self.assertEqual(routing.prompt_version(None), "visible-mlx-v3")
+        self.assertEqual(routing.prompt_version("clip-evidence-v3"), "visible-mlx-v3")
         self.assertEqual(
-            routing.digest(ids), "515cb859125d60e52af5df5e54169907905dd999c9bb72a2f35169a5a1af9514"
+            routing.digest(ids, policy="clip-evidence-v3"),
+            "515cb859125d60e52af5df5e54169907905dd999c9bb72a2f35169a5a1af9514",
         )
         for policy in ("clip-coverage-v2", "clip-disagreement-v1"):
             self.assertEqual(routing.prompt_version(policy), "visible-mlx-v2")
@@ -152,6 +158,24 @@ class TagRoutingTests(unittest.TestCase):
             )
         with self.assertRaises(ValueError):
             routing.prompt_version("typo")
+
+    def test_terrain_prompt_keeps_coverage_and_has_a_distinct_identity(self):
+        policy = "clip-terrain-v4"
+        self.assertEqual(routing.prompt_version(policy), "visible-mlx-v4")
+        self.assertEqual(
+            routing.digest({routing.FAST: "a" * 64, routing.SLOW: "b" * 64}, policy=policy),
+            "11e2e14f85c3610621cf97bc6a4d3e5cc92e5a6a391aa35c0aec4f50ec1b4504",
+        )
+        text = mlx_runtime.prompt_text("visible-mlx-v4")
+        self.assertTrue(text.startswith(mlx_runtime.PROMPT))
+        instructions = text[len(mlx_runtime.PROMPT) :].casefold()
+        for term in ("water", "trail", "landscape"):
+            self.assertIn(term, instructions)
+        for frames in ([self.frame], [self.frame, {}], [dict(self.frame, sailing="actions")]):
+            self.assertEqual(
+                routing.reasons(frames, policy=policy),
+                routing.reasons(frames, policy="clip-evidence-v3"),
+            )
 
     def test_prompt_lookup_preserves_schema_and_rejects_unknown_versions(self):
         self.assertEqual(mlx_runtime.prompt_text("visible-mlx-v2"), mlx_runtime.PROMPT)
@@ -169,6 +193,7 @@ class TagRoutingTests(unittest.TestCase):
         for version, checksum in (
             ("visible-mlx-v2", "33dd104419b867a21d99d355fa05548b28c7deecf4d00b1218c178597c081fc5"),
             ("visible-mlx-v3", "302701974066f58c93c5b14711a20261af0c7744308b3a2b4e4e9cde0f9227cb"),
+            ("visible-mlx-v4", "21179aac40032e40dcb4c74f25a763918d36c81879af59387e5910879b7ae76a"),
         ):
             with self.subTest(version=version):
                 text = mlx_runtime.prompt_text(version)

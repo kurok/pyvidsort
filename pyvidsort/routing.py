@@ -12,8 +12,9 @@ SLOW = "gemma4"
 LEGACY_POLICY = "clip-disagreement-v1"
 COVERAGE_POLICY = "clip-coverage-v2"
 EVIDENCE_POLICY = "clip-evidence-v3"
+TERRAIN_POLICY = "clip-terrain-v4"
 POLICY = EVIDENCE_POLICY
-POLICIES = (EVIDENCE_POLICY, COVERAGE_POLICY, LEGACY_POLICY)
+POLICIES = (EVIDENCE_POLICY, TERRAIN_POLICY, COVERAGE_POLICY, LEGACY_POLICY)
 LEGACY_REASONS = ("missing_category", "actions", "shot_type", "low_overlap")
 COVERAGE_REASONS = ("sparse_context", "motion_scale_only")
 REASONS = LEGACY_REASONS + COVERAGE_REASONS
@@ -42,7 +43,10 @@ def resolve_policy(policy):
 
 
 def prompt_version(policy):
-    if resolve_policy(policy) == EVIDENCE_POLICY:
+    policy = resolve_policy(policy)
+    if policy == TERRAIN_POLICY:
+        return mlx_runtime.TERRAIN_PROMPT_VERSION
+    if policy == EVIDENCE_POLICY:
         return mlx_runtime.EVIDENCE_PROMPT_VERSION
     return mlx_runtime.PROMPT_VERSION
 

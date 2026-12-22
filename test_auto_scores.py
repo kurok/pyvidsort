@@ -18,16 +18,19 @@ MIB = 1 << 20
 LEGACY = "clip-disagreement-v1"
 COVERAGE = "clip-coverage-v2"
 EVIDENCE = "clip-evidence-v3"
+TERRAIN = "clip-terrain-v4"
 POLICY_PROMPTS = {
     LEGACY: "visible-mlx-v2",
     COVERAGE: "visible-mlx-v2",
     EVIDENCE: "visible-mlx-v3",
+    TERRAIN: "visible-mlx-v4",
     "unknown": "visible-mlx-v2",
 }
 POLICY_DIGESTS = {
     LEGACY: "9069cd6871eb5e908cde8e3b843355b99be96317dc5519519650e74830ec41fa",
     COVERAGE: "c3a794875db0f54f93e94f6fc28326697a3fabaae91b0ef3b6a37d2784e5edbf",
     EVIDENCE: "430a764d169c8304c9ce5d4730f4c10d9394ff11633634df935d71599fc77e0c",
+    TERRAIN: "0061dbe90a00a7f3b430c3fc835d26e1ff761f2310169c9bffd41e94a214f234",
     "unknown": "7bff2baf7b06a7116a5a07f6b786460585ce05ec8e2018c23c35297b2ff64a81",
 }
 
@@ -166,6 +169,9 @@ class AutoScoreTests(unittest.TestCase):
             (EVIDENCE, ["missing_category", "low_overlap"]),
             (EVIDENCE, ["sparse_context"]),
             (EVIDENCE, ["motion_scale_only"]),
+            (TERRAIN, ["missing_category", "low_overlap"]),
+            (TERRAIN, ["sparse_context"]),
+            (TERRAIN, ["motion_scale_only"]),
         ):
             with self.subTest(policy=policy, reasons=reasons):
                 run, review = routed_reports(*PAIR, policy=policy)
@@ -189,6 +195,8 @@ class AutoScoreTests(unittest.TestCase):
             (COVERAGE, "sparse_context"),
             (EVIDENCE, ["missing_category", "sparse_context"]),
             (EVIDENCE, ["sparse_context", "motion_scale_only"]),
+            (TERRAIN, ["missing_category", "sparse_context"]),
+            (TERRAIN, ["sparse_context", "motion_scale_only"]),
         ):
             with self.subTest(policy=policy, reasons=reasons):
                 run, review = routed_reports(*PAIR, policy=policy)
@@ -205,6 +213,8 @@ class AutoScoreTests(unittest.TestCase):
             (COVERAGE, LEGACY),
             (COVERAGE, EVIDENCE),
             (EVIDENCE, COVERAGE),
+            (EVIDENCE, TERRAIN),
+            (TERRAIN, EVIDENCE),
             ("unknown", "unknown"),
             ([EVIDENCE], EVIDENCE),
             (None, EVIDENCE),
@@ -227,6 +237,8 @@ class AutoScoreTests(unittest.TestCase):
             (LEGACY, "visible-mlx-v3"),
             (COVERAGE, "visible-mlx-v3"),
             (EVIDENCE, "visible-mlx-v2"),
+            (EVIDENCE, "visible-mlx-v4"),
+            (TERRAIN, "visible-mlx-v3"),
         ):
             with self.subTest(policy=policy, prompt=prompt):
                 run, review = routed_reports(*PAIR, policy=policy)
@@ -239,32 +251,36 @@ class AutoScoreTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         scorer(run, review)
 
-    def test_rejects_missing_routing_policy_for_evidence_prompt(self):
-        run, review = routed_reports(*PAIR, policy=EVIDENCE)
-        del run["policy"]
-        for row in review["proposals"]:
-            del row["evidence"]["policy"]
-        with self.assertRaises(ValueError):
-            inference_cost(run)
-        for scorer in (retrieval_score, human_score):
-            with self.assertRaises(ValueError):
-                scorer(run, review)
-
-    def test_rejects_evidence_prompt_for_both_standalone_models(self):
-        for model in (routing.FAST, routing.SLOW):
-            with self.subTest(model=model):
-                run, review = reports(*PAIR)
-                run.update(model=model, prompt_version="visible-mlx-v3")
+    def test_rejects_missing_routing_policy_for_routed_only_prompts(self):
+        for policy in (EVIDENCE, TERRAIN):
+            with self.subTest(policy=policy):
+                run, review = routed_reports(*PAIR, policy=policy)
+                del run["policy"]
                 for row in review["proposals"]:
-                    row["evidence"].update(model=model, prompt="visible-mlx-v3")
+                    del row["evidence"]["policy"]
                 with self.assertRaises(ValueError):
                     inference_cost(run)
                 for scorer in (retrieval_score, human_score):
                     with self.assertRaises(ValueError):
                         scorer(run, review)
 
+    def test_rejects_routed_only_prompts_for_both_standalone_models(self):
+        for model in (routing.FAST, routing.SLOW):
+            for policy in (EVIDENCE, TERRAIN):
+                prompt = POLICY_PROMPTS[policy]
+                with self.subTest(model=model, prompt=prompt):
+                    run, review = reports(*PAIR)
+                    run.update(model=model, prompt_version=prompt)
+                    for row in review["proposals"]:
+                        row["evidence"].update(model=model, prompt=prompt)
+                    with self.assertRaises(ValueError):
+                        inference_cost(run)
+                    for scorer in (retrieval_score, human_score):
+                        with self.assertRaises(ValueError):
+                            scorer(run, review)
+
     def test_rejects_mixed_fallback_sources_under_each_policy(self):
-        for policy in (LEGACY, COVERAGE, EVIDENCE):
+        for policy in (LEGACY, COVERAGE, EVIDENCE, TERRAIN):
             for scorer in (retrieval_score, human_score):
                 with self.subTest(policy=policy, scorer=scorer), self.assertRaises(ValueError):
                     run, review = routed_reports(*PAIR, policy=policy)
@@ -272,7 +288,12 @@ class AutoScoreTests(unittest.TestCase):
                     scorer(run, review)
 
     def test_rejects_wrong_producer_digest_prompt_and_policy_in_both_review_tools(self):
-        for policy, other in ((LEGACY, EVIDENCE), (COVERAGE, EVIDENCE), (EVIDENCE, COVERAGE)):
+        for policy, other in (
+            (LEGACY, EVIDENCE),
+            (COVERAGE, EVIDENCE),
+            (EVIDENCE, COVERAGE),
+            (TERRAIN, EVIDENCE),
+        ):
             for scorer in (retrieval_score, human_score):
                 for field, value in (
                     ("model", routing.FAST),

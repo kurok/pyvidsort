@@ -27,6 +27,7 @@ AUTO_WORKING_MIB = 3072
 SANDBOX = "/usr/bin/sandbox-exec"
 PROMPT_VERSION = "visible-mlx-v2"
 EVIDENCE_PROMPT_VERSION = "visible-mlx-v3"
+TERRAIN_PROMPT_VERSION = "visible-mlx-v4"
 PROMPT = (
     model.PROMPT + ' Return one plain JSON object, with exactly four keys: "subjects", "actions", '
     '"setting", "shot_type". For each use an array of 0 to 3 words or phrases '
@@ -34,21 +35,44 @@ PROMPT = (
     "from the image. Return empty arrays for uncertain or absent content. Allowed values: "
     + json.dumps(model.VOCAB)
 )
-EVIDENCE_PROMPT = (
+_SEARCH_PROMPT = (
     PROMPT + " Choose search keywords a video editor would use to find this shot. "
     "Inspect the foreground, the middle distance and the edges before answering. "
     "Subjects: prioritize the main people, vehicles and visible route or scene features. "
     "Include a recognizable bicycle and its rider separately. Check for distinct cars "
     "even in the middle distance. A broad visible sky can matter more than incidental "
     "foliage. Do not fill slots with minor details. "
+)
+_ACTIONS_AND_FRAMING = (
     "Actions: require direct visual evidence. A road, traffic or a forward view alone "
     "does not show driving. Look for a rider on a bicycle before choosing cycling. "
     "Setting: include indoors or outdoors when clear, plus a specific setting if visible. "
     "A rural road alone is not a city street. "
     "Shot type: first choose scale. For a broad scene with surroundings, include wide shot. "
-    "Then consider a second term. Landscape describes a scenic vista. Only add point of view "
+)
+_VIEWPOINT = (
+    "Only add point of view "
     "if you can see clear first-person cues such as the camera wearer's hands or handlebars "
     "in the near foreground. Looking straight ahead is insufficient."
+)
+EVIDENCE_PROMPT = (
+    _SEARCH_PROMPT
+    + _ACTIONS_AND_FRAMING
+    + "Then consider a second term. Landscape describes a scenic vista. "
+    + _VIEWPOINT
+)
+TERRAIN_PROMPT = (
+    _SEARCH_PROMPT
+    + "Look along both sides of the route to the horizon. Include water whenever a sea, "
+    "lake or river surface is visible, even in the distance. Prefer water to sky. "
+    "Use trail for a distinct recreational path through nature. Wooden boardwalks count "
+    "as trail. Use bridge only for a visible crossing over a gap. For example, a bicycle "
+    'on a boardwalk beside the visible ocean has subjects ["bicycle", "trail", "water"]. '
+    "A vehicle road alone is a road. A coast alone does not prove water is visible. "
+    + _ACTIONS_AND_FRAMING
+    + "Then consider a second term. Include landscape for an expansive view of open "
+    "countryside or coastline stretching to the horizon, even with a road in the frame. "
+    "Skip landscape when the focus is on riders, traffic or buildings. " + _VIEWPOINT
 )
 
 
@@ -57,6 +81,8 @@ def prompt_text(version):
         return PROMPT
     if version == EVIDENCE_PROMPT_VERSION:
         return EVIDENCE_PROMPT
+    if version == TERRAIN_PROMPT_VERSION:
+        return TERRAIN_PROMPT
     raise ValueError("Unknown MLX prompt version.")
 
 

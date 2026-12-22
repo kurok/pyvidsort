@@ -27,6 +27,8 @@ print(json.dumps({"offline":mode!="online", "version":"0.8.6", "structured":mode
 for line in sys.stdin:
     request=json.loads(line)
     assert set(request)=={"prompt","image","schema"} and request["image"]=="YWJj"
+    if "EXPECTED_PROMPT" in globals():
+        assert request["prompt"] == EXPECTED_PROMPT
     assert request["schema"] == EXPECTED_SCHEMA
     if mode=="late":
         time.sleep(10)
@@ -100,8 +102,9 @@ class MLXTests(ReviewFixture):
             self.assertEqual(cmd[4:7], ["-I", "-B", "-u"])
             self.assertTrue(kw["start_new_session"])
             self.homes.append(Path(kw["cwd"]))
+            worker = f"EXPECTED_PROMPT = {mlx_runtime.PROMPT!r}\n" + STAND_IN
             child = launch(
-                [sys.executable, "-I", "-B", "-u", "-c", STAND_IN, self.mode, str(self.weights)],
+                [sys.executable, "-I", "-B", "-u", "-c", worker, self.mode, str(self.weights)],
                 **kw,
             )
             self.children.append(child)

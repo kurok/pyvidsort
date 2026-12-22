@@ -210,10 +210,7 @@ class AutoTests(ReviewFixture):
         preview = self.invoke(*self.args)
         self.assertFalse(preview["applied"])
         self.assertEqual(preview["policy"], routing.POLICY)
-        self.assertEqual(
-            preview["prompt_version"],
-            "visible-mlx-v3" if routing.POLICY == "clip-evidence-v3" else "visible-mlx-v2",
-        )
+        self.assertEqual(preview["prompt_version"], "visible-mlx-v3")
         self.assertEqual(set(preview["digests"]), {routing.FAST, routing.SLOW})
         self.frames.assert_not_called()
         self.assertNotIn(self.slow, [root for _, _, root in self.children])
@@ -298,22 +295,30 @@ class AutoTests(ReviewFixture):
         self.modes[self.slow] = "review"
         coverage = [*self.args, "--auto-policy", "clip-coverage-v2"]
         evidence = [*self.args, "--auto-policy", "clip-evidence-v3"]
+        terrain = [*self.args, "--auto-policy", "clip-terrain-v4"]
         for args, version, prompt_name in (
             (coverage, "visible-mlx-v2", "PROMPT"),
+            (evidence, "visible-mlx-v3", "EVIDENCE_PROMPT"),
+            (terrain, "visible-mlx-v4", "TERRAIN_PROMPT"),
             (evidence, "visible-mlx-v3", "EVIDENCE_PROMPT"),
             (coverage, "visible-mlx-v2", "PROMPT"),
         ):
             with self.subTest(policy=args[-1]):
                 self.requests.unlink(missing_ok=True)
+                launched = len(self.children)
                 preview = self.invoke(*args, "--preview")
+                self.assertEqual(preview["policy"], args[-1])
                 self.assertEqual(preview["prompt_version"], version)
+                self.assertEqual([root for _, _, root in self.children[launched:]], [self.fast])
                 self.assertFalse(self.requests.exists())
                 report = self.invoke(*args, "--apply")
                 self.assertEqual(report["prompt_version"], version)
                 self.assertEqual(report["digest"], preview["digest"])
                 self.assertEqual(report["reused"], 0)
                 self.assertEqual(report["analyzed_clips"][0]["producer"], routing.SLOW)
-                proposal = self.proposals()[0]["evidence"]
+                (row,) = self.proposals()
+                self.assertEqual(row["label"], "ship")
+                proposal = row["evidence"]
                 self.assertEqual(proposal["prompt"], version)
                 self.assertEqual(proposal["policy"], args[-1])
                 self.assertEqual(
@@ -335,17 +340,29 @@ class AutoTests(ReviewFixture):
                     [[str(self.fast), prompt]] * 2 + [[str(self.slow), prompt]] * 2,
                 )
                 self.requests.unlink()
+                launched = len(self.children)
                 warm = self.invoke(*args, "--apply")
                 self.assertEqual(warm["reused"], 1)
                 self.assertEqual(warm["prompt_version"], version)
+                self.assertEqual([root for _, _, root in self.children[launched:]], [self.fast])
                 self.assertFalse(self.requests.exists())
 
-    def test_evidence_policy_reports_its_prompt_without_selected_clips(self):
-        with patch.object(suggestions, "candidates", return_value=[]):
-            report = self.invoke(*self.args, "--auto-policy", "clip-evidence-v3", "--preview")
-        self.assertEqual(report["selected"], 0)
-        self.assertEqual(report["prompt_version"], "visible-mlx-v3")
+    def test_policies_report_their_prompts_without_selected_clips(self):
+        for policy, version in (
+            ("clip-evidence-v3", "visible-mlx-v3"),
+            ("clip-terrain-v4", "visible-mlx-v4"),
+        ):
+            with (
+                self.subTest(policy=policy),
+                patch.object(suggestions, "candidates", return_value=[]),
+            ):
+                report = self.invoke(*self.args, "--auto-policy", policy, "--preview")
+                self.assertEqual(report["selected"], 0)
+                self.assertEqual(report["policy"], policy)
+                self.assertEqual(report["prompt_version"], version)
+        self.assertEqual(routing.TERRAIN_POLICY, "clip-terrain-v4")
         self.assertEqual(self.children, [])
+        self.frames.assert_not_called()
 
     def test_handoff_waits_for_group_exit_after_denied_cleanup_and_probe(self):
         killpg = os.killpg
