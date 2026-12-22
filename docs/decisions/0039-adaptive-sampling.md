@@ -46,7 +46,10 @@ Screen every second 16 Hz sample, taking the last picture in each
 thresholds in 0038, compare the intervening samples within two
 16 Hz steps on either side. Include the opening, middle and ending
 regions and the boundary samples of each slice in the finer pass.
-Generate each signature at most once per clip and position. Any two
+Generate each signature at most once per clip and position. Python
+computes them on demand. The [optional Rust extension](0040-native-visual.md)
+encodes a whole slice at once and retains only the packed signatures.
+The same screening and refinement rules select which ones to compare. Any two
 consecutive differing samples on this grid include a screening point.
 Join adjacent observed differences across slices. Report two or more
 consecutive differences as a possible edit. Treat isolated differences

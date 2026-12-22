@@ -5,7 +5,7 @@ from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import adaptive_cache, catalog, edit_windows, edits, media
+from . import adaptive_cache, catalog, edit_windows, edits, media, native
 from .edit_windows import FRAME_BYTES, RATE, SLICE_SECONDS
 from .resources import BudgetReached
 
@@ -35,17 +35,21 @@ class Runs:
 
 
 class Slice:
-    """Share a single decode and lazily computed signatures across all pairs."""
+    """Share one decode across pairs, retaining packed signatures or lazy Python grids."""
 
     def __init__(self, data, seconds):
-        self.data = data
         self.size = count(seconds)
         if self.size < 1 or len(data) != self.size * FRAME_BYTES:
             raise OSError("Incomplete adaptive slice")
-        self.codes = {}
+        self.packed = edits.signatures(data) if native.backend is not None else None
+        if self.packed is None:
+            self.data = data
+            self.codes = {}
         self.refined = set()
 
     def code(self, index):
+        if self.packed is not None:
+            return edits.FRAME.unpack_from(self.packed, index * edits.FRAME.size)
         if index not in self.codes:
             start = index * FRAME_BYTES
             raw = self.data[start : start + FRAME_BYTES]

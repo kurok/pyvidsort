@@ -5,7 +5,7 @@ import math
 import struct
 from collections import Counter
 
-from . import edit_windows, media, visual
+from . import edit_windows, media, native, visual
 from .resources import BudgetReached
 
 # The two bit masks distinguish bright and dark regions. Ignore pixels near
@@ -23,6 +23,16 @@ def signature(grid):
         bright = (bright << 1) | (y > mean + 5)
         dark = (dark << 1) | (y < mean - 5)
     return FRAME.pack(mean, spread, bright, dark)
+
+
+def signatures(data):
+    """Encode one bounded batch of complete 8×8 grids in the existing cache format."""
+    size = edit_windows.FRAME_BYTES
+    if len(data) % size or len(data) > edit_windows.SLICE_SECONDS * RATE * size:
+        raise ValueError("Expected at most one slice of complete edit frames")
+    if native.backend is not None:
+        return native.backend.edit_signatures(bytes(data))
+    return b"".join(signature(data[i : i + size]) for i in range(0, len(data), size))
 
 
 def picture_duration(f, duration, budget):
@@ -43,7 +53,7 @@ def extract(directory, path, stamp, duration, samples, budget, preview):
         length = picture_duration(f, duration, budget)
         for start, end in edit_windows.windows(length):
             frames = edit_windows.decode(f, start, end, budget)
-            codes = b"".join(signature(frames[i : i + 64]) for i in range(0, len(frames), 64))
+            codes = signatures(frames)
             result.append(base64.b64encode(codes).decode("ascii"))
     return {"duration": length, "blocks": result}
 
@@ -71,7 +81,7 @@ def different(left, right):
     other, spread, light, shade = right
     # Signed cells have three states. Crossing the neutral band costs two
     # steps. Moving detail into or out of a neutral area costs one.
-    steps = bin(bright ^ light).count("1") + bin(dark ^ shade).count("1")
+    steps = visual.popcount(bright ^ light) + visual.popcount(dark ^ shade)
     return abs(mean - other) >= 20 or abs(contrast - spread) >= 18 or steps >= 24
 
 
