@@ -108,7 +108,13 @@ def completed_pass(run):
     require(re.fullmatch(r"(?:sha256:)?[0-9a-f]{64}", run["digest"]))
     require(all(isinstance(run[k], str) and run[k] for k in ("model", "prompt_version")))
     auto = run["model"] == routing.AUTO
-    if not auto:
+    if auto:
+        policy = run.get("policy")
+        require(policy in (routing.LEGACY_POLICY, routing.POLICY))
+        allowed_reasons = (
+            routing.LEGACY_REASONS if policy == routing.LEGACY_POLICY else routing.REASONS
+        )
+    else:
         require(not {"policy", "digests", "stages", "escalated"}.intersection(run))
     analyzed = run["analyzed_clips"]
     require(isinstance(analyzed, list) and len(analyzed) == run["analyzed"])
@@ -121,8 +127,12 @@ def completed_pass(run):
             producer, reasons = clip.get("producer"), clip.get("reasons")
             require(producer in (routing.FAST, routing.SLOW) and isinstance(reasons, list))
             require(bool(reasons) == (producer == routing.SLOW))
-            require(all(reason in routing.REASONS for reason in reasons))
+            require(all(reason in allowed_reasons for reason in reasons))
             require(len(reasons) == len(set(reasons)))
+            # Coverage triggers are recorded alone. Disagreement triggers may coexist.
+            require(
+                len(reasons) <= 1 or all(reason in routing.LEGACY_REASONS for reason in reasons)
+            )
         else:
             require("producer" not in clip and "reasons" not in clip)
         completed[clip["id"]] = producer
@@ -144,13 +154,17 @@ def require_supported_prompt(run):
     """Validate the model and prompt pair and return whether the prompt is current."""
     model, prompt = run["model"], run["prompt_version"]
     if model == routing.AUTO:
-        require(prompt == mlx_runtime.PROMPT_VERSION and run.get("policy") == routing.POLICY)
+        policy = run.get("policy")
+        require(
+            prompt == mlx_runtime.PROMPT_VERSION
+            and policy in (routing.LEGACY_POLICY, routing.POLICY)
+        )
         digests = run.get("digests")
         require(isinstance(digests, dict) and digests.keys() == {routing.FAST, routing.SLOW})
         require(
             all(isinstance(d, str) and re.fullmatch("[0-9a-f]{64}", d) for d in digests.values())
         )
-        require(run["digest"] == routing.digest(digests))
+        require(run["digest"] == routing.digest(digests, policy=policy))
         return True
     if model in mlx_runtime.MODELS:
         require(prompt in (mlx_runtime.PROMPT_VERSION, "visible-mlx-v1"))
