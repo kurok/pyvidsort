@@ -1262,6 +1262,37 @@ check each full result set against the stored tags and the reference,
 then restore the copies and verify their hashes. Preserve the originals,
 their existing catalog and pending proposals throughout.
 
+### Combined Gemma checks
+
+Run `python -m unittest test_tag_routing test_auto_runtime test_auto_scores test_mlx_worker`
+and the [browser check](#local-browser-review) with synthetic data.
+Verify that the final producer rechecks only eligible pictures,
+restores v3 on the next recording and uses the same picture bytes
+for both calls. Check empty selections, warm runs, a rejected reply,
+retry, full rollback of the failing clip and all earlier policy fingerprints.
+Exercise alternating prompts, schema changes and a decoder that
+cannot supply an independent clone.
+
+Test a picture with three subjects before adding water and trail.
+Compare each non-target word, category, source, time and producer
+with v3. Keep water and trail from either prompt. Confirm that a
+landscape on different frames is insufficient. Even with agreement,
+exclude a v3 bicycle, cycling and point of view combination from
+landscape. Remove each cue in turn to verify the boundary. Reject
+contradictory proposals in either row order. Reject reports with
+inconsistent prompt evidence and impossible terrain counts, including
+a required check that adds no tags. Check the library timestamp buttons
+and grouped previews with and without per-moment prompt information.
+
+For a [private comparison](docs/local-tags.md#combined-terrain-review),
+use the [terrain procedure](#terrain-tag-checks) with separate fresh
+catalogs for v3, v4 and v5. Keep input checksums, sample times,
+weight identities, device limits and frame counts fixed. Compare
+v3 and v5 routing reasons and final producers, every non-target
+timestamp, and every approved offline query result. Report additional
+v4 calls separately from the number of clips sent to 31B. Include
+both the difficult examples and a separate sample outside prior tests.
+
 ### Terrain tag checks
 
 Run the [policy checks](#gemma-evidence-checks) and

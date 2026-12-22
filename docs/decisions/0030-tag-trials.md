@@ -10,6 +10,8 @@ requires each reason and fingerprint to match the recorded policy.
 new prompt while preserving the two earlier auto combinations.
 [ADR 0046](0046-gemma-terrain.md) adds a fourth pair and checks
 individual search terms on disconnected copies.
+[ADR 0047](0047-gemma-combined.md) checks v5 prompt provenance for
+each moment and category counts per request.
 
 ## Context
 

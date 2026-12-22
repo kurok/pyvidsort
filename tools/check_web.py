@@ -476,13 +476,26 @@ def check_keyword_groups(page):
     expect(page.locator("#summary")).to_contain_text("master.mp4")
     expect(page.locator("#summary")).to_contain_text("stay unchanged")
     page.click("#cancel")
+    for term, moments in (
+        ("water", "LRF 2.00 s · v3 · LRF 3.00 s · v4"),
+        ("landscape", "LRF 4.00 s · v3 + v4"),
+    ):
+        page.select_option("#groupTerm", term)
+        page.click("#dismissGroup")
+        expect(page.locator("#summary div")).to_contain_text(moments)
+        page.click("#cancel")
     page.select_option("#groupTerm", "boat")
     for button in ("acceptGroup", "renameGroup", "dismissGroup"):
         if button == "renameGroup":
             page.once("dialog", lambda dialog: dialog.accept("Sailboat"))
         page.click("#" + button)
         expect(page.locator("#summary div")).to_have_count(2)
-        for text in ("edit.mp4", "master.mp4", "ORIGINAL 2.00 s", "LRF 3.00 s", "fixture"):
+        for text in (
+            "edit.mp4",
+            "master.mp4",
+            "ORIGINAL 2.12 s · v3",
+            "LRF 3.00 s test double · visible-mlx-v3",
+        ):
             expect(page.locator("#summary")).to_contain_text(text)
         if button == "renameGroup":
             expect(page.locator("#summary")).to_contain_text("Sailboat")
@@ -515,17 +528,34 @@ def check_library(browser, args):
         db.executescript(suggestions.SCHEMA)
         evidence = {
             "model": "test double",
-            "prompt": "fixture",
+            "prompt": "visible-mlx-v3+v4",
             "digest": "0" * 64,
-            "moments": [{"at": 2.0, "source": "original"}],
+            "moments": [{"at": 2.123, "source": "original", "prompt": "visible-mlx-v3"}],
         }
-        second = {**evidence, "moments": [{"at": 3.0, "source": "lrf"}]}
+        second = {
+            **evidence,
+            "prompt": "visible-mlx-v3",
+            "moments": [{"at": 3.0, "source": "lrf"}],
+        }
+        water = {
+            **evidence,
+            "moments": [
+                {"at": 2.0, "source": "lrf", "prompt": "visible-mlx-v3"},
+                {"at": 3.0, "source": "lrf", "prompt": "visible-mlx-v4"},
+            ],
+        }
+        landscape = {
+            **evidence,
+            "moments": [{"at": 4.0, "source": "lrf", "prompt": "visible-mlx-v3+v4"}],
+        }
         db.executemany(
             "INSERT INTO suggestions(id,clip,label,category,evidence) VALUES(?,?,?,?,?)",
             [
                 ("a" * 24, clips[0]["id"], "boat", "subjects", json.dumps(evidence)),
                 ("b" * 24, clips[1]["id"], "boat", "subjects", json.dumps(second)),
                 ("c" * 24, clips[1]["id"], "tree", "subjects", json.dumps(second)),
+                ("d" * 24, clips[1]["id"], "water", "subjects", json.dumps(water)),
+                ("e" * 24, clips[1]["id"], "landscape", "shot_type", json.dumps(landscape)),
             ],
         )
     with Server(session, library_only=True) as server:
@@ -547,6 +577,9 @@ def check_library(browser, args):
             page.keyboard.press("Escape")
             page.uncheck("#checkPage")
             page.locator(".clip button").filter(has_text="master.mp4").click()
+            expect(page.locator("#proposals button").first).to_have_text("LRF · 3.00 s")
+            for label in ("LRF · 2.00 s · v3", "LRF · 3.00 s · v4", "LRF · 4.00 s · v3 + v4"):
+                expect(page.get_by_role("button", name=label, exact=True)).to_be_visible()
             expect(page.locator("#openPlayer")).to_be_visible()
             page.locator("#openPlayer").press("Enter")
             expect(page.locator(".pairPane video")).to_have_count(1)
@@ -567,8 +600,8 @@ def check_library(browser, args):
             expect(page.locator("#findings")).to_contain_text("original first track")
             page.click("#technical summary")
             expect(page.locator("#proposals")).to_contain_text("boat")
-            page.locator("#proposals button").first.click()
-            expect(page.locator("video")).to_have_js_property("currentTime", 2)
+            page.get_by_role("button", name="ORIGINAL · 2.12 s · v3", exact=True).click()
+            expect(page.locator("video")).to_have_js_property("currentTime", 2.123)
             page.locator("#proposals").get_by_text("Accept", exact=True).click()
             page.click("#cancel")
             expect(page.locator("#tags")).to_be_empty()

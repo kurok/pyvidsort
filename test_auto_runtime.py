@@ -14,18 +14,19 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from pyvidsort import local_model, mlx_runtime, routing, suggestions
+from pyvidsort import catalog, local_model, mlx_runtime, routing, suggestions
 from pyvidsort.cli import parser, run
 from test_mlx_runtime import STAND_IN
 from test_web import ReviewFixture
 
-WORKER = (
+WORKER = "import base64\n" + (
     STAND_IN.replace(
         'assert request["schema"] == EXPECTED_SCHEMA',
         'assert request["schema"] == EXPECTED_SCHEMA\n'
-        '    assert request["image"] in {"YWJj", "YWJk"}\n'
+        '    image = base64.b64decode(request["image"]).decode("ascii")\n'
+        '    assert image in {"abc", "abd", "abe"}\n'
         '    with open(REQUEST_LOG, "a") as log:\n'
-        '        print(json.dumps([root, request["prompt"]]), file=log)',
+        '        print(json.dumps([root, request["prompt"], image]), file=log)',
     )
     .replace(' and request["image"]=="YWJj"', "")
     .replace(
@@ -41,6 +42,10 @@ WORKER = (
         labels["subjects"]=["ship"]
     if mode=="empty":
         labels["subjects"]=[]
+    if RESPONSES:
+        labels = RESPONSES[request["prompt"], image]
+        if labels is not None:
+            labels = dict.fromkeys(EXPECTED_SCHEMA["required"], []) | labels
     if mode=="bad":""",
     )
 )
@@ -97,7 +102,9 @@ class AutoTests(ReviewFixture):
             "--mlx-review-dir",
             self.slow,
         ]
+        self.combined = [*self.args, "--auto-policy", "clip-combined-v5"]
         self.modes = {self.fast: "ok", self.slow: "empty"}
+        self.responses = {}
         self.children = []
         self.buffers = []
         self.requests = self.home.parent / "worker-requests.jsonl"
@@ -118,7 +125,8 @@ class AutoTests(ReviewFixture):
                             "-B",
                             "-u",
                             "-c",
-                            f"REQUEST_LOG = {str(self.requests)!r}\n" + WORKER,
+                            f"REQUEST_LOG = {str(self.requests)!r}\n"
+                            f"RESPONSES = {self.responses.get(weights)!r}\n" + WORKER,
                             self.modes[weights],
                             str(weights),
                         ],
@@ -159,6 +167,9 @@ class AutoTests(ReviewFixture):
 
     def proposals(self):
         return self.invoke("suggestions", "list")["proposals"]
+
+    def request_log(self):
+        return [json.loads(line) for line in self.requests.read_text().splitlines()]
 
     def test_auto_buffer_needs_room_in_both_budgets_and_preserves_reuse(self):
         with (
@@ -313,6 +324,7 @@ class AutoTests(ReviewFixture):
                 self.assertFalse(self.requests.exists())
                 report = self.invoke(*args, "--apply")
                 self.assertEqual(report["prompt_version"], version)
+                self.assertNotIn("terrain_frames", report)
                 self.assertEqual(report["digest"], preview["digest"])
                 self.assertEqual(report["reused"], 0)
                 self.assertEqual(report["analyzed_clips"][0]["producer"], routing.SLOW)
@@ -336,8 +348,12 @@ class AutoTests(ReviewFixture):
                 )
                 prompt = getattr(mlx_runtime, prompt_name)
                 self.assertEqual(
-                    [json.loads(line) for line in self.requests.read_text().splitlines()],
-                    [[str(self.fast), prompt]] * 2 + [[str(self.slow), prompt]] * 2,
+                    self.request_log(),
+                    [
+                        [str(root), prompt, frame]
+                        for root in (self.fast, self.slow)
+                        for frame in ("abc", "abd")
+                    ],
                 )
                 self.requests.unlink()
                 launched = len(self.children)
@@ -351,6 +367,7 @@ class AutoTests(ReviewFixture):
         for policy, version in (
             ("clip-evidence-v3", "visible-mlx-v3"),
             ("clip-terrain-v4", "visible-mlx-v4"),
+            ("clip-combined-v5", "visible-mlx-v3+v4"),
         ):
             with (
                 self.subTest(policy=policy),
@@ -360,9 +377,223 @@ class AutoTests(ReviewFixture):
                 self.assertEqual(report["selected"], 0)
                 self.assertEqual(report["policy"], policy)
                 self.assertEqual(report["prompt_version"], version)
+                if policy == "clip-combined-v5":
+                    self.assertEqual(report["terrain_frames"], 0)
+                else:
+                    self.assertNotIn("terrain_frames", report)
         self.assertEqual(routing.TERRAIN_POLICY, "clip-terrain-v4")
         self.assertEqual(self.children, [])
         self.frames.assert_not_called()
+
+    def test_combined_fast_producer_preserves_labels_and_attributes_each_moment(self):
+        v3, v4 = mlx_runtime.EVIDENCE_PROMPT, mlx_runtime.TERRAIN_PROMPT
+        common = {
+            "setting": ["coast"],
+            "actions": ["standing"],
+            "shot_type": ["wide shot", "landscape"],
+        }
+        self.responses[self.fast] = {
+            (v3, "abc"): {**common, "subjects": ["boat", "sky", "water"]},
+            (v3, "abd"): {**common, "subjects": ["boat", "sky", "car"]},
+            (v4, "abc"): {
+                "subjects": ["water", "trail", "road"],
+                "shot_type": ["landscape", "point of view"],
+                "setting": ["countryside"],
+                "actions": ["walking"],
+            },
+            (v4, "abd"): {"subjects": ["water", "trail", "boat"]},
+        }
+        baseline = self.invoke(*self.args, "--apply")
+        old_rows = {row["label"]: row for row in self.proposals()}
+        self.requests.unlink()
+
+        preview = self.invoke(*self.combined, "--preview")
+        self.assertEqual(preview["terrain_frames"], 0)
+        self.assertFalse(self.requests.exists())
+        report = self.invoke(*self.combined, "--apply")
+        self.assertEqual(report["prompt_version"], "visible-mlx-v3+v4")
+        self.assertEqual(report["digest"], preview["digest"])
+        self.assertNotEqual(report["digest"], baseline["digest"])
+        self.assertEqual(report["digests"], baseline["digests"])
+        self.assertEqual(report["analyzed_clips"][0]["producer"], routing.FAST)
+        self.assertEqual(report["analyzed_clips"][0]["reasons"], [])
+        self.assertEqual(report["terrain_frames"], 2)
+        self.assertEqual(
+            self.request_log(),
+            [[str(self.fast), p, image] for p in (v3, v4) for image in ("abc", "abd")],
+        )
+        self.assertEqual({root for _, _, root in self.children}, {self.fast})
+
+        rows = {row["label"]: row for row in self.proposals()}
+        self.assertEqual(
+            {word: row["category"] for word, row in rows.items()},
+            {word: row["category"] for word, row in old_rows.items()} | {"trail": "subjects"},
+        )
+        expected_moments = {
+            word: [{**m, "prompt": "visible-mlx-v3"} for m in row["evidence"]["moments"]]
+            for word, row in old_rows.items()
+        }
+        expected_moments["landscape"] = [
+            {"source": "lrf", "at": 1.5, "prompt": "visible-mlx-v3+v4"}
+        ]
+        expected_moments["water"].append({"source": "lrf", "at": 2.5, "prompt": "visible-mlx-v4"})
+        expected_moments["trail"] = [
+            {"source": "lrf", "at": at, "prompt": "visible-mlx-v4"} for at in (1.5, 2.5)
+        ]
+        for word, row in rows.items():
+            with self.subTest(label=word):
+                evidence = row["evidence"]
+                self.assertEqual(row["state"], "pending")
+                self.assertEqual(evidence["policy"], "clip-combined-v5")
+                self.assertEqual(evidence["prompt"], "visible-mlx-v3+v4")
+                self.assertEqual(evidence["model"], routing.FAST)
+                self.assertEqual(evidence["digest"], report["digests"][routing.FAST])
+                self.assertEqual(evidence["moments"], expected_moments[word])
+        self.assertEqual(self.invoke("find")["items"][0]["data"]["keywords"], [])
+
+        self.requests.unlink()
+        warm = self.invoke(*self.combined, "--apply")
+        self.assertEqual(warm["reused"], 1)
+        self.assertEqual(warm["terrain_frames"], 0)
+        self.assertFalse(self.requests.exists())
+        self.assertEqual(self.frames.call_count, 2)
+
+    def test_combined_slow_producer_restores_v3_before_each_clip(self):
+        second = self.root / "take.mp4"
+        second.write_bytes(b"synthetic second clip")
+        with self.db:
+            self.db.execute(
+                """INSERT INTO clips
+                (root,path,generation,size,stamp,protections,companions,metadata,lrf)
+                SELECT root,?,generation,?,?,protections,companions,metadata,lrf
+                FROM clips WHERE path=?""",
+                (
+                    second.name,
+                    second.stat().st_size,
+                    catalog.stamp(second.stat()),
+                    self.target.name,
+                ),
+            )
+        second_uid = next(i["id"] for i in self.invoke("find")["items"] if i["path"] == second.name)
+        self.invoke("decide", second_uid, "--keep")
+
+        v3, v4 = mlx_runtime.EVIDENCE_PROMPT, mlx_runtime.TERRAIN_PROMPT
+        self.responses[self.fast] = {
+            (v3, "abc"): {"subjects": ["car"], "setting": ["coast"], "shot_type": ["wide shot"]},
+            (v3, "abd"): {"subjects": ["car"]},
+            (v3, "abe"): {"subjects": ["car"]},
+        }
+        self.responses[self.slow] = {
+            (v3, "abc"): {"subjects": ["boat", "trail"], "shot_type": ["landscape"]},
+            (v3, "abd"): {"subjects": ["boat"], "setting": ["coast"]},
+            (v3, "abe"): {
+                "subjects": ["boat"],
+                "setting": ["outdoors"],
+                "shot_type": ["wide shot"],
+            },
+            (v4, "abc"): {"subjects": ["trail"]},
+            (v4, "abd"): {"subjects": ["water"], "shot_type": ["landscape"]},
+        }
+        self.frames.return_value = [*self.frames.return_value, ("lrf", 3.5, b"abe")]
+        result = self.invoke(*self.combined, "--clip", second_uid, "--frames", 3, "--apply")
+        self.assertEqual(result["analyzed"], 2)
+        self.assertEqual(result["escalated"], 2)
+        self.assertEqual(result["terrain_frames"], 4)
+        for clip in result["analyzed_clips"]:
+            self.assertEqual(clip["producer"], routing.SLOW)
+            self.assertEqual(clip["reasons"], ["missing_category", "shot_type", "low_overlap"])
+        slow_v3 = [[str(self.slow), v3, image] for image in ("abc", "abd", "abe")]
+        slow_v4 = [[str(self.slow), v4, image] for image in ("abc", "abd")]
+        self.assertEqual(
+            self.request_log(),
+            [[str(self.fast), v3, image] for image in ("abc", "abd", "abe")] * 2
+            + (slow_v3 + slow_v4) * 2,
+        )
+        self.assertEqual(self.frames.call_count, 2)
+        proposals = self.proposals()
+        for uid in (self.uid, second_uid):
+            with self.subTest(clip=uid):
+                rows = {row["label"]: row["evidence"] for row in proposals if row["clip"] == uid}
+                self.assertEqual(
+                    set(rows), {"boat", "coast", "outdoors", "wide shot", "trail", "water"}
+                )
+                self.assertEqual({e["model"] for e in rows.values()}, {routing.SLOW})
+                for word, at, prompt in (
+                    ("trail", 1.5, "visible-mlx-v3"),
+                    ("water", 2.5, "visible-mlx-v4"),
+                    ("coast", 2.5, "visible-mlx-v3"),
+                    ("outdoors", 3.5, "visible-mlx-v3"),
+                    ("wide shot", 3.5, "visible-mlx-v3"),
+                ):
+                    self.assertEqual(
+                        rows[word]["moments"],
+                        [
+                            {"source": "lrf", "at": at, "prompt": prompt},
+                        ],
+                    )
+                self.assertEqual(
+                    rows["boat"]["moments"],
+                    [
+                        {"source": "lrf", "at": at, "prompt": "visible-mlx-v3"}
+                        for at in (1.5, 2.5, 3.5)
+                    ],
+                )
+
+    def test_combined_no_trigger_reports_zero_terrain_checks(self):
+        v3 = mlx_runtime.EVIDENCE_PROMPT
+        outdoors = {"subjects": ["boat"], "setting": ["outdoors"], "shot_type": ["wide shot"]}
+        for model in (self.fast, self.slow):
+            self.responses[model] = {(v3, image): outdoors for image in ("abc", "abd")}
+        report = self.invoke(*self.combined, "--apply")
+        self.assertEqual(report["analyzed"], 1)
+        self.assertEqual(report["terrain_frames"], 0)
+        self.assertEqual(report["analyzed_clips"][0]["reasons"], ["sparse_context"])
+        self.assertEqual(
+            self.request_log(),
+            [[str(root), v3, image] for root in (self.fast, self.slow) for image in ("abc", "abd")],
+        )
+        self.assertEqual({r["label"] for r in self.proposals()}, {"boat", "outdoors", "wide shot"})
+
+    def test_failed_combined_terrain_pass_preserves_prior_proposals_and_can_retry(self):
+        self.modes[self.fast] = "confident"
+        self.invoke(*self.args, "--apply")
+        previous = self.proposals()
+        self.assertTrue(previous)
+        self.requests.unlink()
+        v3, v4 = mlx_runtime.EVIDENCE_PROMPT, mlx_runtime.TERRAIN_PROMPT
+        coast = {"subjects": ["boat"], "setting": ["coast"], "shot_type": ["wide shot"]}
+        self.responses[self.fast] = {
+            (v3, "abc"): coast,
+            (v3, "abd"): coast,
+            (v4, "abc"): {"subjects": ["water"]},
+            (v4, "abd"): None,
+        }
+        failed = self.invoke(*self.combined, "--apply")
+        self.assertEqual(failed["analyzed_clips"], [])
+        self.assertEqual(failed["proposed"], 0)
+        self.assertEqual(len(failed["errors"]), 1)
+        self.assertEqual(failed["errors"][0]["clip"], self.uid)
+        self.assertEqual(self.proposals(), previous)
+        self.assertEqual(
+            self.request_log(),
+            [[str(self.fast), p, image] for p in (v3, v4) for image in ("abc", "abd")],
+        )
+
+        self.responses[self.fast][v4, "abd"] = {"subjects": ["trail"]}
+        retried = self.invoke(*self.combined, "--apply")
+        self.assertEqual(retried["reused"], 0)
+        self.assertEqual(retried["analyzed"], 1)
+        self.assertEqual(retried["terrain_frames"], 2)
+        self.assertEqual(
+            {row["label"] for row in self.proposals()},
+            {
+                "boat",
+                "coast",
+                "wide shot",
+                "water",
+                "trail",
+            },
+        )
 
     def test_handoff_waits_for_group_exit_after_denied_cleanup_and_probe(self):
         killpg = os.killpg

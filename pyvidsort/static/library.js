@@ -136,6 +136,16 @@ document.addEventListener("keydown", (e) => {
     return;
   if (["i", "o"].includes(e.key.toLowerCase())) mark(e.key.toLowerCase() === "i" ? "start" : "end");
 });
+const momentPrompts = new Map([
+  ["visible-mlx-v3", "v3"],
+  ["visible-mlx-v4", "v4"],
+  ["visible-mlx-v3+v4", "v3 + v4"],
+]);
+function momentLabel(moment, separator) {
+  const label = moment.source.toUpperCase() + separator + moment.at.toFixed(2) + " s";
+  const prompt = momentPrompts.get(moment.prompt);
+  return prompt ? label + " · " + prompt : label;
+}
 function groupReview() {
   const groups = new Map();
   for (const item of items) {
@@ -187,7 +197,7 @@ function groupReview() {
         }
         for (const row of plan.proposals) {
           const { model, prompt, digest, moments } = row.evidence;
-          const times = moments.map((m) => m.source.toUpperCase() + " " + m.at.toFixed(2) + " s");
+          const times = moments.map((moment) => momentLabel(moment, " "));
           summary.append(
             node("div", [row.path, times.join(" · "), [model, prompt, digest.slice(0, 12)].join(" · ")].join("\n")),
           );
@@ -210,7 +220,7 @@ function showProposals(item, proposals) {
     const controls = node("div", "");
     controls.className = "line";
     for (const moment of moments) {
-      const jump = node("button", moment.source.toUpperCase() + " · " + moment.at.toFixed(2) + " s");
+      const jump = node("button", momentLabel(moment, " · "));
       jump.onclick = () => {
         video.pause();
         video.currentTime = moment.at;

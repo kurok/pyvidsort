@@ -337,10 +337,21 @@ E4B uniquely retrieved 9 source clips in 25.4 seconds of inference and
 31B retrieved 6 in 127.9 seconds. The larger model tied for first six
 times. Real creator timings and independent labels remain open.
 
+The [combined terrain comparison](local-tags.md#combined-terrain-review)
+for [#30](https://github.com/kurok/pyvidsort/issues/30) and
+[#31](https://github.com/kurok/pyvidsort/issues/31) covers 32 recordings.
+V5 kept all 256 unrelated v3 pairs, recovered four water or trail
+matches and removed nine incorrect landscape matches. Overall F1
+rose from 0.850 to 0.868. Exact offline searches stayed at 3 of 24.
+The [combined policy](decisions/0047-gemma-combined.md) is optional
+because it took 99 seconds longer. Look for fresh positive examples
+of water and trails in future creator trials. The 12 reserved clips
+had none by majority vote.
+
 ## Latest merge verification
 
 On 22 December 2026 we verified the merge parents and file trees through
-[`95661c9`](https://github.com/kurok/pyvidsort/commit/95661c908fde942805b93ab4d4df4300fe633f6a).
+[`31780f7`](https://github.com/kurok/pyvidsort/commit/31780f7b43afee3dd6e2b0a2ebc516c7257df6fb).
 The [roadmap check](../TESTING.md#verify-the-github-roadmap) counted
 27 of 30 implementation issues complete and 114 of 119 criteria checked.
 Two criteria remain on #2, one on #30 and two on #31. Scripted reviews
@@ -372,6 +383,7 @@ cannot establish how much time a creator saves or which moments matter.
 | [#95](https://github.com/kurok/pyvidsort/pull/95) · Coverage review | [Stable E4B labels](local-tags.md#checking-stable-e4b-labels) triggered two additional reviews in the general sample. The targeted four-clip comparison recovered seven reference terms. |
 | [#96](https://github.com/kurok/pyvidsort/pull/96) · Worker CPU and release | [Paired runs](local-tags.md#cpu-and-memory-on-identical-inputs) used 5.0% less CPU on the 16-clip sample. Repeated handoffs completed on all four previously interrupted clips. |
 | [#97](https://github.com/kurok/pyvidsort/pull/97) · Evidence prompt | [Matched v2 and v3 searches](local-tags.md#evidence-prompt-comparison) gained one exact query on 16 clips but lost the only correct water result. |
+| [#98](https://github.com/kurok/pyvidsort/pull/98) · Terrain prompt | [V4 improved the three focus terms](local-tags.md#water-trail-and-landscape) on 20 clips but missed other subjects, so v3 remained the default. |
 
 For #82 with the [Rust extension](decisions/0040-native-visual.md), macOS
 Python 3.14 discovered 558 tests, passed 553 and skipped five optional

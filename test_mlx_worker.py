@@ -20,6 +20,11 @@ class CloneableConstraint(Constraint):
         return CloneableConstraint(self.grammar)
 
 
+class SelfCloningConstraint(Constraint):
+    def clone(self):
+        return self
+
+
 class MLXWorkerSetupTests(unittest.TestCase):
     def run_requests(self, requests, constraint_type):
         output = io.StringIO()
@@ -109,8 +114,45 @@ class MLXWorkerSetupTests(unittest.TestCase):
         self.assertEqual(compiled[0].tokens, [])
         self.assertIsNot(frames[0][2], frames[1][2])
 
-    def test_changed_prompt_or_schema_invalidates_setup(self):
-        _, _, frames = self.run_requests(
+    def test_alternating_prompts_reuse_rendered_templates_and_constraint(self):
+        compiled, rendered, frames = self.run_requests(
+            [
+                ("tag", {"type": "object"}, b"first"),
+                ("terrain", {"type": "object"}, b"second"),
+                ("tag", {"type": "object"}, b"third"),
+                ("terrain", {"type": "object"}, b"fourth"),
+            ],
+            CloneableConstraint,
+        )
+
+        self.assertEqual(rendered, [("tag", 1, False), ("terrain", 1, False)])
+        self.assertEqual(len(compiled), 1)
+        self.assertEqual(compiled[0].tokens, [])
+        self.assertEqual(len({id(constraint) for _, _, constraint in frames}), 4)
+        self.assertEqual(
+            [prompt for prompt, _, _ in frames],
+            ["rendered tag", "rendered terrain", "rendered tag", "rendered terrain"],
+        )
+
+    def test_third_prompt_evicts_least_recently_used_template(self):
+        _, rendered, _ = self.run_requests(
+            [
+                ("tag", {"type": "object"}, b"first"),
+                ("terrain", {"type": "object"}, b"second"),
+                ("tag", {"type": "object"}, b"third"),
+                ("caption", {"type": "object"}, b"fourth"),
+                ("tag", {"type": "object"}, b"fifth"),
+                ("terrain", {"type": "object"}, b"sixth"),
+            ],
+            CloneableConstraint,
+        )
+
+        self.assertEqual(
+            [prompt for prompt, _, _ in rendered], ["tag", "terrain", "caption", "terrain"]
+        )
+
+    def test_schema_change_rebuilds_the_constraint(self):
+        compiled, rendered, frames = self.run_requests(
             [
                 ("tag", {"type": "object"}, b"first"),
                 ("caption", {"type": "object"}, b"second"),
@@ -119,6 +161,8 @@ class MLXWorkerSetupTests(unittest.TestCase):
             CloneableConstraint,
         )
 
+        self.assertEqual(len(compiled), 2)
+        self.assertEqual(rendered, [("tag", 1, False), ("caption", 1, False)])
         self.assertEqual(
             [(prompt, constraint.grammar) for prompt, _, constraint in frames],
             [
@@ -140,3 +184,16 @@ class MLXWorkerSetupTests(unittest.TestCase):
         self.assertEqual(rendered, [("tag", 1, False)])
         self.assertEqual([constraint for _, _, constraint in frames], compiled)
         self.assertIsNot(frames[0][2], frames[1][2])
+
+    def test_constraint_whose_clone_returns_self_is_rebuilt_for_each_frame(self):
+        compiled, _, frames = self.run_requests(
+            [
+                ("tag", {"type": "object"}, b"first"),
+                ("tag", {"type": "object"}, b"second"),
+                ("tag", {"type": "object"}, b"third"),
+            ],
+            SelfCloningConstraint,
+        )
+
+        self.assertEqual([constraint for _, _, constraint in frames], compiled)
+        self.assertEqual(len({id(constraint) for _, _, constraint in frames}), 3)

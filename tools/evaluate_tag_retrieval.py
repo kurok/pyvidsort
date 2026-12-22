@@ -12,6 +12,7 @@ from pathlib import Path
 from pyvidsort.library import key
 from tools.evaluate_tags import (
     PrivateArgumentParser,
+    check_combined_frames,
     completed_pass,
     costs,
     proposal_moments,
@@ -65,6 +66,7 @@ def terms_by_clip(run, review):
         for source, at in proposal_moments(row, run, clips[clip], category_counts):
             require(source == "lrf")
             by_clip[clip][at].add(term)
+    check_combined_frames(run, rows)
     return by_clip
 
 

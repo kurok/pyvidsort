@@ -2,6 +2,9 @@
 
 Status — Accepted
 
+[ADR 0047](0047-gemma-combined.md) updates the setup cache to hold two
+rendered prompts. The shutdown and memory rules below still apply.
+
 ## Context
 
 [Local tagging](0036-offline-mlx.md) repeats setup work on each image.

@@ -2,6 +2,9 @@
 
 Status — Accepted
 
+[ADR 0047](0047-gemma-combined.md) also uses the v4 prompt to check
+selected pictures from v3. The v4 policy remains available independently.
+
 ## Context
 
 In the [v3 comparison](../local-tags.md#evidence-prompt-comparison) for

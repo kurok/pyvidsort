@@ -272,17 +272,24 @@ recheck the same pictures on flagged clips. The final worker for each
 clip supplies all its pending labels. A failed handoff preserves
 the previous proposals on that clip.
 [Prompt selection](decisions/0045-gemma-evidence.md) happens before
-checking for reusable results. Both workers get the same instructions
-for a given policy. The scorer checks the policy, prompt and paired
+checking for reusable results. The scorer checks the policy, prompt and paired
 model identity against the reported producer and source moments.
 [Terrain instructions](decisions/0046-gemma-terrain.md) affect the
 worker's choice of subjects and shot type within the same limits.
 No label is inferred from another keyword. For example, `coast`
 can be proposed without `water`. A keyword reaches offline search
 only after approval.
+[Combined review](decisions/0047-gemma-combined.md) uses v3 to choose
+the final producer. Only that worker can recheck a selected picture
+with v4. At each timestamp, v4 can add water or trail and must
+confirm a v3 landscape. A first-person cycling view with a visible
+bicycle in v3 suppresses landscape even if both prompts agree. Each
+suggestion records which prompt supplied each moment. The worker
+completes both passes before publishing the clip.
 [MLX setup and shutdown](decisions/0044-mlx-worker-lifecycle.md) keeps
-one validated inventory per installation and a rendered prompt and
-grammar template per worker. Auto mode can request a larger Metal
+one validated inventory per installation. Each worker retains up to
+two rendered prompts and a grammar template for the latest schema.
+Auto mode can request a larger Metal
 submission threshold within the [memory budget](local-tags.md#control-the-cost).
 Each picture starts with fresh decoding state.
 A transient macOS permission error on the exit check triggers a

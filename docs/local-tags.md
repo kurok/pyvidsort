@@ -152,6 +152,7 @@ mistakes that remain.
 | Option for both preview and apply | MLX prompt | When to use it |
 | --- | --- | --- |
 | `--auto-policy clip-evidence-v3` | `visible-mlx-v3` | Default for general use. Uses all six checks and the visual evidence instructions. |
+| `--auto-policy clip-combined-v5` | `visible-mlx-v3+v4` | [Keep v3's other tags](#combined-terrain-review) and recheck selected pictures with v4. Allow extra time. |
 | `--auto-policy clip-terrain-v4` | `visible-mlx-v4` | Optional [terrain instructions](#water-trail-and-landscape) for routes and coasts. Uses all six checks. |
 | `--auto-policy clip-coverage-v2` | `visible-mlx-v2` | Keep v2 completions. Uses the same six checks on the earlier prompt's labels. |
 | `--auto-policy clip-disagreement-v1` | `visible-mlx-v2` | Keep the first auto behavior and its completions. Uses the first four checks only. |
@@ -1027,6 +1028,135 @@ establish a repeatable speed or memory change.
 
 See [how to repeat the checks](../TESTING.md#terrain-tag-checks).
 
+## Combined terrain review
+
+Choose `clip-combined-v5` when you want a second look at water, trails
+and landscape framing without replacing the other v3 suggestions.
+Start with one online Keep recording. Replace `CLIP` with its ID.
+Review outstanding suggestions before switching policies. A successful
+apply replaces pending proposals on that clip, while approved keywords
+and resolved decisions survive.
+
+```sh
+pyvidsort suggest-tags --volume Trial --clip CLIP --model gemma4-auto \
+  --auto-policy clip-combined-v5 --frames 2 --max-mib 24576 --max-seconds 420 --preview --json
+pyvidsort suggest-tags --volume Trial --clip CLIP --model gemma4-auto \
+  --auto-policy clip-combined-v5 --frames 2 --max-mib 24576 --max-seconds 420 --apply --json
+pyvidsort suggestions list --volume Trial --clip CLIP
+```
+
+V3 still decides which recordings need 31B. The final worker rechecks
+a picture with v4 if v3 found a landscape, coast, beach, lake, river,
+harbor, waves, bridge or trail. It also checks an outdoor cycling
+point of view unless the picture has a street tag. These are cues to
+inspect the same JPEG. They do not supply keywords.
+
+| Browser marker | What supports this timestamp |
+| --- | --- |
+| v3 | V3 supplied the word. This includes any water and trail matches already present. |
+| v4 | V4 added water or trail at this time. Its other new words are ignored. |
+| v3 + v4 | Both prompts described a landscape in this picture. Agreement across different pictures does not count. |
+
+If v3 supplies bicycle, cycling and point of view together, v5 omits
+landscape for that moment even when both prompts agree. A panoramic
+view from a bike can still be worth tagging manually. The filter
+leaves other timestamps and existing approved keywords alone.
+
+The report's `terrain_frames` counts additional prompt calls on
+successfully published clips. Preview and reuse need none. Each
+request keeps the three-term category limit. A combined frame can keep
+three original subjects and add both water and trail. The browser
+shows the source prompt beside each timestamp before you approve
+a proposal for offline search.
+
+### What changed in the 32-recording comparison
+
+On 22 December 2026 we compared the three policies on two cached
+DJI LRF previews per recording. Each of three independent agents per
+batch labeled the shuffled pictures without filenames or predictions.
+We combined each agent's two lists per clip, then required two votes
+for a keyword. Scores measure agreement with those votes on the
+sampled pictures. They cannot establish creator preferences or account
+for events between samples.
+
+The first 20 clips included 12 regression cases and eight recordings
+outside earlier reports. Prompt agreement alone kept all seven
+incorrect landscape results in that group. We used it to refine the
+cycling filter, then reran v5 from a clean catalog. We reserved 12
+more clips for verification. Eight followed the same fixed ordering
+by path hash. A separate agent screened the remaining 20 pairs of
+previews for scenic subjects and selected four for independent
+labeling. Those 12 clips had just one majority landscape label and
+no majority water or trail labels. They can expose extra suggestions
+but provide little evidence for recovering missed terrain.
+
+| Policy | Correct | Extra | Missed | Precision | Recall | F1 | Exact searches | Any correct hit |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| v3 | 236 | 41 | 42 | 0.852 | 0.849 | 0.850 | 3/24 | 21/24 |
+| v4 | 226 | 38 | 52 | 0.856 | 0.813 | 0.834 | 1/24 | 20/24 |
+| v5 | 240 | 35 | 38 | 0.873 | 0.863 | 0.868 | 3/24 | 21/24 |
+
+Counts are recording and keyword pairs. F1 combines precision and
+recall across all 278 reference pairs. F1 across water, trail and
+landscape alone rose from 0.526 for v3 and 0.649 for v4 to 0.778 for
+v5. The table below shows correct matches, extra matches and misses
+in that order.
+
+| Search | Reference clips | v3 | v4 | v5 |
+| --- | ---: | ---: | ---: | ---: |
+| Water | 7 | 3 / 0 / 4 | 4 / 3 / 3 | 6 / 2 / 1 |
+| Trail | 4 | 2 / 0 / 2 | 3 / 0 / 1 | 3 / 1 / 1 |
+| Landscape | 6 | 5 / 11 / 1 | 5 / 5 / 1 | 5 / 2 / 1 |
+
+V5 retained all 256 v3 pairs outside these three terms with the
+same final producers and all 443 moments. It gained four correct
+pairs, added three extras and removed nine incorrect landscape
+matches. On the initial 20 clips overall F1 was 0.848, 0.833 and
+0.868 for v3, v4 and v5. On the reserved 12 it was 0.854, 0.835
+and 0.867. V5 matched the one reference landscape in that group and
+reduced extra landscapes from four to one.
+
+We previewed, accepted and undid each batch in temporary catalogs,
+then replayed the approved words on numbered copies of the previews.
+With the copies offline, every returned set matched the approved
+tags across 26, 27 and 26 searches respectively. All copy hashes
+matched after restoration. The 24 terms with reference matches form
+the search denominator above. An exact search returns every reference
+recording and no extras. V5 improved individual results without
+increasing the number of exact searches over v3.
+
+### What the second pass costs
+
+| Policy | Clips sent to 31B | Additional pictures checked with v4 | CPU s | Wall s | CPU load | Peak RSS GiB | Peak MLX GiB | Review growth KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| v3 | 24 | 0 | 102.35 | 221.52 | 46.2% | 18.34 | 19.28 | 148 |
+| v4 | 23 | 0 | 89.61 | 218.57 | 41.0% | 18.34 | 19.56 | 140 |
+| v5 | 24 | 37 | 107.55 | 320.32 | 33.6% | 18.39 | 19.56 | 164 |
+
+V5 used 5.20 more CPU seconds and took 98.80 seconds longer than
+v3. Its lower average CPU load reflects the longer elapsed time.
+V3 remains the default. Choose v5 when the extra terrain matches
+justify the wait and check the added water and trail proposals.
+
+Each policy used three fresh catalogs on the same Apple M5 Max
+with 4-bit E4B and 31B via mlx-vlm 0.8.6 and a 24,576 MiB limit.
+The figures sum one inference run per batch of 20, eight and four
+clips. They omit the pilot, preview preparation, approval and search.
+CPU includes child processes. CPU load is CPU seconds divided by
+elapsed seconds, where 100% is one fully busy core. The two memory
+columns show the highest sampled worker group RSS and peak MLX
+allocation across the batches. They can overlap and should not be
+added. The review file growth is summed across the three catalogs.
+
+All policies reused 64 cached pictures with no new video decodes
+during inference. Repeating the same jobs skipped all 32 completed
+recordings in 2.81, 3.19 and 3.12 seconds respectively. Additional
+calls in v5 use the exact JPEGs already
+seen by the final worker.
+
+See [ADR 0047](decisions/0047-gemma-combined.md) and the
+[test protocol](../TESTING.md#combined-gemma-checks).
+
 ## Measure usefulness privately
 
 Use [the evaluation protocol](../TESTING.md#optional-local-vision-model)
@@ -1119,7 +1249,9 @@ For current local Gemma reports, each proposed word must belong to
 the model's vocabulary and category. The comparison rejects unknown
 prompt versions, mixed picture sources on one clip, repeated moments
 for a proposal, more than three frame times per clip and category
-counts above the model limit. Human corrections can use any valid
+counts above the model limit per request. The combined policy also
+checks each moment's prompt and counts an agreed landscape against
+both requests. Human corrections can use any valid
 library keyword. The first MLX prompt (`visible-mlx-v1`) has a legacy
 format without the current category checks. These checks test report
 consistency. They cannot authenticate a reference or a reviewer.

@@ -321,6 +321,30 @@ def predict_frames(runtime, alias, frames, check):
     return predictions, found
 
 
+def combined_terms(runtime, alias, frames, predictions, check):
+    """Recheck selected pictures only after v3 has determined the final worker."""
+    found = {}
+    checked = 0
+    if len(frames) != len(predictions):
+        raise ValueError("Each picture needs one primary prediction.")
+    for (source, at, image), primary in zip(frames, predictions):
+        terrain = {}
+        if routing.needs_terrain(primary):
+            check()
+            runtime.prompt_version = mlx_runtime.TERRAIN_PROMPT_VERSION
+            try:
+                terrain = runtime.predict(alias, image)
+            finally:
+                runtime.prompt_version = mlx_runtime.EVIDENCE_PROMPT_VERSION
+            checked += 1
+        for label, (category, prompt) in routing.combine_frame(primary, terrain).items():
+            found.setdefault((label, category), []).append(
+                {"source": source, "at": at, "prompt": prompt}
+            )
+    check()
+    return found, checked
+
+
 def publish(db, item, key, found, evidence, check):
     uid = item["id"]
     words = {library.key(word) for word in item["data"]["keywords"]}
@@ -359,7 +383,11 @@ def auto_stage(home, deadline, args, report, alias, installation):
     stage = {"clips": 0, "runtime_released": False}
     try:
         with mlx_runtime.local(home, deadline, args, stage, installation=installation) as runtime:
-            runtime.prompt_version = report["prompt_version"]
+            runtime.prompt_version = (
+                mlx_runtime.EVIDENCE_PROMPT_VERSION
+                if report["policy"] == routing.COMBINED_POLICY
+                else report["prompt_version"]
+            )
             report["stages"][alias] = stage
             yield runtime, stage
     finally:
@@ -408,7 +436,20 @@ def auto_infer(index, db, home, args, items, budget, report):
         check_auto_sources(index, db, item, proxy)
         runtime.check_memory()
 
-    def finish(runtime, item, proxy, inputs, found, alias, reasons):
+    def process_clip(runtime, alias, item, proxy, inputs, frames, reasons=None):
+        verify = partial(check, runtime, item, proxy)
+        predictions, found = predict_frames(runtime, alias, frames, verify)
+        report["stages"][alias]["clips"] += 1
+        if alias == routing.FAST:
+            reasons = routing.reasons(predictions, policy=policy)
+            if reasons:
+                report["escalated"] += 1
+                replay = store_frames(scratch, frames)
+                escalations.append((item, proxy, inputs, replay, reasons))
+                return
+
+        if policy == routing.COMBINED_POLICY:
+            found, checked = combined_terms(runtime, alias, frames, predictions, verify)
         key = inputs + ":" + secrets.token_hex(12)
         evidence = {
             "model": alias,
@@ -417,7 +458,9 @@ def auto_infer(index, db, home, args, items, budget, report):
             "policy": policy,
             "signature": key,
         }
-        created = publish(db, item, key, found, evidence, lambda: check(runtime, item, proxy))
+        created = publish(db, item, key, found, evidence, verify)
+        if policy == routing.COMBINED_POLICY:
+            report["terrain_frames"] += checked
         completed(report, item["id"], created, producer=alias, reasons=reasons)
 
     # Hold at most 100 × 3 bounded JPEGs in a file with no directory entry.
@@ -473,17 +516,7 @@ def auto_infer(index, db, home, args, items, budget, report):
                         attempted -= 1
                         continue
                     frames = images(index, item, proxy, args.frames, budget, report)
-                    predictions, found = predict_frames(
-                        runtime, routing.FAST, frames, partial(check, runtime, item, proxy)
-                    )
-                    reasons = routing.reasons(predictions, policy=policy)
-                    stage["clips"] += 1
-                    if reasons:
-                        report["escalated"] += 1
-                        replay = store_frames(scratch, frames)
-                        escalations.append((item, proxy, key, replay, reasons))
-                    else:
-                        finish(runtime, item, proxy, key, found, routing.FAST, reasons)
+                    process_clip(runtime, routing.FAST, item, proxy, key, frames)
                 except model.Unavailable:
                     raise
                 except (ValueError, OSError) as exc:
@@ -502,11 +535,9 @@ def auto_infer(index, db, home, args, items, budget, report):
             for item, proxy, key, replay, reasons in escalations:
                 try:
                     frames = replay_frames(scratch, replay)
-                    _, found = predict_frames(
-                        runtime, routing.SLOW, frames, partial(check, runtime, item, proxy)
-                    )
-                    stage["clips"] += 1
-                    finish(runtime, item, proxy, key, found, routing.SLOW, reasons)
+                    if policy == routing.COMBINED_POLICY:
+                        frames = list(frames)
+                    process_clip(runtime, routing.SLOW, item, proxy, key, frames, reasons)
                 except model.Unavailable:
                     raise
                 except (ValueError, OSError) as exc:
@@ -548,6 +579,8 @@ def infer(index, db, home, args, review_before):
     }
     if auto:
         policy = routing.resolve_policy(policy)
+        if policy == routing.COMBINED_POLICY:
+            report["terrain_frames"] = 0
         report.update(
             model=routing.AUTO,
             runtime="mlx-vlm",
