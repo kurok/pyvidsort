@@ -286,10 +286,20 @@ python -m tools.evaluate_review "$trial/labels.json" \
 ```
 
 Check that `mismatches` is empty. Both sets need the same number of clips,
-labeled moments, exact groups and eligible copies. They also need the same minimum number
-of rejections to reach the byte goal, calculated largest eligible copy
-first. This is a lower bound on work. Reviewers choose their own order.
-A set with too few eligible bytes cannot be scored.
+labeled moments, exact groups and eligible copies. Compare two more
+counts before starting the timer.
+
+- `minimum_copies_to_goal` counts the fewest eligible rejections that
+  could reach the target, taking the largest copies first.
+- `minimum_keepers_to_goal` counts the fewest preferred originals a
+  reviewer would have to keep. Group the eligible bytes by preferred
+  original and start with the largest group.
+
+These are separate lower bounds. A single review order might not achieve
+both. A mismatch in either count blocks the timed trial. When scoring
+existing exports you can still see each pass separately, but the paired
+time and resource differences stay null. A set with too few eligible
+bytes cannot be scored.
 
 By default the two eligible totals must match exactly. For different
 camera recordings, the organizer can set a nonnegative integer
@@ -298,6 +308,9 @@ tolerance **before** collecting results. It applies only to the difference
 between the two sets' eligible totals. Each exact member must still agree
 with its stated byte length. A 4,096-byte tolerance would allow totals of
 69,970 and 69,408 bytes for a 50,000-byte goal if both require one copy.
+Use each field name only once per JSON object in the worksheet, reports,
+observations and decision exports. The player rejects ambiguous
+worksheets before opening a browser.
 
 The check compares all reported exact groups with the worksheet,
 independent of which path the CLI listed first. It rejects missing and

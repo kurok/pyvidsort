@@ -52,6 +52,11 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 22 December 2026 · [Matched reviews](0037-timed-review.md#minimum-keeper-count)
+  compare the minimum number of required keepers. The [JSON reader](0013-batches-and-exchange.md)
+  rejects repeated fields in decision and tag imports and private
+  trial reports, including nested objects.
+
 - 22 December 2026 · [Tag trial file identity](0030-tag-trials.md#file-identity-in-exported-tag-trials)
   checks available SHA-256 values across private reports and exposes
   only aggregate counts. Portable export remains optional.

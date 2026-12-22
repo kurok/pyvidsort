@@ -405,7 +405,7 @@ def main():
             if args.check:
                 labels, roots = example(base)
             else:
-                labels = json.loads(exchange.read_file(args.labels))
+                labels = exchange.read_json(args.labels)
                 roots = dict(zip(MODES, sources))
             with sync_playwright() as pw:
                 browser = pw.chromium.launch(

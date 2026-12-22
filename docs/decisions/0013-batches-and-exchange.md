@@ -47,6 +47,12 @@ cover multilingual sidecars, revision conflicts, changed paths, interrupted
 imports, FFmpeg keywords, XMP and bounded handles. See the
 [walkthrough](../batch-and-exchange.md).
 
+Use the same bounded JSON reader for tag and decision interchange
+and private review reports. Reject repeated field names in each object
+after decoding escapes. Silently keeping the last value could override
+a protection choice, label or elapsed time. This preserves the existing
+schemas, file limits and CSV behavior.
+
 For the [private trial](../creator-trial.md), match exact members in
 [0002](0002-comparison.md) to existing decision IDs. Preserve the export
 and import schemas. The external evaluator checks duplicate opportunities

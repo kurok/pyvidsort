@@ -123,6 +123,10 @@ file operations. One stale row, changed range, unknown ID, duplicate or
 unsafe spreadsheet cell invalidates the whole import. Undo a saved batch
 with `pyvidsort tag undo BATCH --apply`.
 
+For JSON decision and tag imports, use each field name once within
+each object, including nested objects. A repeated name stops the
+import even when both values agree.
+
 ## Tags, sidecars and editor ranges
 
 ```sh

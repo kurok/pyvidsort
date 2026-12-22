@@ -191,10 +191,23 @@ def read_file(path):
     return b.decode("utf-8-sig")
 
 
+def read_json(path):
+    """Read a local JSON file with unique keys in every object."""
+
+    def unique_object(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError("Duplicate JSON object key.")
+            obj[key] = value
+        return obj
+
+    return json.loads(read_file(path), object_pairs_hook=unique_object)
+
+
 def load(path, kind, fmt):
-    data = read_file(path)
     if fmt == "csv":
-        reader = csv.DictReader(io.StringIO(data, newline=""), strict=True)
+        reader = csv.DictReader(io.StringIO(read_file(path), newline=""), strict=True)
         if not reader.fieldnames or len(set(reader.fieldnames)) != len(reader.fieldnames):
             raise ValueError("Missing or duplicate CSV headings.")
         rows = []
@@ -203,7 +216,7 @@ def load(path, kind, fmt):
                 raise ValueError("Unexpected CSV columns or schema.")
             rows.append({k: from_cell(k, v) for k, v in item.items()})
     else:
-        raw = json.loads(data)
+        raw = read_json(path)
         if (
             not isinstance(raw, dict)
             or set(raw) != {"schema", "kind", "rows"}
