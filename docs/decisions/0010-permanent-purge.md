@@ -95,6 +95,8 @@ recheck to avoid another full video read.
 An exact survivor must have no current Reject decision. Apply this
 rule when searching for a peer on demand as well as when verifying a
 frozen keeper. A different valid candidate requires its own preview.
+The LRF depends on the master keeper even after the master purge.
+Recheck that decision after reading the surviving master.
 On a late change preserve the staged file and recovery record. Consume
 the approval and stop the batch without credit for that item.
 

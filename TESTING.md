@@ -523,6 +523,8 @@ or decision after staging. Check zero removals, no credited logical
 bytes, consumed confirmation and byte-identical Undo of the staged
 item. For a replaced folder, return the original folder before Undo.
 An already purged master stays purged when recovering its LRF.
+Rejecting the master keeper during the LRF checks must block LRF removal
+even when a third identical master exists.
 
 The quick browser path can reach purge without a frozen survivor. Test
 the only matching peer marked Reject, another eligible live copy and

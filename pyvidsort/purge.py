@@ -374,15 +374,18 @@ def check_stamp(folder, name, stamp):
 
 
 def recheck_master(session, record, item):
-    """The retained edit can have a second, exact master dependency."""
-    if item["exact_original"]:
+    """Recheck the exact master choice even when the file being purged is an LRF."""
+    if record.get("master_id"):
+        master, _ = paired_records(session, record)
+        proof = master["survivor"]
+        path, stamp = proof["path"], proof["stamp"]
+    elif item["exact_original"]:
         proof = record["survivor"]
         storage.check_proof(session, proof)
         path, stamp = proof["path"], proof["stamp"]
-    elif item["kind"] == "exact copy" and not record.get("master_id"):
+    elif item["kind"] == "exact copy":
         path, stamp = item["survivor"], item["keeper_stamp"]
     else:
-        # The paired master for an LRF is checked by verify_pair.
         return
     with library.connect(session.home) as review:
         if rejected(review, session.root, path, stamp):

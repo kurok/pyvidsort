@@ -166,6 +166,17 @@ class SurvivorTests(ReviewFixture):
         )
         self.assertEqual(self.reference.read_bytes(), b"012345678x")
 
+    def test_master_rejected_during_final_lrf_checks(self):
+        third = self.third()
+
+        def reject(_):
+            with self.db:
+                self.db.execute("DELETE FROM clips WHERE path=?", (self.target.name,))
+            self.reject_reference()
+
+        self.late_pair_change(reject, after_master=True)
+        self.assertEqual(third.read_bytes(), self.original)
+
     def test_paired_hold_during_final_master_checks(self):
         self.late_pair_change(lambda archive: (archive.parent / ".protect").touch())
 
