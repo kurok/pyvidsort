@@ -76,9 +76,52 @@ class TrialTests(unittest.TestCase):
     def test_comparison_requires_matching_labeled_moment_counts(self):
         self.truth["manual"]["clips"]["c"]["good_seconds"].append([7, 8])
         result = self.result()
-        self.assertEqual(result["mismatches"], ["labeled_moments"])
+        self.assertEqual(result["mismatches"], ["labeled_moments", "labeled_unique_moments"])
         self.assertIsNone(result["seconds_saved"])
         self.assertEqual(result["manual"]["moments_without_full_mark"], 1)
+        self.assertEqual(result["manual"]["unique_moments_without_full_mark"], 1)
+
+    def test_equal_total_can_hide_unmatched_unique_moment_workloads(self):
+        clips = self.truth["assisted"]["clips"]
+        clips["a"]["good_seconds"] = clips["c"].pop("good_seconds")
+        del self.notes["assisted"]["lookup"]
+        self.assisted[0]["evidence"] = [[0, 3]]
+        self.assisted[2]["evidence"] = []
+        result = self.result()
+        self.assertEqual(result["mismatches"], ["labeled_unique_moments"])
+        self.assertIsNone(result["seconds_saved"])
+        self.assertEqual(result["manual"]["labeled_unique_moments"], 1)
+        self.assertEqual(result["manual"]["unique_moments_without_full_mark"], 0)
+        self.assertEqual(result["manual"]["unique_moments_in_rejected_clips"], 0)
+        self.assertEqual(result["assisted"]["labeled_unique_moments"], 0)
+        self.assertIsNone(result["assisted"]["unique_moments_without_full_mark"])
+        self.assertIsNone(result["assisted"]["unique_moments_in_rejected_clips"])
+
+    def test_incomplete_arm_never_claims_goal_even_with_enough_credited_bytes(self):
+        for mode in ("manual", "assisted"):
+            self.notes[mode]["resources"] = {
+                "cpu_seconds": 1,
+                "catalog_bytes": 256,
+                "usb_read_bytes": None,
+            }
+        for end in ("stopped", "timeout"):
+            with self.subTest(end=end):
+                self.notes["assisted"]["end"] = end
+                result = self.result()
+                self.assertEqual(result["assisted"]["end"], end)
+                self.assertEqual(result["assisted"]["review_seconds"], 16)
+                self.assertEqual(result["assisted"]["shortfall_bytes"], 0)
+                self.assertIsNone(result["assisted"]["seconds_to_goal"])
+                self.assertIsNone(result["seconds_saved"])
+                self.assertIsNone(result["resource_change"])
+        self.notes["assisted"]["end"] = "claimed"
+        self.assertEqual(self.result()["seconds_saved"], 6)
+
+    def test_invalid_end_is_rejected(self):
+        for end in ("private.mp4", None, True, []):
+            with self.subTest(end=end), self.assertRaises(ValueError):
+                self.notes["assisted"]["end"] = end
+                self.result()
 
     def test_review_costs_separate_observations_from_credited_bytes(self):
         self.assertNotIn("resources", self.result()["manual"])
@@ -185,6 +228,7 @@ class TrialTests(unittest.TestCase):
         result = self.result()
         self.assertEqual(result["manual"]["protected_rejections"], 1)
         self.assertEqual(result["manual"]["moments_in_rejected_clips"], 1)
+        self.assertEqual(result["manual"]["unique_moments_in_rejected_clips"], 1)
         self.assertIsNone(result["seconds_saved"])
 
     def test_malformed_or_overlapping_inputs(self):

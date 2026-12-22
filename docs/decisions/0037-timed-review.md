@@ -58,6 +58,23 @@ clip version and keeper. An incomplete pass retains its observations but
 cannot produce a time advantage. Mark generated rehearsals as scripted
 and withhold comparative deltas. Never authorize a move, edit or purge.
 
+### Incomplete reviews and distinct recordings
+
+Retain unfinished In marks by clip in both the organizer and reviewer
+players. A pending mark may be an attempted rescue. Show it after
+navigation and block claiming the goal until the reviewer completes or
+undoes it. Keep early stop and timeout available. Feed the same ending
+reason to the export and player scorers. Neither a stop nor a timeout
+earns paired savings. Older exports without a reason retain their
+previous claim checks.
+
+Match the number of labeled intervals on clips outside the worksheet's
+exact groups in addition to the total interval count. An interval on
+a copy has a potential survivor. An interval on a distinct recording
+has no known exact survivor. Count omissions and rejections separately
+for the latter, reporting untested outcomes as null. This adds no media
+reads and makes no inference about visual similarity.
+
 ### Worksheet versions
 
 A trial could score the wrong moment after a distinct clip was replaced

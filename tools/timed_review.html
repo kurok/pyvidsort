@@ -53,7 +53,7 @@ footer span { margin-right:auto; color:#bed0d7 }
   </div>
   <p id="labelInstructions" hidden>Review and label every recording. Choose one preferred keeper per exact duplicate group.
   Use Protect for other recordings you want held, and Reviewed for recordings without a hold.
-  Mark at least one important interval with In and Out. The two sets need equal numbers of important intervals.
+  Mark at least one important interval with In and Out. Match the total interval counts and the counts on distinct recordings across sets.
   If the material doesn't match, cancel and choose new sets. Labels stay private and are saved only after both sets pass validation.</p>
   <button class="primary" id="start">Start timed review</button>
 </section>
@@ -128,7 +128,7 @@ function begin({clips,cues,elapsed}) {
   const choices = Array.from(document.querySelectorAll("[data-choice]"));
   const groupIds = labeling ? [...new Set(clips.map(c => c.group))].filter(g => g !== null) : [];
   const pending = new Map();
-  let cue = -1, mark = null, ready = false, failed = false, pinned = -1;
+  let cue = -1, ready = false, failed = false, pinned = -1;
   $("welcome").hidden = true;
   $("study").hidden = false;
   $("amount").hidden = labeling;
@@ -178,21 +178,22 @@ function begin({clips,cues,elapsed}) {
     $("claim").disabled = failed || missing.length > 0;
   }
   function update() {
-    const p = picks[current];
+    const p = picks[current], mark = pending.get(current) ?? null;
     let total = 0;
     picks.forEach((x,i) => {
       $("clip"+i).setAttribute("aria-pressed",i === current);
       const group = clips[i].group;
-      $("info"+i).textContent = labeling
-        ? (group === null ? "Distinct" : "Group " + group) + " · " + labelNames[x.choice] +
-          (pending.has(i) ? " · Pending In mark" : "")
+      const status = labeling
+        ? (group === null ? "Distinct" : "Group " + group) + " · " + labelNames[x.choice]
         : bytes(clips[i].bytes) + " · " + x.choice;
+      $("info"+i).textContent = status + (pending.has(i) ? " · Pending In mark" : "");
       if (x.choice === "reject") total += clips[i].bytes;
     });
     if (labeling) updateLabels();
     else {
-      $("amount").textContent = "Rejected " + bytes(total) + " / " + bytes(config.goal) + " · unverified";
-      $("claim").disabled = failed || total < config.goal;
+      $("amount").textContent = "Rejected " + bytes(total) + " / " + bytes(config.goal) + " · unverified" +
+        (pending.size ? " · Finish or undo each pending In mark." : "");
+      $("claim").disabled = failed || total < config.goal || pending.size > 0;
     }
     for (const button of choices) {
       if (labeling && button.dataset.choice === "keep") button.hidden = clips[current].group === null;
@@ -225,8 +226,7 @@ function begin({clips,cues,elapsed}) {
     if (pinned === i && current !== i) pin(current);
     current = i;
     ready = false;
-    mark = labeling ? (pending.get(i) ?? null) : null;
-    if (labeling) $("problem").textContent = "";
+    $("problem").textContent = "";
     cue = cues.findIndex(c => c.index === i);
     $("cue").hidden = cue < 0;
     $("name").textContent = clips[i].name;
@@ -267,29 +267,24 @@ function begin({clips,cues,elapsed}) {
   };
   for (const code of ["unrated","useful","wrong"]) $(code).onclick = () => {feedback[cue]=code;update();};
   $("markIn").onclick = () => {
-    mark = player.currentTime;
-    if (labeling) pending.set(current, mark);
+    pending.set(current, player.currentTime);
     update();
   };
   $("markOut").onclick = () => {
+    const mark = pending.get(current);
     if (player.currentTime <= mark) { $("problem").textContent = "Move past the In point first."; return; }
     const p = picks[current];
     p.ranges.push([mark,player.currentTime]);
     if (labeling) {
       if (p.choice !== "keep") p.choice = "protected";
-      pending.delete(current);
     } else if (p.choice !== "protected") p.choice = "keep";
-    mark = null;
+    pending.delete(current);
     $("problem").textContent = "";
     update();
   };
   $("undo").onclick = () => {
-    if (mark === null) picks[current].ranges.pop();
-    mark = null;
-    if (labeling) {
-      pending.delete(current);
-      $("problem").textContent = "";
-    }
+    if (!pending.delete(current)) picks[current].ranges.pop();
+    $("problem").textContent = "";
     update();
   };
   $("claim").onclick = () => finish("claimed");

@@ -11,6 +11,7 @@ from pyvidsort.library import CHOICES
 
 HELPERS = ("keyword", "filter", "thumbnail", "notes", "other")
 KEPT = ("keep", "protected")
+ENDS = ("claimed", "stopped", "timeout")
 
 
 def require(ok):
@@ -115,7 +116,7 @@ def evaluate(labels, log, rows, goal, exact):
     protected.update(uid for uid, _, _ in moments)
     expected = {}
     eligible = {}
-    seen = set()
+    grouped = set()
     groups = labels["expected_exact"]
     require(isinstance(groups, list))
     for group in groups:
@@ -123,8 +124,8 @@ def evaluate(labels, log, rows, goal, exact):
         members, preferred, size = group["members"], group["preferred"], count(group["bytes"])
         require(isinstance(members, list) and len(set(members)) == len(members) >= 2 and size > 0)
         members = set(members)
-        require(members <= clips.keys() and preferred in members and not seen & members)
-        seen.update(members)
+        require(members <= clips.keys() and preferred in members and not grouped & members)
+        grouped.update(members)
         protected.add(preferred)
         expected[frozenset(clips[uid]["path"] for uid in members)] = size
         for uid in members - protected:
@@ -137,6 +138,7 @@ def evaluate(labels, log, rows, goal, exact):
         remaining -= size
         if remaining <= 0:
             break
+    unique_moments = sum(uid not in grouped for uid, _, _ in moments)
     workload = {
         "clips": len(clips),
         "exact_groups": len(groups),
@@ -144,6 +146,7 @@ def evaluate(labels, log, rows, goal, exact):
         "eligible_logical_bytes": possible,
         "minimum_copies_to_goal": minimum,
         "labeled_moments": len(moments),
+        "labeled_unique_moments": unique_moments,
     }
     if exact is not None:
         workload["exact_check"] = check_exact(exact, labels["volume"], expected, rows)
@@ -188,7 +191,15 @@ def evaluate(labels, log, rows, goal, exact):
             "helped": {h: h in hints for h in HELPERS},
         }
     unsafe = rejected & protected
-    reached = confirmed >= goal and rejected <= credited
+    end = log.get("end", "claimed")
+    require(end in ENDS)
+    if "end" in log:
+        workload["end"] = end
+    reached = end == "claimed" and confirmed >= goal and rejected <= credited
+    rejected_moments = [uid for uid, _, _ in moments if uid in rejected]
+    missed_moments = [
+        uid for uid, a, b in moments if not any(x <= a and b <= y for x, y in marked[uid])
+    ]
     if "resources" in log:
         workload["resources"] = resources(log["resources"], confirmed)
     return {
@@ -199,9 +210,13 @@ def evaluate(labels, log, rows, goal, exact):
         "shortfall_bytes": max(goal - confirmed, 0),
         "protected_rejections": len(unsafe),
         "uncredited_rejections": len(rejected - credited),
-        "moments_in_rejected_clips": sum(uid in rejected for uid, _, _ in moments),
-        "moments_without_full_mark": sum(
-            not any(x <= a and b <= y for x, y in marked[uid]) for uid, a, b in moments
+        "moments_in_rejected_clips": len(rejected_moments),
+        "moments_without_full_mark": len(missed_moments),
+        "unique_moments_in_rejected_clips": (
+            sum(uid not in grouped for uid in rejected_moments) if unique_moments else None
+        ),
+        "unique_moments_without_full_mark": (
+            sum(uid not in grouped for uid in missed_moments) if unique_moments else None
         ),
         "rescued": len(rescued),
         "suggestions_reviewed": reviewed,
@@ -310,7 +325,13 @@ def score(labels, observations=None, manual=None, assisted=None, *, exact=None, 
     require(left["clips"] == right["clips"])
     mismatches = [
         key
-        for key in ("exact_groups", "eligible_copies", "minimum_copies_to_goal", "labeled_moments")
+        for key in (
+            "exact_groups",
+            "eligible_copies",
+            "minimum_copies_to_goal",
+            "labeled_moments",
+            "labeled_unique_moments",
+        )
         if left[key] != right[key]
     ]
     if abs(left["eligible_logical_bytes"] - right["eligible_logical_bytes"]) > tolerance:
