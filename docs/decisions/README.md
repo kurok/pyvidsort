@@ -52,6 +52,10 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 22 December 2026 · [Shareable capability checks](0001-local-catalog.md#shareable-capability-checks)
+  report safe counts and flags for the work area, FFmpeg, FFprobe
+  and the active Rust extension. Inventory has no new dependencies.
+
 - 22 December 2026 · [Shared preparation costs](0037-timed-review.md#preparation-cost)
   include both scans and the comparison in one timed interval. The
   [USB camera replay](../walkthrough.md#camera-previews-on-a-physical-usb-drive)

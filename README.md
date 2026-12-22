@@ -82,6 +82,18 @@ FFmpeg. Metadata profiles need an ffprobe build with the `fd` input protocol.
 The fixture generator also needs ffmpeg. On macOS these tools are available
 through `brew install ffmpeg`.
 
+Run `pyvidsort doctor --redact` for a shareable capability report.
+It includes free bytes on the work disk, the decoder count and a
+`native_visual` flag. When that flag is true, the optional Rust
+extension is active in this Python process. The private report from
+`doctor --json` also includes local paths, versions and decoder names.
+
+Check `ffprobe_fd_input` before scanning for metadata and
+`ffmpeg_fd_input` before decoding frames. These flags describe the
+tools' advertised support for reading an already-open file. If the
+tools are missing, inventory and exact comparisons still work.
+See [diagnostic checks](TESTING.md#check-local-capabilities).
+
 ### Try your own footage
 
 Put a few copies in `~/Movies/pyvidsort-test/input`. Keep the work directory
@@ -297,7 +309,7 @@ in the activated Python environment used for pyvidsort.
 
 ```sh
 python -m pip install ./native
-python -c 'from pyvidsort import native; print("Rust" if native.backend else "Python")'
+python -m pyvidsort doctor --redact
 python -m tools.benchmark_native
 ```
 

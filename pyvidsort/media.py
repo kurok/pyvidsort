@@ -20,23 +20,47 @@ def tool(*args):
         return ""
 
 
+def _advertises_fd_input(name):
+    in_input = False
+    for line in tool(name, "-hide_banner", "-protocols").splitlines():
+        entry = line.strip()
+        if entry == "Output:":
+            break
+        if entry == "Input:":
+            in_input = True
+        elif in_input and entry == "fd":
+            return True
+    return False
+
+
 def doctor(home):
+    from . import native
+
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.TemporaryFile(dir=home):
         pass
     versions = {
         name: tool(name, "-version").partition("\n")[0] or None for name in ("ffprobe", "ffmpeg")
     }
+    ffmpeg_available = versions["ffmpeg"] is not None
+    ffprobe_available = versions["ffprobe"] is not None
     decoders = []
-    for line in tool("ffmpeg", "-hide_banner", "-decoders").splitlines():
-        fields = line.split()
-        if len(fields) > 1 and fields[0].startswith("V") and fields[1] != "=":
-            decoders.append(fields[1])
+    if ffmpeg_available:
+        for line in tool("ffmpeg", "-hide_banner", "-decoders").splitlines():
+            fields = line.split()
+            if len(fields) > 1 and fields[0].startswith("V") and fields[1] != "=":
+                decoders.append(fields[1])
     return dict(
         work_dir=str(home),
         writable=True,
         free_bytes=shutil.disk_usage(home).free,
         video_decoders=decoders,
+        video_decoders_count=len(decoders),
+        ffmpeg_available=ffmpeg_available,
+        ffprobe_available=ffprobe_available,
+        ffmpeg_fd_input=ffmpeg_available and _advertises_fd_input("ffmpeg"),
+        ffprobe_fd_input=ffprobe_available and _advertises_fd_input("ffprobe"),
+        native_visual=native.backend is not None,
         **versions,
     )
 

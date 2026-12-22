@@ -46,7 +46,7 @@ rescan after reconnect verified one exact group.
 | --- | --- | --- |
 | [#2](https://github.com/kurok/pyvidsort/issues/2) | Creator research and [walkthrough](walkthrough.md) | The [creator lookup](creator-trial.md#creator-lookup-result) recorded a wrong selection and no reported aids. All eight [scripted passes](walkthrough.md#matched-playback-in-both-orders) reached the byte goal. Creator review and the USB cost comparison remain open. |
 | [#3](https://github.com/kurok/pyvidsort/issues/3) | [18 generated examples](../TESTING.md#labeled-review-examples), private labels and redaction | Exact group, ranges and unchanged bytes checked. |
-| [#4](https://github.com/kurok/pyvidsort/issues/4) | [CLI installation and diagnostics](../README.md#quick-start), shared services and legacy copy preview | macOS and Linux tests. Native Windows unsupported. |
+| [#4](https://github.com/kurok/pyvidsort/issues/4) | [CLI installation and diagnostics](../README.md#quick-start), shared services and legacy copy preview | [Redacted diagnostics](../TESTING.md#check-local-capabilities) distinguish available tools, input protocols and the active Rust backend. macOS and Linux tested. Native Windows unsupported. |
 | [#5](https://github.com/kurok/pyvidsort/issues/5) | [Named volumes](../README.md#scan-a-usb-drive), repeated paths, RAW, card, companion and LRF handling | [Edit exclusions](../README.md#scan-after-a-trim), changed roots and [interrupted APFS and exFAT scans](macos-validation.md#interrupted-inventory) tested. [Earlier tags survive interrupted replacements](../TESTING.md#changed-recordings-at-a-checkpoint). The [physical FAT32 pull](macos-validation.md#physical-usb-disconnect-during-inventory) also passed. |
 | [#6](https://github.com/kurok/pyvidsort/issues/6) | [Local catalog and refresh](decisions/0024-catalog-refresh.md), [bounded preview cache](decisions/0029-preview-eviction.md) | 1,708 bytes per basic entry in the [10k trial](../TESTING.md#inventory-and-comparison-at-scale). Detailed timelines cost more. |
 | [#7](https://github.com/kurok/pyvidsort/issues/7) | [Shared worker](decisions/0026-shared-worker.md), pause, limits and resume | [Read-only FAT32 USB](walkthrough.md#read-only-fat32-usb-results) passed all six scans. Inventory used 0.0017 and 0.0016 CPU seconds with a 24 KiB catalog. Light and deep each probed 16 files per pass. [Repeat the test](../TESTING.md#repeat-the-usb-workload). |
@@ -270,7 +270,7 @@ times. Real creator timings and independent labels remain open.
 ## Latest merge verification
 
 On 22 December 2026 we verified the merge parents and file trees through
-[`50f150b`](https://github.com/kurok/pyvidsort/commit/50f150ba777aa3625f4a14018937a9a64e834ff9).
+[`ae164a7`](https://github.com/kurok/pyvidsort/commit/ae164a7c6d4cd371b98b721bf69b1f4d66d0fffd).
 The [roadmap check](../TESTING.md#verify-the-github-roadmap) counted
 27 of 30 implementation issues complete and 114 of 119 criteria checked.
 Two criteria remain on #2, one on #30 and two on #31. Scripted reviews
@@ -293,6 +293,7 @@ cannot establish how much time a creator saves or which moments matter.
 | [#86](https://github.com/kurok/pyvidsort/pull/86) · Matched workloads | A difference in required keepers suppressed a false six-second saving. Repeated fields stopped scoring across seven private input files. |
 | [#87](https://github.com/kurok/pyvidsort/pull/87) · Inference costs | Both local Gemma models completed four camera clips. Four altered model or prompt reports were refused. |
 | [#88](https://github.com/kurok/pyvidsort/pull/88) · Prepared folder rehearsal | Chrome played the displayed order on generated sets. Both assignments passed on eight camera copies with no source changes. |
+| [#89](https://github.com/kurok/pyvidsort/pull/89) · Preparation cost | Eight paired [USB camera rehearsals](walkthrough.md#camera-previews-on-a-physical-usb-drive) verified the same duplicate credit in both analysis modes. Preparation included both light scans. |
 
 For #82 with the [Rust extension](decisions/0040-native-visual.md), macOS
 Python 3.14 discovered 558 tests, passed 553 and skipped five optional
