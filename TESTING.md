@@ -1616,6 +1616,13 @@ for timing boundaries and limitations.
 
 ## Paired quarantine, collisions and remounts
 
+Use `python -m unittest -v test_plans` to exercise interruptions while
+the LRF keeper or archived preview is being read. The tests change
+keeper availability, replace an archived master or reuse a source name.
+Both journal entries must stay recoverable. Check the preview location,
+reconcile any unexpected files and verify both restored byte strings.
+No caller-supplied files or actual unplug are needed.
+
 Run `python3 -m unittest test_plans test_web_plans test_cleanup test_purge`
 on synthetic data. The CLI tests reject an unmatched or changed preview,
 a late hold, missing keepers, links and ambiguous mappings. They interrupt
