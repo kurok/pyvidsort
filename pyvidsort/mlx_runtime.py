@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import local_model as model
@@ -102,27 +103,11 @@ class MLXRuntime(model.Runtime):
             raise Unavailable("Offline MLX startup could not be verified. No image sent.")
         if hello.get("structured") is not True:
             raise Unavailable("MLX JSON schema support is unavailable. No image sent.")
-        size, files = self.inventory
-        digest = hashlib.sha256(json.dumps([version, files], sort_keys=True).encode()).hexdigest()
         self.max_mib = max_mib
-        needed = (size + MIB - 1) // MIB + 1536
-        available = model.available_mib()
-        return {
-            "runtime": "mlx-vlm",
-            "runtime_version": version,
-            "model": name,
-            "digest": digest,
-            "identity_kind": "local file metadata and runtime version",
-            "model_bytes": size,
-            "estimated_mib": needed,
-            "max_mib": max_mib,
-            "available_mib": available,
-            "fits": needed <= max_mib and (available is None or needed <= available),
-        }
+        return describe(name, self.inventory, version, max_mib)
 
     def verify_identity(self, info):
-        if bundle(self.root) != self.inventory:
-            raise Unavailable("Local MLX files changed during tagging. Check them and retry.")
+        verify_bundle(self.root, self.inventory)
 
     def predict(self, name, image):
         self.check_memory()
@@ -147,16 +132,59 @@ class MLXRuntime(model.Runtime):
         return model.validate(reply.get("text"))
 
 
-@contextmanager
-def local(home, deadline, args, report):
-    python = (args.mlx_python or Path("~/.venvs/mlx-vlm/bin/python")).expanduser().absolute()
-    root = (args.mlx_model_dir or Path("~/models/mlx") / MODELS[args.model]).expanduser()
+@dataclass(frozen=True)
+class Installation:
+    python: Path
+    root: Path
+    inventory: tuple
+
+    def verify(self):
+        verify_bundle(self.root, self.inventory)
+
+
+def verify_bundle(root, inventory):
+    if bundle(root) != inventory:
+        raise Unavailable("Local MLX files changed during tagging. Check them and retry.")
+
+
+def describe(name, inventory, version, max_mib):
+    size, files = inventory
+    digest = hashlib.sha256(json.dumps([version, files], sort_keys=True).encode()).hexdigest()
+    needed = (size + MIB - 1) // MIB + 1536
+    available = model.available_mib()
+    return {
+        "runtime": "mlx-vlm",
+        "runtime_version": version,
+        "model": name,
+        "digest": digest,
+        "identity_kind": "local file metadata and runtime version",
+        "model_bytes": size,
+        "estimated_mib": needed,
+        "max_mib": max_mib,
+        "available_mib": available,
+        "fits": needed <= max_mib and (available is None or needed <= available),
+    }
+
+
+def prepare(python_path, name, root_path):
+    python = (python_path or Path("~/.venvs/mlx-vlm/bin/python")).expanduser().absolute()
+    root = (root_path or Path("~/models/mlx") / MODELS[name]).expanduser()
     if sys.platform != "darwin" or not os.access(SANDBOX, os.X_OK):
         raise Unavailable("MLX tagging needs macOS with network isolation. No image sent.")
     if not python.is_file() or not os.access(python, os.X_OK) or not root.is_dir():
         raise Unavailable("Local MLX Python or model directory unavailable. No download attempted.")
     root = root.resolve()
-    inventory = bundle(root)
+    return Installation(python, root, bundle(root))
+
+
+@contextmanager
+def local(home, deadline, args, report, *, installation=None):
+    if installation is None:
+        installation = prepare(args.mlx_python, args.model, args.mlx_model_dir)
+    else:
+        installation.verify()
+    model.remaining(deadline, 3600)
+    python, root, inventory = installation.python, installation.root, installation.inventory
     worker = Path(__file__).with_name("mlx_worker.py").resolve()
     with tempfile.TemporaryDirectory(dir=home) as temp:
         env = {
