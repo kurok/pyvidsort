@@ -389,6 +389,9 @@ class SuggestionTests(ReviewFixture):
         self.assertEqual(data["accepted"], 1)
         self.assertEqual(data["edited"], 1)
         self.assertEqual(data["dismissed"], 1)
+        self.assertEqual(data["incorrect_proposals"], 2)
+        self.assertEqual(data["missed_proposals"], 2)
+        self.assertEqual(data["assisted"]["missed"], 0)
         self.assertEqual(data["manual"]["missed"], 2)
         self.assertEqual(data["assisted"]["exact_retrievals"], 3)
         self.assertNotIn(self.target.name, str(data))
@@ -485,6 +488,7 @@ class SuggestionTests(ReviewFixture):
         truth = {"clips": {"x": {"path": self.target.name, "tags": ["manual", "boat"]}}}
         trial = score(truth, baseline, baseline, review, run, 20, 21)
         self.assertEqual(trial["assisted"]["missed"], 1)
+        self.assertEqual(trial["missed_proposals"], 2)
         self.assertEqual(trial["accepted"], 0)
         self.assertNotIn(self.uid, json.dumps(trial))
         rejected = self.home / "private-input.json"

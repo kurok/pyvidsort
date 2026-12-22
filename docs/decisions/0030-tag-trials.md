@@ -56,6 +56,32 @@ check in [0034](0034-runtime-memory.md). These measurements may overlap.
 Keep GPU utilization unknown when unavailable. Earlier Ollama reports
 do not supply MLX fields. Preserve their existing validation.
 
+### Guided browser comparison
+
+For [#30](https://github.com/kurok/pyvidsort/issues/30), collect reference
+words in an untimed library before either reviewer pass. Keep anonymous
+filenames, checksums and words in a new private worksheet. Compare the
+ordered checksums before starting either method. Never send the reference
+to the model or the review windows. Each pass uses a new catalog and
+browser context on the same numbered copies. Reuse the existing
+library's proposal, keyword, preview, approval and undo actions.
+
+Count a reference term absent from the original proposals as a miss
+even if the reviewer later adds or corrects it. Compute final keyword
+errors separately. Bind every clip confirmation to the exported
+revision. After the timed passes, move only the disposable folder offline
+and compare the paths returned for each expected keyword with that
+catalog's export. A disagreement invalidates the comparison.
+
+The guided path limits copying to eight short files and 96 MiB total.
+The organizer must keep the reference private and choose an independent
+reviewer. Separate sessions help avoid leaking earlier answers, although
+the same person can still remember clips between timed passes. Keep
+scripted timing and accuracy out of the generated control report.
+The report can include measured inference costs and search verification.
+The private worksheet is the only new durable artifact. This adds no
+production routes or database fields.
+
 ## Alternatives and consequences
 
 Inferring coverage from the number of labels would drop clips that
@@ -76,3 +102,7 @@ describes what still needs a real runtime and human evaluation.
 counts with offline searches using two same-named generated files,
 scripted responses and fixed example times. It checks both a successful
 search based on range keywords alone and an extra match on the wrong clip.
+[Guided checks](../../test_observe_tags.py) cover changed inputs, private
+file creation, cancellation, blank references and a two-pass browser
+trial. [Generated MLX runs](../../TESTING.md#guided-tagging-checks)
+exercise the installed models separately from independent human evidence.

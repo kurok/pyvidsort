@@ -256,6 +256,12 @@ and compares the current rows with the preview before applying one batch.
 An incomplete dismissal group cannot be undone in part from the browser.
 The trial scorer requires the resolved keywords in the assisted export
 and can score a separate manual baseline without any model report.
+The [guided comparison](local-tags.md#guided-browser-trial) uses
+[`tools/observe_tags.py`](../tools/observe_tags.py) to open fresh
+library sessions on the same numbered copies. Playwright adds trial
+controls only to those windows. The reference belongs to a separate
+session and stays outside the reviewer UI. The tool checks revisions,
+scores both exports and verifies each keyword through offline search.
 
 [Keyword attribution](decisions/0031-keyword-sources.md) replays a
 selected clip's local revisions for `find --origins` and the browser

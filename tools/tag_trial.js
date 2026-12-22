@@ -1,0 +1,92 @@
+// Injected by the local trial only. Keep the library's real preview, apply and undo actions.
+(mode) => {
+  const hide = (element) => {
+    const wrapper = node("div", "");
+    wrapper.hidden = true;
+    element.before(wrapper);
+    wrapper.append(element);
+  };
+  for (const id of ["pair", "handoff", "referenceControls", "technical", "groupHint"])
+    hide($(id));
+  hide(document.querySelector("aside footer"));
+  for (const child of Array.from($("searchForm").children)) hide(child);
+  for (const child of Array.from($("editor").children)) {
+    if (!child.contains($("keywords")) && child.id !== "preview") hide(child);
+  }
+  hide($("rating").parentElement);
+  $("keywords").closest(".grid").classList.remove("grid");
+  $("keywords").placeholder = "Separate keywords with commas";
+  $("suggestions").querySelector("p").textContent =
+    "Check the sampled moment on this copy. Apply each decision before confirming the clip.";
+  // This trial counts whole-clip words. Suppress the library's range shortcuts.
+  document.addEventListener("keydown", (e) => {
+    if (["i", "o"].includes(e.key.toLowerCase())) e.stopImmediatePropagation();
+  }, true);
+  const heading = node("h1", mode === "Reference" ? "Reference keywords" : mode + " tagging");
+  const help = node("p",
+    "Watch each clip. " +
+    (mode === "Assisted" ? "Accept, rename or dismiss every suggestion. " : "") +
+    "Add any keywords you need, then preview and apply. Confirm each clip, even if it needs no tags."
+  );
+  const done = node("button", "Confirm this clip");
+  done.type = "button";
+  done.className = "primary";
+  done.id = "reviewed";
+  const count = node("strong", "");
+  const bar = node("div", "");
+  bar.className = "line";
+  bar.append(count, node("span", ""), done);
+  bar.children[1].className = "spacer";
+  $("searchForm").append(heading, help, bar);
+  const checked = new Map();
+  const current = (item) => checked.get(item.id) === item.revision;
+  const refresh = () => {
+    const left = items.filter((i) => !current(i)).length;
+    count.textContent = (items.length - left) + " of " + items.length + " reviewed";
+    done.textContent = left === 1 && !current(active) ? "Finish this pass" : "Confirm this clip";
+    for (const [i, card] of document.querySelectorAll(".clip").entries()) {
+      card.querySelector("input").hidden = true;
+      const label = card.querySelector("small");
+      if (current(items[i]) && !label.dataset.reviewed) {
+        label.prepend("Reviewed · ");
+        label.dataset.reviewed = "true";
+      }
+    }
+  };
+  new MutationObserver(refresh).observe($("clips"), { childList: true });
+  refresh();
+  for (const id of ["clips", "proposals", "undo"]) {
+    $(id).addEventListener("click", (e) => {
+      if ($("keywords").value.trim()) {
+        e.stopImmediatePropagation();
+        notice("Apply your keywords first, or clear the input.");
+      }
+    }, true);
+  }
+  done.onclick = async () => {
+    if (!active?.editable || video.readyState < 2 || video.error)
+      return notice("Wait for a playable frame before confirming.");
+    if ($("keywords").value.trim())
+      return notice("Preview and apply the typed keywords before confirming.");
+    if (!$("suggestions").hidden)
+      return notice("Review every pending suggestion on this clip.");
+    if ($("start").value || $("end").value)
+      return notice("This trial accepts only whole-clip keywords.");
+    if (mode === "Reference" && !items.some((item) => item.data.keywords.length) &&
+        items.every((item) => current(item) || item.id === active.id))
+      return notice("The reference set needs at least one keyword to test search.");
+    video.pause();
+    checked.set(active.id, active.revision);
+    const next = items.find((i) => !current(i));
+    if (next) {
+      done.disabled = true;
+      await choose(next);
+      $("detail").scrollTop = 0;
+      done.disabled = false;
+    } else {
+      done.disabled = true;
+      window.tagTrial = Object.fromEntries(checked);
+      document.querySelector("main").hidden = true;
+    }
+  };
+}

@@ -228,6 +228,69 @@ automatically embed labels or alter a manual tag. The clear command with
 `--apply` removes machine proposals, dismissals and reuse records for
 the selected current clips. Existing approved tags and human history stay.
 
+## Guided browser trial
+
+This checkout tool measures how long a reviewer takes to tag the same
+clips with and without local Gemma 4 suggestions. It needs the
+[browser test environment](../TESTING.md#local-browser-review), FFmpeg
+and ffprobe. The assisted pass also needs the [installed MLX worker](#gemma-4-with-mlx).
+Use three to eight short, playable MP4 or DJI LRF files totaling at most
+96 MiB. Choose different recordings. Keep their order fixed between
+commands. A selected LRF becomes the numbered video for this trial.
+Check the original master separately for anything the preview omits.
+
+### Prepare independent answers
+
+An organizer should define useful search terms before the reviewer sees
+any suggestions. Agree on a vocabulary and granularity. Keep the expected
+terms for each clip private. With the virtual environment active, choose
+an unused worksheet path in a private directory outside the media folders.
+
+```sh
+python -m tools.observe_tags --label "$trial/answers.json" clip1.LRF clip2.LRF clip3.LRF
+```
+
+Choose **Start reference pass**, play each numbered recording and add
+whole-clip keywords. Choose **Preview changes**, then apply. Confirm each
+clip, including any needing no keywords. Use **Undo last edit** to correct
+a recent mistake. The set needs at least one reference keyword.
+No model runs during labeling. The new owner-only file contains numbered
+names, content checksums and keywords. Keep it off GitHub.
+
+### Time both methods
+
+Have a different person review the same files. Start with either method.
+Alternate which comes first across reviewers or separate sets to reduce
+the effect of remembering earlier answers.
+
+```sh
+python -m tools.observe_tags --compare "$trial/answers.json" \
+  --model gemma4-fast --first manual clip1.LRF clip2.LRF clip3.LRF
+```
+
+Each pass opens a new library. Choose **Start** when ready. The manual
+pass accepts your own words. In the assisted pass, inspect the displayed
+sample times, accept, rename or dismiss every proposal and add any missing
+words. Confirm each clip. Finish the pass to continue. Closing the window
+cancels the comparison. A running model call may take time to finish.
+The start screen allows ten minutes and each review allows twenty.
+
+Use `--model gemma4 --first assisted` for the larger model with the
+assisted pass first. The worker takes one midpoint sample per copy,
+with a 120-second inference budget and an 8,192 MiB E4B or 24,576 MiB
+31B limit. The tool gives only the temporary copies Keep decisions so
+they qualify for inference. It never marks the source library.
+
+Timing starts when the tool receives the start click. It includes library
+loading, any model work and review through final confirmation. Preparation,
+export and search checks fall outside this time. The test temporarily
+renames only the copy folder, runs each reference keyword through
+`find --offline-only` in both catalogs and compares the returned paths
+with the exports. It prints aggregate JSON. `seconds_saved` is manual
+time minus assisted time. Check both retrieval counts and errors before
+deciding whether any time saving is useful. See the
+[measurement notes](../TESTING.md#guided-tagging-checks).
+
 ## Measure usefulness privately
 
 Use [the evaluation protocol](../TESTING.md#optional-local-vision-model)
@@ -271,6 +334,13 @@ tag can bring in a missing clip or add an unexpected one. Compare
 `whole_clip_exact_retrievals` to see how many searches would succeed
 with whole-clip keywords alone. The `correct`, `wrong` and `missed`
 counts always measure whole-clip keywords.
+
+`incorrect_proposals` counts suggested words absent from the reference
+for their clip. `missed_proposals` counts reference words the model never
+suggested for that clip, even when a person later supplied them. These
+counts depend on the chosen vocabulary. A useful synonym can still differ
+from the expected word. Compare them with `assisted.wrong` and
+`assisted.missed` after review.
 
 The private JSON run report includes `analyzed_clips`. Each entry lists
 a completed clip ID and its newly inserted proposal IDs. An empty list

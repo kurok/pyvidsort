@@ -70,8 +70,8 @@ def drive(base, apfs):
             image.detach()
 
 
-def prepare(sources, root, home):
-    """The test library sees only bounded, numbered copies and temporary choices."""
+def copy_clips(sources, root):
+    """Give the trial library only bounded, numbered copies."""
     root.mkdir()
     for i, (path, stamp) in enumerate(sources.items(), 1):
         with (
@@ -86,6 +86,9 @@ def prepare(sources, root, home):
                 dst.write(block)
                 remaining -= len(block)
 
+
+def prepare(sources, root, home):
+    copy_clips(sources, root)
     cli = parser()
 
     def invoke(*args):

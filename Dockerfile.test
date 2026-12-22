@@ -8,6 +8,7 @@ RUN python -m pip install --no-cache-dir 'numpy>=1.24'
 
 FROM base AS core
 COPY tools/observe_lookup.py tools/benchmark_reconnect.py ./tools/
+COPY tools/observe_tags.py tools/tag_trial.js ./tools/
 COPY tools/benchmark_samples.py tools/benchmark_similarity.py tools/benchmark_model_memory.py ./tools/
 COPY pyvidsort ./pyvidsort
 COPY pyvidsort.py test_*.py ./
@@ -35,6 +36,7 @@ COPY pyproject.toml README.md ./
 COPY pyvidsort ./pyvidsort
 RUN python -m pip install --no-cache-dir '.[audio]'
 COPY tools/benchmark_reconnect.py tools/observe_lookup.py tools/lookup.js ./tools/
+COPY tools/observe_tags.py tools/tag_trial.js ./tools/
 COPY pyvidsort.py test_*.py ./
 COPY tools/benchmark_regions.py tools/benchmark_signals.py tools/benchmark_similarity.py tools/benchmark_samples.py tools/benchmark_model_memory.py ./tools/
 COPY tools/evaluate_accuracy.py ./tools/

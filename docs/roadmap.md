@@ -107,8 +107,11 @@ review one suggestion across checked clips. The [trial scorer](local-tags.md#mea
 accepts a standalone manual baseline and verifies approved labels in a
 paired export. Offline searches on generated clips agree with the scorer.
 The [inference cost report](../TESTING.md#measuring-inference-before-review)
-measured both Gemma 4 models on four recordings. Manual and assisted
-review still need independent labels and a timed creator comparison.
+measured both Gemma 4 models on four recordings. The
+[guided trial](local-tags.md#guided-browser-trial) collects independent
+labels separately and measures both methods. The
+[scripted checks](../TESTING.md#guided-tagging-checks) exercise the
+workflow. Real creator timings and independent labels remain open.
 
 ## Verification snapshot
 

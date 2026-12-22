@@ -47,6 +47,11 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- [Guided tagging](0030-tag-trials.md#guided-browser-comparison)
+  keeps independent labels outside timed review, verifies each reference
+  query offline and separates original proposal misses from final
+  keyword errors. [MLX isolation](0036-offline-mlx.md) remains in effect.
+  See the [generated browser checks](../../TESTING.md#guided-tagging-checks).
 - [Post-merge verification](../roadmap.md#verification-snapshot) at
   `b94e300`. Records 0009–0011 and 0025 still require separate purge
   approval, survivor verification and filesystem capability checks.

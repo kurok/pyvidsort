@@ -197,6 +197,9 @@ def score(truth, manual, assisted, review, run, manual_s, assisted_s):
     compared, assisted_labels, assisted_search = roster(assisted, gold)
     require(identities == compared)
     rows = checked_proposals(review, run, identities, assisted_labels)
+    suggested = defaultdict(set)
+    for row in rows:
+        suggested[row["path"]].add(key(row["label"]))
     usage = costs(run)
     require(measured(manual_s) > 0 and measured(assisted_s) > 0)
     require(assisted_s >= usage["inference_elapsed_seconds"])
@@ -209,6 +212,7 @@ def score(truth, manual, assisted, review, run, manual_s, assisted_s):
         "edited": sum(r["state"] == "renamed" for r in rows),
         "dismissed": sum(r["state"] == "dismissed" for r in rows),
         "incorrect_proposals": sum(key(r["label"]) not in gold[r["path"]] for r in rows),
+        "missed_proposals": sum(len(tags - suggested[path]) for path, tags in gold.items()),
     }
 
 
