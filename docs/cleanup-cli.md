@@ -159,6 +159,15 @@ checks both, including a file that never moved during an interruption.
 Replace `--preview` with `--apply` and confirm to recover the outstanding
 entries. In the browser choose Undo separately for each entry.
 
+If a keeper goes offline while the LRF is being checked, the master may
+already be in quarantine. The LRF stays in place if the check fails
+before its move. A failure during final verification can leave both
+files in quarantine with both IDs still marked `prepared`. Stop other
+writers and inspect both paths and the recovery history. If a source
+name is occupied or a stored original has changed, preserve all copies
+and [resolve the conflict](macos-validation.md#recovery-runbook) before
+previewing the batch restore. Quarantine never rolls back over a new file.
+
 Master purge leaves the quarantined LRF untouched. Only after master
 purge can you preview the separate LRF ID for permanent removal. Its
 keeper must still match and the original decision must still be valid.

@@ -384,6 +384,19 @@ def proof_id(proof):
     return [*json.loads(proof["stamp"])[:4], proof["sha256"]]
 
 
+def check_pair_progress(session, parent, keepers, moved):
+    """Reopen both keepers and check each completed move after the last long read."""
+    for keeper in keepers:
+        check_proof(session, keeper)
+    for member, vault, stamp in moved:
+        check_folder(session, member["archive"], vault)
+        stored = info_at(vault, member["stored"])
+        if not stored or catalog.stamp(stored) != stamp:
+            raise Stale("Quarantined file changed. Inspect recovery.")
+        if info_at(parent, Path(member["path"]).name):
+            raise Stale("Recording path reused. Inspect recovery.")
+
+
 def execute_pair(session, plan, journal, recheck, progress, entry):
     """Prepare two independent restores before either member leaves its live path."""
     from .library import check_hold
@@ -422,6 +435,8 @@ def execute_pair(session, plan, journal, recheck, progress, entry):
         manifest(main_vault, entry)
         manifest(lrf_vault, preview)
         journal.save_all([entry, preview], "prepared")
+        keepers = (plan["survivor"], pair["survivor"])
+        moved = []
         for member, proof, vault in (
             (entry, plan["original"], main_vault),
             (preview, source, lrf_vault),
@@ -433,22 +448,27 @@ def execute_pair(session, plan, journal, recheck, progress, entry):
             if member is preview:
                 if info_at(parent, master.name):
                     raise Stale("Recording path reused. Inspect recovery.")
-                for keeper in (plan["survivor"], pair["survivor"]):
+                for keeper in keepers:
                     path = Path(keeper["path"])
                     with directory(session, path.parent) as folder:
                         if verify(folder, path.name, proof_id(keeper)) != keeper["stamp"]:
                             raise Stale("Paired survivor changed. Inspect recovery.")
-                check_folder(session, entry["archive"], main_vault)
             check_locations(session, master, parent, member, vault, applying=True)
             check_hold(session.home, session.root["name"], master)
             check_hold(session.home, session.root["name"], lrf)
             check_neighbors(parent, master, lrf)
+            if member is preview:
+                check_pair_progress(session, parent, keepers, moved)
             name = Path(member["path"]).name
             current = info_at(parent, name)
             if not current or catalog.stamp(current) != proof["stamp"]:
                 raise Stale("Pair changed before the move. Inspect recovery.")
             move(parent, name, vault, member["stored"])
-            verify(vault, member["stored"], member["original"])
+            stamp = verify(vault, member["stored"], member["original"])
+            moved.append((member, vault, stamp))
+        session.check_volume()
+        check_folder(session, master.parent, parent)
+        check_pair_progress(session, parent, keepers, moved)
         journal.save_all([entry, preview], "applied")
     return entry
 

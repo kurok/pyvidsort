@@ -221,7 +221,9 @@ that leave the design intact. Link superseded records in both directions.
   distinguish logical duplicate bytes from physical release under 0010.
   The macOS trial also checks migration with a recoverable operation.
 - Paired recovery. Record 0025 extends 0009–0011, 0016 and 0021 with
-  two journaled moves and independent approvals. Single-file plans keep
+  two journaled moves and independent approvals. The [paired checks](../../TESTING.md#paired-quarantine-collisions-and-remounts)
+  recheck keepers and moved files after the preview reads and leave
+  incomplete operations available for recovery. Single-file plans keep
   their existing scope. A checked temporary recovery root never changes
   the mapping maintained by 0001 and 0024. See the
   [native rehearsal](../macos-validation.md#paired-lrf-recovery).

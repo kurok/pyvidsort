@@ -322,6 +322,106 @@ class PlanTests(ReviewFixture):
         self.invoke("decide", item["id"], "--reject", "--reason", "reviewed pair")
         self.plan.append("--with-lrf")
 
+    def interrupt_pair_read(self, change, *, after_move=False):
+        self.prepare_pair()
+        self.freeze()
+        self.approve(*self.q, "--approve")
+        self.archived_master = self.root / self.entry["archive"]
+        self.archived_preview = self.root / self.entry["paired_lrf"]["archive"]
+        watched = self.archived_preview if after_move else self.paired_keeper
+        verify = quarantine.verify
+
+        def interrupt(folder, name, expected):
+            stamp = verify(folder, name, expected)
+            if name == watched.name and self.archived_master.exists():
+                change()
+            return stamp
+
+        with patch.object(quarantine, "verify", interrupt):
+            result = self.execute_plan(1)
+        self.assertTrue(result["errors"])
+        self.assertEqual(result["entries"], [])
+        pending = self.invoke(*self.undo)["entries"]
+        self.assertCountEqual(
+            [(row["id"], row["state"]) for row in pending],
+            [(self.entry["id"], "prepared"), (self.entry["paired_lrf"]["id"], "prepared")],
+        )
+        for archive in (self.archived_master, self.archived_preview):
+            self.assertTrue(archive.with_name("recovery.json").is_file())
+        self.assertEqual(self.archived_preview.exists(), after_move)
+        self.assertEqual(
+            (self.archived_preview if after_move else self.proxy).read_bytes(), b"preview"
+        )
+
+    def restore_pair(self):
+        self.approve(*self.undo, "--batch", self.rev, "--apply")
+        self.assertEqual(self.target.read_bytes(), self.original)
+        self.assertEqual(self.proxy.read_bytes(), b"preview")
+        self.assertEqual(self.invoke(*self.undo)["entries"], [])
+
+    def test_pair_master_keeper_lost_during_preview_keeper_read(self):
+        away = self.root / "offline.mp4"
+        self.interrupt_pair_read(lambda: self.reference.rename(away))
+        self.assertEqual(self.archived_master.read_bytes(), self.original)
+        self.restore_pair()
+        self.assertEqual(away.read_bytes(), self.original)
+        self.assertEqual(self.paired_keeper.read_bytes(), b"preview")
+
+    def test_pair_preview_keeper_changed_after_its_read(self):
+        self.interrupt_pair_read(lambda: self.paired_keeper.write_bytes(b"changed"))
+        self.restore_pair()
+        self.assertEqual(self.paired_keeper.read_bytes(), b"changed")
+        self.assertEqual(self.reference.read_bytes(), self.original)
+
+    def test_pair_archive_replaced_during_preview_keeper_read(self):
+        saved = self.root / "saved.mp4"
+
+        def replace():
+            self.archived_master.rename(saved)
+            self.archived_master.write_bytes(b"unrelated")
+
+        self.interrupt_pair_read(replace)
+        self.invoke(*self.undo, "--batch", self.rev, code=2)
+        other = self.archived_master.rename(self.root / "other.mp4")
+        saved.rename(self.archived_master)
+        self.restore_pair()
+        self.assertEqual(other.read_bytes(), b"unrelated")
+
+    def test_pair_master_source_reused_during_preview_keeper_read(self):
+        self.interrupt_pair_read(lambda: self.target.write_bytes(b"occupied"))
+        self.invoke(*self.undo, "--batch", self.rev, code=2)
+        other = self.target.rename(self.root / "other.mp4")
+        self.restore_pair()
+        self.assertEqual(other.read_bytes(), b"occupied")
+
+    def test_pair_keeper_lost_during_final_archive_read(self):
+        away = self.root / "offline.LRF"
+        self.interrupt_pair_read(lambda: self.paired_keeper.rename(away), after_move=True)
+        self.restore_pair()
+        self.assertEqual(away.read_bytes(), b"preview")
+        self.assertEqual(self.reference.read_bytes(), self.original)
+
+    def test_pair_preview_source_reused_during_final_archive_read(self):
+        self.interrupt_pair_read(lambda: self.proxy.write_bytes(b"occupied"), after_move=True)
+        self.invoke(*self.undo, "--batch", self.rev, code=2)
+        other = self.proxy.rename(self.root / "other.LRF")
+        self.restore_pair()
+        self.assertEqual(other.read_bytes(), b"occupied")
+
+    def test_pair_master_archive_replaced_during_final_archive_read(self):
+        saved = self.root / "saved.mp4"
+
+        def replace():
+            self.archived_master.rename(saved)
+            self.archived_master.write_bytes(self.original)
+
+        self.interrupt_pair_read(replace, after_move=True)
+        self.invoke(*self.undo, "--batch", self.rev, code=2)
+        other = self.archived_master.rename(self.root / "other.mp4")
+        saved.rename(self.archived_master)
+        self.restore_pair()
+        self.assertEqual(other.read_bytes(), self.original)
+
     def test_pair_has_two_separate_survivors_and_purge_confirmations(self):
         self.prepare_pair()
         plan = self.freeze()

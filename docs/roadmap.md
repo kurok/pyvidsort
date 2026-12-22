@@ -86,6 +86,11 @@ pair purge gained 9,388,032 image bytes. Native FAT32 blocked cleanup.
 Tests also cover lost survivors and renamed folders during a journal
 write. Physical unplug and power loss still require disposable hardware.
 
+[Paired quarantine checks](../TESTING.md#paired-quarantine-collisions-and-remounts)
+also cover a lost keeper, a replaced archive and a reused recording name
+during preview verification. Seven generated interruptions left both
+entries recoverable after the conflicting files were reconciled.
+
 The [final purge tests](../TESTING.md#changes-during-final-purge-checks)
 now cover late changes to folders, survivor decisions and paired files.
 [Native Undo](macos-validation.md#late-hold-after-purge-staging) restored

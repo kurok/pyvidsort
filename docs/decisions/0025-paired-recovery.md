@@ -30,6 +30,15 @@ Each operation remains recoverable by ID, or restore the entire revision.
 The local journal records failures when writable. Preserve the last
 recoverable state on error.
 
+Reading the keeper LRF can take long enough for the verified master
+keeper to disappear. After these reads and again after verifying the
+stored LRF, reopen both keepers against their frozen file stamps.
+Check that each moved source name is vacant and each stored file still
+matches its stamp from verification after the rename. Recheck the
+pinned folders too. These checks narrow the window for external changes
+without locking out other writers. A mismatch leaves both records
+`prepared` for explicit recovery, even if both renames succeeded.
+
 The independent [purge process](0010-permanent-purge.md) verifies the
 paired entries, original rejection and survivor files. Only a completed
 master purge makes the LRF eligible for its own review. Each removal
@@ -68,7 +77,10 @@ downgrading to a version unaware of paired entries or alternate targets.
 ## Verification
 
 [Terminal tests](../../test_plans.py) exercise interrupted moves, changed
-survivors, conflicting paths and interrupted restore. [Browser tests](../../tools/check_web.py)
+survivors, conflicting paths and interrupted restore. Generated pairs
+also exercise keeper loss, archive replacement and reused source names
+during LRF verification, followed by recovery of the original bytes.
+[Browser tests](../../tools/check_web.py)
 exercise cancellation, keyboard approval, four separate restores and
 UTC history. See the [native APFS trial](../macos-validation.md#paired-lrf-recovery)
 for an actual unmount and remount of a disposable image.
