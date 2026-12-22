@@ -1,7 +1,47 @@
 # pyvidsort
 
-Inspect unedited videos on a local or removable drive and find byte-identical
-copies. [Review ranked segments in your browser](#review-the-ranked-queue-in-a-browser),
+[![CI](https://github.com/kurok/pyvidsort/actions/workflows/ci.yml/badge.svg)](https://github.com/kurok/pyvidsort/actions/workflows/ci.yml)
+
+**Find duplicates and review raw footage before you free up space.**
+Scan local or USB drives with Python, compare clips in your browser
+and search approved keywords even when the drive is disconnected.
+The catalog stays on your computer.
+
+[Quick start](#quick-start) · [Try it on copies](#try-your-own-footage) ·
+[Walkthrough](docs/walkthrough.md) · [Roadmap](docs/roadmap.md) ·
+[Get help](SUPPORT.md) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md)
+
+| What you want to do | Start here |
+| --- | --- |
+| Find exact copies without decoding video | [Scan a USB drive](#scan-a-usb-drive) |
+| Compare short edits and check for unique endings | [Visual comparison with DJI previews](#dji-previews-and-visual-comparison) |
+| Decide which segments are worth keeping | [Review the ranked queue](#review-the-ranked-queue-in-a-browser) |
+| Find a shot while the drive is away | [Local library](docs/library.md) and [optional Gemma tagging](docs/local-tags.md) |
+
+**Development status** · Python 3.9+ on macOS and Linux. Scanning is
+read-only. Cleanup is experimental and requires a separate write-enabled
+session. Start with disposable copies and keep a backup.
+
+## Quick start
+
+Clone the repository and install the CLI in a virtual environment.
+You can also run `python3 -m pyvidsort` from the checkout.
+
+```sh
+git clone https://github.com/kurok/pyvidsort.git
+cd pyvidsort
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+pyvidsort doctor --redact
+```
+
+For a first scan, [point pyvidsort at a few copies](#try-your-own-footage).
+Inventory and exact comparisons work without FFmpeg or an AI model.
+
+## Review and organize your library
+
+[Review ranked segments in your browser](#review-the-ranked-queue-in-a-browser),
 compare recordings and mark what to keep, trim or delete.
 [Tag clips and save reusable ranges](docs/library.md) with `pyvidsort web
 --volume Trial --library`. Use `pyvidsort review --interactive --resume`
@@ -74,18 +114,10 @@ quarantine and its recovery journal together. See
 [upgrade and recovery checks](docs/macos-validation.md#catalog-upgrade-and-recovery)
 and [rollback precautions](docs/decisions/0024-catalog-refresh.md).
 
-## Quick start
+## Setup and examples
 
-Use Python 3.9+ on macOS or Linux. The scanner uses POSIX file descriptors
-and locks. Native Windows is not supported yet. Run from the checkout with
-`python3 -m pyvidsort` or install the CLI into a virtual environment.
-
-```sh
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e .
-pyvidsort doctor
-```
+The scanner uses POSIX file descriptors and locks. Native Windows
+is not supported yet.
 
 The optional quality and redundancy commands need NumPy. Inventory and exact matching work without
 FFmpeg. Metadata profiles need an ffprobe build with the `fd` input protocol.

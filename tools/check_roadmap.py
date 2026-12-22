@@ -123,8 +123,12 @@ def read_tracker(body, problems):
 def check_roadmap(issues):
     problems = []
     references = read_tracker(issues[TRACKER]["body"], problems)
+    untracked_without_milestone = 0
     for number in sorted(issues.keys() - references.keys() - {TRACKER}):
-        problems.append(f"untracked issue #{number}")
+        if issues[number]["milestone"] is None:
+            untracked_without_milestone += 1
+        else:
+            problems.append(f"untracked issue #{number}")
 
     complete = criteria = checked = 0
     open_work = {}
@@ -173,6 +177,7 @@ def check_roadmap(issues):
         problems.append(f"closed tracker #{TRACKER} has open issues")
 
     print(f"Tracked issues: {len(references)} ({complete} complete)")
+    print(f"Untracked issues without a milestone: {untracked_without_milestone}")
     print(f"Acceptance criteria: {checked}/{criteria} checked")
     for number, unchecked in open_work.items():
         print(f"Open issue #{number}: {unchecked} unchecked")
