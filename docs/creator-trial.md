@@ -57,7 +57,55 @@ actual filesystem unmount. This mode refuses input files. Reports with
 `scripted: true` cannot be used as human observations. Keep this exercise
 separate from the matched review timers below.
 
+## Label both sets in the browser
+
+Use this route to prepare the [timed player](#use-the-timed-player)
+without editing a worksheet by hand. Two people participate. The
+organizer labels both sets privately. A different person reviews them
+without seeing those answers.
+
+Choose two folders of 2–20 playable clips each. Include exact copies
+and distinct takes. Keep the number of clips, duplicate groups, formats,
+durations and difficulty comparable. Check for shared scenes yourself.
+Use an existing private output directory outside both sets and the
+checkout. In the [browser environment](../TESTING.md#local-browser-review),
+the organizer can rehearse on generated clips, then label the real sets.
+
+```sh
+python -m tools.label_review --check
+python -m tools.label_review "$manual_folder" "$assisted_folder" \
+  --goal-bytes 18000000 --max-byte-difference 180000 \
+  --max-duration-difference-ms 100 --output "$trial/labels.json"
+```
+
+These example limits allow a difference of 180,000 eligible bytes and
+100 ms per matched duration. Both tolerances default to zero. Choose
+them before reviewing the footage. The tool checks the recordings,
+compares potential duplicates byte for byte and blocks incompatible
+sets before opening the first player.
+
+1. Watch every recording with audio. Pin a reference if needed.
+   Numbered groups are exact matches. Choose **Preferred keeper** on
+   one member of each group. Choose **Protect** for other must-keep
+   recordings or **Reviewed** for clips that need no special hold.
+2. Mark important moments with **Mark In** and **Mark Out**. A completed
+   interval protects its recording. **Undo mark** can remove a mark.
+   Check the clip's hold separately. Finish or undo pending In points.
+3. Choose **Save labels** for each set. Allow at least one important
+   interval per set. The two sets must have equal numbers of marked
+   intervals, sufficient eligible bytes and comparable workloads.
+   If the material is unsuitable, cancel and replace the sets.
+
+Each player allows ten minutes to start and about thirty minutes to
+label one set. The tool writes one private [schema 2 worksheet](#check-labels-against-the-recordings)
+after both passes validate. Use a new filename each time. Existing
+files remain untouched. Closing the browser cancels the study.
+Use the same folders and worksheet for the [reviewer](#use-the-timed-player).
+The labeler does not measure creator performance or change catalog holds.
+
 ## Before either review
+
+For the manual worksheet and decision-export workflow, follow these steps.
 
 1. Prepare two separate sets, matched for clip count, duration, format,
    number of duplicate groups, available duplicate bytes and difficulty.
@@ -227,7 +275,8 @@ separately and keep the cache conditions the same for both reviews.
 
 For [#31](https://github.com/kurok/pyvidsort/issues/31), an organizer
 can run both passes using the [browser test environment](../TESTING.md#local-browser-review).
-Prepare the [private worksheet](#before-either-review) independently.
+Have an independent organizer [label the sets](#label-both-sets-in-the-browser)
+or [prepare the worksheet manually](#before-either-review).
 Use distinct volume names and two separate folders of 2–20 playable
 clips each. Include the complete relative paths, exact byte lengths
 and preferred originals. Choose browser-compatible video and audio

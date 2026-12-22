@@ -92,7 +92,7 @@ function intro(data) {
   $("clock").hidden = $("timedInstructions").hidden = labeling;
   $("step").textContent = labeling ? "Organizer" : data.mode === "manual" ? "Manual scrubbing" : "Assisted review";
   $("title").textContent = labeling ? "Label recordings independently" : "Find " + bytes(data.goal) + " in duplicate footage";
-  $("summary").textContent = data.count + " recordings" + (labeling ? "" : " · " + data.limit + " second limit. " +
+  $("summary").textContent = data.count + " recordings" + (labeling ? " · Up to " + Math.floor(data.limit / 60) + " minutes per set" : " · " + data.limit + " second limit. " +
     (data.mode === "manual" ? "Clips are listed by filename." : "The timer includes building the suggested order."));
   $("start").textContent = labeling ? "Start labeling" : "Start timed review";
   $("start").onclick = () => {
