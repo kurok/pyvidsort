@@ -1,0 +1,372 @@
+"""Time matched manual and assisted reviews locally. Never modify the source library."""
+
+import argparse
+import io
+import json
+import os
+import secrets
+import shutil
+import threading
+import time
+from contextlib import closing, redirect_stderr
+from pathlib import Path
+
+from pyvidsort import catalog, duplicates, exchange, library
+from pyvidsort.cli import parser, run
+from pyvidsort.resources import Budget, media_job, usage
+from pyvidsort.web import Handler, Server
+from tools import prepare_review
+from tools.benchmark_readonly import observe_storage, roster, trial_directory
+from tools.benchmark_samples import generate
+from tools.device_reads import DeviceReads
+from tools.evaluate_review import require, score, span
+
+MODES = ("manual", "assisted")
+
+
+def invoke(home, volume, *args):
+    with redirect_stderr(io.StringIO()):
+        data = run(
+            parser().parse_args([*map(str, args), "--work-dir", str(home), "--volume", volume])
+        )
+    if isinstance(data, dict):
+        require(not data.get("errors") and data.get("complete", True))
+    return data
+
+
+def preflight(home, labels, roots):
+    volumes = []
+    for mode in MODES:
+        info = labels[mode]
+        require(2 <= len(info["clips"]) <= 20)
+        volume = info["volume"]
+        require(isinstance(volume, str) and volume and not volume.startswith("-"))
+        volumes.append(volume)
+    require(len(set(volumes)) == 2)
+    for mode, volume in zip(MODES, volumes):
+        scan = invoke(
+            home, volume, "scan", roots[mode], "-r", "--profile", "light", "--max-seconds", "90"
+        )
+        require(scan["files"] == len(labels[mode]["clips"]) and not scan["protected"])
+    with closing(catalog.connect(home)) as index, media_job():
+        sets = prepare_review.inspect(
+            index, duplicates.checked_roots(index, volumes), Budget(home, 128 << 30, seconds=90)
+        )
+    require(not score(labels, sets=sets)["mismatches"])
+    for mode in MODES:
+        for c in labels[mode]["clips"].values():
+            duration = sets[mode]["clips"][c["path"]]["duration"]
+            require(all(span(r)[1] <= duration for r in c.get("good_seconds", [])))
+    return sets
+
+
+def queue(home, volume, goal, items):
+    result = invoke(home, volume, "review", "--list", "--goal", goal, "--max-seconds", "90")
+    positions = {item["id"]: i for i, item in enumerate(items)}
+    return [
+        {
+            "index": positions[row["clip"]["id"]],
+            "reference": positions[row["survivor"]["id"]] if row["survivor"] else None,
+            "kind": row["kind"],
+            "reasons": row["reasons"],
+            "seek": row["seek"],
+        }
+        for row in result["queue"]
+    ]
+
+
+def freeze(items, labels, answer, suggestions):
+    """Use the decision export shape in memory. Never grant the trial cleanup authority."""
+    ids = {c["path"]: uid for uid, c in labels["clips"].items()}
+    require(len(items) == len(answer["picks"]) == len(ids))
+    rows, rescued = [], []
+    for item, pick in zip(items, answer["picks"]):
+        row = exchange.decision_row(item)
+        choice = pick["choice"]
+        require(choice in library.CHOICES and type(pick["rejected"]) is bool)
+        require(type(pick["viewed"]) is bool)
+        require(choice == "undecided" or pick["viewed"] is True)
+        if pick["rejected"] and choice in ("keep", "protected"):
+            rescued.append(ids[item["path"]])
+        marks = pick["ranges"]
+        require(isinstance(marks, list) and (not marks or choice in ("keep", "protected")))
+        for mark in marks:
+            require(span(mark)[1] <= item["duration"])
+        rows.append({**row, "choice": choice, "evidence": marks})
+    feedback = answer["feedback"]
+    require(isinstance(feedback, list) and len(feedback) == len(suggestions))
+    for cue, value in zip(suggestions, feedback):
+        require(value in ("unrated", "useful", "wrong"))
+        require(value == "unrated" or answer["picks"][cue["index"]]["viewed"] is True)
+    return rows, {
+        "rescued": rescued,
+        "suggestions": len(feedback) - feedback.count("unrated"),
+        "wrong": feedback.count("wrong"),
+    }
+
+
+class Playback(Handler):
+    """Expose only the short-lived original video URLs to the player."""
+
+    def dispatch(self):
+        if self.command not in ("GET", "HEAD") or self.path not in self.server.allowed:
+            return self.respond(404, {})
+        return super().dispatch()
+
+
+def open_player(server, page, items):
+    clips = []
+    with (
+        closing(catalog.connect(server.session.home)) as index,
+        library.connect(server.session.home) as db,
+    ):
+        for item in items:
+            token = server.library.open(index, db, item["id"])["media"]
+            clips.append(
+                {"name": item["path"], "bytes": item["bytes"], "url": f"/media/{token}/original"}
+            )
+    server.allowed = {c["url"] for c in clips}
+    html = Path(__file__).with_name("timed_review.html").read_text()
+
+    def route(request):
+        url = request.request.url
+        if url == server.origin + "/":
+            return request.fulfill(content_type="text/html; charset=utf-8", body=html)
+        if url.startswith(server.origin + "/") and url[len(server.origin) :] in server.allowed:
+            return request.continue_()
+        return request.abort()
+
+    page.route("**/*", route)
+    page.goto(server.origin + "/")
+    return clips
+
+
+def exercise(page, assisted):
+    """Scripted browser smoke test only, using numbered fixture roles."""
+
+    def pick(i, action):
+        page.click(f"#clip{i}")
+        page.wait_for_function("i => current === i && player.readyState >= 2", arg=i)
+        page.evaluate("() => player.play()")
+        page.wait_for_function("() => player.currentTime > 0")
+        page.evaluate("() => player.pause()")
+        page.click(f"button[data-choice={action}]")
+
+    pick(0, "keep")
+    pick(1, "reject")
+    if assisted:
+        page.click("#useful")
+    pick(2, "reject")
+    page.click("button[data-choice=protected]")
+    for t, button in ((0.5, "markIn"), (3.5, "markOut")):
+        page.evaluate("t => { player.currentTime = t; }", t)
+        page.wait_for_function("() => !player.seeking")
+        page.click("#" + button)
+    page.click("#claim")
+
+
+def timed(page, home, volume, mode, items, clips, goal, limit, scripted):
+    start = time.monotonic()
+    cpu = usage()[0]
+    with observe_storage(home) as disk:
+        cues = queue(home, volume, goal, items) if mode == "assisted" else []
+        elapsed = time.monotonic() - start
+        page.evaluate("data => begin(data)", {"clips": clips, "cues": cues, "elapsed": elapsed})
+        if scripted and elapsed < limit:
+            exercise(page, mode == "assisted")
+        page.wait_for_function("() => !!window.answer", timeout=(limit + 10) * 1000, polling=25)
+        end = time.monotonic()
+        spent, rss = usage()
+        answer = page.evaluate("() => window.answer")
+    require(answer["end"] in ("claimed", "stopped", "timeout") and not answer["failed"])
+    return {
+        "answer": answer,
+        "suggestions": cues,
+        "elapsed_seconds": round(end - start, 4),
+        "cpu_seconds": round(spent - cpu, 4),
+        "process_high_water_bytes": rss,
+        "storage": disk,
+        "end": "timeout" if end - start > limit else answer["end"],
+    }
+
+
+def observe(browser, home, labels, mode, limit, scripted, usb):
+    volume = labels[mode]["volume"]
+    goal = labels["goal_bytes"]
+    session = invoke(home, volume, "web", "--library")
+    with closing(catalog.connect(home)) as index, library.connect(home) as db:
+        items = sorted(library.records(index, db, {"volume": volume}), key=lambda x: x["path"])
+    require(len(items) == len(labels[mode]["clips"]))
+    with Server(session, library_only=True) as server:
+        server.RequestHandlerClass = Playback
+        server.allowed = set()
+        page = browser.new_page(viewport={"width": 1200, "height": 840}, service_workers="block")
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            clips = open_player(server, page, items)
+            page.evaluate(
+                "data => intro(data)",
+                {"mode": mode, "limit": limit, "goal": goal, "count": len(items)},
+            )
+            if scripted:
+                page.click("#start")
+            page.wait_for_function("() => started", timeout=600000, polling=50)
+
+            def perform():
+                return timed(page, home, volume, mode, items, clips, goal, limit, scripted)
+
+            result = usb.measure(perform) if usb else perform()
+        finally:
+            page.close()
+            server.shutdown()
+            thread.join()
+    session.check_volume()
+    with closing(catalog.connect(home)) as index:
+        for item in items:
+            library.checked(index, item)
+    rows, log = freeze(items, labels[mode], result["answer"], result["suggestions"])
+    log.update(
+        elapsed_seconds=result["elapsed_seconds"],
+        resources={
+            "cpu_seconds": result["cpu_seconds"],
+            "catalog_bytes": (home / "catalog.sqlite").stat().st_size,
+            "usb_read_bytes": result.get("device_read_bytes"),
+        },
+    )
+    stats = {k: result[k] for k in ("process_high_water_bytes", "storage", "end")}
+    stats.update(
+        presented_suggestions=len(result["suggestions"]),
+        clips_loaded=sum(p["viewed"] for p in result["answer"]["picks"]),
+    )
+    if usb:
+        stats["device_reads"] = usb.summary()
+    return rows, log, stats
+
+
+def summarize(labels, sets, runs, first, scripted):
+    logs = {"schema": 1, "first": first, **{m: runs[m][1] for m in MODES}}
+    result = score(labels, logs, *(runs[m][0] for m in MODES), sets=sets)
+    require(not result["mismatches"])
+    result.update(scripted=scripted, source_stat_changes=0, comparison_preflight=sets["metrics"])
+    for mode in MODES:
+        arm = result[mode]
+        arm.update(runs[mode][2])
+        if scripted or arm["end"] != "claimed":
+            arm["seconds_to_goal"] = None
+        if scripted:
+            arm["scripted_seconds"] = arm.pop("review_seconds")
+        if arm["seconds_to_goal"] is None:
+            result["seconds_saved"] = result["resource_change"] = None
+    return result
+
+
+def trial(base, browser, labels, roots, first, limit, usb_reads=False, scripted=False):
+    require(first in MODES and 10 <= limit <= 3600)
+    require(not any(roots[a].is_relative_to(roots[b]) for a, b in (MODES, MODES[::-1])))
+    counters = {m: DeviceReads(roots[m]) if usb_reads else None for m in MODES}
+    if usb_reads:
+        require(all(c.connection == "usb" for c in counters.values()))
+    before = {m: roster(roots[m]) for m in MODES}
+    source = base / "preflight"
+    sets = preflight(source, labels, roots)
+    runs = {}
+    for mode in MODES if first == "manual" else MODES[::-1]:
+        # Isolate cache changes. Each arm starts with the same checked light scans.
+        home = base / mode
+        with closing(catalog.connect(source)) as src, closing(catalog.connect(home)) as dst:
+            src.backup(dst)
+        require(roster(roots[mode]) == before[mode])
+        runs[mode] = observe(browser, home, labels, mode, limit, scripted, counters[mode])
+    with closing(catalog.connect(source)) as index:
+        duplicates.checked_roots(index, [labels[m]["volume"] for m in MODES])
+    require(all(roster(roots[m]) == before[m] for m in MODES))
+    report = summarize(labels, sets, runs, first, scripted)
+    report["limit_seconds"] = limit
+    return report
+
+
+def example(base):
+    sources = base / "patterns"
+    generate(sources)
+    labels = {"schema": 1, "goal_bytes": 100000, "max_byte_difference": 25000}
+    roots = {}
+    for n, mode in enumerate(MODES):
+        root = roots[mode] = base / ("set-" + str(n))
+        root.mkdir()
+        for i, name in ((n, "a"), (n, "b"), (n + 2, "c")):
+            shutil.copyfile(sources / f"take-{i}.LRF", root / f"{name}.mp4")
+        labels[mode] = {
+            "volume": mode,
+            "clips": {
+                "a": {"path": "a.mp4", "protected": True},
+                "b": {"path": "b.mp4", "protected": False},
+                "c": {"path": "c.mp4", "protected": True, "good_seconds": [[1, 3]]},
+            },
+            "expected_exact": [
+                {"members": ["a", "b"], "preferred": "a", "bytes": (root / "a.mp4").stat().st_size}
+            ],
+        }
+    return labels, roots
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    p.add_argument("labels", type=Path, nargs="?")
+    p.add_argument("manual", type=Path, nargs="?")
+    p.add_argument("assisted", type=Path, nargs="?")
+    p.add_argument("--first", choices=MODES, default=None)
+    p.add_argument("--seconds", type=int, default=600)
+    p.add_argument("--usb-reads", action="store_true")
+    p.add_argument(
+        "--check", action="store_true", help="use generated media and scripted choices only"
+    )
+    args = p.parse_args()
+    if args.check:
+        if any((args.labels, args.manual, args.assisted, args.usb_reads)):
+            p.error("Use --check without media, labels or USB counters.")
+    elif not all((args.labels, args.manual, args.assisted)):
+        p.error("Choose a labels file and two separate test folders.")
+    if not 10 <= args.seconds <= 3600:
+        p.error("Use a time limit from 10 to 3600 seconds.")
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        raise SystemExit("Install Playwright in the browser test environment.") from None
+    try:
+        sources = (
+            [Path(__file__).resolve().parent]
+            if args.check
+            else [args.manual.resolve(strict=True), args.assisted.resolve(strict=True)]
+        )
+        with trial_directory(*sources) as folder:
+            base = Path(folder)
+            if args.check:
+                labels, roots = example(base)
+            else:
+                labels = json.loads(exchange.read_file(args.labels))
+                roots = dict(zip(MODES, sources))
+            with sync_playwright() as pw:
+                browser = pw.chromium.launch(
+                    headless=args.check, executable_path=os.getenv("CHROME_PATH")
+                )
+                try:
+                    report = trial(
+                        base,
+                        browser,
+                        labels,
+                        roots,
+                        args.first or secrets.choice(MODES),
+                        args.seconds,
+                        args.usb_reads,
+                        args.check,
+                    )
+                finally:
+                    browser.close()
+    except Exception:  # noqa: BLE001 - keep filenames and local session URLs private
+        raise SystemExit("No result. Check sets, labels, drive and playback locally.") from None
+    print(json.dumps(report, indent=2, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()

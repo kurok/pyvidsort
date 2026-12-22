@@ -348,6 +348,41 @@ worst jitter window shifted from 1.083 s to 6.417 s in automatic mode.
 Keep the original for inspection and treat
 visual matches and blur warnings as review prompts only.
 
+## Timed review rehearsal
+
+Two scripted passes through the [timed player](creator-trial.md#use-the-timed-player)
+used six disposable MP4 copies of four distinct DJI camera previews on
+a MacBook Pro with M5 Max, macOS 27.2.1, Python 3.14.10 and Chrome.
+The two three-clip sets totaled 120,503,115 bytes. Each had one exact
+pair and a separate protected interval at 1–3 seconds. The 18,000,000-byte
+goal allowed a 180,000-byte difference between eligible workloads
+and a 100 ms duration difference between corresponding durations.
+
+| Scripted pass | Elapsed seconds | CPU seconds | Process high-water bytes | Credited logical bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Manual controls | 0.7944 | 0.0610 | 56,377,344 | 20,744,806 |
+| Assisted controls | 0.7287 | 0.0921 | 56,983,552 | 20,635,462 |
+
+The preflight comparisons read 83,022,680 bytes directly and used
+0.0067 CPU seconds outside the review timers. Both passes retained
+the preferred original and rescued the initially rejected unique clip
+by protecting it and marking 0.5–3.5 seconds. Neither missed a labeled
+range. The second rehearsal reproduced the byte totals. All six copy
+hashes and the original folder's file stamps stayed unchanged. There
+was no USB measurement or actual cleanup in this rehearsal.
+
+Each temporary catalog contained both light scans and occupied 32,768
+bytes. The largest observed total for the active work folder was 86,016
+bytes including other databases. The 10 ms monitor observed no cached
+frames or temporary files. Short peaks can fall between samples.
+CPU includes Python, storage sampling and completed child processes.
+Memory is the higher of the process and completed-child high-water
+marks so far. These figures exclude the running browser and its driver.
+Elapsed time includes queue generation, media requests, interaction
+and observer latency. USB counter samples, setup and final scoring
+are outside that timer. The report withholds human time savings and
+cost differences for scripted passes.
+
 ## Offline replay on disposable camera previews
 
 A separate trial used two private 1280 × 720 H.264/AAC camera previews.

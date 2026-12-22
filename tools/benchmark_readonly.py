@@ -34,12 +34,16 @@ def within_source(root, folder):
     return any(os.path.samestat(source, p.stat()) for p in (folder, *folder.parents))
 
 
-def trial_directory(root):
+def trial_directory(root, *other_roots):
     """Choose a private parent without tempfile's create-and-unlink discovery probe."""
     location = os.getenv("TMPDIR") or os.getenv("TEMP") or os.getenv("TMP") or "/tmp"
     try:
         parent = Path(location).resolve(strict=True)
-        if within_source(root, parent) or within_source(root, WORKER.parent.resolve(strict=True)):
+        worker = WORKER.parent.resolve(strict=True)
+        if any(
+            within_source(source, parent) or within_source(source, worker)
+            for source in (root, *other_roots)
+        ):
             raise TrialDirectoryError(
                 "Keep temporary files and the worker lock outside the video source."
             )

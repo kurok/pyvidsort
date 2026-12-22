@@ -204,12 +204,65 @@ def evaluate(labels, log, rows, goal, exact):
     }
 
 
-def score(labels, observations=None, manual=None, assisted=None, *, exact=None):
+def matched_media(labels, sets, exports, results, mismatches):
+    """Check the complete preflight roster, including clips outside exact groups."""
+    require(count(sets["schema"]) == 1 and sets["command"] == "review-sets")
+    tolerance = count(labels.get("max_duration_difference_ms", 0))
+    if count(sets["shared_groups"]):
+        mismatches.append("shared_recordings")
+    versions = set()
+    profiles = []
+    for mode, rows in zip(("manual", "assisted"), exports):
+        data = sets[mode]
+        clips = data["clips"]
+        paths = {c["path"]: c for c in labels[mode]["clips"].values()}
+        require(isinstance(clips, dict) and clips.keys() == paths.keys())
+        members = set()
+        for group in data["exact"]["groups"]:
+            for path, uid in group["member_ids"].items():
+                require(clips[path]["id"] == uid and clips[path]["bytes"] == group["size"])
+                members.add(path)
+        if rows is not None:
+            for row in rows:
+                entry = clips[row["path"]]
+                require(row["id"] == entry["id"])
+                require(all(end <= entry["duration"] for _, end in row["evidence"]))
+        profile = {}
+        for path, clip in clips.items():
+            uid = clip["id"]
+            require(re.fullmatch("[0-9a-f]{32}", uid) and uid not in versions)
+            versions.add(uid)
+            duration = seconds(clip["duration"])
+            require(duration > 0 and count(clip["bytes"]) > 0 and count(clip["format"]) > 0)
+            require(all(end <= duration for _, end in paths[path].get("good_seconds", [])))
+            profile.setdefault((path in members, clip["format"]), []).append(duration)
+        results[mode]["playback_seconds"] = round(sum(c["duration"] for c in clips.values()), 6)
+        profiles.append(profile)
+    left, right = profiles
+    if {k: len(v) for k, v in left.items()} != {k: len(v) for k, v in right.items()}:
+        mismatches.append("formats")
+        return None
+    largest = max(
+        round(abs(a - b) * 1000, 6)
+        for key in left
+        for a, b in zip(sorted(left[key]), sorted(right[key]))
+    )
+    if largest > tolerance:
+        mismatches.append("duration")
+    return largest
+
+
+def score(labels, observations=None, manual=None, assisted=None, *, exact=None, sets=None):
     require(count(labels["schema"]) == 1)
     goal = count(labels["goal_bytes"])
     tolerance = count(labels.get("max_byte_difference", 0))
     require(goal > 0)
     modes = ("manual", "assisted")
+    if sets is not None:
+        require(exact is None)
+        exact = [sets[mode]["exact"] for mode in modes]
+    else:
+        require("max_duration_difference_ms" not in labels)
     if observations is None:
         require(exact is not None and manual is None and assisted is None)
     else:
@@ -241,13 +294,20 @@ def score(labels, observations=None, manual=None, assisted=None, *, exact=None):
     ]
     if abs(left["eligible_logical_bytes"] - right["eligible_logical_bytes"]) > tolerance:
         mismatches.append("eligible_logical_bytes")
+    if sets is not None:
+        largest = matched_media(labels, sets, (manual, assisted), results, mismatches)
     result = {
         "goal_bytes": goal,
         "max_byte_difference": tolerance,
         "exact_reports_checked": exact is not None,
+        "media_checked": sets is not None,
         "mismatches": mismatches,
         **results,
     }
+    if sets is not None:
+        result["max_duration_difference_ms"] = labels.get("max_duration_difference_ms", 0)
+        result["largest_observed_difference_ms"] = largest
+        result["shared_groups"] = sets["shared_groups"]
     if observations is not None:
         a, b = left["seconds_to_goal"], right["seconds_to_goal"]
         result["first"] = observations["first"]
@@ -263,7 +323,9 @@ def main():
     p.add_argument("labels", type=Path)
     for name in ("observations", "manual", "assisted"):
         p.add_argument(name, type=Path, nargs="?")
-    p.add_argument(
+    evidence = p.add_mutually_exclusive_group()
+    evidence.add_argument("--sets", type=Path, help="private comparison from tools.prepare_review")
+    evidence.add_argument(
         "--exact",
         type=Path,
         nargs=2,
@@ -274,8 +336,10 @@ def main():
     try:
         labels = json.loads(read_file(args.labels))
         reports = [json.loads(read_file(path)) for path in args.exact] if args.exact else None
+        sets = json.loads(read_file(args.sets)) if args.sets else None
+        require(not args.sets or isinstance(sets, dict))
         if args.observations is None:
-            result = score(labels, exact=reports)
+            result = score(labels, exact=reports, sets=sets)
         else:
             require(args.manual and args.assisted)
             result = score(
@@ -284,6 +348,7 @@ def main():
                 load(args.manual, "decisions", "json"),
                 load(args.assisted, "decisions", "json"),
                 exact=reports,
+                sets=sets,
             )
     except (OSError, ValueError, IndexError, TypeError, KeyError, OverflowError, RecursionError):
         raise SystemExit(

@@ -334,6 +334,22 @@ the same member IDs to the decision exports. It checks both workloads
 before reporting a time difference. It reads no catalog, drive, plan
 or journal. Only aggregate observations leave the scorer.
 
+The optional [media check](creator-trial.md#check-the-media) runs
+`tools/prepare_review.py` separately before timing. It reads one
+trusted local catalog in a read-only transaction, uses the shared
+media slot and a single budget for both roots, and writes a new private
+report. The scorer can then check every clip version, stream profile,
+duration and cross-set byte match without reopening the recordings.
+No new tables, media indexes, model requests or write permissions
+are needed.
+
+The [timed player](creator-trial.md#use-the-timed-player) combines these
+checks in one private process. It starts each pass with its own snapshot
+of the same fresh catalog. The browser sees short-lived playback URLs
+and the current set. Labels and the exact preflight remain in Python.
+Choices use the decision export structure in memory. They never enter
+the library, cleanup journal or approval flow. See [ADR 0037](decisions/0037-timed-review.md).
+
 ## Selected pair inspection
 
 `overlap.py` reads ordered pairs from the same fingerprint store as

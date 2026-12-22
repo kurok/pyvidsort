@@ -41,3 +41,14 @@ A file name, member length or path-based group ID alone cannot distinguish
 a later replacement. The [study tests](../../test_review_trial.py) check
 that a new version fails to match the original decision export. Redacted
 output still omits all identities.
+
+### Independent review sets
+
+Two folders can hold the same recordings under different clip IDs.
+For the [private study](../creator-trial.md#check-the-media), verify
+within-set byte groups first. Compare a single representative of each
+verified group plus every singleton against equal lengths on the other
+side. Use the existing candidate filter and full byte comparison.
+A changed file, unavailable root or partial pass invalidates the check.
+The [collision test](../../test_review_sets.py) covers files with equal
+edges and a different middle. No cross-set match grants cleanup credit.
