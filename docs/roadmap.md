@@ -75,6 +75,11 @@ two additional recordings without earning any extra storage credit.
 The assisted player now [opens both matching moments](decisions/0037-timed-review.md#paired-visual-playback)
 for visual versions, including clips with different start times.
 
+The [prepared folder rehearsal](creator-trial.md#rehearse-on-two-prepared-folders)
+plays both sets in the browser with optional USB counters, including
+when exact copies are separated in the file list. It tests the review
+workflow while leaving creator ratings and comparative savings unknown.
+
 ## M2 · Similarity and quality
 
 For [#10](https://github.com/kurok/pyvidsort/issues/10), use
