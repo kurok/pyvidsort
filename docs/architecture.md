@@ -68,6 +68,7 @@ flowchart LR
 | [resources.py](../pyvidsort/resources.py) | Coordinate [one media worker across catalogs](decisions/0026-shared-worker.md), apply cooperative limits and collect CPU and memory counters including children. |
 | [duplicates.py](../pyvidsort/duplicates.py) | Narrow equal-length files by fingerprints and verify whole-file equality. For [named keeper reports](decisions/0028-named-keepers.md), count only copies on the target root. |
 | [visual.py](../pyvidsort/visual.py) | Select and validate previews, collect cached observations for both matchers and compare whole clips. |
+| [edits.py](../pyvidsort/edits.py) and [edit_windows.py](../pyvidsort/edit_windows.py) | Check short intervals in aligned candidates, validate the decoded timeline and report potential changes for playback. |
 | [previews.py](../pyvidsort/previews.py) | Read checked JPEGs, bind optional sample checksums to visual results and share preview space with explicit references. |
 | [quality.py](../pyvidsort/quality.py) | Measure luminance, edges and motion using optional NumPy. Score short windows and coordinate per-clip work. |
 | [segments.py](../pyvidsort/segments.py) | Read keyframes across the timeline, merge evidence and estimate bytes for review. |
@@ -310,6 +311,13 @@ Both modes compare edge changes on the same 16 × 16 fingerprint grid.
 [ADR 0017](decisions/0017-storage-review.md) keeps weak resemblances
 out of the storage queue. The comparison version invalidates old batch
 reports independently of the sample cache. No extra media index is needed.
+
+[ADR 0038](decisions/0038-edit-windows.md) adds an opt-in comparison
+pass. It pins each recording to the same source used for alignment.
+The existing signatures table holds compact measurements for up to eight
+seconds per candidate. Raw grids stay in memory. An incomplete decode
+cannot give the pair a clean result. The extra pass is limited to CLI,
+batch and private evaluation. It never approves a cleanup operation.
 
 `tools/benchmark_readonly.py` restricts private input to the scan, exact
 comparison, visual analysis, ranking and in-memory frame readers. It checks

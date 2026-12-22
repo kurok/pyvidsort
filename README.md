@@ -238,6 +238,30 @@ them to compare the entire volume. Each mode reuses its own measurements.
 See [accuracy and costs](docs/accuracy.md#camera-preview-trials) and the
 [aligned batch stage](docs/batch-and-exchange.md).
 
+To look for a different ending or a brief insert, check the suspected
+versions together. This includes aligned sampling.
+
+```sh
+pyvidsort duplicates --volume Travel --similar --check-edits \
+  --clip "Camera/scene.mp4" --clip "Exports/scene-small.mp4"
+```
+
+Look for **Possible visual edit** and play both originals at the listed
+times. The intervals are approximate. **Edit check inconclusive** can
+mean that a single sample differed or that a window could not be checked.
+In JSON both outcomes appear under `weak_pairs`. Each checked pair's
+`edit_check` object includes `status`, `windows` and `ranges`.
+Review the full clip even when no change was detected.
+
+The extra pass checks candidates only. It prefers the same LRF used for
+alignment and samples at 16 Hz. It covers clips up to eight seconds,
+then checks only the first two seconds, two near the middle and the last
+four. A change outside those windows or absent from the preview can be
+missed. Repeat with `--originals` to check the masters directly. Audio
+needs separate review. See the [measured costs and limits](docs/accuracy.md#bounded-edit-checks).
+
+#### How comparison works
+
 * A scan counts paired LRF bytes separately from master videos. Pairing needs
   one MP4 or MOV and one LRF with the same case-insensitive stem in the same
   folder. Ambiguous matches and symlinks are never used as proxies.
@@ -266,7 +290,7 @@ See [accuracy and costs](docs/accuracy.md#camera-preview-trials) and the
   with offline reference frames and may evict older entries.
 * The matcher compares up to 64 preceding neighbors in duration order within
   3% or 0.35 seconds, whichever is larger. Flat and repeated samples are
-  discarded. A candidate needs at least three distinct ordered matches and
+  discarded. By default a candidate needs at least three distinct ordered matches and
   at least 80% of requested samples, each within 40 differing bits out of 256.
   The JSON evidence is a list of [first seconds, second seconds, bit agreement].
   Check `media` and `differences` for codec, timing, rotation, color and
@@ -278,6 +302,9 @@ See [accuracy and costs](docs/accuracy.md#camera-preview-trials) and the
   [the matched times](docs/accuracy.md#similar-backgrounds).
   Agreement measures sampled frames only. Sound is unverified. Similarity
   cannot establish byte equality, project usage or safe deletion.
+  With `--check-edits`, one missing or differing sample can still lead to
+  a review suggestion. Only matches with every requested anchor present
+  and no detected change in the extra windows stay in `pairs`.
 * Short clips, sparse keyframes, static scenes and low-contrast shots can yield
   insufficient evidence. Inspect `insufficient`, `skipped`, `fallbacks` and
   `errors` separately. Trims, changes of speed or framing, and different

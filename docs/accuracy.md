@@ -5,6 +5,106 @@ when you have recordings with independently known relationships. It
 measures detection. The [creator comparison](creator-trial.md) covers
 review time, retrieval and rescues. Neither test authorizes cleanup.
 
+## Bounded edit checks
+
+Use `duplicates --similar --check-edits` to investigate a likely
+version before deciding which recording to keep. On eight new camera
+sources the check located all 32 changed pairs across two controlled
+trials. Each edit lasted 0.125 seconds. This result applies to the
+tested replacements. It cannot establish equivalence on other footage.
+
+### Accuracy on new recordings
+
+On 22 December 2026 we froze the detector settings before selecting eight
+more LRFs. We excluded all 16 development sources by selection index and
+file identity. We took the upper-quartile recording from each of the
+eight size groups in the [earlier trial](#changed-endings-on-camera-previews).
+Each recording supplied a reference, a full re-encode and an edited
+version. We used the same eight references in both trials. The edited
+version replaced three consecutive frames with a different recording.
+
+Each trial compared 24 clips in 276 pairs. Eight complete re-encodes
+were positives, 16 partial overlaps and 252 unrelated pairs were
+negatives. A localized edit requires a reported change interval that
+overlaps the known replacement. Merely omitting the pair or marking it
+inconclusive earns no detection credit.
+
+| Replaced interval | Aligned precision | With edit checks | Recall in both modes | Edits located |
+| --- | ---: | ---: | ---: | ---: |
+| 5.875–6.000 s, frames 141–143 | 8/24 | 8/8 | 8/8 | 16/16 |
+| 4.083–4.208 s, frames 98–100 | 8/24 | 8/8 | 8/8 | 16/16 |
+
+Neither mode proposed unrelated pairs. Each changed pair received one
+range in `weak_pairs`. No pair was inconclusive. Each range intersected
+the edit. The intervals are sampling estimates, with no claim of
+frame-accurate cut boundaries. Strong-match precision rose from 33.3%
+to 100% on each set. Each trial reuses the same source clips, so the
+pair counts cannot be interpreted as independent observations.
+
+### What the extra pass costs
+
+We ran on an Apple M5 Max with 128 GiB, macOS 27.2.1, Python 3.14.10
+and FFmpeg 9.0.2 on internal APFS. Each mode used its own fresh light
+catalog. OS file caches stayed enabled. Timings cover the comparison
+and its completed children, excluding setup and scanning. The table
+lists wall seconds followed by CPU seconds.
+
+| Input | Mode | First wall / CPU s | Repeat wall / CPU s | Catalog bytes |
+| --- | --- | ---: | ---: | ---: |
+| Ending, 24 clips | Aligned | 2.112 / 2.114 | 0.041 / 0.040 | 61,440 |
+| Ending, 24 clips | Check edits | 3.374 / 3.506 | 0.080 / 0.079 | 180,224 |
+| Interior, 24 clips | Aligned | 2.107 / 2.108 | 0.040 / 0.039 | 61,440 |
+| Interior, 24 clips | Check edits | 3.452 / 3.591 | 0.083 / 0.082 | 180,224 |
+| Native DJI, 20 clips | Aligned | 5.741 / 5.980 | 0.039 / 0.038 | 65,536 |
+| Native DJI, 20 clips | Check edits | 13.434 / 14.964 | 0.077 / 0.076 | 110,592 |
+
+The six-second controls used 24 fps H.264 references and smaller
+re-encodes as in the earlier trial. Each had a separately encoded
+256×144 LRF. We decoded the controls and their previews independently
+to verify the frame counts, timestamps, unchanged portions and replaced
+intervals. The repeated comparisons reproduced all reported decisions
+and ranges with zero additional frames decoded.
+
+For the native cost check we made APFS clones of 16 unmodified masters
+and their original DJI previews plus four known copy pairs, for 20
+recordings between 17.8 and 50.3 seconds. Both modes found the four
+copies. All 20 used LRFs. Only the eight participating clips needed
+extra checks, covering 64 seconds in total. The additional catalog
+space was 45,056 bytes. The largest process or child high-water mark
+was 50,954,240 bytes for the native trial. The first comparisons charged
+2,757,814,988 and 3,826,530,228 bytes respectively. These are conservative
+read budgets. No physical USB traffic was measured. Repeats charged zero.
+No images were saved. Disposable files were removed. Source and existing
+work-directory file stamps were unchanged.
+
+On the initial native run two known copies were inconclusive. The
+container extended about 6 and 37 ms past the picture track. Rechecking
+the master after the LRF failed wasted CPU. [ADR 0038](decisions/0038-edit-windows.md)
+records the fix. The table uses the corrected stream timing and the
+same input source throughout each comparison.
+
+### Development controls
+
+We also replayed the two earlier sets and introduced two interior changes.
+The middle sample at 3 seconds was itself edited in the final set.
+Ordinary alignment omitted those edited pairs, so it supplied no warning
+about the shared sequence. Allowing one differing anchor in the extra
+review pass recovered the pairs without recommending them as full matches.
+
+| Controlled set | Aligned false positives | Remaining false positives | Changed pairs located | Aligned / checked CPU s |
+| --- | ---: | ---: | ---: | ---: |
+| Last 18 frames | 16 | 0 | 16/16 | 2.132 / 3.643 |
+| Last 18 or 3 frames, including comparisons between edits | 40 | 0 | 40/40 | 2.785 / 4.621 |
+| Interior frames 64–66 | 16 | 0 | 16/16 | 2.146 / 3.483 |
+| Interior frames 71–73 | 0 | 0 | 16/16 | 2.138 / 3.487 |
+
+The earlier prototype missed two middle edits. Counting cells where
+detail appears or disappears improved detection. These four development
+sets informed that change. Keep them separate from the new-source
+results. Each set retained all eight re-encodes. Subtle overlays,
+small motion, audio changes, cuts outside the sampled windows and
+detail lost in LRFs still need original playback.
+
 ## Changed endings on camera previews
 
 **Check both endings before deciding which version to keep.** A high
@@ -172,7 +272,11 @@ python -m tools.evaluate_accuracy "$root" "$sheet" --originals --max-seconds 240
 Each run uses a fresh temporary catalog, rescans the folder, compares
 the selected recordings and checks source versions again at the end.
 Use `--aligned` to decode to matching sample positions during visual
-comparison. The quality and exact passes are unchanged. Leave the
+comparison. Use `--check-edits` for aligned sampling and the additional
+candidate pass. The latter reports aggregate change and inconclusive
+counts, excluding those pairs from whole-sequence matches. The evaluator
+withholds scores after incomplete decoding. The quality and exact passes
+are unchanged. Leave the
 default preview preference enabled for low CPU use. The
 originals option can cost much more on long groups of pictures. Each
 stage has a 128 GiB input charge limit and a 90-second time limit by

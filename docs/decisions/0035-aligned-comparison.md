@@ -71,6 +71,10 @@ sampling budget and thresholds. Recommend replay of both endings.
 Neither aligned agreement nor a matching final frame establishes that it
 is safe to discard a version. Exact verification remains independent.
 
+[ADR 0038](0038-edit-windows.md) adds an optional check of consecutive
+samples near the beginning, middle and end. The default aligned pass
+and the limits of a single probe described here remain unchanged.
+
 ## Alternatives and consequences
 
 Relaxing the time or distance thresholds would accept more differences

@@ -21,6 +21,7 @@ STAGES = {
     "exact": ["duplicates", "--exact"],
     "similar": ["duplicates", "--similar"],
     "aligned": ["duplicates", "--similar", "--aligned"],
+    "check-edits": ["duplicates", "--similar", "--check-edits"],
     "quality": ["quality"],
     "segments": ["quality", "--segments"],
     "redundancy": ["redundancy"],
@@ -107,7 +108,7 @@ def load(path):
             or entry.get("profile", "inventory") not in ("inventory", "light", "deep")
         ):
             raise ValueError("Invalid or repeated root.")
-        for stage in ("cache-samples", "aligned"):
+        for stage in ("cache-samples", "aligned", "check-edits"):
             if stage in stages and entry.get("profile", "inventory") == "inventory":
                 raise ValueError(f"Use light or deep inventory for the {stage} stage.")
         media = path.parent / entry["path"]
@@ -156,7 +157,7 @@ def status(db, job):
         result = json.loads(zlib.decompress(payload))
         # Match policy can change independently of the stored frame fingerprints.
         if (
-            stage in ("similar", "aligned")
+            stage in ("similar", "aligned", "check-edits")
             and "report" in result
             and result["report"].get("comparison_version") != visual.COMPARISON_VERSION
         ):

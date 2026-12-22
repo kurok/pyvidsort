@@ -213,7 +213,9 @@ def features(
     Paired reads must agree on the source. Rebuild both on any miss and
     store them under their existing independent keys.
     """
-    proxy = json.loads(row["lrf"]) if mode == "auto" and row["lrf"] else None
+    proxy = json.loads(row["lrf"]) if mode in ("auto", "lrf") and row["lrf"] else None
+    if mode == "lrf" and not proxy:
+        raise OSError("Missing LRF from the aligned pass")
     specs = [(namespace, samples, version)]
     if secondary:
         specs.append(secondary)
@@ -271,6 +273,8 @@ def features(
                     **options,
                 )
             except (OSError, ValueError) as exc:
+                if mode == "lrf":
+                    raise
                 fallback = str(exc)
         source = "lrf"
         if frames is None:
@@ -355,12 +359,18 @@ def change_regions(aligned):
     return shared, "disjoint_changes" if disjoint else "separate_regions", evidence
 
 
-def match_pairs(records, samples):
+def minimum_matches(samples, check_edits):
+    # One anchor can fall inside an edit or become unusable. The extra
+    # candidates require a second pass and can only appear in review.
+    return samples - 1 if check_edits else max(3, math.ceil(samples * 0.8))
+
+
+def match_pairs(records, samples, *, check_edits=False):
     """Use a sliding duration window with bounded work, never a dense pair matrix."""
     previous = deque(maxlen=65)
     pairs = []
     tested = truncated = 0
-    minimum = max(3, math.ceil(samples * 0.8))
+    minimum = minimum_matches(samples, check_edits)
     for length, path, frames, audio, source in sorted(records):
         tolerance = max(0.35, length * 0.03)
         while previous and length - previous[0][0] > tolerance:
@@ -418,6 +428,7 @@ def collect_features(
     secondary=None,
     sample_cache=None,
     originals=False,
+    required_sources=None,
     force=False,
     clips=(),
     progress=lambda message: None,
@@ -476,7 +487,7 @@ def collect_features(
                     duration,
                     samples,
                     budget,
-                    mode,
+                    required_sources[path] if required_sources is not None else mode,
                     version_prefix + version,
                     force,
                     extractor=extractor,
@@ -502,6 +513,7 @@ def collect_features(
                     "audio": sum(s.get("codec_type") == "audio" for s in meta["streams"]),
                     "frames": data["frames"],
                     "lrf": json.loads(row["lrf"]) if data["source"] == "lrf" else None,
+                    "reused": reused,
                 }
             )
             if len(records) % 10 == 0:
@@ -531,8 +543,10 @@ def similar(
     compare=True,
     sample_cache=None,
     aligned=False,
+    check_edits=False,
     progress=lambda message: None,
 ):
+    aligned = aligned or check_edits
     observations, result = collect_features(
         db,
         name,
@@ -606,7 +620,7 @@ def similar(
             # Logical upper bound only. Never count previews with another link.
             if json.loads(lrf["stamp"])[-1] == 1:
                 result["preview_review_bytes"] += lrf["size"]
-        if len(item["frames"]) < max(3, math.ceil(samples * 0.8)):
+        if len(item["frames"]) < minimum_matches(samples, check_edits):
             result["insufficient"].append(item["path"])
         else:
             records.append(
@@ -616,7 +630,9 @@ def similar(
     if not compare:
         return result
     result["comparison_version"] = COMPARISON_VERSION
-    result["pairs"], result["comparisons"], result["truncated"] = match_pairs(records, samples)
+    result["pairs"], result["comparisons"], result["truncated"] = match_pairs(
+        records, samples, check_edits=check_edits
+    )
     for pair in result["pairs"]:
         a, b = [streams[path] for path in pair["paths"]]
         pair["media"] = [a, b]
@@ -629,6 +645,10 @@ def similar(
     for pair in result["weak_pairs"]:
         pair["uncertainty"] = "Sampled changes have little overlap. These may be separate takes."
     result["pairs"] = [p for p in result["pairs"] if not p.get("weak_reason")]
+    if check_edits:
+        from . import edits
+
+        edits.check(db, name, budget, result, force=force, progress=progress)
     if result["truncated"]:
         result["warnings"].append("Candidate window exceeded 64. Some pairs were not tested.")
     return result

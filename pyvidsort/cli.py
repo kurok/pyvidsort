@@ -107,6 +107,11 @@ def parser():
         help="decode to matching positions for --similar (higher CPU)",
     )
     dup.add_argument(
+        "--check-edits",
+        action="store_true",
+        help="check visual candidates for short edits and unique endings (requires --similar)",
+    )
+    dup.add_argument(
         "--clip",
         action="append",
         default=[],
@@ -309,6 +314,8 @@ def run(args):
     if args.command == "duplicates":
         if args.similar and (args.prefer or args.backup or args.keeper_volume):
             raise ValueError("--prefer, --backup and --keeper-volume apply only to exact copies")
+        if args.check_edits and not args.similar:
+            raise ValueError("--check-edits requires --similar")
         if not args.similar and (
             args.originals or args.samples or args.force or args.clip or args.aligned
         ):
@@ -497,6 +504,8 @@ def run(args):
             elif args.command == "analyze" or args.similar:
                 from . import previews
 
+                check_edits = args.command == "duplicates" and args.check_edits
+                edit_options = {"check_edits": True} if check_edits else {}
                 context = previews.samples(home, args.cache_mib << 20) if retain else nullcontext()
                 with context as store:
                     data = similar(
@@ -505,12 +514,13 @@ def run(args):
                         budget,
                         samples=args.samples or 3,
                         sample_cache=store,
-                        aligned=args.command == "duplicates" and args.aligned,
+                        aligned=args.command == "duplicates" and (args.aligned or check_edits),
                         compare=args.command == "duplicates",
                         clips=getattr(args, "clip", ()),
                         originals=args.originals,
                         force=args.force,
                         progress=progress,
+                        **edit_options,
                     )
                     if store is not None:
                         cache = store.report()
@@ -651,6 +661,12 @@ def display_rank(data, limit):
         )
 
 
+def display_edit_windows(check):
+    if check.get("windows"):
+        windows = ", ".join(f"{start:.2f}–{end:.2f}s" for start, end in check["windows"])
+        print(f"  Edit-check windows {windows}")
+
+
 def display(args, data, status):
     if args.redact:
         # Allow-list only aggregate values. Never include arbitrary filenames or errors.
@@ -711,6 +727,26 @@ def display(args, data, status):
             )
             if k in data
         }
+        if "edit_checks" in data:
+            edits = data["edit_checks"]
+            summary["edit_checks"] = {
+                k: edits[k]
+                for k in (
+                    "candidate_clips",
+                    "checked_clips",
+                    "reused_clips",
+                    "changed_pairs",
+                    "inconclusive_pairs",
+                    "rate_hz",
+                    "sampled_seconds",
+                )
+                if k in edits
+            }
+            summary["edit_checks"]["sources"] = {
+                k: edits["sources"][k] for k in ("lrf", "original") if k in edits["sources"]
+            }
+            if "fallbacks" in edits:
+                summary["edit_checks"]["fallbacks_count"] = len(edits["fallbacks"])
         for key in (
             "protected",
             "blocked",
@@ -900,6 +936,19 @@ def display(args, data, status):
         if data.get("aligned"):
             print("Aligned timestamps · decoded forward from each seek")
         print(f"Sources: {dict(data['sources'])}. Visual candidates only. Audio is unverified.")
+        if "edit_checks" in data:
+            checks = data["edit_checks"]
+            print(
+                f"Edit checks covered {checks['checked_clips']} of {checks['candidate_clips']} "
+                f"candidate clips, totaling {checks['sampled_seconds']:.2f} seconds "
+                f"with {checks['reused_clips']} cached results reused."
+            )
+            print(
+                f"Edit checks sample at {checks['rate_hz']} Hz across clips up to 8 seconds. "
+                "Longer clips have coverage gaps. Brief or subtle edits can be missed."
+            )
+            for path, reason in checks.get("fallbacks", {}).items():
+                print(f"  Used original for edit check of {path} ({reason})")
         if data["preview_review_bytes"]:
             print(
                 f"LRF storage for separate review: up to {data['preview_review_bytes']:,} logical bytes. "
@@ -908,6 +957,18 @@ def display(args, data, status):
         for path, why in data["fallbacks"].items():
             print(f"  Used original for {path}: {why}")
         for pair in data["weak_pairs"]:
+            if pair.get("weak_reason") in ("visual_edit", "edit_check_incomplete"):
+                check = pair["edit_check"]
+                if check["status"] == "changed":
+                    print("Possible visual edit", pair["paths"])
+                else:
+                    print("Edit check inconclusive", pair["paths"], check.get("reason", ""))
+                display_edit_windows(check)
+                for span in check["ranges"]:
+                    print(f"  Changed range {span['start']:.2f}–{span['end']:.2f}s")
+                if check.get("omitted_ranges"):
+                    print(f"  {check['omitted_ranges']} additional ranges omitted.")
+                continue
             print("Weak resemblance", pair["paths"], pair["uncertainty"])
             for change in pair["change_evidence"]:
                 a, b = change["changed"]
@@ -920,6 +981,10 @@ def display(args, data, status):
         for pair in data["pairs"]:
             print(f"{pair['mean_similarity']:.1%} fingerprint agreement: {pair['paths']}")
             print(f"  Matched timestamps (seconds) and agreement: {pair['evidence']}")
+            check = pair.get("edit_check", {})
+            if check.get("status") == "no_change_detected":
+                print("  No visual change detected in checked samples.")
+                display_edit_windows(check)
             for side in pair["media"]:
                 print("  ", side["duration"], "s", side["video"], "audio", side["audio"])
             print("  Differing fields", pair["differences"], pair["uncertainty"])
