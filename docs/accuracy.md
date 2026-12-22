@@ -14,8 +14,8 @@ changes only. Independent labels on unmodified footage remain open.
 
 On 22 December 2026 we used the [same Mac](walkthrough.md#preparing-a-second-camera-sample-for-gemma),
 FFmpeg 9.0.2 and pyvidsort at `280a041`. We sorted 98 local LRFs of
-18–60 MB by size and selected the middle recording in each of eight
-equal-count groups. Disposable files used internal storage. All original
+18–60 MB by size and selected a middle recording in each of eight
+groups of 12 or 13. Disposable files used internal storage. All original
 file stamps were unchanged. Cold and repeat runs gave identical counts.
 
 ### Exact copies
