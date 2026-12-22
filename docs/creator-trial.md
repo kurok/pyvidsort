@@ -351,6 +351,48 @@ saved. The report identifies the run as `scripted`. Use
 Zero scripted mistakes or rescues cannot establish creator accuracy.
 Time to a human decision and paired savings stay null.
 
+## Simulated editorial choices
+
+On 22 December 2026 we used local copies of the two matched
+[camera preview sets](walkthrough.md#camera-previews-on-a-physical-usb-drive).
+Each set had four 720p H.264/AAC previews, with one exact pair and two
+other recordings. An independent Astra organizer received the exact
+groups and chose one highlight per unpaired recording for a trip reel.
+The organizer saw nine evenly spaced visual samples per clip in
+row-major order without seeing the reviewer answers.
+Each reference was a two-second range centered on the nominal sample
+time the organizer chose.
+
+Four fresh Sol reviewers each saw one set in one condition. Each had
+four contact sheets, file sizes, clip durations and the same brief.
+They kept the lower-numbered duplicate and picked the best four seconds
+around one sample in each unpaired recording. Manual reviewers saw the
+sheets in sequence. Assisted reviewers first saw the actual exact-copy
+suggestion and its comparison target. The choices used still pictures
+without audio or human scrubbing.
+
+| Set | Review | Agent wall time, s | Reference moments fully covered | Logical byte credit |
+| --- | --- | ---: | ---: | ---: |
+| A | Manual | 8.2432 | 2/2 | 20,744,806 |
+| A | Assisted | 10.6392 | 1/2 | 20,744,806 |
+| B | Manual | 9.3662 | 1/2 | 20,635,462 |
+| B | Assisted | 9.5589 | 1/2 | 20,635,462 |
+
+All four reviewers identified the exact pair and kept the preferred
+copy. Both assisted suggestions were rated useful, with zero wrong
+suggestions. No rescues or rejections of distinct recordings occurred.
+All three partial marks overlapped their reference ranges. Partial
+coverage records a difference in mark placement. Both sets met the
+18,000,000-byte goal. The two redundant copies total 41,380,268 logical
+bytes when counted once each. The simulation reclaimed no disk space.
+
+Agent wall time runs from the first marker to the saved answer. It
+includes agent tool latency and excludes contact-sheet preparation,
+queue construction and browser replay. The separate [scripted replay](walkthrough.md#matched-playback-in-both-orders)
+exercises the browser controls without cleanup authority. Each cell
+has one reviewer, and the organizer and reviewers used related models.
+These results leave the creator review, ratings and timing checks open.
+
 ## Use the timed player
 
 For [#31](https://github.com/kurok/pyvidsort/issues/31), an organizer

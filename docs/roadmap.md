@@ -80,6 +80,12 @@ plays both sets in the browser with optional USB counters, including
 when exact copies are separated in the file list. It tests the review
 workflow while leaving creator ratings and comparative savings unknown.
 
+The [simulated editorial review](creator-trial.md#simulated-editorial-choices)
+for #2 identified both exact pairs in both modes. The manual reviewers
+fully covered three of four reference moments and the assisted reviewers
+covered two. The three partial marks overlapped their references.
+Creator review and timing checks remain open.
+
 ## M2 · Similarity and quality
 
 For [#10](https://github.com/kurok/pyvidsort/issues/10), use
