@@ -112,6 +112,11 @@ that leave the design intact. Link superseded records in both directions.
 - Offline recall. Record 0023 reuses the identity model from 0012 and
   portable transfers from 0013. A saved frame is disposable. Eviction
   cannot remove a label or hold. See `test_references.py`.
+- Interrupted inventory. Records 0001 and 0012 now cover directory
+  identity during traversal and offline access to incomplete inventories.
+  Record 0024 still governs refresh. The scan keeps the existing schema
+  and cleanup confirmations. [Read-only image trials](../macos-validation.md#interrupted-inventory)
+  cover a temporary unmount and a partial traversal.
 - Catalog refresh. Record 0024 extends 0001, 0002 and 0013. Version 3
   keeps existing identities and measurements during migration. The
   [scale checks](../../TESTING.md#inventory-and-comparison-at-scale)

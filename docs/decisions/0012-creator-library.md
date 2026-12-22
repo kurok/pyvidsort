@@ -27,8 +27,11 @@ Check same-size candidates directly before accepting rejection of an exact
 copy. Keep an independent survivor. Require explicit unique-loss awareness
 for a rejection without a verified peer.
 
-Allow offline text queries and timestamps. In the dedicated library browser,
-restrict playback and edits to the selected live volume. Bind a metadata
+Allow offline text queries and timestamps. Treat a reachable root with an
+incomplete inventory as offline. Report completeness separately so a user
+can distinguish an interrupted scan from a missing drive. In the dedicated
+library browser, restrict playback and edits to the selected live volume
+with a complete inventory. Bind a metadata
 preview to exact records and revisions for five minutes. Use random
 playback tokens, check the source on each read and never accept a browser
 path. Do not register cleanup actions in this session.
@@ -50,4 +53,6 @@ survival, project references, Unicode, offline volumes and holds added
 after preview. The [browser check](../../tools/check_web.py) covers
 playback, range marking, matching seeks, preview, bulk editing and undo.
 The [benchmark](../../tools/benchmark_library.py) queries two simulated
-offline drives without opening a recording.
+offline drives without opening a recording. An interrupted rescan also
+exercises offline tags and ranges, refusal of an outstanding cleanup
+preview and recovery of browser playback after a complete rescan.

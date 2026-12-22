@@ -268,7 +268,8 @@ def records(catalog_db, db, filters=None, ids=None):
     for volume, root in roots.items():
         if q.get("volume") and q["volume"] != volume:
             continue
-        online = catalog.online(root)
+        # During an incomplete scan, even a reachable mount may contain stale entries.
+        online = bool(root["complete"]) and catalog.online(root)
         if not online and not (q.get("include_offline") or q.get("offline_only")):
             continue
         state = {r["id"]: r for r in db.execute("SELECT * FROM library WHERE volume=?", (volume,))}

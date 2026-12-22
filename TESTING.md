@@ -117,6 +117,40 @@ and the cost of decoding 10,000 distinct videos. See the
 [native recovery trial](docs/macos-validation.md#catalog-upgrade-and-recovery)
 for measured free-space changes.
 
+## Interrupted inventory
+
+```sh
+python -m unittest -v test_scan_disconnect test_inventory test_library
+python -m tools.check_web
+```
+
+Use the [browser setup](#local-browser-review) for the second command.
+The [directory tests](test_scan_disconnect.py) replace the root or a child
+during traversal, end enumeration early, deny directory access, hit a time
+limit and exercise intentional filters. The library tests check refusal of
+a stale cleanup preview and a new terminal plan. The browser checks saved
+ranges, tags, disabled editing and absence of media requests while the
+scan is incomplete. A complete rescan restores playback at the saved time.
+See the [macOS image procedure](docs/macos-validation.md#interrupted-inventory)
+for read-only unmount and remount tests.
+
+For the timing comparison, create 1,000 sibling folders with ten one-byte
+MP4 placeholders each. Run `pyvidsort scan ROOT -r --volume Trial --work-dir WORK --json`
+twice in separate processes per version. Start each pair with a fresh
+catalog. Alternate the order of versions for four rounds on the same
+local tree. Medians below use scanner metrics on macOS with Python 3.14.
+
+| Version | First wall / CPU ms | Repeat wall / CPU ms | Catalog bytes first / repeat |
+| --- | ---: | ---: | ---: |
+| `3bd2448` | 206.60 / 203.55 | 229.45 / 226.35 | 1,597,440 / 1,613,824 |
+| With directory checks | 211.55 / 208.75 | 232.95 / 230.05 | 1,597,440 / 1,613,824 |
+
+Median CPU time increased by 5.20 ms on the first pass and 3.70 ms on
+the repeat. Each pass completed with 10,000 entries and zero measured
+video bytes, probes, sampled frames or cache bytes. Filesystem caching
+and scheduling affect these small differences. This exercise measures
+local inventory only. USB throughput and decoding costs are outside it.
+
 ## Local baseline
 
 On an Apple M5 Max Mac with internal storage, Python 3.14 and ffprobe 9.0.2,

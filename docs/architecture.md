@@ -92,8 +92,14 @@ flowchart LR
 ## State and failure boundaries
 
 A root is one named folder, device and directory inode. Starting a scan marks
-the root incomplete. A completed traversal can contain individual protected
-probe failures. An interrupted traversal prevents comparisons until a rescan.
+the root incomplete. The scanner checks each opened directory descriptor
+against the device and inode recorded for the root or observed in its
+parent. It keeps only pending directories in memory. A mismatch or an
+unvisited selection leaves the root incomplete even if the mount returns
+before the final path check. Unvisited rows remain in the catalog.
+Search treats this volume as offline until a complete rescan. Comparisons
+require a complete traversal, which can still include individual protected
+probe failures.
 The CLI serializes work in each catalog with a nonblocking file lock.
 
 Schema 3 adds a per-root refresh counter to the roots, clips and per-mode

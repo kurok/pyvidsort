@@ -105,7 +105,10 @@ pyvidsort duplicates --volume Travel --prefer 'Originals/*' --backup 'Backup/*'
 - The catalog checks root path, device number and directory inode. If a drive
   moves or an identity changes, check the device before passing
   `--confirm-root` or use a new name. Filesystem IDs can be recycled.
-  Incomplete scans retain earlier rows and disable comparisons until rescanned.
+  If the scanner opens a different directory or misses a selected folder,
+  it keeps the scan incomplete. Search retained clips with `find --offline-only`.
+  Reconnect the expected volume and repeat the scan with the same root
+  and options before playback or comparison. See [interrupted scans](docs/library.md#interrupted-scans).
 - Duplicate checks narrow by length and edge fingerprints, then perform full
   byte comparisons. Files are checked for changes before and after reading.
   Exact matches say nothing about whether a video is playable. Select a

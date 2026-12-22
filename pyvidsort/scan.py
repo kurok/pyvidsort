@@ -43,7 +43,7 @@ IGNORE = {
 }
 
 
-def inventory(root, device, recursive, exclusions, errors, budget, previews):
+def inventory(root, device, inode, recursive, exclusions, errors, budget, previews):
     def failed(exc):
         errors.append({"path": str(exc.filename or root), "error": str(exc)})
 
@@ -52,9 +52,16 @@ def inventory(root, device, recursive, exclusions, errors, budget, previews):
             fnmatchcase(path.as_posix(), pattern) for pattern in exclusions
         )
 
+    # A mount can disappear and return between the two path-based root checks.
+    # Bind each descent to the directory we actually selected in its parent.
+    expected = {root: (device, inode)}
     for folder, dirs, files, fd in os.fwalk(root, onerror=failed, follow_symlinks=False):
         budget.check()
-        local = Path(folder).relative_to(root)
+        folder = Path(folder)
+        opened = os.fstat(fd)
+        if expected.pop(folder, None) != (opened.st_dev, opened.st_ino):
+            raise OSError("Directory identity changed during inventory. Reconnect and rescan.")
+        local = folder.relative_to(root)
         if not recursive:
             dirs.clear()
         for d in list(dirs):
@@ -64,8 +71,9 @@ def inventory(root, device, recursive, exclusions, errors, budget, previews):
                     stat.S_ISDIR(info.st_mode)
                     and info.st_dev == device
                     and not excluded(local / d)
-                    and not os.path.ismount(Path(folder) / d)
+                    and not os.path.ismount(folder / d)
                 ):
+                    expected[folder / d] = (info.st_dev, info.st_ino)
                     continue
             except OSError as exc:
                 failed(exc)
@@ -99,7 +107,7 @@ def inventory(root, device, recursive, exclusions, errors, budget, previews):
                     previews["bytes"] += info.st_size
             if p.suffix.lower() in COMPANIONS:
                 sidecars[p.stem.casefold()].append(name)
-        card = any(p.casefold() in CARD for p in Path(folder).parts)
+        card = any(p.casefold() in CARD for p in folder.parts)
         for name in sorted(files):
             path = local / name
             ext = path.suffix.lower()
@@ -139,6 +147,8 @@ def inventory(root, device, recursive, exclusions, errors, budget, previews):
             if info.st_size == 0:
                 reasons.append("empty")
             yield path.as_posix(), info, reasons, companions, lrf
+    if expected and not errors:
+        raise OSError("Inventory ended before all selected folders were visited. Rescan the drive.")
 
 
 def scan(
@@ -211,7 +221,7 @@ def scan(
         result["free_bytes"] = shutil.disk_usage(root).free
         pending = []
         for path, info, reasons, companions, lrf in inventory(
-            root, device, recursive, exclusions, traversal_errors, budget, result["lrf"]
+            root, device, inode, recursive, exclusions, traversal_errors, budget, result["lrf"]
         ):
             if edits and (path, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns) in edits:
                 if not include_edits:

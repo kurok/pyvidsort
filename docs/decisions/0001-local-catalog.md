@@ -16,15 +16,27 @@ under relative paths. Keep incomplete scans distinguishable from an empty
 drive. Use explicit profiles for expensive probes and check limits between
 operations. Separate source analysis from the original copy command.
 
+Check the directory actually opened during traversal. Remember each
+selected child's device and inode until the walker visits it. Require the
+same check on the root and an empty set of pending directories before
+pruning unvisited rows. Exclusions are intentional. A return to the
+expected mount path alone cannot establish that the scan was complete.
+
 ## Alternatives and consequences
 
 A stateless scan would repeat probing. Per-folder metadata files would write
 into the source tree. SQLite enables checkpointing and reuse but the local
 catalog contains private paths. POSIX descriptor and locking APIs limit
 platform support. Coarse timestamps and ambiguous remounts require rechecks.
-CPU throttling is cooperative.
+CPU throttling is cooperative. The directory checks cost one extra
+descriptor stat per visited directory and temporary memory for pending
+paths. They add no per-clip fields or media reads. They cannot detect
+every concurrent edit within a directory.
 
 ## Verification
 
 [Inventory tests](../../test_inventory.py) cover unsupported catalog versions,
 cache pruning, root moves, links, read-only inputs and interrupted scans.
+[Interruption tests](../../test_scan_disconnect.py) replace directories
+temporarily and end traversal early. [Image trials](../macos-validation.md#interrupted-inventory)
+repeat these checks with read-only filesystems and normal unmounts.

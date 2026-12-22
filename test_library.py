@@ -105,6 +105,20 @@ class LibraryTests(ReviewFixture):
         with self.assertRaises(Stale):
             library.check_hold(self.home, "Test", "edit.mp4")
 
+    def test_incomplete_scan_invalidates_an_open_cleanup_preview(self):
+        self.session.mark(dict(self.body, choice="delete"))
+        cleanup = Cleanup(self.session, True)
+        ticket = cleanup.preview()["files"][0]["ticket"]
+        before = {p.name: p.read_bytes() for p in self.root.iterdir()}
+        self.invoke("scan", self.root, "--volume", "Test", "--max-seconds", "0", code=1)
+        with self.assertRaises(Stale):
+            cleanup.commit({"ticket": ticket, "confirm": "APPLY"})
+        self.assertNotIn(ticket, cleanup.tickets)
+        self.assertEqual(self.invoke("find", "--offline-only")["files"], 2)
+        self.invoke("plan", "--volume", "Test", "--out", self.home / "trial.json", code=2)
+        self.assertFalse((self.home / "trial.json").exists())
+        self.assertEqual(before, {p.name: p.read_bytes() for p in self.root.iterdir()})
+
     def test_reject_needs_ack_and_exact_survivor(self):
         self.invoke("decide", self.ids[0], "--reject", code=2)
         self.reference.write_bytes(self.target.read_bytes())
