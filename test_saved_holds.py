@@ -1,0 +1,192 @@
+"""Saved intervals must survive a change of queue and a restart."""
+
+import os
+from unittest.mock import patch
+
+from pyvidsort import catalog, plans, quarantine
+from pyvidsort.cleanup import Cleanup
+from pyvidsort.purge import Purge
+from pyvidsort.review import Session, Stale
+from test_purge import confirmation
+from test_web import ReviewFixture
+
+
+class SavedHoldTests(ReviewFixture):
+    def queue(self, interval, *, reverse=False):
+        row = dict(self.row, interval=interval, kind="quality")
+        row.pop("reference")
+        if reverse:
+            with self.db:
+                self.db.execute("UPDATE clips SET protections='[]'")
+            row.update(
+                path=self.reference.name,
+                source="original",
+                kind="repeat",
+                reference={"path": self.target.name, "source": "original", "interval": [2, 4]},
+            )
+        return Session(self.db, self.home, dict(self.result, queue=[row]))
+
+    def mark(self, session, choice, revision=0):
+        return session.mark(
+            dict(self.body, key=next(iter(session.items)), choice=choice, revision=revision)
+        )
+
+    def deletion(self, interval=(0, 7)):
+        session = self.queue(list(interval))
+        self.mark(session, "delete")
+        return Cleanup(session, enabled=True)
+
+    def test_hidden_keep_blocks_preview_and_frozen_plan(self):
+        self.session.mark(self.body)
+        service = self.deletion()
+        result = service.preview()
+        self.assertEqual(result["files"], [])
+        self.assertIn("Keep", result["blocked"][0]["reason"])
+        self.assertEqual(result["potential_bytes"], 0)
+        with self.assertRaises(Stale):
+            plans.freeze(self.db, self.home, "Test", 0)
+        self.assertFalse((self.root / quarantine.VAULT).exists())
+
+    def test_keep_after_preview_consumes_ticket_before_any_staging(self):
+        service = self.deletion()
+        ticket = service.preview()["files"][0]["ticket"]
+        request = {"ticket": ticket, "confirm": "APPLY"}
+        self.session.mark(self.body)
+        with self.assertRaisesRegex(Stale, "Keep"):
+            service.commit(request)
+        self.mark(self.session, None, 1)
+        with self.assertRaisesRegex(Stale, "Confirmation invalid"):
+            service.commit(request)
+        self.assertTrue(service.preview()["files"])
+        self.assertFalse((self.root / quarantine.VAULT).exists())
+        self.assertFalse(service.journal.records())
+
+    def test_prior_comparison_protects_its_other_side(self):
+        previous = self.queue([0, 2], reverse=True)
+        self.mark(previous, "delete")
+        service = self.deletion((3, 5))
+        self.assertIn("reference", service.preview()["blocked"][0]["reason"])
+        self.mark(previous, None, 1)
+        self.assertEqual(service.preview()["files"][0]["cuts"], [[3, 5]])
+
+    def test_disjoint_keep_and_hidden_delete_never_expand_current_cut(self):
+        self.session.mark(self.body)
+        self.mark(self.queue([4, 5]), "delete")
+        result = self.deletion((3.5, 4)).preview()
+        self.assertEqual(result["files"][0]["cuts"], [[3.5, 4]])
+        self.assertEqual(result["files"][0]["retain"], [[0, 3.5], [4, 7]])
+
+    def test_same_path_different_recording_does_not_inherit_mark(self):
+        self.session.mark(self.body)
+        self.target.rename(self.root / "old.mp4")
+        self.target.write_bytes(b"new recording")
+        self.inventory()
+        self.assertTrue(self.deletion().preview()["files"])
+
+    def test_protection_survives_rename_and_rescan(self):
+        self.session.mark(self.body)
+        moved = self.root / "away.mp4"
+        self.target.rename(moved)
+        moved.rename(self.target)
+        self.inventory()
+        service = self.deletion()
+        self.assertTrue(service.preview()["blocked"])
+        with self.assertRaises(Stale):
+            plans.freeze(self.db, self.home, "Test", 0)
+
+    def test_second_name_after_preview_blocks_both_planners(self):
+        service = self.deletion()
+        ticket = service.preview()["files"][0]["ticket"]
+        catalog.begin(self.db, "Alias", self.root, False)
+        self.assertTrue(service.preview()["blocked"])
+        with self.assertRaisesRegex(Stale, "ambiguous"):
+            service.commit({"ticket": ticket, "confirm": "APPLY"})
+        with self.assertRaisesRegex(Stale, "ambiguous"):
+            plans.freeze(self.db, self.home, "Test", 0)
+        self.assertFalse((self.root / quarantine.VAULT).exists())
+
+    def test_only_overlapping_registered_folders_block_a_target(self):
+        nested = self.root / "card"
+        nested.mkdir()
+        self.target.rename(nested / self.target.name)
+        self.row.update(path="card/edit.mp4", source="original")
+        with self.db:
+            self.db.execute(
+                "UPDATE clips SET path=?,stamp=?,lrf=NULL WHERE path=?",
+                (
+                    self.row["path"],
+                    catalog.stamp((nested / self.target.name).stat()),
+                    self.target.name,
+                ),
+            )
+        service = self.deletion()
+        subfolder = self.root / "other"
+        subfolder.mkdir()
+        catalog.begin(self.db, "Sibling", subfolder, False)
+        self.assertTrue(service.preview()["files"])
+        catalog.begin(self.db, "Nested", nested, False)
+        self.assertTrue(service.preview()["blocked"])
+        self.assertTrue((nested / self.target.name).exists())
+
+    def archived(self):
+        self.reference.write_bytes(self.target.read_bytes())
+        self.inventory()
+        previous = self.queue([1, 2])
+        key = next(iter(previous.items))
+        service = self.deletion()
+        row = service.preview()["files"][0]
+        service.commit({"ticket": row["ticket"], "confirm": "APPLY"})
+
+        # Reconstruct a legacy journal that omitted the other queue's saved decision.
+        def old_mark():
+            previous.store.save(key, 0, "keep", None, previous.context(key))
+
+        recovery = Session.recovery(self.db, self.home, "Test")
+        return recovery, {"ids": [row["id"]], "goal_bytes": 0}, old_mark
+
+    def restore(self, session):
+        undo = Cleanup(session, restore_only=True)
+        ticket = undo.preview()["history"][0]["ticket"]
+        undo.commit({"ticket": ticket, "confirm": "RESTORE"})
+        self.assertEqual(self.target.read_bytes(), b"0123456789")
+        self.assertEqual(self.reference.read_bytes(), b"0123456789")
+
+    def test_alias_added_after_purge_preview_preserves_undo(self):
+        recovery, selection, _ = self.archived()
+        purge = Purge(recovery)
+        permit = confirmation(purge.preview(selection))
+        catalog.begin(self.db, "Alias", self.root, False)
+        self.assertTrue(purge.commit(permit)["errors"])
+        self.assertNotIn("ticket", purge.preview(selection))
+        self.restore(recovery)
+
+    def test_legacy_quarantine_with_unlisted_keep_can_only_restore(self):
+        recovery, selection, old_mark = self.archived()
+        old_mark()
+        result = Purge(recovery).preview(selection)
+        self.assertNotIn("ticket", result)
+        self.assertIn("Keep", result["blocked"][0]["error"])
+        self.restore(recovery)
+
+    def test_hold_rechecked_after_purge_staging(self):
+        recovery, selection, old_mark = self.archived()
+        purge = Purge(recovery)
+        permit = confirmation(purge.preview(selection))
+        move = quarantine.move
+
+        def staging(*args):
+            move(*args)
+            old_mark()
+
+        with patch.object(quarantine, "move", staging), patch.object(os, "unlink") as unlink:
+            result = purge.commit(permit)
+            unlink.assert_not_called()
+        self.assertTrue(result["errors"])
+        self.assertEqual(result["logical_bytes"], 0)
+        self.restore(recovery)
+
+    def test_unmapped_older_mark_blocks_purge_but_allows_restore(self):
+        recovery, selection, _ = self.archived()
+        recovery.store.save("unknown", 0, "keep", None)
+        self.assertTrue(Purge(recovery).preview(selection)["blocked"])
+        self.restore(recovery)

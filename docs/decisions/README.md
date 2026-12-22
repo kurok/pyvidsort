@@ -90,6 +90,16 @@ that leave the design intact. Link superseded records in both directions.
 - Terminal cleanup. Record 0016 extends 0008–0012 with mark context,
   frozen plans and versioned whole-clip rejections. Purge still needs
   separate approval. See `test_plans.py` and `tools/benchmark_macos.py`.
+- Saved protections across queues. Records 0009, 0010 and 0016 share
+  the latest Keep and reference checks for an identified recording.
+  A change of queue or an incomplete journal snapshot cannot grant
+  permission. See [regression checks](../../TESTING.md#saved-marks-across-queues)
+  and [native measurements](../macos-validation.md#saved-marks-across-queues).
+- Independent survivors. The [cross-operation check](0016-frozen-plans.md#survivors-across-operations)
+  applies 0009, 0010, 0016 and 0025 to overlapping approvals. One move
+  can invalidate another preview. The journal identifies required live
+  files and the verifier checks current bytes, including the original
+  behind a trim. See [the generated trial](../../TESTING.md#two-previews-for-the-last-live-copy).
 - Storage review. Record 0017 extends 0002 with coverage and 0007 with
   whole-clip ordering. Decisions in 0012 and approvals in 0016 remain
   independent. See `test_priority.py` and `tools/benchmark_similarity.py`.

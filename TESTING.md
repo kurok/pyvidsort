@@ -339,6 +339,44 @@ Compare the input file roster, size, inode, modification and change times
 before and after. Separate process startup and ranking from in-session
 preview time. Do not include playback CPU in planning measurements.
 
+## Saved marks across queues
+
+Run `python -m unittest -v test_saved_holds test_cleanup test_plans test_purge test_web_plans`.
+The regression suite uses disposable files. It marks 1–3.5 s Keep in
+one queue and requests deletion of 0–7 s in another. Both an initial
+conflict and a Keep added after preview must block the move. The
+control allows a disjoint cut without importing another queue's Delete.
+Further cases cover a saved comparison reference, a changed file at
+the same path, unresolved legacy marks and ambiguous volume roots.
+
+The purge checks reconstruct an older journal that omitted a Keep.
+They test refusal before approval and immediately before unlink. Verify
+zero credited bytes and byte-identical Undo, even for an interrupted
+staged operation. The [Docker benchmark](#measuring-recovery-and-purge)
+also adds a Keep after preview on real generated H.264/AAC video. It
+checks both copies and requires zero journal entries and no quarantine
+folder before clearing the test mark and starting a fresh preview.
+See the [native and Docker results](docs/macos-validation.md#saved-marks-across-queues).
+
+## Two previews for the last live copy
+
+Run `python -m unittest -v test_live_survivors` on synthetic files.
+The cases include a keeper selected by a frozen plan, a renamed keeper,
+a pending LRF after master purge, and a third copy changed during purge
+staging. Two trims of identical originals need an independent live
+original. Controls check that different lengths skip payload reads,
+unrelated content of the same length remains eligible and the CLI
+media budget prevents an additional verification read.
+
+Repeat the [Docker recovery benchmark](#measuring-recovery-and-purge)
+and the [macOS image run](#native-macos-disk-images). Both issue two
+independent single-recording tickets before moving either generated
+file. Apply the first, then attempt the second. A valid refusal leaves
+the keeper in place with an unchanged stamp, identical contents to the
+quarantined original, no new operation directory and an unchanged
+journal. A fresh preview must also refuse. The test clears its second
+mark before starting a separate purge. See the [measured results](docs/macos-validation.md#two-previews-for-the-last-live-copy).
+
 ## Batch and metadata exchange
 
 Run `python -m unittest -v test_batch test_exchange` with FFmpeg and

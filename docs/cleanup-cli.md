@@ -34,6 +34,19 @@ All Keep and reference holds still apply. Reopen the original ranked
 review to associate older segment IDs before freezing. A mixed rejection
 and segment decision on the same recording needs resolution first.
 
+A single-recording preview checks saved Keep and reference intervals
+from other queues without adding their Trim or Delete decisions. A
+different queue cannot override a Keep. A disjoint cut can be previewed,
+but a saved Keep still protects the original from purge. After an
+interrupted operation or a conflict with an older journal, use Restore
+and inspect the recovered recording. Do not discard review history to
+clear a hold.
+
+Use distinct source trees. Another name for the same folder, or an
+overlapping registered folder covering the selected file on the same
+device, blocks quarantine and purge. A sibling folder outside the target
+path is fine. Restore stays available under the original operation ID.
+
 The private JSON file contains relative paths, root location and identity,
 generation, revision, decisions, reasons, source and reference checks,
 LRF details, estimated staging, present free space and projected gain.
@@ -47,6 +60,29 @@ Keep an independent backup. A unique rejection requires
 `ISOLATE` prompt permits reversible quarantine only. It contributes zero
 projected bytes and cannot be purged under this decision. The selected
 members of an exact group cannot all be isolated as unique.
+
+## Keep a live original
+
+Suppose A and B are exact copies. You quarantine A with B as the
+verified survivor. A later cleanup cannot trim B or move it to another
+quarantine while the earlier operation needs it. A third copy does
+not silently replace your chosen survivor. Use Recovery history to
+restore A if you want to make a different choice. Rescan, review the
+copies and generate a fresh preview. A separate LRF still awaiting
+recovery or purge can continue to protect its master keeper.
+
+Single-recording moves can leave an earlier quarantine without a named
+survivor. When a new target has the same size, the planner compares
+its full digest with the recorded original. Matching content requires
+a separate verified live copy outside the selection. A different video
+of the same size remains eligible for its own review. If the new target
+is a trim, review both the retained edit and the verified exact original
+before considering purge. An edit, preview or similar shot cannot serve
+as the exact copy.
+
+The checks use the journal in the current work directory. Keep one
+catalog per drive, avoid concurrent external edits and make independent
+backups. A separate catalog cannot see the first catalog's journal.
 
 ## Quarantine and restore
 

@@ -410,3 +410,63 @@ ENOSPC during encoding left the original intact and removed the partial
 output. A [separate rescan test](../TESTING.md#scan-after-a-generated-trim)
 checks restoration after a catalog refresh. Physical USB removal,
 controller behavior and power loss remain untested.
+
+## Saved marks across queues
+
+On the Apple M5 Max with macOS 27.2.1, a generated whole-file preview
+covered 0–16 s. A second review saved Keep at 1–3.5 s before applying
+the preview. The application refused the earlier ticket and the next
+preview offered no move. Both inputs retained their bytes and file
+identities. No quarantine folder or journal entry appeared.
+
+| Generated trial | Refusal wall / CPU ms | Restore CPU ms | Duplicate purge CPU ms | Duplicate purge free-space gain | Trim and purge net gain |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Local folder | 0.54 / 0.55 | 7.41 | 11.94 | 9,166,848 B | 5,308,416 B |
+| APFS image | 0.53 / 0.53 | 7.25 | 11.98 | 9,170,944 B | 5,718,016 B |
+| ARM64 Docker volume | 0.50 / 0.50 | 6.84 | 11.00 | 9,166,848 B | 6,057,984 B |
+
+Each refusal changed available space by zero bytes. Timings cover the
+rejected submission only. The other columns follow explicit removal of
+the generated mark and a new preview. The trial interrupted the first
+rename, compared every restored byte, then separately confirmed duplicate
+and trim purges. Duplicate gain covers the removal alone. Trim net
+includes the cost of the new edit. The final audio and video decoded.
+Each row represents one run. Other filesystem activity can affect deltas.
+
+The independent APFS master and LRF rehearsal restored at a changed mount
+point and gained 9,379,840 bytes net after fresh quarantine and two
+confirmations, against 9,388,294 logical bytes. APFS refused staging at
+12,079,104 available bytes. The exFAT image still lacked verified
+exclusive rename support. It refused the move at normal space and with
+12,226,560 bytes available. Both read-only image checks preserved the
+protected clip and survivor. Physical USB removal and power loss remain
+untested. See [reproduction steps](../TESTING.md#saved-marks-across-queues).
+
+## Two previews for the last live copy
+
+The [generated rehearsal](../TESTING.md#two-previews-for-the-last-live-copy)
+issued independent approvals for both 16-second H.264/AAC copies.
+The first quarantine succeeded. Applying the second preview and
+requesting a fresh one both failed safely. The remaining file matched
+the original in quarantine byte for byte. No second directory or journal
+entry appeared. Available space changed by zero bytes during the refusal.
+
+| Storage | Refusal wall / CPU ms | Separate duplicate purge CPU ms | Duplicate purge free-space gain | Separate trim and purge net gain |
+| --- | ---: | ---: | ---: | ---: |
+| macOS local folder | 4.05 / 4.05 | 11.18 | 9,162,752 B | 6,746,112 B |
+| APFS image | 4.10 / 4.10 | 11.94 | 9,183,232 B | 5,775,360 B |
+| ARM64 Docker volume | 4.14 / 4.15 | 11.27 | 9,166,848 B | 6,062,080 B |
+
+Refusal time covers the second submission and includes checking the
+live recording against the first journal digest. Each row is one run.
+The copies were 9,164,029 bytes each on macOS and 9,164,045 in Docker.
+The later operations used fresh confirmations after the test withdrew
+the conflicting mark. The trim total includes its new edit. Filesystem
+activity and allocation can change both readings.
+
+The APFS pair trial restored at a changed mount point, then gained
+9,379,840 bytes net after a fresh paired move and separate master and
+LRF purges. The APFS image also blocked staging with 12,079,104 bytes
+free. The tested exFAT driver still refused cleanup, including with
+12,226,560 bytes available. Both read-only images preserved the protected
+file and exact survivor. No physical USB or power-loss test ran.

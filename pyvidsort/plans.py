@@ -8,14 +8,16 @@ import secrets
 import sqlite3
 import sys
 import time
+from collections import Counter
 from contextlib import closing
 from pathlib import Path
 
-from . import catalog, cleanup, library, media, purge
+from . import catalog, cleanup, library, purge
 from . import quarantine as storage
 from .exchange import MAX_FILE
 from .resources import Budget
-from .review import Session, Stale
+from .review import CleanupGuards, Session, Stale, active_marks
+from .survivors import Survivors, evidence, live_path
 
 TTL = 300
 
@@ -126,19 +128,7 @@ def load(db, path):
 
 def bind_marks(index, session, review):
     """Reopen only saved evidence. Never score new footage into an approval."""
-    rows = review.execute(
-        """SELECT m.segment, c.evidence FROM marks m
-        LEFT JOIN mark_context c ON c.segment=m.segment
-        WHERE m.revision=(SELECT MAX(revision) FROM marks WHERE segment=m.segment)
-        AND m.choice IS NOT NULL AND (c.volume=? OR c.volume IS NULL)""",
-        (session.root["name"],),
-    )
-    for key, raw in rows:
-        if raw is None:
-            raise Stale(
-                "Unmapped older segment decision. Reopen its ranked review before freezing."
-            )
-        data = json.loads(raw)
+    for key, _, data in active_marks(review, session.root["name"]):
         if any(session.root[k] != v for k, v in data["root"].items()):
             continue
         item = data["item"]
@@ -178,31 +168,9 @@ def snapshot(index, session, review):
     return digest.hexdigest()
 
 
-def evidence(session, path, stamp, budget):
-    purge.live_path(path)
-    with media.open_checked(session.directory, path, stamp) as src:
-        info = os.fstat(src.fileno())
-        if info.st_dev != session.root["device"]:
-            raise Stale("Unexpected device.")
-        if budget:
-            budget.check(info.st_size)
-        start = time.monotonic()
-        proof = storage.fingerprint(src)
-        if budget:
-            budget.read_bytes += info.st_size
-            budget.throttle(start)
-    return {
-        "path": path,
-        "stamp": stamp,
-        "sha256": proof[-1],
-        "bytes": proof[2],
-        "allocated_bytes": info.st_blocks * 512,
-    }
-
-
 def inspect_whole(session, item, row, run):
     source = item["id"]
-    path = purge.live_path(item["path"])
+    path = live_path(item["path"])
     proxy = json.loads(row["lrf"] or "null")
     session.sources[source] = {
         "path": str(path),
@@ -251,14 +219,8 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
     session = Session.recovery(index, home, volume)
     session.check_volume()
     root = session.root
-    if (
-        not root["complete"]
-        or index.execute(
-            "SELECT COUNT(*) FROM roots WHERE device=? AND inode=?", (root["device"], root["inode"])
-        ).fetchone()[0]
-        != 1
-    ):
-        raise Stale("Incomplete scan or ambiguous volume identity.")
+    if not root["complete"]:
+        raise Stale("Incomplete scan. Finish scanning before cleanup.")
     history = storage.Journal(session).records()
     if any(r["state"] in {"prepared", "restoring", "purging"} for r in history):
         raise Stale("Recover interrupted operations first.")
@@ -300,13 +262,10 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
             r["path"]: r["paired_lrf"]["id"] for r in previous["recordings"] if r.get("paired_lrf")
         }
         with_lrf = bool(paired)
-    proofs = {}
+    survivors = Survivors(session, history, budget)
 
     def verify(path):
-        if path not in proofs:
-            item = by_path[path]
-            proofs[path] = evidence(session, path, item["stamp"], budget)
-        return proofs[path]
+        return survivors.proof(path, by_path[path]["stamp"])
 
     pending = []
     with storage.directory(session) as folder:
@@ -316,16 +275,19 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
         if vault:
             with storage.directory(session, storage.VAULT):
                 pass
+    guards = CleanupGuards(session)
     for path in sorted(targets):
         item = by_path[path]
+        survivors.check_target(path, item["stamp"])
         run = runs.get(path) or secrets.token_hex(16)
         if path in whole:
             row = index.execute(
                 "SELECT lrf FROM clips WHERE root=? AND path=?", (volume, path)
             ).fetchone()
+            guards.check(path, json.loads(item["stamp"]), [])
             p = inspect_whole(session, item, row, run)
         else:
-            p = cleanup.recording(session, selected[path], keep[path], run)
+            p = cleanup.recording(session, selected[path], keep[path], run, guards=guards)
         p["batch"] = revision
         p["original"] = verify(path)
         proxy = session.sources[p["source"]]["companion"]
@@ -334,42 +296,37 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
             if not p.get("whole") or not p["companion"]:
                 raise Stale("Select only rejected whole recordings with one paired LRF.")
             storage.check_pair(path, p["companion"]["path"])
+            survivors.check_target(p["companion"]["path"], p["companion"]["stamp"])
             library.check_hold(home, volume, p["companion"]["path"])
         p["references"] = [
             verify(ref)
             for ref in sorted({m["reference"] for m in p.get("marks", []) if m["reference"]})
         ]
+        pending.append(p)
+
+    # Include original bytes from trims, even though each trim leaves a new edit.
+    counts = Counter(p["original"]["sha256"] for p in pending)
+    for p in pending:
+        path = p["path"]
+        original = p["original"]
+        shared = counts[original["sha256"]] > 1 or survivors.matches_archive(original)
         p["survivor"] = None
-        if not p["output"]:
-            for row in index.execute(
-                """SELECT path,failure,lrf FROM clips WHERE root=? AND generation=? AND size=? AND path<>? ORDER BY path""",
-                (volume, root["generation"], item["bytes"], path),
-            ):
-                other = row["path"]
-                if (
-                    row["failure"]
-                    or other in reviewed
-                    or other in active
-                    or by_path[other]["data"]["choice"] == "reject"
-                ):
-                    continue
-                candidate = verify(other)
-                if (
-                    candidate["sha256"] == p["original"]["sha256"]
-                    and json.loads(candidate["stamp"])[:2] != json.loads(item["stamp"])[:2]
-                ):
-                    if with_lrf:
-                        keeper = matching_preview(session, row, p["companion"], budget)
-                        if not keeper:
-                            continue
-                        preview_id = paired.get(path) or secrets.token_hex(16)
-                        p["paired_lrf"] = {
-                            "id": preview_id,
-                            "survivor": keeper,
-                            "archive": f"{storage.VAULT}/{preview_id}/original{Path(p['lrf']).suffix}",
-                        }
-                    p["survivor"] = candidate
-                    break
+        if not p["output"] or shared:
+            for row, candidate in survivors.alternatives(original, reviewed):
+                if with_lrf:
+                    keeper = matching_preview(session, row, p["companion"], budget)
+                    if not keeper:
+                        continue
+                    preview_id = paired.get(path) or secrets.token_hex(16)
+                    p["paired_lrf"] = {
+                        "id": preview_id,
+                        "survivor": keeper,
+                        "archive": f"{storage.VAULT}/{preview_id}/original{Path(p['lrf']).suffix}",
+                    }
+                p["survivor"] = candidate
+                break
+        if shared and not p["survivor"]:
+            raise Stale("No independent live survivor would remain. Restore an exact copy first.")
         if with_lrf and not p.get("paired_lrf"):
             raise Stale(
                 "No independent exact master and LRF pair was verified. Leave previews in place."
@@ -380,14 +337,6 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
         )
         if with_lrf:
             p["projected_bytes"] += min(p["companion"]["allocated_bytes"], p["companion"]["bytes"])
-        pending.append(p)
-    # Do not allow an exact group to disappear behind a set of unique acknowledgments.
-    for p in pending:
-        if (
-            p["last_copy"]
-            and sum(r["original"]["sha256"] == p["original"]["sha256"] for r in pending) > 1
-        ):
-            raise Stale("The plan would remove every live copy of an exact group.")
     projected = sum(p["projected_bytes"] for p in pending)
     extra = sum(p["extra_bytes"] for p in pending)
     if free < storage.RESERVE + extra:
@@ -449,7 +398,7 @@ def show(plan):
             print("  LAST COPY · reversible isolation only · no eligible purge")
         elif item["output"]:
             print("  Encode", repr(item["output"]), "retaining", item["retain"])
-        else:
+        if item["survivor"]:
             print("  Verified survivor", repr(item["survivor"]["path"]))
     print("Quarantine frees 0 bytes. Estimated staging", plan["extra_bytes"], "bytes.")
     print(
@@ -493,12 +442,20 @@ def apply(index, session, pending, plan, *, stopped=None, progress=None):
             def recheck(item=item):
                 session.check_volume()
                 session.check_target(item["source"])
+                survivors = Survivors(session, journal.records())
+                survivors.check_target(item["path"], item["original"]["stamp"])
+                if survivors.matches_archive(item["original"]) and not item["survivor"]:
+                    raise Stale("A new quarantine requires a verified survivor. Rebuild the plan.")
+                CleanupGuards(session).check(
+                    item["path"], json.loads(item["original"]["stamp"]), item["cuts"]
+                )
                 cleanup.check_path(session, Path(item["path"]), item["output"], item["lrf"])
                 with library.connect(session.home) as db:
                     if snapshot(index, session, db) != plan["snapshot"]:
                         raise Stale("Catalog or decisions changed.")
                 proofs = [item["companion"], item["survivor"], *item["references"]]
                 if item.get("paired_lrf"):
+                    survivors.check_target(item["lrf"], item["companion"]["stamp"])
                     library.check_hold(session.home, session.root["name"], item["lrf"])
                     proofs.append(item["paired_lrf"]["survivor"])
                 for proof in proofs:

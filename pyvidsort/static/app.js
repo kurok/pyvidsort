@@ -998,6 +998,7 @@ function filePanel(row) {
     ),
   );
   if (row.lrf) card.append(el("div", "muted", "LRF stays in place · " + row.lrf));
+  if (row.survivor) card.append(el("p", null, "Verified exact survivor · " + row.survivor));
   const detail = el("details");
   detail.append(el("summary", null, "Paths and review evidence"));
   if (row.output)

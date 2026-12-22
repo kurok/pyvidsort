@@ -1,6 +1,7 @@
 """Plan from reviewed decisions only. Bind each single-use approval to one recording."""
 
 import fcntl
+import json
 import math
 import os
 import secrets
@@ -15,7 +16,8 @@ from . import media
 from . import quarantine as storage
 from .library import check_hold
 from .resources import media_job
-from .review import Stale
+from .review import CleanupGuards, Stale
+from .survivors import Survivors
 
 
 @contextmanager
@@ -67,7 +69,7 @@ def check_path(session, path, output, lrf):
         storage.check_neighbors(parent, path, lrf)
 
 
-def recording(session, items, keep, operation):
+def recording(session, items, keep, operation, *, guards=None):
     card = items[0]["cards"][0]
     session.check_target(card["id"])
     path = Path(card["path"])
@@ -96,10 +98,12 @@ def recording(session, items, keep, operation):
                 pass
     marks.sort(key=lambda mark: mark["range"])
     removed, retained = intervals([m["range"] for m in marks], card["duration"], keep)
+    source = session.sources[card["id"]]
+    (guards or CleanupGuards(session)).check(path, json.loads(source["stamp"]), removed)
     if retained and any(b - a < 0.1 for a, b in retained):
         raise Stale("A retained fragment is shorter than 0.1 seconds. Adjust the cut.")
     output = str(path.with_name(f"{path.stem}.review-{operation[:8]}.mp4")) if retained else None
-    proxy = session.sources[card["id"]]["companion"]
+    proxy = source["companion"]
     if proxy and not card["preview"]:
         with media.open_checked(session.directory, proxy["path"], proxy["stamp"]):
             pass
@@ -165,7 +169,7 @@ class Cleanup:
         finally:
             self.lock.release()
 
-    def preview_locked(self):
+    def preview_locked(self, *, budget=None):
         """Build a plan while the caller holds the shared catalog worker lock."""
         session = self.session
         session.check_volume()
@@ -177,7 +181,9 @@ class Cleanup:
         files, blocked, history = [], [], []
         active = set()
         events = self.journal.events()
-        for record in self.journal.records():
+        records = self.journal.records()
+        survivors = Survivors(session, records, budget)
+        for record in records:
             entry = {k: record[k] for k in ("id", "path", "output", "state", "archive")}
             entry["events"] = events.get(record["id"], [])
             entry["edited_bytes"] = record.get("edited", [0, 0, 0])[2]
@@ -202,16 +208,20 @@ class Cleanup:
                 if self.enabled or self.restore_only:
                     entry["ticket"] = self.issue("RESTORE", record)
             history.append(entry)
+        guards = CleanupGuards(session)
         for path, items in selected.items():
             if path in active:
                 continue
             try:
                 if not session.summary["complete"] or not session.root["complete"]:
                     raise Stale("Incomplete ranking or inventory. Rescan before cleanup.")
-                plan = recording(session, items, keep[path], secrets.token_hex(16))
+                plan = recording(session, items, keep[path], secrets.token_hex(16), guards=guards)
+                survivors.protect_single(plan, session.sources[plan["source"]]["stamp"], selected)
                 if free < plan["extra_bytes"] + storage.RESERVE:
                     raise Stale("Insufficient free space for this edit and safety reserve.")
-                row = {k: v for k, v in plan.items() if k != "source"}
+                row = {k: v for k, v in plan.items() if k not in ("source", "original", "survivor")}
+                if plan.get("survivor"):
+                    row["survivor"] = plan["survivor"]["path"]
                 if self.enabled and not self.restore_only:
                     row["ticket"] = self.issue("APPLY", plan, revisions)
                 files.append(row)
@@ -278,7 +288,12 @@ class Cleanup:
                         if current != revisions:
                             raise Stale("Marks changed in another tab. Refresh the plan.")
                         path = plan["path"]
-                        if recording(self.session, selected[path], keep[path], plan["id"]) != plan:
+                        rebuilt = recording(self.session, selected[path], keep[path], plan["id"])
+                        survivors = Survivors(self.session, self.journal.records())
+                        survivors.protect_single(
+                            rebuilt, self.session.sources[rebuilt["source"]]["stamp"], selected
+                        )
+                        if rebuilt != plan:
                             raise Stale("Preview changed. Refresh before applying.")
 
                     recheck()

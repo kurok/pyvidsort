@@ -16,7 +16,7 @@ from pyvidsort.cleanup import Cleanup
 from pyvidsort.cli import parser, run
 from pyvidsort.purge import Purge
 from pyvidsort.resources import usage
-from pyvidsort.review import Session
+from pyvidsort.review import Session, Stale
 
 
 def measure(root, name, action, *, sample=False):
@@ -112,13 +112,26 @@ def reviewed(file, home, trim=False):
     )
     scan = run(args)
     assert scan["complete"] and not scan["errors"]
+    session = queue(file, home, scan["files"], [0, 16])
+    session.mark(
+        {
+            "key": next(iter(session.items)),
+            "revision": session.snapshot()["items"][0]["decision"]["revision"],
+            "choice": "trim" if trim else "delete",
+            "trim": [2, 12] if trim else None,
+        }
+    )
+    return session, Cleanup(session, True)
+
+
+def queue(file, home, count, interval):
     with closing(catalog.connect(home)) as db:
-        session = Session(
+        return Session(
             db,
             home,
             {
                 "volume": "Demo",
-                "analyzed": scan["files"],
+                "analyzed": count,
                 "complete": True,
                 "version_bytes": 0,
                 "potential_bytes": 0,
@@ -132,20 +145,11 @@ def reviewed(file, home, trim=False):
                         "kind": "hold",
                         "source": "original",
                         "path": file.name,
-                        "interval": [0, 16],
+                        "interval": interval,
                     }
                 ],
             },
         )
-    session.mark(
-        {
-            "key": next(iter(session.items)),
-            "revision": session.snapshot()["items"][0]["decision"]["revision"],
-            "choice": "trim" if trim else "delete",
-            "trim": [2, 12] if trim else None,
-        }
-    )
-    return session, Cleanup(session, True)
 
 
 def marked(file, home, trim=False):
@@ -181,6 +185,61 @@ def approve_synthetic(root, session, plan, prefix):
     assert (root / target["survivor"]).stat().st_size == target["survivor_bytes"]
 
 
+def saved_keep(working, keeper, home, cleanup, plan):
+    """Another ranking protects a subrange after a whole-file preview."""
+    before = [catalog.stamp(p.stat()) for p in (working, keeper)]
+    other = queue(working, home, 2, [1, 3.5])
+    mark = {"key": next(iter(other.items)), "choice": "keep", "trim": None, "revision": 0}
+    other.mark(mark)
+
+    def attempt():
+        try:
+            apply(cleanup, plan)
+        except Stale as exc:
+            if "Keep" not in str(exc):
+                raise
+            return
+        raise AssertionError("A saved Keep was ignored.")
+
+    measure(working.parent, "late Keep blocks quarantine", attempt)
+    assert not cleanup.preview()["files"] and not cleanup.journal.records()
+    assert not (working.parent / quarantine.VAULT).exists()
+    assert [catalog.stamp(p.stat()) for p in (working, keeper)] == before
+    assert working.read_bytes() == keeper.read_bytes()
+    other.mark(dict(mark, revision=1, choice=None))
+    return cleanup.preview()["files"][0]
+
+
+def overlapping_cleanup(working, keeper, home, cleanup, plan):
+    """Issue two single-file tickets, then commit them in separate operations."""
+    other = queue(keeper, home, 2, [0, 16])
+    mark = {"key": next(iter(other.items)), "choice": "delete", "trim": None, "revision": 0}
+    other.mark(mark)
+    second = Cleanup(other, True)
+    ticket = second.preview()["files"][0]
+    root = working.parent
+    keeper_stamp = catalog.stamp(keeper.stat())
+    measure(root, "quarantine duplicate", lambda: apply(cleanup, plan))
+    before = cleanup.journal.records()
+
+    def attempt():
+        try:
+            apply(second, ticket)
+        except Stale as exc:
+            if "survivor" not in str(exc):
+                raise
+            return
+        raise AssertionError("The second operation moved the last live original.")
+
+    measure(root, "block second quarantine", attempt)
+    assert not second.preview()["files"]
+    assert cleanup.journal.records() == before
+    assert not (root / quarantine.VAULT / ticket["id"]).exists()
+    assert catalog.stamp(keeper.stat()) == keeper_stamp
+    assert keeper.read_bytes() == (root / plan["archive"]).read_bytes()
+    other.mark(dict(mark, revision=1, choice=None))
+
+
 def benchmark(root, home):
     working = root / "working.mp4"
     keeper = root / "keeper.mp4"
@@ -188,6 +247,7 @@ def benchmark(root, home):
     shutil.copyfile(keeper, working)
     assert keeper.stat().st_ino != working.stat().st_ino
     session, cleanup, plan = marked(working, home)
+    plan = saved_keep(working, keeper, home, cleanup, plan)
     move = quarantine.move
 
     def interrupt(*args):
@@ -213,7 +273,7 @@ def benchmark(root, home):
     )
     assert working.read_bytes() == keeper.read_bytes()
     session, cleanup, plan = marked(working, home)
-    measure(root, "quarantine duplicate", lambda: apply(cleanup, plan))
+    overlapping_cleanup(working, keeper, home, cleanup, plan)
     approve_synthetic(root, session, plan, "duplicate")
     session, cleanup, plan = marked(keeper, home, True)
     print(json.dumps({"predicted_trim_bytes": plan["potential_bytes"]}))

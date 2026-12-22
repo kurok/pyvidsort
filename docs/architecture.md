@@ -72,7 +72,7 @@ flowchart LR
 | [redundancy.py](../pyvidsort/redundancy.py) | Reuse the segment decoder, align sparse visual fingerprints by time offset and report non-overlapping evidence and separate estimates for long holds. |
 | [audio.py](../pyvidsort/audio.py) | Decode bounded original audio spans, measure levels and spectral cues, run local voice detection and narrow the low-change estimate. |
 | [ranking.py](../pyvidsort/ranking.py) | Select disjoint review targets, combine quality, repetition, sound and size, explain the score and separate estimates by action. |
-| [review.py](../pyvidsort/review.py) | Freeze ranked targets, check volume and file identity, and store local mark revisions. |
+| [review.py](../pyvidsort/review.py) | Freeze ranked targets, check volume and file identity, store local mark revisions and resolve saved interval protections across queues. |
 | [embed.py](../pyvidsort/embed.py) | Stage derivative copies, verify tags in two readers and compare encoded packets before publication. |
 | [archive.py](../pyvidsort/archive.py) | Preview keeper copies, validate destinations and companions, resume checked prefixes, verify and publish archived bytes. |
 | [batch.py](../pyvidsort/batch.py) | Validate read-only jobs and checkpoint per-stage reports and input signatures privately. |
@@ -86,6 +86,7 @@ flowchart LR
 | [suggestions.py](../pyvidsort/suggestions.py) | Decode bounded pictures for eligible Keep clips and review proposals independently of approved labels. |
 | [priority.py](../pyvidsort/priority.py) | Build a storage review with separate exact, visual and technical evidence and consistent JSON and CSV ordering. |
 | [plans.py](../pyvidsort/plans.py) | Rebuild frozen selections, verify exact keeper identity and digest, bind a single approval and restore selected journal entries at a checked root. |
+| [survivors.py](../pyvidsort/survivors.py) | Read outstanding dependencies from the recovery journal, resolve current exact keepers and reuse checked file digests within one planning pass. |
 | [cleanup.py](../pyvidsort/cleanup.py) | Read the latest marks, merge cuts, protect retained ranges, compute estimates and bind confirmations to a snapshot. |
 | [quarantine.py](../pyvidsort/quarantine.py) | Encode from checked originals, journal linked operations, move exclusively and reconcile interrupted restores and alternate names. |
 | [purge.py](../pyvidsort/purge.py) | Resolve selected journal IDs, verify live survivor bytes and current holds, issue single-use confirmations and measure reclaimed space. |
@@ -143,7 +144,11 @@ no network, external service or upload. A source changing during a read
 invalidates that operation. Input identity is an optimization for analysis.
 The [cleanup workflow](decisions/0009-reversible-cleanup.md) uses the same
 planner for the CLI and browser. The planner reads current marks and
-checks media and reference identity. A write-enabled browser retains
+checks media and reference identity. For each preview, `CleanupGuards`
+looks up overlapping registered roots and saved Keep and reference
+intervals. These checks can block a cut. Only the displayed selection
+can supply cuts to a single-recording approval. Apply and purge load
+the protections again under the worker lock. A write-enabled browser retains
 single-use approvals in memory and holds the catalog worker lock through
 each operation. The work directory owns the authoritative recovery log
 in `cleanup.sqlite`. The scan already excludes `.pyvidsort-quarantine`.
@@ -156,6 +161,14 @@ the exact local plan document in `plans.sqlite`. Saved segment evidence
 in `review.sqlite` allows revalidation without fresh ranking. Both the
 interactive CLI and an explicitly approved batch use the same quarantine
 journal and non-overwriting moves. A plan cannot grant purge authority.
+
+[Survivor checks](decisions/0016-frozen-plans.md#survivors-across-operations)
+span separate cleanup sessions in the same catalog. The verifier
+reconstructs active dependencies from local recovery records. It can
+reject a pinned path without reading its payload. For an original of a
+matching size, the single-file planner checks the full digest and, if
+needed, looks for an eligible independent live original. The CLI charges
+these reads to its current budget. Proofs expire with the planning pass.
 
 [Paired recovery](decisions/0025-paired-recovery.md) adds an opt-in
 master and LRF comparison to the same frozen planner. The journal commits

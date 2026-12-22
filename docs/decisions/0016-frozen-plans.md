@@ -48,3 +48,37 @@ immediate savings. Estimated allocations can differ from free-space gains.
 See [test_plans.py](../../test_plans.py), [native rehearsals](../macos-validation.md)
 and the [CLI walkthrough](../cleanup-cli.md). Hardware disconnects and
 filesystem crash consistency need a separate physical test.
+
+The shared [saved protections check](../../test_saved_holds.py)
+also applies to the frozen selection. Check registered roots that
+cover each actual target and resolve saved intervals before accepting
+a new plan. A late Keep or ambiguous root invalidates the operation.
+A sibling folder outside the target path does not block cleanup.
+Restore uses the recorded identity independently of the active queue.
+
+## Survivors across operations
+
+The requirement for an independent original covers overlapping batches
+and single-recording previews. Reconstruct the dependencies of pending
+operations from the local journal each time. A recorded survivor's
+path and stable file identity each prevent targeting it. The master
+survivor remains necessary for the second half of a paired purge.
+A restore or completed purge releases that operation's requirement,
+subject to other outstanding entries.
+
+When an earlier quarantine has no pinned original, a matching length
+triggers a full digest check. A match requires a verified independent
+copy outside the selection. Apply the same test to repeated originals
+within a frozen batch, including trims. Reject a second isolation when
+no verified copy remains. A loss acknowledgment cannot replace this
+check. A partial edit still needs its own separately confirmed purge.
+
+This reuses existing journal fields and no persistent content index.
+A single planning pass reuses proofs by path. Revalidation starts
+fresh under the worker lock. Reading long same-size candidates can
+cost additional drive time. A changed candidate or an exhausted CLI
+budget can stop the operation. Journal visibility is limited to the
+same work directory and registered volume identity.
+
+See the [regression tests](../../test_live_survivors.py) and the
+[two-ticket rehearsal](../macos-validation.md#two-previews-for-the-last-live-copy).

@@ -82,3 +82,17 @@ insufficient space, interrupted moves, corruption, collisions, generated
 H.264/AAC output and byte-identical restoration. The [browser check](../../tools/check_web.py)
 covers cancellation, retained playback, confirmation, reload and Undo.
 See [Docker Desktop](../../TESTING.md#docker-desktop) for platform coverage.
+
+[Saved mark tests](../../test_saved_holds.py) verify that changing the
+ranking cannot hide an earlier Keep or reference. A single-recording
+preview considers the latest active decisions on the named root. It
+uses relative path, device, inode, length and modification time to
+recognize a protected source even when a move changed its status time.
+A match can only veto an operation. Normal full identity checks still
+govern authorization. The interval lookup lives for one locked preview.
+Apply rebuilds it before staging and before moving. No new catalog
+tables or retained media are needed.
+
+An unresolved older decision or multiple registered roots for the same
+target can block new actions. Reopen the original review to associate
+legacy marks. Restore remains independent of these checks.
