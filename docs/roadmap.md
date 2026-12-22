@@ -72,6 +72,8 @@ reviewer gets fresh sessions without the answers. The
 exact copies already cover the goal. The report separates available,
 rated and wrong suggestions by kind. The generated regression rejected
 two additional recordings without earning any extra storage credit.
+The assisted player now [opens both matching moments](decisions/0037-timed-review.md#paired-visual-playback)
+for visual versions, including clips with different start times.
 
 ## M2 · Similarity and quality
 
@@ -241,7 +243,7 @@ times. Real creator timings and independent labels remain open.
 ## Latest merge verification
 
 On 22 December 2026 we verified the merge parents and file trees through
-[`3708aef`](https://github.com/kurok/pyvidsort/commit/3708aef1798d8c863337995bcbd2678520feda68).
+[`8fbf412`](https://github.com/kurok/pyvidsort/commit/8fbf412b4f18cd6e47c3b59004f1bad252e622d3).
 The [roadmap check](../TESTING.md#verify-the-github-roadmap) counted
 27 of 30 implementation issues complete and 114 of 119 criteria checked.
 Two criteria remain on #2, one on #30 and two on #31. Scripted reviews
@@ -258,6 +260,7 @@ cannot establish how much time a creator saves or which moments matter.
 | [#80](https://github.com/kurok/pyvidsort/pull/80) · Automated lookup | The [rendered-frame check](../TESTING.md#timed-offline-lookup) selected and replayed all six camera controls without requesting offline media. |
 | [#81](https://github.com/kurok/pyvidsort/pull/81) · Evidence validation | Both [local model checks](../TESTING.md#guided-tagging-checks) passed with vocabulary and frame-count checks on proposal reports. |
 | [#82](https://github.com/kurok/pyvidsort/pull/82) · Visual processing | Matching 61,920 five-anchor candidates used 35.677 ms of median CPU in optimized Python and 1.835 ms in Rust. Both produced the same 50 pairs and evidence. |
+| [#83](https://github.com/kurok/pyvidsort/pull/83) · macOS decoding | All four runs on [216 camera recordings](accuracy.md#switching-decoders-on-216-recordings) produced the same pair evidence. VideoToolbox used more peak memory on the first pass. |
 
 For #82 with the [Rust extension](decisions/0040-native-visual.md), macOS
 Python 3.14 discovered 558 tests, passed 553 and skipped five optional

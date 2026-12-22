@@ -58,6 +58,17 @@ clip version and keeper. An incomplete pass retains its observations but
 cannot produce a time advantage. Mark generated rehearsals as scripted
 and withhold comparative deltas. Never authorize a move, edit or purge.
 
+### Paired visual playback
+
+For a visual version suggestion, carry both timestamps from the first
+matched sample into the assisted player. Opening the reference at zero
+could make a good match look wrong and add seek time to the trial.
+Use the candidate time for the main clip and the reference time for
+the other clip. Bind each seek to its current source and discard it on
+replacement or close. Reuse the existing queue evidence without another
+decode pass or catalog entry. Keep the manual pass blind and the two
+players independently seekable.
+
 ### Incomplete reviews and distinct recordings
 
 Retain unfinished In marks by clip in both the organizer and reviewer
