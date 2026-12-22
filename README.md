@@ -721,7 +721,11 @@ the recovery history without ranking, encoding or enabling new edits.
 pyvidsort web --volume Trial --restore-only
 ```
 
-Inspect `prepared`, `applied` or `restoring` entries and use Undo. A
+Inspect `prepared`, `applied` or `restoring` entries and use Undo.
+If a hold appears, free space drops or a folder changes while the
+journal is being saved, the original may still be at its live path.
+Check [recovery after a late stop](docs/cleanup-cli.md#when-a-move-stops-after-confirmation)
+before attempting another cleanup. A
 collision, missing file or identity mismatch stops recovery. Preserve
 both locations and resolve conflicts separately. Never overwrite an
 unfamiliar file. Keep `catalog.sqlite`, `review.sqlite`, `cleanup.sqlite`
@@ -763,7 +767,7 @@ pyvidsort web --volume Trial --allow-purge
 
 | File in quarantine | Required live survivor on the same volume |
 | --- | --- |
-| Whole recording | Another cataloged file with independent identity, equal length and matching SHA-256. There is no override for a missing exact copy. |
+| Whole recording | Another cataloged file with independent identity, equal length and matching SHA-256. A rejected clip cannot be the survivor. There is no override for a missing exact copy. |
 | Original after a partial cut | The specific edit made during cleanup, verified against its recorded identity and hash. Each master requires the extra loss acknowledgment. |
 | Archived edit after Undo | The restored original, verified against its recorded identity and hash. Only the archived edit is removed. |
 | Explicitly quarantined duplicate LRF | Its own verified LRF copy beside the verified master keeper. Only eligible for separate review after a successful master purge. |
@@ -773,6 +777,9 @@ reused path, changed review decision, Keep mark on the original, new
 companion lock, linked file or failed identity check can block removal.
 Older quarantined originals without a saved decision snapshot must be
 restored, rescanned, reviewed and quarantined again before purge.
+If the survivor, paired preview, hold or folder changes during the
+[last checks](docs/cleanup-cli.md#separate-permanent-removal), stop
+and inspect recovery. The original may already have a staging name.
 
 The CLI lists history with no IDs. Replace `RUN_ID` with a listed operation
 ID and repeat IDs as separate arguments for a batch of distinct entries.

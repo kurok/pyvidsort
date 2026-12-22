@@ -169,6 +169,13 @@ in `review.sqlite` allows revalidation without fresh ranking. Both the
 interactive CLI and an explicitly approved batch use the same quarantine
 journal and non-overwriting moves. A plan cannot grant purge authority.
 
+After the local journal commits an intent, [quarantine](decisions/0009-reversible-cleanup.md#after-the-journal-commit)
+reopens the recording and recovery folders and compares their identities
+with the pinned descriptors. Apply also rechecks the decision snapshot,
+dependencies and free-space reserve. Restore can reconcile an original
+that never moved. Purge checks the archive again before staging, then
+uses the existing survivor and hold checks before unlinking.
+
 [Survivor checks](decisions/0016-frozen-plans.md#survivors-across-operations)
 span separate cleanup sessions in the same catalog. The verifier
 reconstructs active dependencies from local recovery records. It can
@@ -199,6 +206,13 @@ can locate and verify the file after interruption. A missing file after
 an interrupted unlink requires inspection. Only a completed operation
 contributes to the logical total. Free-space deltas are independent
 measurements on the volume.
+
+The verifier retains a small set of directory and file stamps for
+one item at a time. After checking holds and reading the paired content,
+it reopens dependent paths beneath the same volume and compares the live
+names to the pinned directories before unlink. A rejected exact copy
+cannot serve as the survivor, including for a quick browser quarantine
+without a frozen keeper. See [ADR 0010](decisions/0010-permanent-purge.md#last-checks-before-unlink).
 
 [macOS volume checks](decisions/0011-volume-capabilities.md) query the
 kernel through an open directory descriptor. A valid exclusive rename

@@ -439,10 +439,17 @@ def apply(index, session, pending, plan, *, stopped=None, progress=None):
         try:
             update("Rechecking decisions and survivors")
 
-            def recheck(item=item):
+            def recheck(item=item, *, prepared=False):
                 session.check_volume()
                 session.check_target(item["source"])
-                survivors = Survivors(session, journal.records())
+                # An intent is not an earlier quarantine of its own source.
+                history = journal.records()
+                if prepared:
+                    own = {item["id"]}
+                    if item.get("paired_lrf"):
+                        own.add(item["paired_lrf"]["id"])
+                    history = [r for r in history if r["id"] not in own]
+                survivors = Survivors(session, history)
                 survivors.check_target(item["path"], item["original"]["stamp"])
                 if survivors.matches_archive(item["original"]) and not item["survivor"]:
                     raise Stale("A new quarantine requires a verified survivor. Rebuild the plan.")
@@ -459,7 +466,11 @@ def apply(index, session, pending, plan, *, stopped=None, progress=None):
                     library.check_hold(session.home, session.root["name"], item["lrf"])
                     proofs.append(item["paired_lrf"]["survivor"])
                 for proof in proofs:
-                    if proof and evidence(session, proof["path"], proof["stamp"], None) != proof:
+                    if not proof:
+                        continue
+                    if prepared:
+                        storage.check_proof(session, proof)
+                    elif evidence(session, proof["path"], proof["stamp"], None) != proof:
                         raise Stale("A survivor, reference or companion changed.")
 
             recheck()

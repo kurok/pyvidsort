@@ -16,7 +16,7 @@ from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
-from pyvidsort import catalog, duplicates, quarantine
+from pyvidsort import catalog, duplicates, purge, quarantine
 from pyvidsort.cleanup import Cleanup
 from pyvidsort.cli import parser, run
 from pyvidsort.purge import Purge, terminal
@@ -295,15 +295,15 @@ def must_block(action):
         raise AssertionError("Unexpected approval")
 
 
-def full_disk(image, file, home):
-    session, service = reviewed(file, home, trim=True)
-    plan = service.preview()
+@contextmanager
+def scarce_space(image):
     image.verify()
     # Fixed upper bound even if free-space readings change. Only the image gets ballast.
     ballast = image.mount / "ballast.bin"
     chunk = os.urandom(MIB)
+    stream = ballast.open("xb", buffering=0)
     try:
-        with ballast.open("xb", buffering=0) as f:
+        with stream as f:
             for _ in range(256):
                 if shutil.disk_usage(image.mount).free < 12 * MIB:
                     break
@@ -311,6 +311,16 @@ def full_disk(image, file, home):
             os.fsync(f.fileno())
         free = shutil.disk_usage(image.mount).free
         assert free < quarantine.RESERVE
+        yield free
+    finally:
+        image.verify()
+        ballast.unlink()
+
+
+def full_disk(image, file, home):
+    session, service = reviewed(file, home, trim=True)
+    plan = service.preview()
+    with scarce_space(image) as free:
         blocked = measure(image.mount, "low space", service.preview)
         assert not blocked["files"] and blocked["blocked"]
         show(available=free, reason=blocked["blocked"][0]["reason"])
@@ -318,9 +328,6 @@ def full_disk(image, file, home):
             must_block(lambda: apply(service, plan["files"][0]))
         assert not (session.directory / quarantine.VAULT).exists()
         assert not service.journal.records()
-    finally:
-        image.verify()
-        ballast.unlink()
     if plan["files"]:
         # Model running out of space mid-encode, after a successful preflight.
         def no_space(src, dest, *args):
@@ -338,6 +345,40 @@ def full_disk(image, file, home):
         assert file.is_file() and not list((file.parent / quarantine.VAULT).rglob("edit.mp4"))
         assert not service.journal.records()
         show(simulated_enospc="partial edit removed, original in place")
+
+        # Fill only the generated image, immediately after the actual journal commit.
+        original = file.read_bytes()
+        stamp = catalog.stamp(file.stat())
+        save = service.journal.save
+        fresh = service.preview()["files"][0]
+        with ExitStack() as stack:
+
+            def late_space_loss(record, state):
+                save(record, state)
+                if state == "prepared":
+                    free = stack.enter_context(scarce_space(image))
+                    show(after_intent_free_bytes=free)
+
+            with patch.object(service.journal, "save", late_space_loss):
+                measure(
+                    image.mount,
+                    "late space loss including ballast",
+                    lambda: must_block(lambda: apply(service, fresh)),
+                )
+            record = service.journal.records()[0]
+            assert record["state"] == "prepared" and record["id"] == fresh["id"]
+            assert catalog.stamp(file.stat()) == stamp and file.read_bytes() == original
+            assert not (file.parent / fresh["output"]).exists()
+        recovery = Cleanup(call(home, "web", "--restore-only"), restore_only=True)
+        item = recovery.preview()["history"][0]
+        result = measure(
+            image.mount,
+            "reconcile late space loss",
+            lambda: recovery.commit({"ticket": item["ticket"], "confirm": "RESTORE"}),
+        )
+        assert result["state"] == "restored" and file.read_bytes() == original
+        assert catalog.stamp(file.stat()) == stamp
+        show(late_space="original in place", published_edits=0)
 
 
 def interruptions(image, file, home, original):
@@ -494,7 +535,7 @@ def cli_rehearsal(base, source, image=None):
         assert file.read_bytes() == (root / "keeper.mp4").read_bytes() == original
         return
 
-    for n in (1, 2):
+    for n in (1, 2, 3):
         path, plan = measure(root, f"cli plan {n}", lambda n=n: prepare(n))
         run_id = plan["recordings"][0]["id"]
 
@@ -507,7 +548,37 @@ def cli_rehearsal(base, source, image=None):
 
         result = measure(root, f"cli quarantine {n}", quarantine_copy)
         assert result["immediate_bytes"] == 0 and not result["errors"] and not file.exists()
-        if n == 1:
+        if n == 2:
+            args = parser().parse_args(
+                ["purge", run_id, "--volume", "Demo", "--apply", "--work-dir", str(home)]
+            )
+            vault = root / quarantine.VAULT / run_id
+            hold = vault / "review.keep"
+            check = purge.check_holds
+
+            def late_hold(session, record, prior, db, check=check, hold=hold):
+                paths = check(session, record, prior, db)
+                if record["state"] == "purging":
+                    hold.touch(exist_ok=False)
+                return paths
+
+            with patch.object(purge, "check_holds", late_hold):
+                status = measure(
+                    root,
+                    "cli late hold",
+                    lambda args=args: simulated(lambda: terminal(run(args), args)),
+                )
+            assert status == 1 and hold.exists() and not file.exists()
+            (staged,) = vault.glob(".purge-*")
+            assert staged.read_bytes() == original
+            recovered = measure(
+                root,
+                "cli recover late hold",
+                lambda run_id=run_id: simulated(lambda: call(home, "restore", run_id, "--apply")),
+            )
+            assert recovered["applied"] and not recovered["errors"]
+            assert file.read_bytes() == original and hold.exists() and not staged.exists()
+        elif n == 1:
             rehearse_upgrade(home)
             if image:
                 with image.offline():

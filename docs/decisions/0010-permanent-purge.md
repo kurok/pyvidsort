@@ -72,6 +72,43 @@ operation and staged name intact. Recheck the source stamp after the
 destination check. Restore repeats its own checks and retains exclusive
 moves because another writer can still race the operation.
 
+After saving `purging`, recheck the volume, pinned quarantine folder
+and move capability before staging the file. If the folder was replaced,
+leave the original stored name intact. Recovering an interrupted purge
+also requires the same archive before moving a staged file back. Keep
+the final hold, identity and survivor checks before unlink. The
+[archive replacement test](../../test_purge.py) requires a fresh approval
+after the correct folder is back in place.
+
+### Last checks before unlink
+
+A pinned directory can still contain the verified bytes after another
+process moves the directory away from its expected name. Paired checks
+may read an entire second recording. Record the identity and timestamps
+of the former live folder and both relevant recovery folders, along
+with stamps of any verified companion, surviving pair and archived LRF.
+Reopen those paths after the slower checks. Check archive holds again,
+match the pinned directories to their live names and require the same
+survivor and staged file before unlink. Use metadata for this short
+recheck to avoid another full video read.
+
+An exact survivor must have no current Reject decision. Apply this
+rule when searching for a peer on demand as well as when verifying a
+frozen keeper. A different valid candidate requires its own preview.
+The LRF depends on the master keeper even after the master purge.
+Recheck that decision after reading the surviving master.
+On a late change preserve the staged file and recovery record. Consume
+the approval and stop the batch without credit for that item.
+
+Concurrent edits can invalidate a folder stamp even if they concern
+unrelated files. A new preview is preferable to unlinking through an
+unexpected folder. These checks narrow the interval for another writer.
+They cannot prevent every change between verification and unlink.
+Keep the drive idle and a separate backup.
+
+See [fault and recovery tests](../../TESTING.md#changes-during-final-purge-checks)
+and [native results](../macos-validation.md#late-hold-after-purge-staging).
+
 ## Alternatives and consequences
 
 A timed purge, a reusable approval file or a generic yes flag could

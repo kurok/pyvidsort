@@ -63,6 +63,21 @@ cannot establish a creator's time saving.
 | [#18](https://github.com/kurok/pyvidsort/issues/18) | [Separate purge approval](../README.md#permanently-remove-selected-quarantine-files) and survivor verification | Changed and missing survivors, [saved Keeps outside the current queue](../TESTING.md#saved-marks-across-queues), interrupted staging and separately confirmed LRF removal tested. |
 | [#19](https://github.com/kurok/pyvidsort/issues/19) | [macOS validation and recovery](macos-validation.md#paired-lrf-recovery) and [Docker trials](../TESTING.md#measuring-recovery-and-purge) | APFS [recovered a pair](macos-validation.md#journal-reader-recheck) after remount at a new path. Both [keeper disconnects](macos-validation.md#read-only-keeper-images) passed. [A late Keep](macos-validation.md#saved-marks-across-queues) blocked quarantine before staging on APFS and Docker. Tested exFAT driver supports review only. Physical low-space USB, cable pull and power loss remain open. |
 
+For [#19](https://github.com/kurok/pyvidsort/issues/19), the
+[late space test](macos-validation.md#low-space-after-the-journal-commit)
+left the original in place with 11,722,752 bytes free on the APFS image.
+On a [USB-backed APFS image](macos-validation.md#usb-backed-recovery)
+the same check stopped the move with 11,853,824 bytes free. A separate
+pair purge gained 9,388,032 image bytes. Native FAT32 blocked cleanup.
+Tests also cover lost survivors and renamed folders during a journal
+write. Physical unplug and power loss still require disposable hardware.
+
+The [final purge tests](../TESTING.md#changes-during-final-purge-checks)
+now cover late changes to folders, survivor decisions and paired files.
+[Native Undo](macos-validation.md#late-hold-after-purge-staging) restored
+the staged original with a new hold still in place. Cleanup remains
+experimental pending the physical checks in #19.
+
 For [#16](https://github.com/kurok/pyvidsort/issues/16), another registered
 root covering the selected recording [blocks cleanup](../TESTING.md#saved-marks-across-queues).
 Review and recovery remain available. For #17–#19 and #23,
