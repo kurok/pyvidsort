@@ -244,6 +244,15 @@ clip IDs and new proposal IDs after each transaction. The
 [trial scorer](decisions/0030-tag-trials.md) checks those IDs against
 the two keyword exports and review evidence without opening footage.
 
+The library intersects search results with pending clip IDs on request.
+The temporary filter returns label and proposal IDs for one page. A
+five-minute, single-use preview binds each selected proposal to its
+clip revision, evidence and decision. The server checks the files again
+and compares the current rows with the preview before applying one batch.
+An incomplete dismissal group cannot be undone in part from the browser.
+The trial scorer requires the resolved keywords in the assisted export
+and can score a separate manual baseline without any model report.
+
 [Keyword attribution](decisions/0031-keyword-sources.md) replays a
 selected clip's local revisions for `find --origins` and the browser
 library. Ordinary search and tag exports do not replay history.

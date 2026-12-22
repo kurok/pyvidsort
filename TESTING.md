@@ -863,6 +863,30 @@ The test also checks redaction on malformed input, invalid metrics,
 a missed keyword when no proposals were made, and mismatched proposal
 IDs under the same model digest.
 
+To verify review and retrieval without model weights, run the following
+from the checkout with FFmpeg and ffprobe available.
+
+```sh
+python -m unittest -v test_group_suggestions test_suggestions test_tag_workflow
+```
+
+The browser check also exercises **Pending suggestions**, selecting a
+subset, cancelling, accepting, renaming, dismissing and undoing a group.
+Server tests change a recording, proposal evidence and metadata between
+preview and confirmation. Each case must stop the whole operation.
+
+The two-catalog test uses generated files with the same basename, a
+scripted model response and fixed sample times. After the test moves its
+temporary drive directory offline, it compares `find --tag --offline-only`
+results with the scorer's keyword sets. It excludes range keywords.
+
+For a [manual baseline](docs/local-tags.md#measure-usefulness-privately)
+use `--manual-only` with the truth, manual export and a positive manual
+time. Paired comparisons require both positive wall times and a final
+assisted export containing every accepted or renamed word on the right
+clip. The assisted time must cover `inference_elapsed_seconds`.
+A negative `seconds_saved` means the assisted pass was slower.
+
 ## Concurrent worker checks
 
 Run `python -m unittest -v test_workers test_batch test_inspection` on

@@ -86,6 +86,12 @@ transformations establish the reference labels. Human judgments remain open.
 | [#30](https://github.com/kurok/pyvidsort/issues/30) | [Proposal review](local-tags.md#review-before-adding-keywords), edits, dismissals, undo and private evaluation | [Trial checks](decisions/0030-tag-trials.md) reject missing and mixed reports. Use manual tagging until live model and creator comparisons are available. |
 | [#31](https://github.com/kurok/pyvidsort/issues/31) | [Private footage measurements and reproducible generated walkthrough](walkthrough.md) | 16 private clips analyzed read-only. Peak observed work files totaled 442,936 bytes. [Four disposable versions](walkthrough.md#offline-replay-on-disposable-camera-previews) verified a scripted byte target and offline recall on APFS and exFAT. Real USB traffic, creator review time and accuracy on independently labeled camera footage remain open. |
 
+For [#30](https://github.com/kurok/pyvidsort/issues/30), the browser can
+review one suggestion across checked clips. The [trial scorer](local-tags.md#measure-usefulness-privately)
+accepts a standalone manual baseline and verifies approved labels in a
+paired export. Offline searches on generated clips agree with the scorer.
+A creator comparison with an installed model remains open.
+
 ## Verification snapshot
 
 For #29 and #30, the [trial report](decisions/0034-runtime-memory.md)

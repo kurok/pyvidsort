@@ -27,6 +27,15 @@ Validate numeric metrics before output. [0034](0034-runtime-memory.md)
 adds a separate sampled peak for the runtime group. On malformed input, emit a
 generic local error. Report aggregate counts and resource numbers only.
 
+Check that every accepted or corrected term appears on the corresponding
+clip in the assisted export using the library's normalization rules.
+Otherwise an export from before review can pass all identity checks.
+Dismissal leaves independent manual labels intact. Require positive
+wall times and allow the assisted duration to include inference plus
+review and correction time. Report the signed difference, manual minus
+assisted. A separate manual-only mode needs no model records and emits
+no comparison.
+
 ## Alternatives and consequences
 
 Inferring coverage from the number of labels would drop clips that
@@ -43,3 +52,6 @@ generated media. Check omissions, duplicates, mixed trials, stale
 exports, missing timestamps, malformed input, nonfinite metrics and a
 completed clip with no proposals. The [private procedure](../../TESTING.md#optional-local-vision-model)
 describes what still needs a real runtime and human evaluation.
+[The two-catalog test](../../test_tag_workflow.py) compares whole-clip
+retrieval counts with offline searches using two same-named generated
+files, scripted responses and fixed example times.

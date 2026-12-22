@@ -8,6 +8,8 @@ compare recordings and mark what to keep, trim or delete.
 to record whole-clip decisions or `pyvidsort find --include-offline` to
 search disconnected drives. Add `--origins` to see
 [where each clip keyword came from](docs/library.md#keyword-sources).
+In the library, filter by **Pending suggestions** to
+[review a keyword across checked clips](docs/local-tags.md#review-before-adding-keywords).
 [Save an optional offline frame](docs/library.md#save-a-private-reference-frame)
 with `pyvidsort reference CLIP --at 12 --cache-mib 32`. The frame stays
 in the private work cache and can be evicted.

@@ -63,6 +63,10 @@
               <option value="">All collections</option></select
             ><button type="button" id="save">Save search</button><button class="primary">Find</button>
           </div>
+          <label id="pendingFilter" hidden>
+            <input type="checkbox" id="pendingOnly" /> Pending suggestions
+            <span id="pendingCount"></span>
+          </label>
           <details id="options">
             <summary>More filters</summary>
             <input
@@ -162,9 +166,22 @@
           </div>
           <div id="findings" aria-live="polite"></div>
         </details>
+        <section id="groupReview" hidden aria-labelledby="groupHeading">
+          <div class="line">
+            <h3 id="groupHeading">Review checked clips</h3>
+            <select id="groupTerm" aria-label="Suggested keyword for checked clips"></select>
+          </div>
+          <p id="groupScope" aria-live="polite"></p>
+          <div class="line">
+            <button id="acceptGroup" class="primary">Accept</button>
+            <button id="renameGroup">Rename</button>
+            <button id="dismissGroup">Dismiss</button>
+          </div>
+        </section>
         <section id="suggestions" hidden aria-label="Suggested keywords">
           <h3>Suggested keywords</h3>
           <p>Check the sampled moments on the original before adding a label.</p>
+          <p id="groupHint">To review several clips together, filter by Pending suggestions first.</p>
           <div id="proposals"></div>
         </section>
         <form id="editor">

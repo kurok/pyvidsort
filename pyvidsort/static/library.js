@@ -65,6 +65,7 @@ $("pair").onclick = async () => {
   }
 };
 function updateSelection() {
+  groupReview();
   $("pair").disabled = selected.size !== 2;
   $("editHeading").textContent = selected.size
     ? "Edit " + selected.size + " checked clips"
@@ -105,6 +106,7 @@ function list() {
           item.protections.length ? "Protected" : "",
           item.data.rating ? "★ " + item.data.rating : "",
           item.data.ranges.length ? item.data.ranges.length + " selects" : "",
+          item.pending ? item.pending.length + " pending" : "",
         ]
           .filter(Boolean)
           .join(" · "),
@@ -134,6 +136,68 @@ document.addEventListener("keydown", (e) => {
     return;
   if (["i", "o"].includes(e.key.toLowerCase())) mark(e.key.toLowerCase() === "i" ? "start" : "end");
 });
+function groupReview() {
+  const groups = new Map();
+  for (const item of items) {
+    if (!selected.has(item.id)) continue;
+    for (const p of item.pending || []) {
+      if (!groups.has(p.label)) groups.set(p.label, []);
+      groups.get(p.label).push({ clip: item.id, revision: item.revision, id: p.id });
+    }
+  }
+  $("groupReview").hidden = !groups.size;
+  if (!groups.size) return;
+  const menu = $("groupTerm"),
+    previous = menu.value;
+  const terms = Array.from(groups.keys()).sort(
+    (a, b) => groups.get(b).length - groups.get(a).length || a.localeCompare(b),
+  );
+  menu.replaceChildren(...terms.map((term) => new Option(term, term)));
+  if (groups.has(previous)) menu.value = previous;
+  const scope = () => {
+    $("groupScope").textContent =
+      "Suggested on " + groups.get(menu.value).length + " of " + selected.size +
+      " checked clips. Review the file list before saving.";
+  };
+  menu.onchange = scope;
+  scope();
+  for (const decision of ["accept", "rename", "dismiss"]) {
+    $(decision + "Group").onclick = async () => {
+      const label = menu.value,
+        targets = groups.get(label),
+        rename = decision === "rename" ? promptLabel(label) : null;
+      if (decision === "rename" && !rename) return;
+      try {
+        const plan = await request("suggest", { targets, label, decision, rename });
+        if (menu.onchange !== scope || menu.value !== label || $("groupReview").hidden) return;
+        const summary = $("summary");
+        ticket = plan.ticket;
+        const verb = decision === "dismiss" ? "Dismiss " : "Add ";
+        summary.replaceChildren(
+          node(
+            "strong",
+            verb + "“" + (rename || label) + "” on " + targets.length +
+              (targets.length === 1 ? " clip" : " clips") +
+              (rename ? " in place of “" + label + "”" : ""),
+          ),
+        );
+        if (selected.size > targets.length) {
+          summary.append(node("p", "Checked clips without this suggestion will stay unchanged."));
+        }
+        for (const row of plan.proposals) {
+          const { model, prompt, digest, moments } = row.evidence;
+          const times = moments.map((m) => m.source.toUpperCase() + " " + m.at.toFixed(2) + " s");
+          summary.append(
+            node("div", [row.path, times.join(" · "), [model, prompt, digest.slice(0, 12)].join(" · ")].join("\n")),
+          );
+        }
+        $("confirm").showModal();
+      } catch (e) {
+        notice(e.message);
+      }
+    };
+  }
+}
 function showProposals(item, proposals) {
   $("suggestions").hidden = !proposals?.length;
   for (const p of proposals || []) {
@@ -154,6 +218,7 @@ function showProposals(item, proposals) {
     }
     for (const decision of ["accept", "rename", "dismiss"]) {
       const button = node("button", decision[0].toUpperCase() + decision.slice(1));
+      button.className = "singleDecision";
       button.onclick = async () => {
         const rename = decision === "rename" ? promptLabel(p.label) : null;
         if (decision === "rename" && !rename) return;
@@ -454,6 +519,7 @@ async function search(save) {
       since: $("since").value,
       until: $("until").value,
       offline: $("offlineOnly").checked,
+      pending: $("pendingOnly").checked,
       choice: $("decisionFilter").value,
       any: $("match").value === "Any",
       favorite: $("fav").checked,
@@ -472,6 +538,10 @@ async function search(save) {
       ...r.collections.map((n) => new Option(n, n)),
     );
     $("collection").value = collection;
+    offset = r.offset;
+    $("pendingFilter").hidden = !r.pending_clips && !$("pendingOnly").checked;
+    $("groupHint").hidden = $("pendingOnly").checked || !r.pending_clips;
+    $("pendingCount").textContent = r.pending_clips + (r.pending_clips === 1 ? " clip" : " clips");
     $("count").textContent = r.files;
     $("prev").disabled = offset === 0;
     $("next").disabled = offset + 100 >= r.files;
@@ -483,6 +553,11 @@ async function search(save) {
     notice(e.message);
   }
 }
+$("pendingOnly").onchange = () => {
+  offset = 0;
+  $("save").disabled = $("pendingOnly").checked;
+  search();
+};
 $("checkPage").onchange = () => {
   selected.clear();
   if ($("checkPage").checked) for (const i of items) if (i.editable) selected.add(i.id);
