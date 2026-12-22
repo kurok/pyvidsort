@@ -178,6 +178,14 @@ For [#31](https://github.com/kurok/pyvidsort/issues/31), the
 and two controlled sets of re-encodes. Technical measurements and known
 transformations establish the reference labels. Human judgments remain open.
 
+The [matched trial](creator-trial.md#check-both-sets-before-timing)
+now checks the minimum number of keepers needed on each side before
+timing. In a generated test the two sets had equal eligible bytes and
+needed the same number of rejections, yet one required twice as many
+keepers. The [scorer](decisions/0037-timed-review.md#minimum-keeper-count)
+withheld the apparent six-second advantage. A repeated JSON field in
+a worksheet or decision report also stops the comparison.
+
 The [sample inventory check](walkthrough.md#selecting-a-small-sample)
 reduced median CPU for a 16-clip selection from 5.53 to 0.091 seconds
 on 5,000 generated master and preview pairs. The selected catalog
@@ -245,7 +253,7 @@ times. Real creator timings and independent labels remain open.
 ## Latest merge verification
 
 On 22 December 2026 we verified the merge parents and file trees through
-[`8fbf412`](https://github.com/kurok/pyvidsort/commit/8fbf412b4f18cd6e47c3b59004f1bad252e622d3).
+[`b2f1fea`](https://github.com/kurok/pyvidsort/commit/b2f1fea936617edf381b973f99bc7bbb97defcb4).
 The [roadmap check](../TESTING.md#verify-the-github-roadmap) counted
 27 of 30 implementation issues complete and 114 of 119 criteria checked.
 Two criteria remain on #2, one on #30 and two on #31. Scripted reviews
@@ -263,6 +271,8 @@ cannot establish how much time a creator saves or which moments matter.
 | [#81](https://github.com/kurok/pyvidsort/pull/81) · Evidence validation | Both [local model checks](../TESTING.md#guided-tagging-checks) passed with vocabulary and frame-count checks on proposal reports. |
 | [#82](https://github.com/kurok/pyvidsort/pull/82) · Visual processing | Matching 61,920 five-anchor candidates used 35.677 ms of median CPU in optimized Python and 1.835 ms in Rust. Both produced the same 50 pairs and evidence. |
 | [#83](https://github.com/kurok/pyvidsort/pull/83) · macOS decoding | All four runs on [216 camera recordings](accuracy.md#switching-decoders-on-216-recordings) produced the same pair evidence. VideoToolbox used more peak memory on the first pass. |
+| [#84](https://github.com/kurok/pyvidsort/pull/84) · Timed comparison | A generated pair opened at 2.4 s and 1.3 s. Chrome ignored stale seeks after navigation, closing and repinning. |
+| [#85](https://github.com/kurok/pyvidsort/pull/85) · Tag export identity | An ordinary export had zero hash matches, a portable export had one, and changing the worksheet digest stopped scoring without disclosing the path. |
 
 For #82 with the [Rust extension](decisions/0040-native-visual.md), macOS
 Python 3.14 discovered 558 tests, passed 553 and skipped five optional

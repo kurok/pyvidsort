@@ -1535,6 +1535,14 @@ different inputs and disconnect methods. Neither measures creator speed.
 
 ## Timed browser review
 
+The [matched-set regressions](test_review_sets.py) use two sets with
+1,000 eligible bytes each. At a 700-byte goal both need two rejections,
+but the groups offer 600 + 400 bytes on one side and 800 + 200 on the
+other. Expect a keeper mismatch and null comparative results. At 600
+bytes, one keeper suffices on each side. Tests also duplicate a field
+in each scorer input and in a timed worksheet. Expect a private error
+and no score, even for an escaped spelling of the same field name.
+
 Follow [local browser setup](#local-browser-review). From the checkout run
 
 ```sh

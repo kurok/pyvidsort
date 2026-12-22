@@ -211,7 +211,9 @@ class TrialTests(unittest.TestCase):
         result = self.result()
         self.assertEqual(result["manual"]["eligible_logical_bytes"], 200)
         self.assertEqual(result["assisted"]["eligible_logical_bytes"], 200)
-        self.assertEqual(result["mismatches"], ["minimum_copies_to_goal"])
+        self.assertEqual(
+            result["mismatches"], ["minimum_copies_to_goal", "minimum_keepers_to_goal"]
+        )
         self.assertIsNone(result["seconds_saved"])
         self.truth["assisted"]["expected_exact"] = [
             {"members": ["a", "b", "d"], "preferred": "a", "bytes": 100}

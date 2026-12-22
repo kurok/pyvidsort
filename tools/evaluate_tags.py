@@ -8,9 +8,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from pyvidsort import local_model, mlx_runtime
-from pyvidsort.exchange import read_file
+from pyvidsort.exchange import read_json as read_report
 from pyvidsort.library import key, keywords, tagset
-from tools.evaluate_accuracy import unique
 
 
 def require(ok):
@@ -24,10 +23,6 @@ class PrivateArgumentParser(argparse.ArgumentParser):
 
     def usage_error(self, message):
         super().error(message)
-
-
-def read_report(path):
-    return json.loads(read_file(path), object_pairs_hook=unique)
 
 
 def require_schema(report, *, legacy=False):

@@ -86,6 +86,21 @@ has no known exact survivor. Count omissions and rejections separately
 for the latter, reporting untested outcomes as null. This adds no media
 reads and makes no inference about visual similarity.
 
+### Minimum keeper count
+
+Two sets can offer the same number of eligible copies, the same total
+bytes and the same minimum number of rejections while requiring a
+different number of retained originals. Sum the eligible bytes attached
+to each preferred keeper, excluding protected members. Take the largest
+totals first to find the minimum number of keepers needed for the goal.
+Treat this as a separate lower bound from the minimum rejection count.
+
+Require equality for each count before timing or comparing time and
+resource deltas. Byte tolerance applies only to total eligible bytes.
+Use the same calculation for exported results and preflight. It requires
+no new media reads. Reject ambiguous fields using the [interchange
+reader](0013-batches-and-exchange.md) before using any measurements.
+
 ### Worksheet versions
 
 A trial could score the wrong moment after a distinct clip was replaced

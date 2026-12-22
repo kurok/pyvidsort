@@ -7,9 +7,10 @@ import tempfile
 import unittest
 from contextlib import closing, redirect_stdout
 from pathlib import Path
+from types import ModuleType
 from unittest.mock import patch
 
-from pyvidsort import catalog
+from pyvidsort import catalog, exchange
 from pyvidsort.cli import parser, run
 from pyvidsort.resources import BudgetReached
 from tools import evaluate_review, observe_review, prepare_review
@@ -297,6 +298,57 @@ class ReviewSetsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.score()
 
+    def test_equal_copy_workloads_can_require_different_numbers_of_keepers(self):
+        self.labels["goal_bytes"] = 700
+        self.labels["max_byte_difference"] = 100
+        for mode, size_a, size_d in (("manual", 300, 400), ("assisted", 400, 200)):
+            labels = self.labels[mode]
+            labels["expected_exact"] = [
+                {"members": ["d", "e"], "preferred": "d", "bytes": size_d},
+                {"members": ["a", "b", "f", "g"], "preferred": "a", "bytes": size_a},
+            ]
+            for group, members, size in (("a", "abfg", size_a), ("d", "de", size_d)):
+                for uid in members:
+                    path = {"a": "original.mp4", "b": "copy.mp4"}.get(uid, f"{uid}.mp4")
+                    labels["clips"][uid] = {"path": path, "protected": uid == "g"}
+                    (self.base / mode / path).write_bytes((mode + group).encode().ljust(size, b"0"))
+        self.scan()
+        self.prepare()
+        for mode, rows in zip(self.names, self.rows):
+            second_rejection = "e.mp4" if mode == "manual" else "f.mp4"
+            next(row for row in rows if row["path"] == second_rejection)["choice"] = "reject"
+
+        sets = self.bind_labels()
+        preflight = evaluate_review.score(self.labels, sets=sets)
+        scored = self.score(sets)
+        for result in (preflight, scored):
+            with self.subTest(scored="seconds_saved" in result):
+                self.assertEqual(result["mismatches"], ["minimum_keepers_to_goal"])
+                for mode, minimum in (("manual", 2), ("assisted", 1)):
+                    self.assertEqual(result[mode]["eligible_copies"], 3)
+                    self.assertEqual(result[mode]["eligible_logical_bytes"], 1000)
+                    self.assertEqual(result[mode]["minimum_copies_to_goal"], 2)
+                    self.assertEqual(result[mode]["minimum_keepers_to_goal"], minimum)
+        self.assertNotIn("seconds_saved", preflight)
+        self.assertNotIn("resource_change", preflight)
+        self.assertEqual(scored["manual"]["seconds_to_goal"], 22)
+        self.assertEqual(scored["assisted"]["seconds_to_goal"], 16)
+        self.assertEqual(scored["manual"]["reviewed_logical_bytes"], 700)
+        self.assertEqual(scored["assisted"]["reviewed_logical_bytes"], 800)
+        self.assertIsNone(scored["seconds_saved"])
+        self.assertIsNone(scored["resource_change"])
+
+        self.labels["goal_bytes"] = 600
+        self.assertEqual(evaluate_review.score(self.labels, sets=sets)["mismatches"], [])
+        matched = self.score(sets)
+        self.assertEqual(matched["manual"]["minimum_keepers_to_goal"], 1)
+        self.assertEqual(matched["assisted"]["minimum_keepers_to_goal"], 1)
+        self.assertEqual(matched["seconds_saved"], 6)
+        self.assertEqual(
+            matched["resource_change"],
+            {"cpu_seconds": 0, "catalog_bytes": 0, "usb_read_bytes": None},
+        )
+
     def test_reuse_blocks_times_and_cost_even_across_names(self):
         p = self.base / "assisted" / "moment.mp4"
         p.write_bytes((self.base / "manual" / "moment.mp4").read_bytes())
@@ -403,6 +455,83 @@ class ReviewSetsTests(unittest.TestCase):
         with self.assertRaises((ValueError, OSError)):
             self.prepare()
         self.assertFalse(self.path.exists())
+
+    def test_scorer_rejects_duplicate_object_keys_in_every_json_input(self):
+        self.prepare()
+        sets = self.report()
+        sheet = self.base / "worksheet.json"
+        observations = self.base / "observations.json"
+        documents = {
+            sheet: (json.dumps(self.labels), '"goal_bytes": 150', '"goal_bytes": 1'),
+            observations: (
+                json.dumps(self.log),
+                '"elapsed_seconds": 22',
+                '"elapsed_seconds": 1',
+            ),
+            self.path: (self.path.read_text(), '"shared_groups": 0', '"shared_groups": 1'),
+        }
+        args = ["evaluate_review", str(sheet), str(observations)]
+        exact = ["--exact"]
+        for mode, rows in zip(self.names, self.rows):
+            decisions = self.base / f"{mode}-decisions.json"
+            export = exchange.dump(
+                "decisions",
+                [dict(row, revision=0, reason="", notes="", remind="") for row in rows],
+                "json",
+            )
+            documents[decisions] = (export, '"choice": "reject"', '"choice": "keep"')
+            args.append(str(decisions))
+            report = self.base / f"{mode}-exact.json"
+            documents[report] = (
+                json.dumps(sets[mode]["exact"]),
+                '"size": 200',
+                '"size": 1',
+            )
+            exact.append(str(report))
+
+        for path, (original, _, _) in documents.items():
+            path.write_text(original)
+        for evidence in (["--sets", str(self.path)], exact):
+            with patch("sys.argv", [*args, *evidence]), redirect_stdout(io.StringIO()) as out:
+                evaluate_review.main()
+                self.assertEqual(json.loads(out.getvalue())["seconds_saved"], 6)
+
+        for path, (original, field, duplicate) in documents.items():
+            evidence = exact if str(path) in exact else ["--sets", str(self.path)]
+            path.write_text(original.replace(field, f"{duplicate}, {field}", 1))
+            try:
+                with (
+                    self.subTest(path=path.name),
+                    patch("sys.argv", [*args, *evidence]),
+                    redirect_stdout(io.StringIO()) as out,
+                ):
+                    with self.assertRaises(SystemExit) as caught:
+                        evaluate_review.main()
+                    self.assertEqual(out.getvalue(), "")
+                    self.assertNotIn(str(self.base), str(caught.exception))
+            finally:
+                path.write_text(original)
+
+    def test_timed_review_rejects_duplicate_worksheet_keys_before_launch(self):
+        sheet = self.base / "worksheet.json"
+        original = json.dumps(self.labels)
+        sheet.write_text(
+            original.replace('"protected": false', r'"prote\u0063ted": true, "protected": false', 1)
+        )
+        argv = ["observe_review", str(sheet), *(str(self.base / mode) for mode in self.names)]
+        playwright = ModuleType("playwright.sync_api")
+        with (
+            patch.object(playwright, "sync_playwright", create=True) as start,
+            patch.dict("sys.modules", {"playwright.sync_api": playwright}),
+            patch("sys.argv", argv),
+            patch.object(observe_review, "trial", return_value={}),
+            redirect_stdout(io.StringIO()) as out,
+        ):
+            with self.assertRaises(SystemExit) as caught:
+                observe_review.main()
+            start.assert_not_called()
+        self.assertEqual(out.getvalue(), "")
+        self.assertNotIn(str(self.base), str(caught.exception))
 
     def test_cli_preflight_is_aggregate_and_refuses_invalid_sets(self):
         argv = [

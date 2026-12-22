@@ -6,7 +6,7 @@ import math
 import re
 from pathlib import Path
 
-from pyvidsort.exchange import load, read_file
+from pyvidsort.exchange import load, read_json
 from pyvidsort.library import CHOICES
 
 HELPERS = ("keyword", "filter", "thumbnail", "notes", "other")
@@ -102,6 +102,15 @@ def resource_change(manual, assisted):
     }
 
 
+def minimum_to_goal(sizes, goal):
+    """Take the largest available contributions first to minimize their count."""
+    for minimum, size in enumerate(sorted(sizes, reverse=True), 1):
+        goal -= size
+        if goal <= 0:
+            return minimum
+    raise ValueError("Insufficient eligible bytes for the goal.")
+
+
 def evaluate(labels, log, rows, goal, exact):
     require(isinstance(labels, dict))
     clips = labels["clips"]
@@ -130,21 +139,19 @@ def evaluate(labels, log, rows, goal, exact):
         expected[frozenset(clips[uid]["path"] for uid in members)] = size
         for uid in members - protected:
             eligible[uid] = (preferred, size)
-    sizes = sorted((size for _, size in eligible.values()), reverse=True)
-    possible = sum(sizes)
-    require(possible >= goal)
-    remaining = goal
-    for minimum, size in enumerate(sizes, 1):
-        remaining -= size
-        if remaining <= 0:
-            break
+    sizes = []
+    bytes_by_keeper = {}
+    for keeper, size in eligible.values():
+        sizes.append(size)
+        bytes_by_keeper[keeper] = bytes_by_keeper.get(keeper, 0) + size
     unique_moments = sum(uid not in grouped for uid, _, _ in moments)
     workload = {
         "clips": len(clips),
         "exact_groups": len(groups),
         "eligible_copies": len(eligible),
-        "eligible_logical_bytes": possible,
-        "minimum_copies_to_goal": minimum,
+        "eligible_logical_bytes": sum(sizes),
+        "minimum_copies_to_goal": minimum_to_goal(sizes, goal),
+        "minimum_keepers_to_goal": minimum_to_goal(bytes_by_keeper.values(), goal),
         "labeled_moments": len(moments),
         "labeled_unique_moments": unique_moments,
     }
@@ -329,6 +336,7 @@ def score(labels, observations=None, manual=None, assisted=None, *, exact=None, 
             "exact_groups",
             "eligible_copies",
             "minimum_copies_to_goal",
+            "minimum_keepers_to_goal",
             "labeled_moments",
             "labeled_unique_moments",
         )
@@ -379,9 +387,9 @@ def main():
     )
     args = p.parse_args()
     try:
-        labels = json.loads(read_file(args.labels))
-        reports = [json.loads(read_file(path)) for path in args.exact] if args.exact else None
-        sets = json.loads(read_file(args.sets)) if args.sets else None
+        labels = read_json(args.labels)
+        reports = [read_json(path) for path in args.exact] if args.exact else None
+        sets = read_json(args.sets) if args.sets else None
         require(not args.sets or isinstance(sets, dict))
         if args.observations is None:
             result = score(labels, exact=reports, sets=sets)
@@ -389,7 +397,7 @@ def main():
             require(args.manual and args.assisted)
             result = score(
                 labels,
-                json.loads(read_file(args.observations)),
+                read_json(args.observations),
                 load(args.manual, "decisions", "json"),
                 load(args.assisted, "decisions", "json"),
                 exact=reports,

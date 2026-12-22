@@ -13,7 +13,7 @@ from pathlib import Path
 from pyvidsort import catalog
 from pyvidsort.cli import parser, run
 from pyvidsort.edit_windows import SOFTWARE, VIDEOTOOLBOX
-from pyvidsort.exchange import read_file
+from pyvidsort.exchange import read_json
 from tools.benchmark_readonly import (
     TrialDirectoryError,
     roster,
@@ -192,11 +192,6 @@ def snapshot(home, entries):
         return result
 
 
-def unique(items):
-    require(len(dict(items)) == len(items))
-    return dict(items)
-
-
 def prepare(path, inventory):
     clips = {
         name: {**item, "exact": None, "picture": None, "flags": dict.fromkeys(SIGNALS)}
@@ -214,7 +209,7 @@ def prepare(path, inventory):
 
 
 def read_labels(path, inventory):
-    doc = json.loads(read_file(path), object_pairs_hook=unique)
+    doc = read_json(path)
     require(doc.keys() == {"schema", "clips"} and type(doc["schema"]) is int and doc["schema"] == 1)
     clips = doc["clips"]
     require(isinstance(clips, dict) and 2 <= len(clips) <= 64 and clips.keys() <= inventory.keys())
