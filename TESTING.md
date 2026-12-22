@@ -1052,6 +1052,40 @@ for generated tests, including changed disk identity and a busy preview
 worker. The [two internal SSD trials](docs/walkthrough.md#whole-disk-reads)
 explain why even an empty catalog can produce a zero disk delta.
 
+## Repeat the USB workload
+
+From the checkout, choose a new local directory on a disk with about
+40 MiB free. Use FFmpeg with libx264, AAC and the lavfi source filters.
+The generator refuses an existing destination.
+
+```sh
+python -m tools.fixtures --usb "$HOME/Movies/pyvidsort-usb-sample"
+```
+
+Copy just the generated folder to a new location on the test drive.
+Point `usb_folder` at that copy, with both A and B inside. Keep the
+temporary directory on the computer. For a read-only trial mount the
+test drive read-only after copying. Stop unrelated transfers. Run
+the second command separately with the audio extra installed.
+
+```sh
+python -m tools.benchmark_readonly "$usb_folder" --usb-trial --sample-storage
+python -m tools.benchmark_readonly "$usb_folder" --rank --device-reads --sample-storage
+```
+
+Eight H.264 shots run 6–9 seconds each at 24 fps with mono 48 kHz
+AAC. Each 1280×720 master has a 320×180 LRF. Folder B duplicates A
+byte for byte. Expect 16 masters, 16 paired previews, matching metadata
+coverage in all four probe passes and eight exact groups in the second
+command. Encoding sizes can vary with FFmpeg builds. An independent
+regeneration on the same Mac matched all 32 SHA-256 hashes from the
+[physical USB trial](docs/walkthrough.md#read-only-fat32-usb-results).
+
+Run `python -m unittest test_device_reads test_benchmark_readonly`
+for guards against payload work on first and repeat inventory and for
+fixture layout, destination reuse, probe failures and counter resets.
+The automated tests use simulated disk counters.
+
 ## Private review measurements
 
 Install the audio extra for ranking and use FFmpeg with fd support.

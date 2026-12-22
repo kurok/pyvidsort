@@ -95,3 +95,8 @@ repeats the private read-only measurements. [Counter tests](../../test_device_re
 exercise identity changes, resets, missing measurements, a busy preview
 and inventory without opening media. See the [two internal SSD passes](../walkthrough.md#whole-disk-reads)
 and [image checks](../macos-validation.md#read-only-profile-comparison).
+The [physical FAT32 run](../walkthrough.md#read-only-fat32-usb-results)
+checks six scans on the same generated sample with a real USB counter.
+Record catalog reuse separately from device reads. A repeat probe on
+a coarse clock can read from the OS cache and leave that counter
+unchanged. Keep checksum verification outside the timed inventory.

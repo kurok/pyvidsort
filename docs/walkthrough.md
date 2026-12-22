@@ -203,7 +203,61 @@ in coverage stops the trial without printing partial results. See the
 The development Mac's internal disk was refused before inventory.
 With a synthetic USB counter and a generated MP4, both inventory passes
 used zero probes. Light and deep each probed once and reused the result
-on repeat. Physical USB measurements remain outstanding.
+on repeat. The physical trial below had different timestamp behavior.
+
+## Read-only FAT32 USB results
+
+We ran the six scan stages on a MacBook Pro (Mac17,6, Apple M5 Max)
+with macOS 27.2.1, Python 3.14.10 and FFmpeg 9.0.2. The Silicon Power
+32 GB flash drive was mounted read-only over USB. The source held
+[16 generated originals and 16 paired LRFs](../TESTING.md#repeat-the-usb-workload)
+in two subfolders. Originals totaled 30,534,362 bytes.
+
+| Profile | Pass | Wall seconds | CPU seconds | Probes | USB bytes read | Catalog bytes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Inventory | First | 0.0026 | 0.0017 | 0 | 0 | 24,576 |
+| Inventory | Repeat | 0.0023 | 0.0016 | 0 | 0 | 24,576 |
+| Light | First | 0.4880 | 0.4109 | 16 | 9,764,864 | 36,864 |
+| Light | Repeat | 0.3885 | 0.3799 | 16 | 0 | 36,864 |
+| Deep | First | 0.3706 | 0.3625 | 16 | 0 | 36,864 |
+| Deep | Repeat | 0.3724 | 0.3644 | 16 | 0 | 36,864 |
+
+Every scan completed without errors, warnings, frame samples or cached
+previews. Both inventory passes charged and read zero media bytes. Two
+additional inventory passes completed with checked payload opens, tool
+lookup, subprocesses and sockets blocked. The inventory path did no
+full-file hashing, frame extraction or model work. Independent checksum
+verification ran separately.
+
+All four probing passes returned metadata for the same 16 files.
+Pyvidsort rechecks coarse timestamps, so the repeat passes reused zero
+probes. Each metadata pass charged the full original sizes to its budget.
+First means a fresh catalog. The initial directory listing and scout scan
+had already run and the filesystem cache stayed enabled. Light ran before
+deep. The zero deltas and elapsed times cannot establish a sustained
+transfer rate or a general speed advantage for deep. Collecting 13
+whole-disk samples took another 0.359569 seconds elapsed and 0.281038
+CPU seconds outside the measured stages.
+
+### Separate LRF and duplicate check
+
+The same read-only folder was also measured with `--rank`. Exact
+comparison read 31,582,938 bytes directly in 0.1158 seconds elapsed
+and 0.0072 CPU seconds. The disk counter advanced 20,774,912 bytes.
+Eight exact pairs represented **15,267,181 bytes of logical potential**.
+The trial removed no media and reclaimed zero bytes.
+
+| Stage | Wall seconds | CPU seconds | New frames | Reused clips | Catalog bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Analysis | 1.5022 | 1.4433 | 48 | 0 | 49,152 |
+| Repeat analysis | 0.0403 | 0.0399 | 0 | 16 | 49,152 |
+| Ranking | 1.2511 | 1.3067 | 120 | 0 | 126,976 |
+| Repeat ranking | 0.0693 | 0.0690 | 0 | 16 | 126,976 |
+
+All 16 picture sources were LRFs. The first JPEG took 23.4 ms. No
+preview cache remained, and both runs reported zero source stamp
+changes. The generated pairs exercise resource use and exact matching.
+They provide no independent evidence of creative value.
 
 ## Whole-disk reads
 
@@ -245,8 +299,8 @@ A separate `--scans-only` run with the same files used 0.0197 / 0.0147
 CPU seconds for first / repeat inventory. Light used 0.4541 / 0.0517
 and deep used 0.4587 / 0.0516. Each probing profile reused all 16 results.
 Inventory required zero probes, frames and charged bytes. This shorter
-trial stopped after six scans. Physical USB throughput and behavior
-during a cable pull still require a dedicated test drive.
+trial stopped after six scans. See the [physical USB run](#read-only-fat32-usb-results)
+for a separate generated workload. Abrupt removal remains untested.
 
 ## Known answers on generated clips
 
@@ -403,5 +457,6 @@ label equal-sized sets for manual scrubbing and assisted review before the
 first scan. Counterbalance the order. Record time to the same reviewed byte
 goal, rescued ranges, missed unique moments and technical false alarms
 per labeled flag. Repeat offline search and seek without revealing the
-answer in the query. Keep the answers private. Physical USB traffic, power
-loss, a human comparison and model accuracy still need direct measurements.
+answer in the query. Keep the answers private. USB traffic during a
+creator review, power loss, a human comparison and model accuracy
+still need direct measurements.

@@ -830,6 +830,10 @@ To measure a drive from a checkout, run the
 [private scan comparison](TESTING.md#whole-disk-read-measurements).
 It checks inventory, light and deep scans twice on the same clips.
 The optional whole-disk counter includes other activity on that disk.
+On a [read-only FAT32 USB sample](docs/walkthrough.md#read-only-fat32-usb-results),
+16 originals and their LRFs took 24 KiB of catalog space in inventory.
+Both metadata profiles repeated all 16 probes. Use inventory for a
+quick listing and add metadata when you need it.
 
 - `--max-bytes` charges the entire input length per probe, visual seek or
   audio chunk, plus each requested read for byte comparisons. File statistics
