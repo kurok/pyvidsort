@@ -29,6 +29,20 @@ aggregate bitrate, media byte offset, metadata handler and added XMP writer
 identification. Preserve existing Matroska language fields. Ignore top-level
 tag order and XML indentation.
 
+### Padded Matroska tag targets
+
+FFmpeg can write a short unsigned track ID in eight bytes. ExifTool
+13.25 reads a tag target as a string up to the first zero byte, so it
+shows an empty value when the ID starts with padding. MKVToolNix 92.0
+can remove this padding and expose the same ID in hexadecimal.
+
+Require the complete tag trees from mkvextract to match after removing
+the approved keywords. If an empty ExifTool tag target became visible,
+derive both expected displays from each unchanged numeric target. Compare
+the complete sets of fields, including repeated values, on both sides.
+Any other discrepancy, including a tag reassigned to another track,
+stops publication. Packet verification still runs before publishing.
+
 ## Alternatives and consequences
 
 An in-place metadata edit can destroy the only intact recording. A general
@@ -45,3 +59,5 @@ original unchanged. A hard crash can leave a private staging directory.
 See [test_embed.py](../../test_embed.py) and [the Docker recipe](../../TESTING.md#embedded-keyword-compatibility).
 Use generated videos only. Include same-name races, insufficient space,
 invalid readback, metadata changes, packet discrepancies and rescan.
+The MKV fixture fixes the track IDs before scanning. A separate case
+retargets one tag on the staging copy and checks that no output appears.

@@ -48,6 +48,11 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- [Padded Matroska tag targets](0015-copy-only-keywords.md#padded-matroska-tag-targets)
+  clarify how to verify a change in ExifTool's display against unchanged
+  numeric targets. The copy-only rules in [0015](0015-copy-only-keywords.md)
+  and [exclusive publication](0011-volume-capabilities.md) still apply.
+
 - 2026-12-22. [Agent collaboration](../../AGENTS.md#delegate-work-on-every-task)
   assigns implementation, review and pull request monitoring to separate
   contributors as the task requires. [ADR 0026](0026-shared-worker.md)
