@@ -117,6 +117,25 @@ If the private journal was lost, use the
 [manual recovery procedure](macos-validation.md#recovery-runbook).
 The on-drive manifest cannot authorize moves.
 
+### When a move stops after confirmation
+
+An operation can be `prepared` while the original is still at its
+normal path. After saving recovery information the app checks the
+approved sources and survivors, holds, folders and 64 MiB reserve
+again. A trim can also stop between moving the original and publishing
+the edit. The staged edit can still occupy space.
+
+1. Stop other writers. Keep both the recording folder and its quarantine
+   tree intact. Inspect `pyvidsort restore --volume Trial --history`.
+2. Reconnect the verified drive or resolve the location conflict. Leave
+   Keep marks and protected files in place. For a space shortage, make
+   room independently before attempting new cleanup.
+3. Preview the affected operation ID and use Restore. If the original
+   never moved, Restore can verify it in place. If it moved, Restore
+   checks the stored original and requires a free destination.
+4. Rescan before reviewing new work. The previous approval is spent.
+   A missing or changed object requires [inspection](macos-validation.md#recovery-runbook).
+
 ## Quarantine a duplicate and its LRF
 
 By default the paired LRF stays in place. To include it, select only

@@ -193,6 +193,57 @@ class CleanupTests(ReviewFixture):
         self.assertEqual((offline / self.target.name).read_bytes(), b"0123456789")
         self.assertEqual(self.target.read_bytes(), b"replacement")
 
+    def test_new_hold_during_journal_write_prevents_quarantine(self):
+        self.approve()
+        save = self.service.journal.save
+        hold = self.target.with_suffix(".keep")
+
+        def late_hold(record, state):
+            save(record, state)
+            if state == "prepared":
+                hold.touch()
+
+        with patch.object(self.service.journal, "save", late_hold), self.assertRaises(Stale):
+            self.service.commit(self.apply)
+        self.assertEqual(self.target.read_bytes(), b"0123456789")
+        self.assertEqual(self.service.journal.records()[0]["state"], "prepared")
+        with self.assertRaises(Stale):
+            self.service.commit(self.apply)
+        self.assertEqual(self.undo()["state"], "restored")
+        self.assertTrue(hold.exists())
+
+    def test_root_reused_after_prepared_or_restoring_intent(self):
+        self.approve()
+        offline = self.root.with_name("offline")
+        save = self.service.journal.save
+
+        def swap(record, state):
+            save(record, state)
+            if state not in {"prepared", "restoring"}:
+                return
+            self.root.rename(offline)
+            self.root.mkdir()
+            self.target.write_bytes(b"unrelated")
+
+        with patch.object(self.service.journal, "save", swap), self.assertRaises(Stale):
+            self.service.commit(self.apply)
+        self.assertEqual((offline / self.target.name).read_bytes(), b"0123456789")
+        self.assertEqual(self.target.read_bytes(), b"unrelated")
+        self.root.rename(self.root.with_name("replacement"))
+        offline.rename(self.root)
+        self.undo()
+        plan = self.service.preview()["files"][0]
+        self.service.commit({"ticket": plan["ticket"], "confirm": "APPLY"})
+        with patch.object(self.service.journal, "save", swap), self.assertRaises(Stale):
+            self.undo()
+        self.assertEqual(self.target.read_bytes(), b"unrelated")
+        self.assertFalse((offline / self.target.name).exists())
+        self.assertEqual((offline / plan["archive"]).read_bytes(), b"0123456789")
+        self.root.rename(self.root.with_name("second-replacement"))
+        offline.rename(self.root)
+        self.assertEqual(self.undo()["state"], "restored")
+        self.assertEqual(self.target.read_bytes(), b"0123456789")
+
     def test_rescan_or_quarantine_symlink(self):
         self.approve()
         (self.root / quarantine.VAULT).symlink_to(self.home)
@@ -240,6 +291,52 @@ class CleanupTests(ReviewFixture):
             self.service.commit(self.apply)
         self.assertEqual(self.target.read_bytes(), b"0123456789")
         self.assertFalse((self.root / self.file["output"]).exists())
+
+    def test_changed_staging_file_cannot_replace_the_checked_edit(self):
+        self.approve(False)
+        save = self.service.journal.save
+
+        def swap(record, state):
+            save(record, state)
+            if state == "prepared":
+                staged = self.root / record["archive"] / "edit.mp4"
+                staged.rename(staged.with_name("previous.mp4"))
+                staged.write_bytes(b"unexpected")
+
+        with (
+            patch.object(
+                quarantine, "render", lambda src, dest, *args: os.write(dest.fileno(), b"test edit")
+            ),
+            patch.object(self.service.journal, "save", swap),
+            self.assertRaisesRegex(Stale, "Staged edit"),
+        ):
+            self.service.commit(self.apply)
+        self.assertEqual(self.target.read_bytes(), b"0123456789")
+        self.assertFalse((self.root / self.file["output"]).exists())
+
+    def test_space_lost_after_first_move_blocks_publication_but_allows_undo(self):
+        self.approve(False)
+        move = quarantine.move
+        with patch.object(quarantine, "available", return_value=quarantine.RESERVE + 100) as space:
+
+            def lose_space(*args):
+                move(*args)
+                space.return_value = 1
+
+            with (
+                patch.object(
+                    quarantine,
+                    "render",
+                    lambda src, dest, *args: os.write(dest.fileno(), b"test edit"),
+                ),
+                patch.object(quarantine, "move", lose_space),
+                self.assertRaisesRegex(Stale, "reserve"),
+            ):
+                self.service.commit(self.apply)
+            self.assertFalse((self.root / self.file["output"]).exists())
+            self.assertEqual((self.root / self.file["archive"]).read_bytes(), b"0123456789")
+            self.assertEqual(self.undo()["state"], "restored")
+            self.assertEqual(self.target.read_bytes(), b"0123456789")
 
     def test_http_preview_and_approval(self):
         self.approve()

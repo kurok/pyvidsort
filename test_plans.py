@@ -200,6 +200,60 @@ class PlanTests(ReviewFixture):
         self.approve(*self.undo, self.entry["id"], "--apply")
         self.assertEqual(self.target.read_bytes(), self.original)
 
+    def after_preparation(self, change, *, paired=False):
+        if paired:
+            self.prepare_pair()
+        else:
+            self.reject()
+        self.freeze()
+        self.approve(*self.q, "--approve")
+        save = quarantine.Journal.save_all
+
+        def interrupt(journal, records, state):
+            save(journal, records, state)
+            if state == "prepared":
+                change(records)
+
+        with patch.object(quarantine.Journal, "save_all", interrupt):
+            result = self.execute_plan(1)
+        self.assertTrue(result["errors"])
+        self.assertEqual(result["entries"], [])
+        self.assertEqual(self.target.read_bytes(), self.original)
+        self.assertEqual(self.proxy.read_bytes(), b"preview")
+        self.execute_plan(2)
+
+    def test_survivor_lost_while_journaling_leaves_live_source(self):
+        other = self.root / "moved.mp4"
+        self.after_preparation(lambda records: self.reference.rename(other))
+        self.assertEqual(other.read_bytes(), self.original)
+        self.approve(*self.undo, "--batch", self.rev, "--apply")
+        self.assertEqual(self.target.read_bytes(), self.original)
+
+    def test_missing_pair_keeper_before_first_move_leaves_both_live(self):
+        self.after_preparation(
+            lambda records: self.paired_keeper.rename(self.root / "moved.LRF"), paired=True
+        )
+        self.approve(*self.undo, "--batch", self.rev, "--apply")
+        self.assertEqual(self.target.read_bytes(), self.original)
+        self.assertEqual(self.proxy.read_bytes(), b"preview")
+
+    def test_late_space_loss_before_first_move_is_recoverable(self):
+        with patch.object(quarantine, "available", return_value=quarantine.RESERVE + 1) as space:
+            self.after_preparation(lambda records: setattr(space, "return_value", 1))
+        self.approve(*self.undo, "--batch", self.rev, "--apply")
+        self.assertEqual(self.target.read_bytes(), self.original)
+
+    def test_replaced_quarantine_folder_does_not_receive_a_move(self):
+        def replace(records):
+            folder = self.root / records[0]["archive"]
+            folder.rename(self.root / "detached")
+            folder.mkdir()
+
+        self.after_preparation(replace)
+        detached = self.root / "detached"
+        self.assertEqual([p.name for p in detached.iterdir()], ["recovery.json"])
+        self.assertFalse((self.root / self.entry["archive"]).exists())
+
     def test_keep_both_after_interrupted_purge(self):
         self.reject()
         self.freeze()

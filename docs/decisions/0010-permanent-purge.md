@@ -72,6 +72,14 @@ operation and staged name intact. Recheck the source stamp after the
 destination check. Restore repeats its own checks and retains exclusive
 moves because another writer can still race the operation.
 
+After saving `purging`, recheck the volume, pinned quarantine folder
+and move capability before staging the file. If the folder was replaced,
+leave the original stored name intact. Recovering an interrupted purge
+also requires the same archive before moving a staged file back. Keep
+the final hold, identity and survivor checks before unlink. The
+[archive replacement test](../../test_purge.py) requires a fresh approval
+after the correct folder is back in place.
+
 ## Alternatives and consequences
 
 A timed purge, a reusable approval file or a generic yes flag could

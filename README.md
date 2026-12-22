@@ -721,7 +721,11 @@ the recovery history without ranking, encoding or enabling new edits.
 pyvidsort web --volume Trial --restore-only
 ```
 
-Inspect `prepared`, `applied` or `restoring` entries and use Undo. A
+Inspect `prepared`, `applied` or `restoring` entries and use Undo.
+If a hold appears, free space drops or a folder changes while the
+journal is being saved, the original may still be at its live path.
+Check [recovery after a late stop](docs/cleanup-cli.md#when-a-move-stops-after-confirmation)
+before attempting another cleanup. A
 collision, missing file or identity mismatch stops recovery. Preserve
 both locations and resolve conflicts separately. Never overwrite an
 unfamiliar file. Keep `catalog.sqlite`, `review.sqlite`, `cleanup.sqlite`

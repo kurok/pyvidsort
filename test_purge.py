@@ -159,6 +159,31 @@ class PurgeTests(ReviewFixture):
         self.assertEqual(result["logical_bytes"], 10)
         self.assertEqual(self.reference.read_bytes(), self.original)
 
+    def test_archive_swap_during_intent_blocks_staging_and_unlink(self):
+        body = confirmation(self.preview())
+        save = self.purge.journal.save
+        detached = self.archive.with_name("detached")
+
+        def swap(record, state):
+            save(record, state)
+            if state == "purging":
+                self.archive.rename(detached)
+                self.archive.mkdir()
+
+        with patch.object(self.purge.journal, "save", swap):
+            result = self.purge.commit(body)
+        self.assertTrue(result["errors"])
+        self.assertFalse(result["removed"])
+        self.assertEqual((detached / self.stored.name).read_bytes(), self.original)
+        self.assertEqual(self.reference.read_bytes(), self.original)
+        self.assertFalse(list(self.archive.iterdir()))
+        self.archive.rename(self.archive.with_name("replacement"))
+        detached.rename(self.archive)
+        with self.assertRaises(Stale):
+            self.purge.commit(body)
+        self.assertFalse(self.purge.commit(confirmation(self.preview()))["errors"])
+        self.assertEqual(self.reference.read_bytes(), self.original)
+
     def test_late_collision_preserves_staged_purge_until_a_new_restore(self):
         body = confirmation(self.preview())
         with patch("pyvidsort.purge.os.unlink", side_effect=OSError("unplug")):

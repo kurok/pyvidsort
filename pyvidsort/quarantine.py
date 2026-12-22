@@ -62,6 +62,34 @@ def info_at(folder, name):
         return None
 
 
+def check_folder(session, relative, pinned):
+    # A descriptor can still be usable after its directory has been renamed.
+    with directory(session, relative) as current:
+        if not os.path.samestat(os.fstat(current), os.fstat(pinned)):
+            raise Stale("Recording or quarantine folder changed. Inspect recovery.")
+
+
+def check_locations(session, path, parent, record, vault, *, applying=False):
+    session.check_volume()
+    check_folder(session, path.parent, parent)
+    check_folder(session, record["archive"], vault)
+    require_moves(parent)
+    if applying and available(parent) < RESERVE:
+        raise Stale("Free space fell below the reserve. Inspect recovery.")
+
+
+def check_proof(session, proof):
+    """Reopen a previously hashed dependency after the journal commit."""
+    with media.open_checked(session.directory, proof["path"], proof["stamp"]):
+        pass
+
+
+def check_staged_edit(vault, stamp):
+    edit = info_at(vault, "edit.mp4")
+    if not edit or catalog.stamp(edit) != stamp:
+        raise Stale("Staged edit changed. Inspect recovery.")
+
+
 def require_moves(folder):
     """Check without writing a probe file. The actual move must still be exclusive."""
     if os.fstatvfs(folder).f_flag & os.ST_RDONLY:
@@ -403,18 +431,9 @@ def execute_pair(session, plan, journal, recheck, progress, entry):
             (preview, source, lrf_vault),
         ):
             progress("Moving verified master" if member is entry else "Moving verified LRF")
-            session.check_volume()
-            require_moves(parent)
-            with (
-                directory(session, master.parent) as current,
-                directory(session, member["archive"]) as dest,
-            ):
-                if not os.path.samestat(
-                    os.fstat(current), os.fstat(parent)
-                ) or not os.path.samestat(os.fstat(dest), os.fstat(vault)):
-                    raise Stale("Recording or quarantine folder changed. Inspect recovery.")
-            if available(parent) < RESERVE:
-                raise Stale("Free space fell below the reserve. Inspect recovery.")
+            if member is entry:
+                recheck(prepared=True)
+                check_folder(session, preview["archive"], lrf_vault)
             if member is preview:
                 if info_at(parent, master.name):
                     raise Stale("Recording path reused. Inspect recovery.")
@@ -423,6 +442,8 @@ def execute_pair(session, plan, journal, recheck, progress, entry):
                     with directory(session, path.parent) as folder:
                         if verify(folder, path.name, proof_id(keeper)) != keeper["stamp"]:
                             raise Stale("Paired survivor changed. Inspect recovery.")
+                check_folder(session, entry["archive"], main_vault)
+            check_locations(session, master, parent, member, vault, applying=True)
             check_hold(session.home, session.root["name"], master)
             check_hold(session.home, session.root["name"], lrf)
             check_neighbors(parent, master, lrf)
@@ -481,6 +502,7 @@ def execute_recording(session, plan, journal, recheck, progress):
                     try:
                         render(src, dest, plan, session.home, available(vault) - RESERVE)
                         entry["edited"] = fingerprint(dest)
+                        edit_stamp = catalog.stamp(os.fstat(fd))
                     except Exception:
                         # Only our failed staging file can be discarded. No original has moved.
                         current = info_at(vault, "edit.mp4")
@@ -493,12 +515,20 @@ def execute_recording(session, plan, journal, recheck, progress):
             raise Stale("Free space fell below the safety reserve. Original untouched.")
         manifest(vault, entry)
         journal.save(entry, "prepared")
+        progress("Moving original to quarantine")
+        recheck(prepared=True)
+        check_locations(session, path, parent, entry, vault, applying=True)
+        if plan["output"]:
+            check_staged_edit(vault, edit_stamp)
         current = info_at(parent, path.name)
         if not current or catalog.stamp(current) != session.sources[plan["source"]]["stamp"]:
             raise Stale("Original changed before the move. Check recovery history.")
-        progress("Moving original to quarantine")
         move(parent, path.name, vault, entry["stored"])
         if plan["output"]:
+            check_locations(session, path, parent, entry, vault, applying=True)
+            if info_at(parent, path.name):
+                raise Stale("Source path reused. Inspect recovery.")
+            check_staged_edit(vault, edit_stamp)
             move(vault, "edit.mp4", parent, Path(plan["output"]).name)
         journal.save(entry, "applied")
     return entry
@@ -572,12 +602,15 @@ def reconcile(session, record, journal, progress, preview, keep_both):
             record["restore_target"] = str(path)
         journal.save(record, "restoring")
         progress("Restoring the original without overwriting")
+        if original or published:
+            check_locations(session, path, parent, record, vault)
         if original:
             if catalog.stamp(os.stat(name, dir_fd=vault, follow_symlinks=False)) != original_stamp:
                 raise Stale("Quarantined original changed.")
             move(vault, name, parent, path.name)
         verify(parent, path.name, record["original"])
         if published:
+            check_locations(session, path, parent, record, vault)
             if catalog.stamp(os.stat(output, dir_fd=parent, follow_symlinks=False)) != edit_stamp:
                 raise Stale("Edit changed. Original is restored. Review the edited copy.")
             move(parent, output, vault, "edit.mp4")

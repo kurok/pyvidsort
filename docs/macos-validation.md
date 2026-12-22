@@ -1,8 +1,8 @@
 # macOS drive validation and recovery
 
 **Release status for [#19](https://github.com/kurok/pyvidsort/issues/19)**
-remains open. The tested macOS exFAT driver rejected exclusive rename.
-Use exFAT for inventory, comparison and review. The APFS results below
+remains open. The tested macOS exFAT and FAT32 drivers rejected exclusive rename.
+Use these volumes for inventory, comparison and review. The APFS results below
 cover disposable copies only. Keep a separate backup.
 
 ## Post-merge recovery check
@@ -109,7 +109,8 @@ untested. The exFAT cleanup restriction still applies.
 | Read-only APFS and exFAT images | No cleanup approval issued. Original, protected clip and verified keeper remained byte-identical |
 | MP4 with H.264/AAC | Source, retained derivative and restored bytes tested |
 | Other recognized containers, camera structures, LRF and proprietary RAW | Inventory support varies. Camera structures and RAW are protected. Generated LRF pairs were tested separately below. No other format is certified for writes by this run |
-| Physical USB, forced removal, power failure, other drivers | Untested. A real disposable drive is still required |
+| Physical USB, FAT32 | [Review only](#usb-backed-recovery). Cleanup stopped in preview |
+| Abrupt removal, power failure, other drivers | Untested. Use dedicated disposable hardware |
 
 Before [ADR 0011](decisions/0011-volume-capabilities.md), exFAT returned
 error 45 on exclusive rename. A trial trim consumed 2,699,264 bytes and
@@ -293,6 +294,69 @@ After clearing only the generated conflict, replay of the old ticket
 failed. The fresh restore took 0.01220 seconds elapsed and 0.01202 CPU
 seconds. The driver verified the restored bytes. The tested exFAT
 driver blocked cleanup before staging. Physical removal remains open.
+
+## Low space after the journal commit
+
+For [#19](https://github.com/kurok/pyvidsort/issues/19), the
+[native driver](../tools/benchmark_macos.py) now tests space loss
+after a real trim has been encoded and the local journal has recorded
+`prepared`. It fills only its own verified 256 MiB disk image. An
+earlier low-space check and simulated encoder failure run separately.
+
+On APFS the image had 11,722,752 bytes free after the late fill. Apply
+stopped before moving the original. Its file stamp and bytes matched
+the starting values and no edit was published. After the driver removed
+its ballast, a new restore-only session checked the original in place.
+The staged edit remained in the recovery folder. This operation
+reclaimed zero bytes.
+
+| Generated APFS operation | Wall seconds | CPU seconds | Free space change in bytes |
+| --- | ---: | ---: | ---: |
+| Reconcile the unmoved original | 0.00900 | 0.00884 | 0 |
+| Recover after the source move | 0.01400 | 0.00851 | −16,384 |
+| Recover after purge staging | 0.01118 | 0.01109 | 0 |
+| Restore the master and LRF after a mount change | 0.01551 | 0.01537 | −16,384 |
+| Quarantine the pair again | 0.04105 | 0.04054 | −8,192 |
+| Purge master | 0.02297 | 0.02287 | +9,183,232 |
+| Purge LRF | 0.01999 | 0.01576 | +208,896 |
+
+The late-stop attempt took 1.33353 seconds elapsed and 1.48813 CPU
+seconds including encoding and writing ballast. Its timing includes
+the fault injection. In the separate paired test, free space increased
+by 9,383,936 bytes from before quarantine through the two purges,
+against 9,388,294 logical bytes. These are filesystem readings on a
+disk image. The tested exFAT driver refused exclusive moves. Both
+read-only mounts preserved protected recordings and verified survivors.
+The measurements above used internal storage.
+
+## USB-backed recovery
+
+On a 32 GB USB drive the native FAT32 preview refused cleanup because
+the driver lacked verified exclusive rename. The scan and exact check
+completed. No journal operation or quarantine folder was created and
+native cleanup freed zero bytes.
+
+We repeated the APFS rehearsal in a temporary 256 MiB image stored on
+that drive. Only the image received ballast. With 11,030,528 bytes
+free the early check refused the edit. In a separate attempt free
+space fell to 11,853,824 bytes after the journal commit. Apply left
+the original in place and published no edit. That attempt took 8.31105
+seconds elapsed and 1.54233 CPU seconds including the fill. Recovery
+verified the original in 0.00874 CPU seconds.
+
+| Generated APFS pair | Wall seconds | CPU seconds | Free space change in bytes |
+| --- | ---: | ---: | ---: |
+| Restore after remount at a different path | 0.01601 | 0.01584 | −16,384 |
+| Quarantine again | 0.04971 | 0.04216 | −8,192 |
+| Purge master | 0.02234 | 0.02222 | +9,183,232 |
+| Purge LRF separately | 0.12815 | 0.01546 | +212,992 |
+
+From before quarantine through both confirmations the image gained
+9,388,032 bytes against 9,388,294 projected. Protected bytes and the
+survivor verified. The image was detached and removed. The outer
+drive had the same free space before and after the rehearsal.
+Native low-space behavior, sudden cable removal and power failure
+remain untested.
 
 ## Recovery runbook
 

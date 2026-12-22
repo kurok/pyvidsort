@@ -61,6 +61,29 @@ input. Restore requires the same volume identity and location. No catalog
 schema migration is needed. Before downgrading, finish pending restores
 and back up the work directory and quarantine with all jobs stopped.
 
+### After the journal commit
+
+The manifest and SQLite commit can take long enough for a drive or
+folder to change. An open directory descriptor may still refer to the
+old folder even after its name has been reused. Reopen both paths
+from the pinned volume and compare the actual directories before
+moving. Recheck move capability and require the reserve for Apply.
+Recovery can still return a verified original without reserving room
+for a new encode.
+
+After recording `prepared`, check decisions, protections, references,
+companions and the selected survivor again. Reopen dependencies against
+their verified stamps without repeating a full read. For a paired move,
+check both destinations and both survivors before moving the master.
+Keep the checks between the two moves. Bind a staged edit to its checked
+stamp before moving the source and again before publishing the edit.
+
+A failed check leaves the journal available for inspection. Restore
+can verify an unmoved original at its live name. This narrows the
+interval for external changes. It cannot make multiple filesystem
+operations atomic or protect against changes after the final check.
+See [late space loss](../macos-validation.md#low-space-after-the-journal-commit).
+
 ## Alternatives and consequences
 
 Permanent deletion cannot support Undo. File-level quarantine alone cannot

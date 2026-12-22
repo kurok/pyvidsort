@@ -156,6 +156,12 @@ that leave the design intact. Link superseded records in both directions.
 - Batch quarantine in the browser. Record 0021 reuses 0016 and extends
   0009. The single-use purge workflow and drive gates in 0010–0011 are
   unchanged. See `test_web_plans.py` and the native measurements.
+- [Checks after saving intent](0009-reversible-cleanup.md#after-the-journal-commit).
+  Records 0009–0011, 0016 and 0025 require current folders and survivor
+  evidence at the time of a move. Only the operation being prepared and
+  its optional paired preview are excluded from prior quarantine history.
+  [Regression tests](../../TESTING.md#changes-during-a-journal-write)
+  cover late holds, missing survivors, low space and folder replacement.
 - Aligned comparison. Record 0035 extends 0002 and 0017. The private
   [accuracy worksheet](../accuracy.md) evaluates byte matches, visual
   candidates and 0003 signals separately. Both modes now check sidecar

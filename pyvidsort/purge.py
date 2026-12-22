@@ -274,6 +274,7 @@ def recover_pending(session, record, journal, *, keep_both=False):
         if not current or catalog.stamp(current) != stamp:
             raise Stale("Staged original changed during recovery.")
         if found != name:
+            storage.check_folder(session, record["archive"], vault)
             storage.require_moves(vault)
             storage.move(vault, found, vault, name)
     record.pop("purge")
@@ -364,6 +365,9 @@ def remove(session, journal, record, item):
             "logical_bytes": target[2],
         }
         journal.save(record, "purging")
+        session.check_volume()
+        storage.check_folder(session, record["archive"], vault)
+        storage.require_moves(vault)
         check_stamp(vault, item["name"], item["stamp"])
         if item["name"] != staged:
             storage.move(vault, name, vault, staged)

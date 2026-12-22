@@ -283,12 +283,22 @@ class Cleanup:
                     if self.restore_only or not self.enabled:
                         raise Stale("This session only supports Undo.")
 
-                    def recheck():
+                    def recheck(*, prepared=False):
                         selected, keep, current = groups(self.session)
                         if current != revisions:
                             raise Stale("Marks changed in another tab. Refresh the plan.")
                         path = plan["path"]
                         rebuilt = recording(self.session, selected[path], keep[path], plan["id"])
+                        if prepared:
+                            # This intent now appears in history. Recheck the pinned
+                            # keeper instead of choosing another one for our own entry.
+                            if plan.get("survivor"):
+                                storage.check_proof(self.session, plan["survivor"])
+                            if rebuilt != {
+                                k: v for k, v in plan.items() if k not in ("original", "survivor")
+                            }:
+                                raise Stale("Preview changed. Inspect recovery.")
+                            return
                         survivors = Survivors(self.session, self.journal.records())
                         survivors.protect_single(
                             rebuilt, self.session.sources[rebuilt["source"]]["stamp"], selected

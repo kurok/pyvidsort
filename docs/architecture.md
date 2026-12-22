@@ -169,6 +169,13 @@ in `review.sqlite` allows revalidation without fresh ranking. Both the
 interactive CLI and an explicitly approved batch use the same quarantine
 journal and non-overwriting moves. A plan cannot grant purge authority.
 
+After the local journal commits an intent, [quarantine](decisions/0009-reversible-cleanup.md#after-the-journal-commit)
+reopens the recording and recovery folders and compares their identities
+with the pinned descriptors. Apply also rechecks the decision snapshot,
+dependencies and free-space reserve. Restore can reconcile an original
+that never moved. Purge checks the archive again before staging, then
+uses the existing survivor and hold checks before unlinking.
+
 [Survivor checks](decisions/0016-frozen-plans.md#survivors-across-operations)
 span separate cleanup sessions in the same catalog. The verifier
 reconstructs active dependencies from local recovery records. It can

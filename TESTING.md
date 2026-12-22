@@ -514,6 +514,31 @@ untested. The exFAT results above apply only to the tested macOS driver. Simulat
 recovery paths. Keep [the USB release gate](https://github.com/kurok/pyvidsort/issues/19)
 open until validation on disposable hardware is complete.
 
+### Changes during a journal write
+
+Run `python -m unittest -v test_cleanup test_plans test_purge` on
+generated inputs. The tests save the real local intent before injecting
+each change. On the previous implementation, a new hold, a moved
+survivor, lost reserve, a reused root or a replaced quarantine folder
+could each leave the source outside its expected live path. Each must
+now stop the first move. Check that an old approval cannot be replayed.
+
+Also check a missing LRF survivor before the first paired move, a
+changed staged edit, space loss after moving the original, a changed
+root during Restore and an archive swap before purge staging. In the
+space-loss case, Undo must still restore the original byte for byte
+without publishing an edit. See the
+[native APFS test](docs/macos-validation.md#low-space-after-the-journal-commit)
+for actual space pressure after the journal write.
+
+On ARM64 Docker Desktop the [benchmark below](#measuring-recovery-and-purge)
+restored an interrupted move in 0.00649 CPU seconds. The duplicate
+quarantine consumed 8,192 bytes. Its separate purge freed 9,166,848
+bytes and took 0.01122 CPU seconds. The trim consumed 1.68324 CPU
+seconds for rendering and quarantine. After purge the edit saved
+6,373,376 bytes net. The driver decoded the final picture and sound.
+The anonymous volume measures Linux filesystem changes inside Docker.
+
 ### Measuring recovery and purge
 
 Use an anonymous Docker volume for the generated recordings and a separate
