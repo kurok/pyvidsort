@@ -80,9 +80,10 @@ use, cancellation and repeat costs.
 
 Use this mode when you can fit 31B and want to limit how often it runs.
 The extra pass can cost more than using 31B alone if many clips need
-review. For the smallest memory footprint use `gemma4-fast`. For the best
-raw agreement on our [new recordings](#checking-stable-e4b-labels), use
-`gemma4`. All three modes leave suggestions pending for you to review.
+review. For the smallest memory footprint use `gemma4-fast`. Standalone
+`gemma4` had the highest raw agreement in the [v1 and v2 trial](#checking-stable-e4b-labels).
+The [v2 and v3 comparison](#evidence-prompt-comparison) tested only
+auto mode. All three modes leave suggestions pending for you to review.
 
 Use the same work directory as the light scan and Keep decisions.
 Preview checks both local installations and starts the isolated E4B
