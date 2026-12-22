@@ -90,6 +90,25 @@ The report can include measured inference costs and search verification.
 The private worksheet is the only new durable artifact. This adds no
 production routes or database fields.
 
+## Source clip retrieval
+
+Use a separate [aggregate scorer](../../tools/evaluate_tag_retrieval.py)
+when independent labels are unavailable. Bind an unreviewed proposal
+list to one completed run using the clip, proposal, model, digest and
+prompt. Reject partial coverage. Each clip must supply terms at three
+distinct LRF times. A sample with no terms leaves no timestamp in the
+proposals. In that case report an unscorable trial and keep the roster
+intact. Never drop the silent sample or substitute an easier clip.
+
+Use the middle sample as the query and only the union of first and last
+sample terms as each candidate. Rank by the size of the intersection
+divided by the size of the union (Jaccard similarity). Compare exact
+fractions. Zero overlap is a miss. A tie at first is separate from a
+unique hit. For a top-three hit the worst tied rank must be at most three.
+This tests whether a clip can be identified across samples. Stable but
+incorrect words can succeed and accurate common words can tie. Keep the
+independently labeled evaluation and the product's keyword search unchanged.
+
 ## Alternatives and consequences
 
 Inferring coverage from the number of labels would drop clips that
@@ -100,6 +119,10 @@ to score that workflow. Consistent files do not authenticate runtime
 behavior, label quality or a person's timing.
 
 ## Verification
+
+[Retrieval tests](../../test_tag_retrieval.py) cover ties, zero matches,
+invalid inputs, privacy and the boundary between query and candidate.
+See the [paired camera run](../local-tags.md#can-tags-find-the-source-clip).
 
 [Suggestion tests](../../test_suggestions.py) use test responses and
 generated media. Check omissions, duplicates, mixed trials, stale

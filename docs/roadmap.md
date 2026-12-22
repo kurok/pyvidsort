@@ -176,7 +176,10 @@ labels separately and measures both methods. The
 [scripted checks](../TESTING.md#guided-tagging-checks) exercise the
 workflow, including Undo on a previously confirmed clip. The trial
 reopens clips with restored proposals before accepting the final pass.
-Real creator timings and independent labels remain open.
+On [16 additional recordings](local-tags.md#can-tags-find-the-source-clip),
+E4B uniquely retrieved 9 source clips in 25.4 seconds of inference and
+31B retrieved 6 in 127.9 seconds. The larger model tied for first six
+times. Real creator timings and independent labels remain open.
 
 ## Latest merge verification
 
