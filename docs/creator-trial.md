@@ -80,9 +80,13 @@ python -m tools.label_review "$manual_folder" "$assisted_folder" \
 
 These example limits allow a difference of 180,000 eligible bytes and
 100 ms per matched duration. Both tolerances default to zero. Choose
-them before reviewing the footage. The tool checks the recordings,
-compares potential duplicates byte for byte and blocks incompatible
-sets before opening the first player.
+them before reviewing the footage. Before labeling, the tool checks
+formats, durations, clip and group counts, and whether enough duplicate
+bytes exist. It compares candidate copies byte for byte and rejects
+recordings shared between sets. Once both sets are labeled, it checks
+which copies remain eligible, compares their byte totals and checks
+for equal counts of important moments. If these checks fail, the tool
+withholds the worksheet.
 
 1. Watch every recording with audio. Pin a reference if needed.
    Numbered groups are exact matches. Choose **Preferred keeper** on
