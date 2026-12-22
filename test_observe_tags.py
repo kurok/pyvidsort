@@ -1,0 +1,203 @@
+"""Private trial checks. Every label and decision in this file is synthetic."""
+
+import io
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from tools import observe_tags as trial
+
+
+class ReferenceTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.base = Path(directory.name)
+        self.copies = self.base / "copies"
+        self.copies.mkdir()
+        self.files = []
+        for index in range(3):
+            path = self.base / f"private-{index}.LRF"
+            path.write_bytes(bytes([index + 1]))
+            self.files.append(path)
+        self.copies = self.copies / "clips"
+        trial.copy_clips(trial.inputs(self.files), self.copies)
+        self.before = trial.fingerprints(self.copies)
+        self.export = {
+            "rows": [
+                {"path": name, "keywords": ["Café"] if i == 0 else [], "id": "hidden"}
+                for i, name in enumerate(self.before)
+            ]
+        }
+        self.truth = trial.make_reference(self.export, self.before)
+
+    def test_private_worksheet_is_exclusive_and_tied_to_bytes_and_order(self):
+        output = self.base / "key.json"
+        trial.save_reference(output, self.truth)
+        self.assertEqual(output.stat().st_mode & 0o077, 0)
+        self.assertNotIn("private-", output.read_text())
+        self.assertNotIn("hidden", output.read_text())
+        with self.assertRaises(FileExistsError):
+            trial.save_reference(output, {})
+        labels = trial.validate_reference(json.loads(output.read_text()), self.before)
+        self.assertEqual(list(labels.values()), [{"café"}, set(), set()])
+        for wrong in [self.files[::-1], self.files]:
+            if wrong == self.files:
+                wrong[1].write_bytes(b"z")
+            root = self.base / ("second" if wrong == self.files else "reordered")
+            trial.copy_clips(trial.inputs(wrong), root)
+            with patch.object(trial, "review") as reviewed, self.assertRaises(ValueError):
+                trial.compare(
+                    None, root, self.truth, trial.fingerprints(root), "gemma4", "manual", False
+                )
+            reviewed.assert_not_called()
+
+    def test_missing_labels_and_empty_reference_rejected(self):
+        first = next(iter(self.truth["clips"].values()))
+        for value in [[], [None], "private"]:
+            first["tags"] = value
+            with self.assertRaises(ValueError):
+                trial.validate_reference(self.truth, self.before)
+        first["tags"] = ["coast"]
+        self.truth["clips"].popitem()
+        with self.assertRaises(ValueError):
+            trial.validate_reference(self.truth, self.before)
+
+    def test_abort_or_source_change_cannot_create_a_worksheet(self):
+        args = SimpleNamespace(check=False, label=self.base / "key.json")
+        for changed in (False, True):
+            base = self.base / str(changed)
+            base.mkdir()
+
+            def interrupted(*args, changed=changed):
+                if not changed:
+                    raise RuntimeError("window closed")
+                self.files[0].write_bytes(b"changed")
+                return self.export, {}, None
+
+            with (
+                patch.object(trial, "review", interrupted),
+                self.assertRaises((RuntimeError, ValueError)),
+            ):
+                trial.trial(base, None, trial.inputs(self.files), args)
+            self.assertFalse(args.label.exists())
+
+    def test_offline_search_rejects_wrong_paths_or_online_results(self):
+        for row in self.export["rows"]:
+            row["ranges"] = []
+        labels = trial.validate_reference(self.truth, self.before)
+        for row in [
+            {"online": True, "path": "Shot-01.mp4"},
+            {"online": False, "path": "Shot-03.mp4"},
+        ]:
+            with (
+                patch.object(trial, "invoke", return_value={"items": [row]}),
+                self.assertRaises(ValueError),
+            ):
+                trial.retrievals(None, labels, self.export)
+
+    def test_cli_keeps_check_labeling_and_model_use_separate(self):
+        for args in [
+            ["--check", "--model", "gemma4", "--first", "manual", "secret.mp4"],
+            ["--label", "key", "--model", "gemma4", "secret.mp4"],
+            ["--compare", "key", "--first", "manual", "secret.mp4"],
+            ["--check", "--model", "gemma4"],
+        ]:
+            with (
+                patch("sys.argv", ["observe_tags", *args]),
+                patch.object(trial, "trial") as started,
+                redirect_stderr(io.StringIO()) as err,
+                redirect_stdout(io.StringIO()) as out,
+                self.assertRaises(SystemExit),
+            ):
+                trial.main()
+            started.assert_not_called()
+            self.assertEqual(out.getvalue(), "")
+            self.assertNotIn("secret", err.getvalue())
+
+
+@unittest.skipUnless(
+    os.getenv("CHROME_PATH")
+    and Path(os.environ["CHROME_PATH"]).is_file()
+    and shutil.which("ffmpeg")
+    and shutil.which("ffprobe"),
+    "set CHROME_PATH with Playwright and FFmpeg for the browser trial",
+)
+class BrowserTests(unittest.TestCase):
+    def test_private_passes_and_real_offline_queries_with_scripted_tags(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest("requires Playwright")
+        # Exercise the human report branch in memory with generated data and a test model.
+        with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
+            base = Path(tmp)
+            trial.generate(base / "generated")
+            sources = trial.inputs(sorted((base / "generated").glob("*.LRF")))
+            browser = pw.chromium.launch(headless=True, executable_path=os.environ["CHROME_PATH"])
+            try:
+                review = trial.review
+                order = []
+
+                def interact(browser, root, home, stage, model, count, scripted):
+                    order.append(stage)
+                    return review(browser, root, home, stage, model, count, True)
+
+                key = base / "private.json"
+                for mode in ("label", "compare"):
+                    directory = base / mode
+                    directory.mkdir()
+                    args = SimpleNamespace(
+                        check=False,
+                        label=key if mode == "label" else None,
+                        compare=key,
+                        first="assisted",
+                        model="gemma4-fast",
+                    )
+                    with (
+                        patch.object(trial, "review", interact),
+                        patch("pyvidsort.mlx_runtime.local") as worker,
+                    ):
+                        runtime = worker.return_value.__enter__.return_value
+                        runtime.inspect.return_value = {
+                            "model": args.model,
+                            "digest": "a" * 64,
+                            "fits": True,
+                            "model_bytes": 500,
+                            "runtime": "mlx-vlm",
+                            "runtime_released": True,
+                            "mlx_peak_bytes": 200,
+                            "max_mib": 8192,
+                            "runtime_memory": {
+                                "peak_rss_bytes": 300,
+                                "samples": 1,
+                                "limit_exceeded": False,
+                            },
+                        }
+                        runtime.predict.return_value = {"boat": "subjects"}
+                        result = trial.trial(directory, browser, sources, args)
+                        if mode == "label":
+                            worker.assert_not_called()
+                            self.assertEqual(result["labeled_clips"], 4)
+                        else:
+                            self.assertEqual(runtime.predict.call_count, 4)
+            finally:
+                browser.close()
+            self.assertEqual(order, ["reference", "assisted", "manual"])
+            self.assertEqual(result["dismissed"], 4)
+            self.assertEqual(result["incorrect_proposals"], 4)
+            self.assertEqual(result["missed_proposals"], 6)
+            self.assertEqual(result["source_changes"], 0)
+            for stage in ("manual", "assisted"):
+                self.assertEqual(result[stage]["correct"], 6)
+                self.assertEqual(result[stage]["offline_exact_retrievals"], 2)
+                self.assertGreater(result[stage]["work_bytes"], 0)
+                self.assertGreater(result[stage]["cpu_seconds"], 0)
+            for hidden in ("Shot-", "pattern", "boat", "private.json", "take-", "a" * 64):
+                self.assertNotIn(hidden, json.dumps(result))

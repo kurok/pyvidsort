@@ -989,6 +989,58 @@ correctness. No manual timing or human labels were collected. Source
 and existing work file stamps matched after the trial. No footage,
 labels or private paths were published.
 
+### Guided tagging checks
+
+The [guided browser trial](docs/local-tags.md#guided-browser-trial)
+collects independent reference labels first and measures two fresh
+review catalogs. For a rehearsal on macOS, use the
+[browser environment](#local-browser-review) and the installed MLX
+models. The following commands accept generated inputs only.
+
+```sh
+python -m tools.observe_tags --check --model gemma4-fast --first manual
+python -m tools.observe_tags --check --model gemma4 --first assisted
+```
+
+Each check creates four H.264 LRF test patterns, copies them to numbered
+MP4 files and runs the reference, manual and assisted steps headlessly
+in Chrome. Scripted actions dismiss all proposals and enter two test
+keywords across different subsets of the four clips. After taking the
+temporary copies offline, the tool checks the returned paths for each
+term in both catalogs. The 31B run exercised an empty proposal list.
+Both workers shut down and both offline checks passed. The copied files
+retained their content and all source file stamps matched.
+
+| Model | Proposals | Inference wall / CPU s | Sampled group peak bytes | MLX peak bytes | Review growth bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| E4B | 10 | 4.1986 / 4.6777 | 6,435,799,040 | 5,981,406,715 | 20,480 |
+| 31B | 0 | 9.8136 / 6.6646 | 19,624,689,664 | 19,610,339,600 | 20,480 |
+
+These are single observations on the same Apple M5 Max with one frame
+per clip. Memory readings can overlap. GPU utilization was unavailable.
+E4B proposed subjects on a generated pattern, including a bird at 4 s.
+A zero-proposal run can still miss relevant words on real footage.
+The automated report omits acceptance, accuracy and human timing fields.
+It cannot establish which model is useful to a creator.
+
+In a real comparison, each pass's `cpu_seconds` covers the Python tool
+and completed children during the timed interval. The running browser
+and Playwright driver are outside that CPU measurement. `work_bytes`
+counts files in that pass's work directory after the browser step,
+before export. It excludes footage, installed weights and the private
+worksheet. `session_peak_rss_bytes` is a process high-water mark across
+the two passes, taking the larger of Python and any completed child.
+The top-level inference measurements use the same fields as
+[`--inference-only`](#measuring-inference-before-review). Avoid summing
+overlapping costs.
+
+Run `python -m unittest -v test_observe_tags test_tag_workflow test_suggestions test_lookup`.
+Set `CHROME_PATH` to a Chrome or Chromium executable and install Playwright
+to include the browser test. It uses a test model and generated clips.
+The AMD64 full Docker target includes this test. The ARM64 core target
+skips browser checks. The old export-based procedure remains available
+for larger sets or other local models.
+
 ### Private tagging comparison
 
 For a private comparison use an existing local model and the

@@ -17,6 +17,8 @@ in the private work cache and can be evicted.
 model and human review. On Apple silicon, [try an installed MLX model](docs/local-tags.md#gemma-4-with-mlx)
 in a short-lived offline worker. [Set a memory budget](docs/local-tags.md#control-the-cost)
 before running either backend. Manual tagging works independently.
+[Compare manual and assisted tagging](docs/local-tags.md#guided-browser-trial)
+on numbered copies, with separate reference labels and real offline searches.
 [Run resumable jobs or exchange decisions, tags and editor ranges](docs/batch-and-exchange.md).
 [Archive reviewed keepers](docs/batch-and-exchange.md#verified-keeper-archives)
 to a separate location with resume and readback verification.

@@ -1,0 +1,341 @@
+"""Collect independent labels or time manual and local MLX review on numbered copies."""
+
+import argparse
+import hashlib
+import io
+import json
+import os
+import sys
+import tempfile
+import threading
+from contextlib import redirect_stderr
+from pathlib import Path
+
+from pyvidsort.cli import parser, run
+from pyvidsort.exchange import read_file
+from pyvidsort.library import tagset
+from pyvidsort.mlx_runtime import MODELS
+from pyvidsort.resources import Budget
+from pyvidsort.web import Server
+from tools.benchmark_reconnect import missing
+from tools.benchmark_samples import generate
+from tools.evaluate_tags import inference_cost, reference, require, score
+from tools.observe_lookup import copy_clips, inputs
+
+VOLUME = ("--volume", "Trial")
+STAGES = {"reference": "Reference", "manual": "Manual", "assisted": "Assisted"}
+
+
+def fingerprints(root):
+    result = {}
+    for path in sorted(root.iterdir()):
+        require(path.is_file() and not path.is_symlink())
+        digest = hashlib.sha256()
+        with path.open("rb") as stream:
+            for block in iter(lambda: stream.read(1 << 20), b""):
+                digest.update(block)
+        result[path.name] = digest.hexdigest()
+    return result
+
+
+def make_reference(export, expected):
+    rows = export["rows"]
+    result = {
+        "schema": 1,
+        "clips": {
+            row["path"]: {
+                "path": row["path"],
+                "sha256": expected[row["path"]],
+                "tags": row["keywords"],
+            }
+            for row in rows
+        },
+    }
+    require(len(rows) == len(expected))
+    validate_reference(result, expected)
+    return result
+
+
+def validate_reference(truth, expected):
+    require(type(truth["schema"]) is int and truth["schema"] == 1)
+    require(truth["clips"].keys() == expected.keys())
+    for name, digest in expected.items():
+        row = truth["clips"][name]
+        require(row["path"] == name and row["sha256"] == digest)
+    labels = reference(truth)
+    require(labels.keys() == expected.keys() and any(labels.values()))
+    return labels
+
+
+def save_reference(path, truth):
+    with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as stream:
+        json.dump(truth, stream, indent=2, allow_nan=False)
+        stream.write("\n")
+
+
+def invoke(home, *args):
+    with redirect_stderr(io.StringIO()):
+        data = run(parser().parse_args([*map(str, args), *VOLUME, "--work-dir", str(home)]))
+    if isinstance(data, dict):
+        require(not data.get("errors") and not data.get("warnings"))
+        return {"schema": 1, "command": args[0], "status": "ok", **data}
+    return data
+
+
+def initialize(root, home, count):
+    scanned = invoke(home, "scan", root, "--profile", "light")
+    require(scanned["complete"] and not scanned["protected"] and scanned["files"] == count)
+    items = invoke(home, "find")["items"]
+    require(len(items) == count and all(item["duration"] for item in items))
+    invoke(home, "decide", *(c["id"] for c in items), "--keep", "--apply")
+    return invoke(home, "web", "--library")
+
+
+def inference(home, model, count):
+    report = invoke(
+        home,
+        "suggest-tags",
+        "--model",
+        model,
+        "--frames",
+        1,
+        "--limit",
+        count,
+        "--max-mib",
+        8192 if model == "gemma4-fast" else 24576,
+        "--apply",
+    )
+    require(inference_cost(report)["clips"] == count)
+    return report
+
+
+def begin(page, stage, model, scripted):
+    heading = STAGES[stage]
+    note = {
+        "reference": "Label these clips independently. Keep your answers private. No model runs during this step.",
+        "manual": "Enter the keywords you would use to find each recording later.",
+        "assisted": f"Check suggestions from {model} and add any missing words. The timer includes local inference.",
+    }[stage]
+    page.set_content(f"""<!doctype html><html lang="en"><title>Tagging trial</title>
+      <style>
+        body {{ background:#101215;color:#f1f3f6;font:17px/1.5 system-ui;margin:0 }}
+        main {{ max-width:32em;margin:15vh auto;padding:32px }}
+        h1 {{ font-size:30px;margin:6px 0 }}
+        p {{ color:#c4cbd7 }} strong {{ color:#73e3b8 }}
+        button {{ color:#101215;background:#73e3b8;border:0;border-radius:7px;
+          font:600 16px system-ui;padding:12px 18px;cursor:pointer }}
+      </style><main><strong>pyvidsort · Private tagging trial</strong>
+      <h1>{heading} pass</h1><p>{note}</p><p>Work on numbered copies only.
+      Finish by confirming every clip. Close this window to cancel.</p>
+      <button id="start" onclick="this.disabled=true;this.textContent='Preparing the library…'">Start {stage} pass</button>
+      </main></html>""")
+    if scripted:
+        page.click("#start")
+    page.wait_for_function("() => document.querySelector('#start').disabled", timeout=600000)
+
+
+def rehearse(page, count):
+    """Use only generated clips. Exercise real controls with scripted decisions."""
+    for i in range(count):
+        page.wait_for_function("i => active === items[i] && video.readyState >= 2", arg=i)
+        while pending := page.locator(".proposal").count():
+            page.locator(".proposal").first.get_by_text("Dismiss", exact=True).click()
+            page.click("#apply")
+            page.wait_for_function(
+                "n => video.readyState >= 2 && document.querySelectorAll('.proposal').length === n",
+                arg=pending - 1,
+            )
+        page.fill("#keywords", "pattern, even" if i % 2 == 0 else "pattern")
+        page.click("#preview")
+        page.click("#apply")
+        page.wait_for_function(
+            "() => active.data.keywords.includes('pattern') && video.readyState >= 2"
+        )
+        page.click("#reviewed")
+
+
+def review(browser, root, home, stage, model, count, scripted):
+    session = initialize(root, home, count)
+    with Server(session, library_only=True) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        page = browser.new_page(viewport={"width": 1200, "height": 860}, service_workers="block")
+        try:
+
+            def local(route):
+                req = route.request
+                if not req.url.startswith(server.origin + "/"):
+                    return route.abort()
+                if req.method == "POST" and req.post_data_json.get("action") not in (
+                    "find",
+                    "open",
+                    "origins",
+                    "preview",
+                    "suggest",
+                    "apply",
+                    "undo",
+                ):
+                    return route.abort()
+                return route.continue_()
+
+            page.set_default_timeout(15000)
+            page.route("**/*", local)
+            begin(page, stage, model, scripted)
+            timer = Budget(home)
+            job = inference(home, model, count) if stage == "assisted" else None
+            page.goto(f"{server.origin}/#{server.token}")
+            page.wait_for_function("n => items.length === n && video.readyState >= 2", arg=count)
+            page.evaluate(Path(__file__).with_name("tag_trial.js").read_text(), STAGES[stage])
+            if scripted:
+                rehearse(page, count)
+            page.wait_for_function(
+                "() => !!window.tagTrial", polling=100, timeout=15000 if scripted else 1200000
+            )
+            measured = timer.metrics()
+            confirmed = page.evaluate("() => window.tagTrial")
+        finally:
+            server.shutdown()
+            thread.join()
+            page.close()
+    measured["work_bytes"] = sum(p.stat().st_size for p in home.rglob("*") if p.is_file())
+    output = home / "export.json"
+    invoke(home, "tags", "export", "--output", output)
+    export = json.loads(read_file(output))
+    rows = export["rows"]
+    require(len(rows) == count and all(not r["ranges"] for r in rows))
+    require(confirmed == {r["id"]: r["revision"] for r in rows})
+    return export, measured, job
+
+
+def retrievals(home, gold, export):
+    # The caller has taken only the numbered copies offline.
+    index = {row["path"]: tagset(row) for row in export["rows"]}
+    hits = 0
+    for term in set().union(*gold.values()):
+        expected = {name for name, tags in gold.items() if term in tags}
+        found = invoke(home, "find", "--offline-only", "--tag=" + term)["items"]
+        require(all(not item["online"] for item in found))
+        actual = {item["path"] for item in found}
+        require(actual == {name for name, tags in index.items() if term in tags})
+        hits += actual == expected
+    return hits
+
+
+def compare(browser, root, truth, before, model, first, scripted):
+    gold = validate_reference(truth, before)
+    order = ("manual", "assisted") if first == "manual" else ("assisted", "manual")
+    exports, costs = {}, {}
+    for stage in order:
+        home = root.parent / stage
+        export, measured, job = review(browser, root, home, stage, model, len(gold), scripted)
+        exports[stage] = export
+        costs[stage] = measured
+        if stage == "assisted":
+            report = job
+            decisions = invoke(home, "suggestions", "list", "--state", "all")
+    result = score(
+        truth,
+        exports["manual"],
+        exports["assisted"],
+        decisions,
+        report,
+        costs["manual"]["elapsed_seconds"],
+        costs["assisted"]["elapsed_seconds"],
+    )
+    result["session_peak_rss_bytes"] = max(c["peak_rss_bytes"] for c in costs.values())
+    with missing(root):
+        for stage in order:
+            actual = retrievals(root.parent / stage, gold, exports[stage])
+            require(actual == result[stage]["exact_retrievals"])
+            result[stage].update(
+                offline_exact_retrievals=actual,
+                cpu_seconds=costs[stage]["cpu_seconds"],
+                work_bytes=costs[stage]["work_bytes"],
+            )
+    if scripted:
+        # Generated interactions cannot measure human review or semantic accuracy.
+        result = {**inference_cost(report), "checked_passes": 2, "offline_search_verified": True}
+    return {"scripted": scripted, "model": model, "first": first, **result}
+
+
+def trial(base, browser, sources, args):
+    root = base / "numbered"
+    copy_clips(sources, root)
+    before = fingerprints(root)
+    if args.check or args.label:
+        export, _, _ = review(
+            browser, root, base / "reference", "reference", None, len(sources), args.check
+        )
+        truth = make_reference(export, before)
+    else:
+        truth = json.loads(read_file(args.compare))
+    if args.label:
+        result = {"labeled_clips": len(sources)}
+    else:
+        result = compare(browser, root, truth, before, args.model, args.first, args.check)
+    require(before == fingerprints(root) and sources == inputs(list(sources)))
+    if args.label:
+        save_reference(args.label, truth)
+    return {**result, "source_changes": 0}
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    modes = p.add_mutually_exclusive_group(required=True)
+    modes.add_argument(
+        "--label",
+        type=Path,
+        help="save the organizer's independent reference in a new private file",
+    )
+    modes.add_argument(
+        "--compare", type=Path, help="measure both passes against a private reference"
+    )
+    modes.add_argument(
+        "--check",
+        action="store_true",
+        help="exercise all three passes headlessly with generated media",
+    )
+    p.add_argument("--model", choices=MODELS)
+    p.add_argument("--first", choices=("manual", "assisted"))
+    p.add_argument("files", nargs="*", type=Path)
+    args = p.parse_args()
+    if not __debug__ or bool(args.files) == args.check:
+        p.error("Provide 3–8 short MP4 or LRF files, or use --check alone with a model.")
+    if args.label:
+        if args.model or args.first:
+            p.error("Label independently, without a model or review order.")
+    elif not args.model or not args.first:
+        p.error("Choose an installed local model and the first timed method.")
+    try:
+        from playwright.sync_api import sync_playwright
+
+        if args.label:
+            require(not args.label.exists() and not args.label.is_symlink())
+            require(
+                all(args.label.resolve().parent != path.resolve().parent for path in args.files)
+            )
+        with tempfile.TemporaryDirectory(
+            prefix="pyvidsort-tags-", dir="/private/tmp" if sys.platform == "darwin" else "/tmp"
+        ) as folder:
+            base = Path(folder)
+            if args.check:
+                generate(base / "generated")
+                args.files = sorted((base / "generated").glob("*.LRF"))
+            sources = inputs(args.files)
+            with sync_playwright() as pw:
+                browser = pw.chromium.launch(
+                    headless=args.check, executable_path=os.getenv("CHROME_PATH")
+                )
+                try:
+                    result = trial(base, browser, sources, args)
+                finally:
+                    browser.close()
+    except Exception:  # noqa: BLE001 - keep all trial data and temporary URLs private
+        raise SystemExit(
+            "No result. Check the clips, worksheet, browser and local model privately."
+        ) from None
+    print(json.dumps(result, indent=2, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()

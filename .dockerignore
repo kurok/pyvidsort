@@ -25,6 +25,8 @@ tools/**
 !tools/benchmark_reconnect.py
 !tools/observe_lookup.py
 !tools/lookup.js
+!tools/observe_tags.py
+!tools/tag_trial.js
 !tools/benchmark_signals.py
 !tools/benchmark_similarity.py
 !tools/benchmark_regions.py
