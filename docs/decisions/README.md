@@ -40,6 +40,7 @@
 | [0036](0036-offline-mlx.md) | Accepted | Run local Gemma 4 through a network-isolated MLX worker on Apple silicon |
 | [0037](0037-timed-review.md) | Accepted | Time matched reviews, first presented frames and shared USB preparation with temporary catalogs |
 | [0038](0038-edit-windows.md) | Accepted | Check short edits and different endings in bounded windows on aligned candidates |
+| [0039](0039-adaptive-sampling.md) | Accepted | Screen long candidate videos and refine possible edits without storing a timeline index |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -48,6 +49,13 @@ or record the applicable decisions and validation impact here for changes
 that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
+
+- 22 December 2026 · [Adaptive screening](0039-adaptive-sampling.md)
+  extends [fixed review windows](0038-edit-windows.md) and reuses
+  [aligned samples](0035-aligned-comparison.md). The same source checks
+  and [catalog refresh rules](0024-catalog-refresh.md) apply. The
+  [camera trials](../accuracy.md#adaptive-checks-on-long-recordings)
+  measure the trade-off. Review and cleanup permissions stay unchanged.
 
 - 22 December 2026 · [Candidate edit checks](0038-edit-windows.md) extend
   [aligned comparison](0035-aligned-comparison.md) without changing the

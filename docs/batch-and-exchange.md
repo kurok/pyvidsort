@@ -40,7 +40,7 @@ as protected recordings. The default skips [recorded edits](../README.md#scan-af
 Keep explicit exclusions for other generated output folders.
 
 Choose each stage once. Start with scan. Additional choices are exact,
-similar, aligned, check-edits, quality, segments, redundancy, audio, rank, cache-samples and
+similar, aligned, check-edits, adaptive, quality, segments, redundancy, audio, rank, cache-samples and
 tags. The optional `cache-samples` stage saves [private color frames](local-tags.md#reuse-visual-samples)
 for later tagging. Use `stages = ["scan", "cache-samples", "similar"]`
 with a light or deep scan on every root and a positive `cache_mib` limit.
@@ -65,6 +65,15 @@ The Check Edits stage has its own checkpoint and shares aligned anchor
 signatures. Inspect `weak_pairs` for possible edits and incomplete
 comparisons. Check `errors` before resuming a partial report.
 
+For long clips, use `"stages": ["scan", "adaptive"]` with a light or
+deep scan. This stage includes alignment and screens compatible
+candidate pairs over the full timeline. It prefers the same LRF as
+alignment. Each probe and each seek charges the entire selected file
+against the byte budget. The stage keeps its own checkpoint. A retry
+of interrupted screening starts at the beginning and can reuse
+aligned samples. Compare [timing and catalog size](accuracy.md#adaptive-checks-on-long-recordings)
+before applying this to a large volume.
+
 The job shares byte and elapsed budgets across stages. Limits are
 best-effort checkpoints. Use 0–3 retries for transient I/O exceptions.
 An unavailable drive produces a partial job while independent drives
@@ -73,7 +82,7 @@ and resume. Interrupted jobs exit 130. Partial jobs return 1 and invalid
 configurations return 2. A complete job returns 0.
 
 Status shows the last compatible checkpoint of each stage. Older
-`similar`, `aligned` and `check-edits` reports without the current `comparison_version`
+`similar`, `aligned`, `check-edits` and `adaptive` reports without the current `comparison_version`
 appear as pending. Use `--resume` to apply the current matching rules
 to valid cached samples. Exact checkpoints are independent.
 

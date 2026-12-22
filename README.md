@@ -260,6 +260,31 @@ four. A change outside those windows or absent from the preview can be
 missed. Repeat with `--originals` to check the masters directly. Audio
 needs separate review. See the [measured costs and limits](docs/accuracy.md#bounded-edit-checks).
 
+For a short insert anywhere in a longer take, use `--adaptive` on the
+suspected versions. It includes alignment and edit checks.
+
+```sh
+pyvidsort duplicates --volume Travel --similar --adaptive \
+  --clip "Camera/scene.mp4" --clip "Exports/scene-small.mp4"
+```
+
+This reads the full timeline of compatible candidates, preferably from
+their LRF files. It compares eight samples per second, then checks the
+neighborhood of each difference at 16 Hz. It also checks the opening,
+middle, ending and slice boundaries more closely. Start with a small
+selection. Decoding long recordings or falling back to masters can be
+expensive. Use `--duty 50` to add idle time or `--max-seconds 120` to
+limit the job. A stopped comparison is incomplete.
+
+Look for **Possible visual edit** and compare the originals around
+each reported time. In JSON, `screened_seconds` describes a pair's
+timeline, `windows` shows the finer checks and `ranges` lists suspected
+edits. Both lists show at most eight intervals and count omissions.
+The catalog can reuse the last completed selection without keeping a
+frame index. Edits too brief or subtle to sample, changes missing from
+an LRF, and audio-only changes may escape detection. See
+[the long-video comparison](docs/accuracy.md#adaptive-checks-on-long-recordings).
+
 #### How comparison works
 
 * A scan counts paired LRF bytes separately from master videos. Pairing needs
@@ -302,7 +327,7 @@ needs separate review. See the [measured costs and limits](docs/accuracy.md#boun
   [the matched times](docs/accuracy.md#similar-backgrounds).
   Agreement measures sampled frames only. Sound is unverified. Similarity
   cannot establish byte equality, project usage or safe deletion.
-  With `--check-edits`, one missing or differing sample can still lead to
+  With `--check-edits` or `--adaptive`, one missing or differing sample can still lead to
   a review suggestion. Only matches with every requested anchor present
   and no detected change in the extra windows stay in `pairs`.
 * Short clips, sparse keyframes, static scenes and low-contrast shots can yield

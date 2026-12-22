@@ -796,6 +796,7 @@ Run the edit checks from a checkout with FFmpeg and ffprobe available.
 
 ```sh
 python -m unittest -v test_edit_windows test_visual_edits test_edit_cli test_accuracy test_batch
+python -m unittest -v test_visual_adaptive test_adaptive_generated test_adaptive_cli
 ```
 
 The [generated LRF case](test_edit_cli.py) writes three six-second
@@ -807,9 +808,21 @@ the edits and a repeat with a zero-byte budget returns the same ranges.
 output and incomplete tails. [Pair tests](test_visual_edits.py) cover
 cache reuse, isolated differences, a missing anchor and time budgets.
 
+The [longer generated case](test_adaptive_generated.py) builds 35-second
+24 fps recordings and LRF companions. Frames 383–385 change across
+the 16-second boundary, just before the middle window. The fixed
+comparison keeps the edited pairs. Adaptive screening must locate
+the insert in both, keep the unchanged pair, ignore an unrelated clip
+and repeat with no media budget. [Synthetic checks](test_visual_adaptive.py)
+cover many changes over a simulated hour, failed previews, incompatible
+durations, cache invalidation, interrupted comparisons and source changes.
+
 For a prepared, labeled worksheet, run the same selection twice with
 `python -m tools.evaluate_accuracy "$root" "$sheet" --aligned` and
 `python -m tools.evaluate_accuracy "$root" "$sheet" --check-edits`.
+To measure full-timeline screening on the same worksheet, also run
+`python -m tools.evaluate_accuracy "$root" "$sheet" --adaptive --max-seconds 240`.
+Compare [the paired long-recording trials](docs/accuracy.md#adaptive-checks-on-long-recordings).
 Use `--limit` only when preparing the worksheet. The evaluator
 keeps whole-sequence precision separate from the extra review counts.
 See the [camera controls](docs/accuracy.md#bounded-edit-checks).

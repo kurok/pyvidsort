@@ -25,17 +25,22 @@ def signature(grid):
     return FRAME.pack(mean, spread, bright, dark)
 
 
+def picture_duration(f, duration, budget):
+    # Audio and still cover art can extend the container beyond the
+    # moving picture. Never pad the ending with a copy of the last frame.
+    meta = media.probe(f, "light", 1, budget, stream_duration=True)
+    video = next((s for s in meta["streams"] if s["codec_type"] == "video"), {})
+    length = float(video.get("duration") or meta.get("duration") or 0)
+    if not math.isfinite(length) or length <= 0 or abs(length - duration) > 1 / RATE:
+        raise OSError("Video and catalog durations differ by more than one edit sample")
+    return length
+
+
 def extract(directory, path, stamp, duration, samples, budget, preview):
     """One compact set of features per participating clip, never per pair."""
     result = []
     with media.open_checked(directory, path, stamp) as f:
-        # Audio and still cover art can extend the container beyond the
-        # moving picture. Never pad the ending with a copy of the last frame.
-        meta = media.probe(f, "light", 1, budget, stream_duration=True)
-        video = next((s for s in meta["streams"] if s["codec_type"] == "video"), {})
-        length = float(video.get("duration") or meta.get("duration") or 0)
-        if not math.isfinite(length) or length <= 0 or abs(length - duration) > 1 / RATE:
-            raise OSError("Video and catalog durations differ by more than one edit sample")
+        length = picture_duration(f, duration, budget)
         for start, end in edit_windows.windows(length):
             frames = edit_windows.decode(f, start, end, budget)
             codes = b"".join(signature(frames[i : i + 64]) for i in range(0, len(frames), 64))
@@ -113,6 +118,10 @@ def assess(pair, records, blocks):
     if abs(durations[0] - durations[1]) > 1 / RATE or list(map(len, left)) != list(map(len, right)):
         return {**missing, "reason": "Durations or window lengths differ"}
     report = compare(left, right, edit_windows.windows(min(durations)))
+    return classify(pair, report)
+
+
+def classify(pair, report):
     if any(r["samples"] >= 2 for r in report["ranges"]):
         return {**report, "status": "changed"}
     if report["ranges"]:
@@ -177,18 +186,23 @@ def check(db, name, budget, result, *, force, progress):
         sources=Counter(records[p]["source"] for p in blocks),
         sampled_seconds=round(seconds, 6),
     )
+    publish(result, budget, lambda pair: assess(pair, records, blocks))
+
+
+def publish(result, budget, evaluate):
+    summary = result["edit_checks"]
     strong = []
     stopped = False
-    for pair in pairs:
+    for pair in result["pairs"]:
         if not stopped:
             try:
                 budget.check()
             except BudgetReached as exc:
                 stopped = True
-                if not detail["errors"]:
+                if not result["errors"]:
                     result["errors"].append({"error": str(exc)})
                 result["complete"] = False
-        evidence = pair["edit_check"] = assess(pair, records, {} if stopped else blocks)
+        evidence = pair["edit_check"] = assess(pair, {}, {}) if stopped else evaluate(pair)
         status = evidence["status"]
         if status == "no_change_detected":
             pair["uncertainty"] = (

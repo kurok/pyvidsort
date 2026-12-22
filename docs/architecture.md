@@ -69,6 +69,7 @@ flowchart LR
 | [duplicates.py](../pyvidsort/duplicates.py) | Narrow equal-length files by fingerprints and verify whole-file equality. For [named keeper reports](decisions/0028-named-keepers.md), count only copies on the target root. |
 | [visual.py](../pyvidsort/visual.py) | Select and validate previews, collect cached observations for both matchers and compare whole clips. |
 | [edits.py](../pyvidsort/edits.py) and [edit_windows.py](../pyvidsort/edit_windows.py) | Check short intervals in aligned candidates, validate the decoded timeline and report potential changes for playback. |
+| [adaptive.py](../pyvidsort/adaptive.py) and [adaptive_cache.py](../pyvidsort/adaptive_cache.py) | Share candidate decodes across pairs, refine suspected differences and cache a bounded set of reports for one selection per volume. |
 | [previews.py](../pyvidsort/previews.py) | Read checked JPEGs, bind optional sample checksums to visual results and share preview space with explicit references. |
 | [quality.py](../pyvidsort/quality.py) | Measure luminance, edges and motion using optional NumPy. Score short windows and coordinate per-clip work. |
 | [segments.py](../pyvidsort/segments.py) | Read keyframes across the timeline, merge evidence and estimate bytes for review. |
@@ -318,6 +319,14 @@ The existing signatures table holds compact measurements for up to eight
 seconds per candidate. Raw grids stay in memory. An incomplete decode
 cannot give the pair a clean result. The extra pass is limited to CLI,
 batch and private evaluation. It never approves a cleanup operation.
+
+[ADR 0039](decisions/0039-adaptive-sampling.md) adds full-timeline
+screening to those three entry points. Each participating clip supplies
+one slice at a time to every compatible pair. Grids and signatures
+expire with the slice. The catalog stores only the latest bounded set
+of adaptive reports and a membership key per participating clip.
+Invalidation of one member prevents reuse of the set. Aligned samples
+use their existing cache. The fixed-window mode remains available.
 
 `tools/benchmark_readonly.py` restricts private input to the scan, exact
 comparison, visual analysis, ranking and in-memory frame readers. It checks
