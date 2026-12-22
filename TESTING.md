@@ -1061,6 +1061,13 @@ A zero-proposal run can still miss relevant words on real footage.
 The automated report omits acceptance, accuracy and human timing fields.
 It cannot establish which model is useful to a creator.
 
+The [browser regression](test_observe_tags.py) uses a test model to
+dismiss a suggestion on the first clip, confirm it and undo that dismissal
+from the second clip. The first clip must reopen without its Reviewed
+marker, even though its tag revision is unchanged. The test also interrupts
+the final pending check. It verifies that the reviewer can retry and
+finish both passes without losing the recorded decisions.
+
 In a real comparison, each pass's `cpu_seconds` covers the Python tool
 and completed children during the timed interval. The running browser
 and Playwright driver are outside that CPU measurement. `work_bytes`
