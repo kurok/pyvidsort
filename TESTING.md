@@ -733,7 +733,7 @@ counts can vary with FFmpeg and sampling position.
 
 ## Optional local vision model
 
-Run `python -m unittest -v test_model_memory test_model_runtime test_suggestions test_shared_samples` on
+Run `python -m unittest -v test_mlx_runtime test_model_memory test_model_runtime test_suggestions test_shared_samples` on
 macOS or Linux. These tests use generated video and simulated model
 responses. The shutdown checks start a Python server stand-in with
 a child that ignores SIGTERM and holds a temporary file lock. Both
@@ -741,10 +741,75 @@ Ctrl-C and an early server exit must release the lock and remove the
 temporary home. No Ollama installation or weights are needed.
 
 Chrome checked timestamp seeks, cancellation, acceptance, dismissal and Undo.
-The actual runtime preflight on this Mac reported no Ollama executable
-or installed store and decoded zero samples. **No live model inference
-or human timing trial was performed.** Keep manual tagging as the
-low-power recommendation until independent results are available.
+The native Ollama preview skipped with zero frames when the executable
+and store were unavailable. The MLX checks below used installed weights.
+
+### Live MLX check
+
+On Apple silicon with FFmpeg, the quality extra and the installations
+described in [local tags](docs/local-tags.md#gemma-4-with-mlx), run
+
+```sh
+python -m tools.benchmark_mlx --model gemma4-fast --max-mib 8192
+python -m tools.benchmark_mlx --model gemma4-fast --max-mib 8192 --apply
+python -m tools.benchmark_mlx --model gemma4 --max-mib 24576 --apply
+```
+
+The [benchmark](tools/benchmark_mlx.py) accepts no media paths. It
+generates a four-second test pattern as a master and a smaller LRF,
+then checks one Keep decision and model preflight. With `--apply` it
+also caches a sample, runs one picture request with a zero-byte media
+budget and repeats the job. It verifies source bytes, pending evidence,
+unchanged approved keywords, process group exit and repeat reuse.
+
+On an Apple M5 Max with 128 GiB, macOS 27.2.1, Python 3.14.10,
+mlx-vlm 0.8.6 under Python 3.12.12 and 4-bit Gemma 4, the following
+single runs with the original `visible-mlx-v1` request included worker
+startup, inference and release. CPU
+includes completed children. OS caches remained enabled.
+
+| Model | Wall s | CPU s | Peak group RSS bytes | Peak MLX bytes | Repeat wall s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| E4B | 2.2243 | 3.2039 | 5,943,312,384 | 5,981,406,715 | 0.6425 |
+| 31B | 4.5821 | 5.3325 | 19,323,191,296 | 19,609,749,776 | 0.6390 |
+
+The two memory measures overlap. Both models reused the LRF sample
+without a fresh decode. E4B proposed three words for the artificial
+pattern, while 31B returned empty lists. No proposal became a keyword.
+The process groups exited after preview, first use and repeat. Two
+existing local services remained healthy. These runs measure runtime
+behavior on one generated image. Keep manual tagging as the low-power
+recommendation pending a timed, independently labeled creator trial.
+
+A separate 1024 MiB run skipped E4B before sampling. A timed interrupt
+during a live request removed the temporary worker directory and left
+no proposals or completion marker. The same clip succeeded on retry.
+The [automated checks](test_mlx_runtime.py) cover model changes, missing
+weights, text-only configuration, invalid output, admission, deadline,
+cancellation, repeat reuse and refusal without network isolation.
+
+### Constrained MLX output
+
+On the same Mac, the first multi-clip check used two cached pictures
+per clip on four unprotected recordings with paired LRFs. Each model
+completed three clips. E4B returned a term outside the allowed list.
+31B exceeded the per-category limit. The client rejected both results.
+
+With `visible-mlx-v2` and llguidance 1.11.0, both models completed all
+four clips with the same sample selection. For a comparable private
+check, use a fresh work directory for each model and the same four
+reviewed clips. Cache the pictures with `analyze --cache-samples
+--cache-mib 2`, then follow [the MLX commands](docs/local-tags.md#gemma-4-with-mlx)
+with `--frames 2 --limit 4 --max-bytes 0`. Check for eight cache
+hits, zero fresh decodes, no errors and successful worker shutdown.
+Repeat the job and check for four reused clips. Keep all reports private.
+
+The one-picture generated check above was also repeated with v2.
+E4B took 3.3841 s and 4.2054 CPU seconds. 31B took 5.2295 s and
+6.1083 CPU seconds. At 00:02 E4B still suggested “river”, “water”
+and “wide shot” for a pattern with no river or water. 31B returned
+no terms. No proposals entered the keyword index. The 1024 MiB refusal,
+live interrupt and successful retry also passed on v2.
 
 ### Model memory guard
 

@@ -289,7 +289,7 @@ class Runtime:
         finally:
             connection.close()
 
-    def inspect(self, name, max_mib):
+    def installed(self, name):
         models = self.call("tags").get("models")
         if not isinstance(models, list):
             raise Unavailable("Cannot verify local model inventory.")
@@ -297,12 +297,7 @@ class Runtime:
         if len(found) != 1:
             raise Unavailable("Requested model is not installed locally. No download attempted.")
         entry = found[0]
-        check = self.call("show", {"model": name})
-        if (
-            any(obj.get(k) for obj in (entry, check) for k in ("remote_host", "remote_model"))
-            or not isinstance(check.get("capabilities"), list)
-            or "vision" not in check["capabilities"]
-        ):
+        if entry.get("remote_host") or entry.get("remote_model"):
             raise Unavailable("A local vision-capable model is required.")
         size = entry.get("size")
         digest = entry.get("digest")
@@ -313,6 +308,23 @@ class Runtime:
             or not re.fullmatch(r"(?:sha256:)?[0-9a-f]{64}", digest)
         ):
             raise Unavailable("Cannot verify local model identity or size.")
+        return size, digest
+
+    def verify_identity(self, info):
+        """Recheck a mutable model name before sending a picture or recording its results."""
+        if self.installed(info["model"]) != (info["model_bytes"], info["digest"]):
+            raise Unavailable("Local model changed during tagging. Check it and retry.")
+
+    def inspect(self, name, max_mib):
+        size, digest = self.installed(name)
+        check = self.call("show", {"model": name})
+        if (
+            check.get("remote_host")
+            or check.get("remote_model")
+            or not isinstance(check.get("capabilities"), list)
+            or "vision" not in check["capabilities"]
+        ):
+            raise Unavailable("A local vision-capable model is required.")
         needed = (size + MIB - 1) // MIB + 1536
         available = available_mib()
         return {
@@ -381,6 +393,39 @@ def discard(pipe, stop):
 
 
 @contextmanager
+def managed(runtime):
+    """One dedicated process group for the entire job, including startup and shutdown."""
+    proc, deadline = runtime.process, runtime.deadline
+    timer = threading.Timer(
+        max(0.001, deadline - time.monotonic()), runtime.signal_group, (signal.SIGKILL,)
+    )
+    timer.start()
+    try:
+        try:
+            yield runtime
+        finally:
+            if runtime.memory:
+                runtime.memory.close()
+        runtime.check_memory()
+    except Unavailable:
+        # A live limit can interrupt a blocking HTTP or pipe read. Preserve its reason.
+        if runtime.memory and runtime.memory.error:
+            raise Unavailable(runtime.memory.error) from None
+        raise
+    finally:
+        timer.cancel()
+        timer.join()
+        try:
+            runtime.signal_group(signal.SIGTERM)
+            proc.wait(timeout=max(0, min(3, deadline - time.monotonic())))
+        except subprocess.TimeoutExpired:
+            pass
+        finally:
+            # The server may have exited while its runners are still alive.
+            runtime.signal_group(signal.SIGKILL)
+
+
+@contextmanager
 def local(home, deadline):
     executable = shutil.which("ollama")
     models = Path(os.environ.get("OLLAMA_MODELS", "~/.ollama/models")).expanduser()
@@ -417,38 +462,14 @@ def local(home, deadline):
         ) as proc:
             runtime = Runtime(proc, port, deadline)
             reader = None
-
             stop = threading.Event()
-            deadline_timer = threading.Timer(
-                max(0.001, deadline - time.monotonic()), runtime.signal_group, (signal.SIGKILL,)
-            )
-            deadline_timer.start()
             try:
-                wait_ready(proc, port, deadline)
-                reader = threading.Thread(target=discard, args=(proc.stdout, stop), daemon=True)
-                reader.start()
-                try:
+                with managed(runtime):
+                    wait_ready(proc, port, deadline)
+                    reader = threading.Thread(target=discard, args=(proc.stdout, stop), daemon=True)
+                    reader.start()
                     yield runtime
-                finally:
-                    if runtime.memory:
-                        runtime.memory.close()
-                runtime.check_memory()
-            except Unavailable:
-                # A live limit can interrupt a blocking HTTP read. Preserve its reason.
-                if runtime.memory and runtime.memory.error:
-                    raise Unavailable(runtime.memory.error) from None
-                raise
             finally:
-                deadline_timer.cancel()
-                deadline_timer.join()
-                try:
-                    runtime.signal_group(signal.SIGTERM)
-                    proc.wait(timeout=max(0, min(3, deadline - time.monotonic())))
-                except subprocess.TimeoutExpired:
-                    pass
-                finally:
-                    # Waiting for just the server doesn't account for its runners.
-                    runtime.signal_group(signal.SIGKILL)
-                    stop.set()
-                    if reader and reader.is_alive():
-                        reader.join()
+                stop.set()
+                if reader and reader.is_alive():
+                    reader.join()

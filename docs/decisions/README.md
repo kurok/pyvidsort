@@ -37,6 +37,7 @@
 | [0033](0033-shared-samples.md) | Accepted | Reuse opt-in color samples under the shared preview cap for local tagging |
 | [0034](0034-runtime-memory.md) | Accepted | Stop a private model job when the sampled server group exceeds its memory budget |
 | [0035](0035-aligned-comparison.md) | Accepted | Compare corresponding playback positions when keyframe spacing differs |
+| [0036](0036-offline-mlx.md) | Accepted | Run local Gemma 4 through a network-isolated MLX worker on Apple silicon |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -115,7 +116,15 @@ that leave the design intact. Link superseded records in both directions.
   whole-clip ordering. Decisions in 0012 and approvals in 0016 remain
   independent. See `test_priority.py` and `tools/benchmark_similarity.py`.
 - Local suggestions. Record 0018 uses the library and sample times from
-  0012 and 0017. Approval updates library metadata only. Cleanup and
+  0012 and 0017. The [runtime check](0018-local-proposals.md) validates
+  the installed model, original and sampled LRF before each picture
+  and before saving proposals. A completed run requires matching
+  catalog stamps for reuse. See [preview replacement tests](../../test_shared_samples.py).
+  [0036](0036-offline-mlx.md) shares the same checks and private
+  proposal workflow with a dedicated MLX process on macOS.
+  The worker constrains each reply to the shared JSON schema. Parent
+  validation and the need for explicit human review remain unchanged.
+  Approval updates library metadata only. Cleanup and
   embedded export remain separate. See `test_suggestions.py`.
 - Group review. Records 0018 and 0030 retain the boundary between pending
   labels and approved keywords. The browser revalidates every selected

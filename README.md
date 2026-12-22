@@ -14,8 +14,9 @@ In the library, filter by **Pending suggestions** to
 with `pyvidsort reference CLIP --at 12 --cache-mib 32`. The frame stays
 in the private work cache and can be evicted.
 [Optional local Gemma suggestions](docs/local-tags.md) require an existing
-model and human review. [Set a memory budget](docs/local-tags.md#control-the-cost)
-for the local server and its workers. Manual tagging works independently.
+model and human review. On Apple silicon, [try an installed MLX model](docs/local-tags.md#gemma-4-with-mlx)
+in a short-lived offline worker. [Set a memory budget](docs/local-tags.md#control-the-cost)
+before running either backend. Manual tagging works independently.
 [Run resumable jobs or exchange decisions, tags and editor ranges](docs/batch-and-exchange.md).
 [Archive reviewed keepers](docs/batch-and-exchange.md#verified-keeper-archives)
 to a separate location with resume and readback verification.

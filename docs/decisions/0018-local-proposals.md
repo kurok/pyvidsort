@@ -13,12 +13,30 @@ A machine proposal must never become evidence for file removal.
 ## Decision
 
 Require a separate CLI command, Keep choices and explicit application.
-Start a dedicated loopback Ollama process with cloud features, automatic
+For MLX, [0036](0036-offline-mlx.md) uses a separate process without
+network access. For Ollama, start a dedicated loopback process with cloud features, automatic
 pruning and disk KV caching disabled. Verify the child's local-only log,
 an exact installed model name and digest, sufficient estimated memory and
 vision support. Refuse remote model markers and redirects. No pull,
 web search, tools or external fallback. Terminate the process group on
 completion, interruption or timeout. Use a trusted local installation.
+
+A local model name can refer to a different installation during a job.
+Bind the inspected name, size and digest to each clip. Recheck those
+fields and remote markers via the local inventory before each image and
+after the final reply, before writing proposals or a completed signature.
+Use the existing deadline and memory guard for these requests. For two
+images this adds three local inventory reads. No model weights are read
+by the client, and the checks cannot prevent changes between requests.
+
+A model request can outlast a USB connection. Check the original and
+the sampled LRF against their catalog stamps before submitting each
+picture and again before committing the clip. This also covers cached
+JPEGs and an empty result. Once a request uses an LRF, a change ends
+that clip's attempt. A fresh extraction can still fall back to the
+master. Before crediting a completed run, verify both files bound to
+its signature. These metadata checks do not lock the device or detect
+an edit that preserves every recorded attribute.
 
 Decode up to three bounded JPEGs per clip. Reuse the sample times in
 [0017](0017-storage-review.md) when possible. Request a closed vocabulary
@@ -51,6 +69,9 @@ before recommending this feature on constrained machines.
 [Test cases](../../test_suggestions.py) cover protocol restrictions, RAM,
 timeouts, cancellation, unchanged work, real generated LRF decoding,
 corrections, dismissals, undo, stale revisions and aggregate evaluation.
+[Generated LRF tests](../../test_shared_samples.py) replace the preview
+between cached requests and remove it during the final request. In
+both cases the next run can retry the clip.
 [Shutdown tests](../../test_model_runtime.py) reproduce a runner
 surviving the server. Waiting for the server alone left the runner's
 lock held after cancellation. Both the deadline and final cleanup
@@ -60,5 +81,6 @@ members of the job's group. A process that independently starts a
 new session is outside that boundary.
 
 [Browser checks](../../tools/check_web.py) use a seeded proposal.
-The current environment lacked Ollama and local weights. No model
-quality, GPU or operator productivity claim follows from these checks.
+The Ollama preflight skipped on the test Mac. The [MLX trial](../../TESTING.md#live-mlx-check)
+verified live Gemma inference and shutdown on generated footage.
+Neither workflow has independent creator accuracy or time measurements.
