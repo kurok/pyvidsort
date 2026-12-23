@@ -769,6 +769,46 @@ def review(index, db, home, args, *, expected=None):
     return result
 
 
+def correct(store, clip, old, new):
+    """Follow a keyword correction in the reviewed suggestions that supplied the keyword.
+
+    Pending suggestions and other decisions stay as they are. Return the changed
+    rows before and after, so that an undo can restore them.
+    """
+    if not store.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='suggestions'"
+    ).fetchone():
+        return []
+    changed = []
+    for row in store.execute(
+        "SELECT id,label,state,resolved FROM suggestions "
+        "WHERE clip=? AND state IN ('accepted','renamed')",
+        (clip,),
+    ).fetchall():
+        if library.key(row["resolved"]) != library.key(old):
+            continue
+        if new is None:
+            after = ("dismissed", None)
+        elif library.key(new) == library.key(row["label"]):
+            after = ("accepted", new)
+        else:
+            after = ("renamed", new)
+        changed.append((row["id"], (row["state"], row["resolved"]), after))
+    move(store, [(uid, before, after) for uid, before, after in changed])
+    return changed
+
+
+def move(store, rows):
+    """Change reviewed suggestions only if they still have the expected decision."""
+    for uid, before, after in rows:
+        count = store.execute(
+            "UPDATE suggestions SET state=?,resolved=? WHERE id=? AND state=? AND resolved IS ?",
+            (*after, uid, *before),
+        ).rowcount
+        if count != 1:
+            raise Stale("A suggestion decision changed. Refresh the library.")
+
+
 def execute(index, home, args):
     if args.redact:
         raise ValueError("Suggestion evidence needs a private local review.")

@@ -1503,6 +1503,15 @@ proposals and zero terrain frames mean this run checks the guided
 workflow only. See the [camera comparison](docs/local-tags.md#combined-terrain-review)
 for results on real scenes.
 
+For corrections, the test saves a wrong keyword on the first clip and a
+change on the second. It returns to the first clip, cancels, refuses an
+unchanged word, removes the keyword, undoes that and replaces it. The second
+clip must keep its revision and keywords. In the assisted pass it removes a
+word from an accepted suggestion after a later save. The export must pass the
+scorer and the offline searches. `test_group_suggestions` covers stale
+revisions, mixed edits and Undo without a browser. The scorer refuses a
+reference set with no keywords in manual and paired reports.
+
 The [browser regression](test_observe_tags.py) uses a test model to
 dismiss a suggestion on the first clip, confirm it and undo that dismissal
 from the second clip. The first clip must reopen without its Reviewed
@@ -1523,7 +1532,7 @@ The top-level inference measurements use the same fields as
 [`--inference-only`](#measuring-inference-before-review). Avoid summing
 overlapping costs.
 
-Run `python -m unittest -v test_observe_tags test_tag_workflow test_suggestions test_lookup`.
+Run `python -m unittest -v test_observe_tags test_tag_workflow test_suggestions test_group_suggestions test_lookup`.
 Set `CHROME_PATH` to a Chrome or Chromium executable and install Playwright
 to include the browser test. It uses a test model and generated clips.
 The AMD64 full Docker target includes this test. The ARM64 core target

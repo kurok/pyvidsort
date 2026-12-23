@@ -331,6 +331,8 @@ def reference_data(truth):
     labeled = [clip for clip in rows if "tags" in clip]
     gold = {clip["path"]: labels(clip["tags"]) for clip in labeled}
     require(0 < len(gold) == len(labeled) <= 100)
+    # Without a single reference term there are no retrieval queries to compare.
+    require(any(gold.values()))
     return gold, file_hashes(rows)
 
 

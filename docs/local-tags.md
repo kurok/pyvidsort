@@ -372,8 +372,9 @@ python -m tools.observe_tags --label "$trial/answers.json" clip1.LRF clip2.LRF c
 
 Choose **Start reference pass**, play each numbered recording and add
 whole-clip keywords. Choose **Preview changes**, then apply. Confirm each
-clip, including any needing no keywords. Use **Undo last edit** to correct
-a recent mistake. The set needs at least one reference keyword.
+clip, including any needing no keywords. Use **Undo last edit** right after
+a mistake, or [correct a saved keyword](#correct-a-saved-keyword) later. The
+set needs at least one reference keyword. Single clips can stay empty.
 No model runs during labeling. The new owner-only file contains numbered
 names, content checksums and keywords. Keep it off GitHub.
 
@@ -400,6 +401,21 @@ correction, choose **Preview rename**, inspect the proposed change
 and choose **Apply**. Cancel or Escape leaves the suggestion pending.
 Use **Accept** to keep a suggestion as written. Blank or equivalent
 replacements keep the dialog open.
+
+#### Correct a saved keyword
+
+All three passes show **Correct** beside each saved keyword. Use it when a
+wrong word is on an earlier clip and you have saved another clip since.
+Open that clip and choose **Correct**. Type the right word and choose
+**Preview correction**, or choose **Preview removal**. The preview lists the
+keywords the clip will have. Choose **Apply** and confirm the clip again.
+
+A correction changes one keyword on the open clip. Other keywords, other
+clips and pending suggestions stay unchanged. If the word came from an
+accepted or renamed suggestion, that decision changes too. A new word counts
+as edited, the suggested word counts as accepted and a removal counts as
+dismissed. Enter one keyword at a time, without commas. **Undo last edit** restores
+the keyword and the earlier decision.
 
 If the browser loses contact while saving, choose **Retry refresh**.
 This reads the current library without resending the edit. Inspect the

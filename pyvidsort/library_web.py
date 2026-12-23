@@ -59,6 +59,8 @@ class Library:
         self.pending = None
         self.last = None
         self.dismissed = set()
+        self.correction = None
+        self.corrected = []
         self.dest = getattr(session, "archive_dest", None)
         self.copy_ticket = None
         self.last_choice = None
@@ -198,8 +200,17 @@ class Library:
                             ),
                         )
                     else:
-                        result = library.undo(index, self.home, db, self.last, True)
+                        reverse = [(uid, after, before) for uid, before, after in self.corrected]
+                        result = library.undo(
+                            index,
+                            self.home,
+                            db,
+                            self.last,
+                            True,
+                            restore=lambda store: suggestions.move(store, reverse),
+                        )
                     self.last = None
+                    self.corrected = []
                     self.pending = None
                     return result
                 if action == "apply":
@@ -210,6 +221,7 @@ class Library:
                         or body.get("ticket") != pending[1]
                     ):
                         raise Stale("Refresh the metadata preview.")
+                    corrected = []
                     if len(pending) == 4:
                         args, (targets, proposals) = pending[2:]
                         self.check_suggestions(index, db, targets)
@@ -218,8 +230,16 @@ class Library:
                         result["files"] = len(targets)
                         self.dismissed = set(args.ids) if args.action == "dismiss" else set()
                     else:
-                        result = library.save(index, self.home, db, pending[2], "browser")
+
+                        def follow(store, _):
+                            if self.correction:
+                                corrected.extend(suggestions.correct(store, *self.correction))
+
+                        result = library.save(
+                            index, self.home, db, pending[2], "browser", on_commit=follow
+                        )
                         self.dismissed = set()
+                    self.corrected = corrected
                     self.last = result["batch"]
                     return result
                 raise ValueError("Unknown action")
@@ -514,6 +534,7 @@ class Library:
         return {**plan, "ticket": ticket}
 
     def preview(self, index, db, body):
+        self.correction = None
         ids = body.get("ids")
         if (
             not isinstance(ids, dict)
@@ -521,6 +542,8 @@ class Library:
             or not all(type(v) is int for v in ids.values())
         ):
             raise ValueError("Choose 1–100 clips")
+        if "correct" in body:
+            return self.preview_correction(index, db, body)
         fields = body.get("fields", {})
         if not isinstance(fields, dict) or set(fields) - set(library.FIELDS) - {
             "rating",
@@ -568,6 +591,30 @@ class Library:
             )
         if not changes:
             raise Stale("No matching spelling on the selected clips or ranges.")
+        return self.freeze(index, db, changes)
+
+    def preview_correction(self, index, db, body):
+        """Preview replacing or removing one saved keyword on one clip."""
+        change = body["correct"]
+        if (
+            set(body) != {"action", "ids", "correct"}
+            or len(body["ids"]) != 1
+            or not isinstance(change, dict)
+            or set(change) != {"keyword", "replacement"}
+        ):
+            raise ValueError("Correct one keyword on one clip, separately from other edits.")
+        old = library.text(change["keyword"], 100)
+        new = change["replacement"]
+        if new is not None:
+            new = library.keywords([new])[0]
+        item = self.selection(index, db, body["ids"])[0]
+        if body["ids"][item["id"]] != item["revision"]:
+            raise Stale("Metadata changed. Refresh the library.")
+        result = self.freeze(index, db, [(item, library.correct(item, old, new))])
+        self.correction = (item["id"], old, new)
+        return result
+
+    def freeze(self, index, db, changes):
         result = library.save(index, self.home, db, changes, "browser", apply=False)
         ticket = secrets.token_urlsafe(24)
         self.pending = (time.monotonic() + 300, ticket, changes)

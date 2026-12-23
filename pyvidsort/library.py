@@ -393,6 +393,22 @@ def edit(
     return d
 
 
+def correct(item, old, new=None):
+    """Replace or remove one whole-clip keyword. Leave every other label in place."""
+    d = copy.deepcopy(item["data"])
+    target = key(old)
+    if target not in map(key, d["keywords"]):
+        raise Stale("This keyword is no longer on the clip. Refresh the library.")
+    if new is None:
+        d["keywords"] = [word for word in d["keywords"] if key(word) != target]
+    else:
+        if key(new) == target:
+            raise ValueError("Enter a different keyword.")
+        d["keywords"] = [new if key(word) == target else word for word in d["keywords"]]
+    validate(d, item["duration"])
+    return d
+
+
 def guard_rejections(catalog_db, home, db, changes, acknowledge):
     """Require one independently checked, non-rejected survivor of each exact group."""
     from .duplicates import Clip, identical
@@ -477,7 +493,7 @@ def save(catalog_db, home, db, changes, origin, *, apply=True, acknowledge=False
     }
 
 
-def undo(catalog_db, home, db, batch, apply):
+def undo(catalog_db, home, db, batch, apply, *, restore=None):
     rows = {r["id"]: r for r in db.execute("SELECT * FROM changes WHERE batch=?", (batch,))}
     items = records(catalog_db, db, ids=rows)
     if (
@@ -495,6 +511,8 @@ def undo(catalog_db, home, db, batch, apply):
                 "UPDATE suggestions SET state='pending',resolved=NULL,batch=NULL WHERE batch=?",
                 (batch,),
             )
+        if restore:
+            restore(review)
 
     return save(
         catalog_db,

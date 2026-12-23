@@ -1,64 +1,135 @@
 // Injected by the local trial only. Keep the library's real preview, apply and undo actions.
 (mode) => {
+  // Suggestions use ASCII keywords. Fold sharp S as well as ordinary case.
+  const keywordKey = (value) => value.normalize("NFKC").toLowerCase().replaceAll("ß", "ss").trim();
   // Playwright dismisses native prompts. Use a page dialog in the guided trial.
+  // Resolve to a keyword, null after a cancel or the empty string for a removal.
+  const askKeyword = ({ title, label, value, unchanged, submit, remove }) => new Promise((resolve) => {
+    const dialog = node("dialog", "");
+    dialog.setAttribute("aria-labelledby", "trialRenameTitle");
+    const heading = node("h2", title);
+    heading.id = "trialRenameTitle";
+
+    const form = node("form", "");
+    form.method = "dialog";
+    form.noValidate = true;
+    const caption = node("label", label);
+    const input = node("input", "");
+    input.value = value;
+    input.maxLength = 100;
+    input.required = true;
+    input.autofocus = true;
+    const error = node("p", "");
+    error.id = "trialRenameError";
+    error.setAttribute("role", "alert");
+    input.setAttribute("aria-describedby", error.id);
+    input.oninput = () => {
+      error.textContent = "";
+      input.removeAttribute("aria-invalid");
+    };
+    form.onsubmit = (event) => {
+      const replacement = keywordKey(input.value);
+      // The main field splits on commas. One long keyword would look the same in a preview.
+      const list = replacement.includes(",");
+      if (replacement && !list && replacement !== keywordKey(value)) return;
+      event.preventDefault();
+      error.textContent = list
+        ? "Enter one keyword without commas."
+        : replacement ? unchanged : "Enter a replacement keyword.";
+      input.setAttribute("aria-invalid", "true");
+      input.focus();
+    };
+    caption.append(input);
+
+    const actions = node("div", "");
+    actions.className = "line";
+    const cancel = node("button", "Cancel");
+    cancel.type = "button";
+    cancel.onclick = () => dialog.close();
+    actions.append(cancel);
+    if (remove) {
+      const drop = node("button", remove);
+      drop.type = "button";
+      drop.onclick = () => dialog.close("remove");
+      actions.append(drop);
+    }
+    const rename = node("button", submit);
+    rename.type = "submit";
+    rename.value = "rename";
+    rename.className = "primary";
+    actions.append(rename);
+    form.append(caption, error, actions);
+    dialog.append(heading, form);
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      if (dialog.returnValue === "remove") return resolve("");
+      resolve(dialog.returnValue === "rename" ? input.value.trim() : null);
+    }, { once: true });
+    document.body.append(dialog);
+    dialog.showModal();
+  });
   if (mode === "Assisted") {
-    // Model suggestions use ASCII keywords. Fold sharp S as well as ordinary case.
-    const keywordKey = (value) => value.normalize("NFKC").toLowerCase().replaceAll("ß", "ss").trim();
-    promptLabel = (word) => new Promise((resolve) => {
-      const dialog = node("dialog", "");
-      dialog.setAttribute("aria-labelledby", "trialRenameTitle");
-      const title = node("h2", "Rename suggestion");
-      title.id = "trialRenameTitle";
-
-      const form = node("form", "");
-      form.method = "dialog";
-      form.noValidate = true;
-      const label = node("label", "Keyword to add instead");
-      const input = node("input", "");
-      input.value = word;
-      input.maxLength = 100;
-      input.required = true;
-      input.autofocus = true;
-      const error = node("p", "");
-      error.id = "trialRenameError";
-      error.setAttribute("role", "alert");
-      input.setAttribute("aria-describedby", error.id);
-      input.oninput = () => {
-        error.textContent = "";
-        input.removeAttribute("aria-invalid");
-      };
-      form.onsubmit = (event) => {
-        const replacement = keywordKey(input.value);
-        if (replacement && replacement !== keywordKey(word)) return;
-        event.preventDefault();
-        error.textContent = replacement
-          ? "Use Accept to keep the suggested keyword."
-          : "Enter a replacement keyword.";
-        input.setAttribute("aria-invalid", "true");
-        input.focus();
-      };
-      label.append(input);
-
-      const actions = node("div", "");
-      actions.className = "line";
-      const cancel = node("button", "Cancel");
-      cancel.type = "button";
-      cancel.onclick = () => dialog.close();
-      const rename = node("button", "Preview rename");
-      rename.type = "submit";
-      rename.value = "rename";
-      rename.className = "primary";
-      actions.append(cancel, rename);
-      form.append(label, error, actions);
-      dialog.append(title, form);
-      dialog.addEventListener("close", () => {
-        dialog.remove();
-        resolve(dialog.returnValue === "rename" ? input.value.trim() : null);
-      }, { once: true });
-      document.body.append(dialog);
-      dialog.showModal();
+    promptLabel = (word) => askKeyword({
+      title: "Rename suggestion",
+      label: "Keyword to add instead",
+      value: word,
+      unchanged: "Use Accept to keep the suggested keyword.",
+      submit: "Preview rename",
     });
   }
+  // The editor only adds words and Undo covers only the latest save. Let the
+  // reviewer fix one saved keyword on this clip without touching other clips.
+  const correct = async (item, word) => {
+    // A refresh replaces the item objects. Compare the clip and its saved revision.
+    const changed = () => {
+      if (active?.id === item.id && active.revision === item.revision) return false;
+      notice("The open clip changed. Nothing was corrected. Check it and try again.");
+      return true;
+    };
+    const answer = await askKeyword({
+      title: "Correct saved keyword",
+      label: "Replace with",
+      value: word,
+      unchanged: "Change the keyword, remove it or cancel.",
+      submit: "Preview correction",
+      remove: "Preview removal",
+    });
+    if (answer === null || changed()) return;
+    try {
+      const plan = await request("preview", {
+        ids: { [item.id]: item.revision },
+        correct: { keyword: word, replacement: answer || null },
+      });
+      if (changed()) return;
+      ticket = plan.ticket;
+      const words = plan.items[0].data.keywords;
+      $("summary").replaceChildren(
+        node("div", item.path + "\n" +
+          (answer ? "Replace " + word + " with " + answer : "Remove " + word)),
+        node("div", "Keywords after this change · " + (words.join(", ") || "none")),
+        node("p", "If a reviewed suggestion added this keyword, its decision changes too. " +
+          "Other clips and pending suggestions stay unchanged."),
+      );
+      $("confirm").showModal();
+    } catch (e) {
+      notice(e.message);
+    }
+  };
+  const correctable = () => {
+    if (!active?.editable) return;
+    const item = active;
+    for (const [i, tag] of Array.from($("tags").children).entries()) {
+      if (tag.querySelector("button")) continue;
+      const word = item.data.keywords[i];
+      const button = node("button", "Correct");
+      button.type = "button";
+      button.setAttribute("aria-label", "Correct keyword " + word);
+      button.onclick = () => correct(item, word);
+      tag.append(" ", button);
+    }
+  };
+  new MutationObserver(correctable).observe($("tags"), { childList: true });
+  correctable();
   const hide = (element) => {
     const wrapper = node("div", "");
     wrapper.hidden = true;
@@ -85,7 +156,8 @@
   const help = node("p",
     "Watch each clip. " +
     (mode === "Assisted" ? "Accept, rename or dismiss every suggestion. " : "") +
-    "Add any keywords you need, then preview and apply. Confirm each clip, even if it needs no tags."
+    "Add any keywords you need, then preview and apply. Use Correct beside a saved keyword to replace " +
+    "or remove it. Confirm each clip, even if it needs no tags."
   );
   const done = node("button", "Confirm this clip");
   done.type = "button";
@@ -121,7 +193,7 @@
   };
   new MutationObserver(refresh).observe($("clips"), { childList: true });
   refresh();
-  for (const id of ["clips", "proposals", "undo"]) {
+  for (const id of ["clips", "tags", "proposals", "undo"]) {
     $(id).addEventListener("click", (e) => {
       if ($("keywords").value.trim()) {
         e.stopImmediatePropagation();

@@ -177,3 +177,120 @@ class GroupSuggestionTests(ReviewFixture):
             self.request(label="tree")
         self.assertEqual(self.tags(), [[], []])
         self.assertEqual(self.pending()["files"], 2)
+
+    def correction(self, index, keyword, replacement=None, **extra):
+        row = self.call({"action": "find"})["items"][index]
+        return self.call(
+            {
+                "action": "preview",
+                "ids": {row["id"]: row["revision"]},
+                "correct": {"keyword": keyword, "replacement": replacement},
+                **extra,
+            }
+        )
+
+    def decisions(self):
+        with library.connect(self.home) as db:
+            return [
+                tuple(r) for r in db.execute("SELECT state,resolved FROM suggestions ORDER BY id")
+            ]
+
+    def add(self, index, *tags):
+        row = self.call({"action": "find"})["items"][index]
+        return self.apply(
+            self.call({"action": "preview", "ids": {row["id"]: row["revision"]}, "tags": [*tags]})
+        )
+
+    def test_correct_an_earlier_clip_after_saving_another(self):
+        self.add(0, "coast", "Wrong", "wide")
+        self.add(1, "Wrong", "city")
+        other = self.call({"action": "find"})["items"][1]
+        plan = self.correction(0, "wrong", "harbor")
+        self.assertEqual(plan["items"][0]["data"]["keywords"], ["coast", "harbor", "wide"])
+        self.assertEqual(self.tags()[0], ["coast", "Wrong", "wide"])
+        saved = self.apply(plan)
+        self.assertEqual(self.tags(), [["coast", "harbor", "wide"], ["Wrong", "city"]])
+        self.assertEqual(self.call({"action": "find"})["items"][1], other)
+        self.assertEqual(self.call({"action": "find", "tags": ["wrong"]})["files"], 1)
+        self.assertEqual(self.call({"action": "find", "tags": ["harbor"]})["files"], 1)
+        self.assertEqual(self.pending()["files"], 2)
+        self.call({"action": "undo", "batch": saved["batch"]})
+        self.assertEqual(self.tags()[0], ["coast", "Wrong", "wide"])
+        self.apply(self.correction(0, "WRONG"))
+        self.assertEqual(self.tags(), [["coast", "wide"], ["Wrong", "city"]])
+        # Replacing a word with one already present keeps a single keyword.
+        self.apply(self.correction(0, "wide", "Coast"))
+        self.assertEqual(self.tags()[0], ["coast"])
+        self.assertEqual(self.decisions(), [("pending", None)] * 3)
+
+    def test_correction_updates_only_the_decision_that_supplied_the_keyword(self):
+        self.apply(self.request())
+        self.add(1, "city")
+        accepted, tree = ("accepted", "boat"), ("pending", None)
+        for word, decision, tags in (
+            ("ferry", ("renamed", "ferry"), ["ferry"]),
+            (None, ("dismissed", None), []),
+        ):
+            with self.subTest(word=word):
+                saved = self.apply(self.correction(0, "Boat", word))
+                self.assertEqual(self.decisions(), [decision, accepted, tree])
+                self.assertEqual(self.tags(), [tags, ["boat", "city"]])
+                self.call({"action": "undo", "batch": saved["batch"]})
+                self.assertEqual(self.decisions(), [accepted, accepted, tree])
+                self.assertEqual(self.tags(), [["boat"], ["boat", "city"]])
+        self.apply(self.correction(0, "boat", "ferry"))
+        self.apply(self.correction(0, "ferry", "BOAT"))
+        self.assertEqual(self.decisions()[0], ("accepted", "BOAT"))
+
+    def test_changed_decision_stops_undo_without_a_partial_restore(self):
+        self.apply(self.request())
+        saved = self.apply(self.correction(0, "boat"))
+        with library.connect(self.home) as db, db:
+            db.execute("DELETE FROM suggestions WHERE id=?", ("a" * 24,))
+        with self.assertRaises(Stale):
+            self.call({"action": "undo", "batch": saved["batch"]})
+        self.assertEqual(self.tags(), [[], ["boat"]])
+
+    def test_later_edit_does_not_repeat_an_abandoned_correction(self):
+        self.apply(self.request())
+        self.correction(0, "boat")
+        self.add(0, "coast")
+        self.assertEqual(self.tags()[0], ["boat", "coast"])
+        self.assertEqual(self.decisions()[0], ("accepted", "boat"))
+
+    def test_undo_of_a_later_edit_keeps_an_earlier_correction(self):
+        self.apply(self.request())
+        self.apply(self.correction(0, "boat", "ferry"))
+        later = self.add(1, "city")
+        self.call({"action": "undo", "batch": later["batch"]})
+        self.assertEqual(self.tags(), [["ferry"], ["boat"]])
+        self.assertEqual(self.decisions()[0], ("renamed", "ferry"))
+
+    def test_correction_needs_no_suggestion_table(self):
+        self.add(0, "wrong")
+        with library.connect(self.home) as db, db:
+            db.execute("DROP TABLE suggestions")
+        self.apply(self.correction(0, "wrong", "right"))
+        self.assertEqual(self.tags()[0], ["right"])
+
+    def test_reject_ambiguous_or_stale_corrections(self):
+        self.add(0, "wrong")
+        first, second = self.call({"action": "find"})["items"]
+        good = {"keyword": "wrong", "replacement": "right"}
+        both = {first["id"]: first["revision"], second["id"]: second["revision"]}
+        for ids, change, extra in (
+            (both, good, {}),
+            ({first["id"]: 0}, good, {}),
+            ({first["id"]: 1}, good, {"tags": ["added"]}),
+            ({first["id"]: 1}, good, {"keep": True}),
+            ({first["id"]: 1}, None, {}),
+            ({first["id"]: 1}, {"keyword": "wrong"}, {}),
+            ({first["id"]: 1}, {**good, "keyword": "missing"}, {}),
+            ({first["id"]: 1}, {**good, "keyword": None}, {}),
+            ({first["id"]: 1}, {**good, "replacement": " WRONG "}, {}),
+            ({first["id"]: 1}, {**good, "replacement": "  "}, {}),
+            ({first["id"]: 1}, {**good, "replacement": "a" * 101}, {}),
+        ):
+            with self.subTest(change=change, extra=extra), self.assertRaises(ValueError):
+                self.call({"action": "preview", "ids": ids, "correct": change, **extra})
+        self.assertEqual(self.tags(), [["wrong"], []])

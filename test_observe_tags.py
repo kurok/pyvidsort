@@ -295,6 +295,120 @@ class BrowserTests(unittest.TestCase):
                 rehearse = trial.rehearse
                 order = []
 
+                def show(page, index):
+                    page.locator(".clip button").nth(index).click()
+                    page.wait_for_function(
+                        "i => active === items[i] && video.readyState >= 2", arg=index
+                    )
+
+                def saved(page):
+                    return page.evaluate("() => items.map(i => [i.revision, i.data.keywords])")
+
+                def apply(page):
+                    before = page.evaluate("() => active.revision")
+                    page.click("#apply")
+                    page.wait_for_function(
+                        "r => active.revision > r && !$('reviewed').disabled && "
+                        "video.readyState >= 2",
+                        arg=before,
+                    )
+
+                def add(page, words):
+                    page.fill("#keywords", words)
+                    page.click("#preview")
+                    apply(page)
+
+                def correct_earlier(page, count):
+                    add(page, "pattern, wrong")
+                    page.click("#reviewed")
+                    page.wait_for_function("() => active === items[1] && video.readyState >= 2")
+                    add(page, "pattern")
+                    other = saved(page)[1]
+                    show(page, 0)
+                    self.assertIn("Reviewed", page.locator(".clip small").first.inner_text())
+
+                    button = page.get_by_role("button", name="Correct keyword wrong")
+                    dialog = page.get_by_role("dialog", name="Correct saved keyword")
+                    page.fill("#keywords", "typed")
+                    button.click()
+                    self.assertFalse(dialog.is_visible())
+                    self.assertIn("Apply your keywords first", page.locator("#status").inner_text())
+                    page.fill("#keywords", "")
+                    button.click()
+                    dialog.get_by_role("button", name="Cancel").click()
+                    self.assertFalse(page.locator("#confirm").is_visible())
+                    button.click()
+                    field = dialog.get_by_role("textbox", name="Replace with")
+                    field.fill(" WRONG ")
+                    field.press("Enter")
+                    self.assertIn("Change the keyword", dialog.get_by_role("alert").inner_text())
+                    field.fill("harbor, boat")
+                    field.press("Enter")
+                    self.assertIn("without commas", dialog.get_by_role("alert").inner_text())
+                    self.assertFalse(page.locator("#confirm").is_visible())
+
+                    # A refresh keeps the dialog valid. Another open clip stops it.
+                    page.evaluate("() => search()")
+                    page.wait_for_function("() => active === items[0] && video.readyState >= 2")
+                    page.evaluate("() => choose(items[1])")
+                    dialog.get_by_role("button", name="Preview removal").click()
+                    page.wait_for_function(
+                        "() => $('status').textContent.includes('Nothing was corrected')"
+                    )
+                    self.assertFalse(page.locator("#confirm").is_visible())
+                    show(page, 0)
+                    button.click()
+                    page.evaluate("() => search()")
+                    page.wait_for_function("() => active === items[0] && video.readyState >= 2")
+
+                    dialog.get_by_role("button", name="Preview removal").click()
+                    page.locator("#confirm").wait_for(state="visible")
+                    summary = page.locator("#summary").inner_text()
+                    self.assertIn("Remove wrong", summary)
+                    self.assertIn("Keywords after this change · pattern", summary)
+                    self.assertEqual(saved(page)[0][1], ["pattern", "wrong"])
+                    apply(page)
+                    self.assertEqual(saved(page)[0][1], ["pattern"])
+                    self.assertEqual(saved(page)[1], other)
+                    # The corrected clip needs another look before it counts again.
+                    self.assertNotIn("Reviewed", page.locator(".clip small").first.inner_text())
+
+                    page.click("#undo")
+                    page.wait_for_function(
+                        "() => active.data.keywords.includes('wrong') && "
+                        "!$('reviewed').disabled && video.readyState >= 2"
+                    )
+                    button.click()
+                    field.fill("even")
+                    field.press("Enter")
+                    page.locator("#confirm").wait_for(state="visible")
+                    self.assertIn("Replace wrong with even", page.locator("#summary").inner_text())
+                    apply(page)
+                    self.assertEqual(saved(page)[0][1], ["pattern", "even"])
+                    self.assertEqual(saved(page)[1], other)
+                    rehearse(page, count)
+
+                def correct_accepted(page):
+                    """Remove an accepted suggestion after a later save on another clip."""
+                    show(page, 1)
+                    page.locator(".proposal").get_by_role("button", name="Accept").click()
+                    apply(page)
+                    self.assertEqual(saved(page)[1][1], ["boat"])
+                    show(page, 2)
+                    add(page, "pattern")
+                    other = saved(page)[2]
+                    show(page, 1)
+                    page.get_by_role("button", name="Correct keyword boat").click()
+                    page.get_by_role("button", name="Preview removal").click()
+                    page.locator("#confirm").wait_for(state="visible")
+                    apply(page)
+                    self.assertEqual(saved(page)[1][1], [])
+                    self.assertEqual(saved(page)[2], other)
+                    self.assertTrue(page.locator("#suggestions").is_hidden())
+                    show(page, 2)
+                    self.assertEqual(page.locator(".proposal").count(), 1)
+                    show(page, 0)
+
                 def undo_dismissal(page, count):
                     # A dismissal changes the proposal, but leaves the tag revision alone.
                     revision = page.evaluate("() => active.revision")
@@ -332,6 +446,7 @@ class BrowserTests(unittest.TestCase):
                         ("  BOAT  ", "Use Accept to keep the suggested keyword."),
                         ("ＢＯＡＴ", "Use Accept to keep the suggested keyword."),
                         ("   ", "Enter a replacement keyword."),
+                        ("harbor, boat", "Enter one keyword without commas."),
                     ):
                         keyword.fill(value)
                         keyword.press("Enter")
@@ -422,6 +537,8 @@ class BrowserTests(unittest.TestCase):
                     self.assertEqual(lost["applies"], 1)
                     page.unroute("**/api/library", lose_apply_response)
 
+                    correct_accepted(page)
+
                     # Change the active clip while the submitted clip is still being checked.
                     def interrupt_check(route):
                         body = route.request.post_data_json
@@ -448,7 +565,9 @@ class BrowserTests(unittest.TestCase):
 
                 def interact(browser, root, home, stage, model, count, scripted):
                     order.append(stage)
-                    script = undo_dismissal if stage == "assisted" else rehearse
+                    script = {"assisted": undo_dismissal, "manual": correct_earlier}.get(
+                        stage, rehearse
+                    )
                     with patch.object(trial, "rehearse", script):
                         return review(browser, root, home, stage, model, count, True)
 
@@ -500,6 +619,7 @@ class BrowserTests(unittest.TestCase):
             self.assertEqual(result["source_changes"], 0)
             for stage in ("manual", "assisted"):
                 self.assertEqual(result[stage]["correct"], 6)
+                self.assertEqual(result[stage]["wrong"], 0)
                 self.assertEqual(result[stage]["offline_exact_retrievals"], 2)
                 self.assertGreater(result[stage]["work_bytes"], 0)
                 self.assertGreater(result[stage]["cpu_seconds"], 0)

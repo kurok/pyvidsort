@@ -2,7 +2,7 @@
 
 [Start here in issue #104](https://github.com/kurok/pyvidsort/issues/104) · [Roadmap #1](https://github.com/kurok/pyvidsort/issues/1) · [Release checks](docs/roadmap.md#remaining-release-checks)
 
-**First action** — Continue with #30 below. The two #31 software failures are fixed, see [ADR 0051](docs/decisions/0051-trial-coverage.md). Keep each issue in its own PR. Leave #104 open until the linked work and evidence have been checked.
+**First action** — Continue with #2 below. The software failures in #31 and #30 are fixed, see [ADR 0051](docs/decisions/0051-trial-coverage.md) and [ADR 0052](docs/decisions/0052-tag-corrections.md). Keep each issue in its own PR. Leave #104 open until the linked work and evidence have been checked.
 
 At the 23 December 2026 audit, [main at 99021ee](https://github.com/kurok/pyvidsort/commit/99021ee97cea17d904707f2dbfbf4c45bc749da3) included [the drive workspace](https://github.com/kurok/pyvidsort/pull/103). GitHub had 27 of 30 milestone issues complete and 114 of 119 acceptance items checked. Issue #104 coordinates the remaining work outside the milestone totals. Checked findings below are fixed. The others are open.
 
@@ -30,8 +30,8 @@ Use generated fixtures for regressions. For real trials use disposable copies, a
 
 ## 2. Make tagging corrections reliable · [#30](https://github.com/kurok/pyvidsort/issues/30)
 
-- [ ] In the [guided trial](tools/tag_trial.js), add a wrong keyword to A, save a change on B, then return to A. The editor adds words and Undo remembers only the latest batch. Provide a scoped correction with preview, preserving B, other labels and pending decisions. Verify the saved export and offline search.
-- [ ] Reject an entirely empty reference vocabulary in [the shared scorer](tools/evaluate_tags.py) for both manual and paired reports. It can currently report a timing difference with zero retrieval queries. Allow individual clips with no relevant words when the set has other labels.
+- [x] In the [guided trial](tools/tag_trial.js), add a wrong keyword to A, save a change on B, then return to A. The editor adds words and Undo remembers only the latest batch. Provide a scoped correction with preview, preserving B, other labels and pending decisions. Verify the saved export and offline search.
+- [x] Reject an entirely empty reference vocabulary in [the shared scorer](tools/evaluate_tags.py) for both manual and paired reports. It can currently report a timing difference with zero retrieval queries. Allow individual clips with no relevant words when the set has other labels.
 - [ ] Use the [guided tagging protocol](docs/local-tags.md#guided-browser-trial). Collect independent labels before revealing suggestions. Compare manual and assisted tagging on the same set. Publish accepted, edited, wrong and missed terms, retrieval success, elapsed time, CPU, GPU where measurable, peak memory and disk cost. Identify the model and effective policy.
 
 ## 3. Compare like-for-like reviews · [#2](https://github.com/kurok/pyvidsort/issues/2)

@@ -249,7 +249,8 @@ class TagTrialTests(unittest.TestCase):
         rows = review["proposals"]
         self.row.update(id=rows[0]["clip"], path=rows[0]["path"])
         words = [row["resolved"] for row in rows if row["resolved"] is not None]
-        self.truth["clips"]["a"] = {"path": self.row["path"], "tags": words}
+        # Dismissing every proposal still needs a reference term to score.
+        self.truth["clips"]["a"] = {"path": self.row["path"], "tags": words or ["missed"]}
         assisted = {**self.export, "rows": [{**self.row, "keywords": words}]}
         return score(self.truth, self.export, assisted, review, run, 5, 7)
 
@@ -431,6 +432,50 @@ class TagTrialTests(unittest.TestCase):
             self.assertEqual(output.getvalue(), "")
             for private in (labeled["path"], labeled["sha256"], self.row["sha256"], str(manual)):
                 self.assertNotIn(private, str(error.exception))
+
+    def test_reference_without_any_keyword_cannot_score_either_report(self):
+        from test_tag_retrieval import PAIR, reports
+
+        run, review = reports(*PAIR)
+        clips = [
+            {**self.row, "id": clip["id"], "path": row["path"], "keywords": ["boat"]}
+            for clip, row in zip(run["analyzed_clips"], review["proposals"])
+        ]
+        for row in review["proposals"]:
+            row.update(state="dismissed", resolved=None)
+            row.pop("batch", None)
+        export = {**self.export, "rows": clips}
+        paths = [clip["path"] for clip in clips]
+
+        def truth(*tags):
+            return {"clips": {p: {"path": p, "tags": t} for p, t in zip(paths, tags)}}
+
+        for empty in (truth([], []), truth([])):
+            with self.subTest(clips=len(empty["clips"])):
+                rows = {**export, "rows": clips[: len(empty["clips"])]}
+                with self.assertRaises(ValueError):
+                    manual_baseline(empty, rows, 5)
+                with self.assertRaises(ValueError):
+                    score(empty, rows, rows, review, run, 5, 7)
+        # A clip can have no relevant words when another clip supplies a query.
+        partial = truth(["boat"], [])
+        self.assertEqual(manual_baseline(partial, export, 5)["manual"]["queries"], 1)
+        result = score(partial, export, export, review, run, 5, 7)
+        self.assertEqual((result["manual"]["queries"], result["assisted"]["queries"]), (1, 1))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            reference, manual = Path(tmp) / "labels.json", Path(tmp) / "export.json"
+            reference.write_text(json.dumps(truth([], [])))
+            manual.write_text(json.dumps(export))
+            args = ["evaluate", str(reference), str(manual), "--manual-only"]
+            with (
+                patch("sys.argv", [*args, "--manual-seconds", "5"]),
+                redirect_stdout(io.StringIO()) as output,
+                self.assertRaises(SystemExit) as error,
+            ):
+                evaluate()
+            self.assertEqual(output.getvalue(), "")
+            self.assertIn("Trial incomplete", str(error.exception))
 
     def test_scoring_rejects_malformed_supplied_hash_even_without_a_counterpart(self):
         for row in (self.row, self.truth["clips"]["a"]):

@@ -217,3 +217,6 @@ search based on range keywords alone and an extra match on the wrong clip.
 file creation, cancellation, blank references and a two-pass browser
 trial. [Generated MLX runs](../../TESTING.md#guided-tagging-checks)
 exercise the installed models separately from independent human evidence.
+
+[ADR 0052](0052-tag-corrections.md) adds corrections to the guided passes and
+refuses an empty reference set in every report.

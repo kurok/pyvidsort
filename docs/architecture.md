@@ -316,6 +316,9 @@ library sessions on the same numbered copies. Playwright adds trial
 controls only to those windows. The reference belongs to a separate
 session and stays outside the reviewer UI. The tool checks revisions,
 scores both exports and verifies each keyword through offline search.
+Trial controls can [correct one saved keyword](decisions/0052-tag-corrections.md)
+on the open clip. The library preview and single-use ticket still apply.
+A reviewed suggestion that supplied the word changes in the same transaction.
 
 [Keyword attribution](decisions/0031-keyword-sources.md) replays a
 selected clip's local revisions for `find --origins` and the browser
