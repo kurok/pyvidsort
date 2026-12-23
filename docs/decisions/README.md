@@ -64,6 +64,12 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 23 December 2026 · Range notes in private tag imports follow the merge
+  rules in [0013](0013-batches-and-exchange.md), for
+  [#123](https://github.com/kurok/pyvidsort/issues/123). A different note
+  was dropped without a conflict. Matching ranges, protection holds and
+  imports without `--private` keep the rules of
+  [0012](0012-creator-library.md). The exchange schema is unchanged.
 - 23 December 2026 · Browser marks at the end of a clip stop at the
   recorded duration, for [#122](https://github.com/kurok/pyvidsort/issues/122).
   The [range checks](0012-creator-library.md) in the local store are

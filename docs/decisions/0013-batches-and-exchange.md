@@ -30,6 +30,10 @@ Make expensive content matching optional. Keep notes and sensitive fields
 out of shared tag exports by default. Use exclusive creation and require
 opt-in for adjacent metadata.
 
+Treat a private note on a saved range like any other private value. Fill
+an empty note and require a merge choice when both sides have different
+text. Compare notes only when the import opts in to private fields.
+
 ## Alternatives and consequences
 
 Allowing shell fragments or serialized cleanup steps would give a job

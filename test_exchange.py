@@ -192,6 +192,79 @@ class ExchangeTests(ReviewFixture):
         self.inventory()
         self.invoke("tags", "import", target, "--match-by-content", "--apply", code=2)
 
+    def range_notes(self, work=None):
+        """Notes of the saved selects from 2 to 3.5 seconds, in saved order."""
+        item = next(i for i in self.invoke("find", work=work)["items"] if i["id"] == self.uid)
+        return [s["notes"] for s in item["data"]["ranges"] if s["start"] == 2]
+
+    def private_tags(self, *notes):
+        """Export private tags with one select from 2 to 3.5 seconds per supplied note."""
+        target = self.home / "private.json"
+        target.unlink(missing_ok=True)
+        self.invoke("tags", "export", "--private", "--clip", self.uid, "--output", target)
+        doc = json.loads(target.read_text())
+        ranges = doc["rows"][0]["ranges"]
+        doc["rows"][0]["ranges"] = [ranges[0], *({**ranges[1], "notes": n} for n in notes)]
+        target.write_text(json.dumps(doc))
+        return target
+
+    def test_different_range_note_needs_a_merge_choice(self):
+        target = self.private_tags("incoming")
+        failed = self.invoke("tags", "import", target, "--private", "--apply", code=2)
+        error = failed["errors"][0]["error"]
+        self.assertEqual(error, "Metadata conflict. Choose --merge keep-local or prefer-incoming.")
+        self.assertEqual(self.range_notes(), ["hidden"])
+        merge = ("tags", "import", target, "--private", "--apply", "--merge")
+        self.invoke(*merge, "keep-local")
+        self.assertEqual(self.range_notes(), ["hidden"])
+        self.invoke("tag", "release", self.uid, "--apply")
+        batch = self.invoke(*merge, "prefer-incoming")["batch"]
+        self.assertEqual(self.range_notes(), ["incoming"])
+        item = self.invoke("find", "--tag", "夕日")["items"][0]
+        self.assertEqual([s["notes"] for s in item["data"]["ranges"]], ["hidden", "incoming"])
+        self.assertEqual([s["origin"] for s in item["data"]["ranges"]], ["manual", "manual"])
+        self.assertFalse(item["data"]["range_hold"])
+        self.invoke("tag", "undo", batch, "--apply")
+        self.assertEqual(self.range_notes(), ["hidden"])
+
+    def test_range_notes_stay_private_and_can_be_added_later(self):
+        fresh = self.home / "fresh"
+        fresh.mkdir()
+        shutil.copyfile(self.home / "catalog.sqlite", fresh / "catalog.sqlite")
+        target = self.private_tags("hidden")
+        self.invoke("tags", "import", target, "--apply", work=fresh)
+        self.assertEqual(self.range_notes(fresh), [""])
+        self.invoke(
+            "tags", "import", target, "--private", "--merge", "keep-local", "--apply", work=fresh
+        )
+        self.assertEqual(self.range_notes(fresh), ["hidden"])
+
+        target = self.private_tags("incoming")
+        result = self.invoke("tags", "import", target, "--apply")
+        self.assertNotIn("incoming", json.dumps(result))
+        self.assertEqual(self.range_notes(), ["hidden"])
+        self.invoke("tags", "import", target, "--merge", "prefer-incoming", "--apply")
+        self.assertEqual(self.range_notes(), ["hidden"])
+
+    def test_ranges_that_differ_only_in_notes_all_survive(self):
+        target = self.private_tags("first", "second")
+        for name, merge in (("plain", ()), ("merged", ("--merge", "prefer-incoming"))):
+            fresh = self.home / name
+            fresh.mkdir()
+            shutil.copyfile(self.home / "catalog.sqlite", fresh / "catalog.sqlite")
+            self.invoke("tags", "import", target, "--private", *merge, "--apply", work=fresh)
+            self.assertEqual(self.range_notes(fresh), ["first", "second"])
+        merge = ("--private", "--merge", "prefer-incoming", "--apply")
+        self.invoke("tags", "import", target, *merge)
+        self.assertEqual(self.range_notes(), ["first", "second"])
+        self.invoke("tags", "import", self.private_tags("second", "third"), *merge)
+        self.assertEqual(self.range_notes(), ["third", "second"])
+        # Neither saved note is the obvious one to replace.
+        self.invoke("tags", "import", self.private_tags("fourth"), *merge)
+        self.assertEqual(self.range_notes(), ["third", "second", "fourth"])
+        self.invoke("tags", "import", self.private_tags("fourth"), *merge)
+        self.assertEqual(self.range_notes(), ["third", "second", "fourth"])
+
     @skipUnless(shutil.which("ffprobe") and shutil.which("ffmpeg"), "FFmpeg required")
     def test_embedded_suggestions(self):
         subprocess.run(

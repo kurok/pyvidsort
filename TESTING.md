@@ -880,6 +880,9 @@ check. The generated embedded and XMP examples verify source bytes and
 origin separately. A preexisting “CAFÉ” remains manual after importing
 “café”. A newly imported “夕日” receives XMP credit. JSON and CSV
 imports into new review stores both record imported sources.
+The range note tests cover conflicts, both merge choices, notes added
+after an import without private fields and ranges that differ only in
+their notes. An import without `--private` must not mention them.
 
 A second test accepts a corrected model suggestion, clears the proposal
 list, merges terms and undoes the merge. With media reads forbidden,

@@ -306,6 +306,37 @@ def embedded(index, item):
     return lib.keywords(values), 0
 
 
+def merge_ranges(saved, selects, policy):
+    """Add missing selects. A private note on a saved select follows the merge policy."""
+
+    def same(a, b, *extra):
+        return all(a[k] == b[k] for k in ("start", "end", "keywords", "name", *extra))
+
+    # A saved select that the file also lists with the same note is not in conflict.
+    rivals = [s for s in saved if not any(same(s, new, "notes") for new in selects)]
+    added = False
+    for select in selects:
+        matches = [s for s in saved if same(s, select)]
+        if matches and (not select["notes"] or any(same(s, select, "notes") for s in matches)):
+            continue
+        open_matches = [s for s in rivals if same(s, select)]
+        target = next((s for s in open_matches if not s["notes"]), None)
+        if open_matches and not target:
+            if policy is None:
+                raise Stale("Metadata conflict. Choose --merge keep-local or prefer-incoming.")
+            if policy == "keep-local":
+                continue
+            # With several candidates, replacing any one could drop an unrelated note.
+            target = open_matches[0] if len(open_matches) == 1 else None
+        if target:
+            target["notes"] = select["notes"]
+            rivals = [s for s in rivals if s is not target]
+        else:
+            saved.append(select)
+            added = True
+    return added
+
+
 def merge(item, source, policy, private):
     current = copy.deepcopy(item["data"])
     incoming = {
@@ -326,12 +357,8 @@ def merge(item, source, policy, private):
         select["origin"] = "imported"
         if not private:
             select["notes"] = ""
-        if not any(
-            all(existing[k] == select[k] for k in ("start", "end", "keywords", "name"))
-            for existing in current["ranges"]
-        ):
-            current["ranges"].append(select)
-            current["range_hold"] = True
+    if merge_ranges(current["ranges"], incoming["ranges"], policy):
+        current["range_hold"] = True
     return current
 
 

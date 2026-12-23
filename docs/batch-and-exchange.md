@@ -169,6 +169,17 @@ to distinguish an existing manual term from an approved embedded,
 XMP, model or imported label. These local attributions stay in the
 receiving catalog. The exchange schema is unchanged.
 
+A range matches a saved one when its times, name and keywords are equal.
+With `--private`, a note on a matching range follows the same rules as
+other values. An empty local note is filled in, so notes can be added
+after an import without `--private`. A different local note stops the
+import until you choose a merge policy. Ranges that differ only in their
+notes stay separate. If an incoming note could replace the note of more
+than one saved range, `prefer-incoming` adds another range and replaces
+none. Without `--private`, notes in the file are ignored and a difference
+is not reported. A range with a changed note keeps its recorded origin,
+and a released range hold stays released.
+
 Inspection reads container or stream keywords with ffprobe, or a supplied
 XMP file. Preview suggestions before adding `--apply`. XMP handles only
 a Dublin Core subject bag of keywords and the XMP rating from 0–5.
