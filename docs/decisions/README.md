@@ -64,6 +64,11 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 23 December 2026 · Folder copies for
+  [#109](https://github.com/kurok/pyvidsort/issues/109) use a hidden staging
+  file, as in [verified archives](0014-verified-archives.md), so an
+  interrupted copy never has the final name. They add no journal, resume or
+  readback. Use the archive command when a copy needs verification.
 - 23 December 2026 · [Review comparisons](0053-review-comparisons.md) extend
   the workload checks in 0037. The export format in 0013 and the storage
   queue in 0017 are unchanged. Reviewers still cannot see the labels.

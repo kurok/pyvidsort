@@ -1104,8 +1104,8 @@ def main(argv=None, legacy=False):
             return library_cli.interactive(args, parser, run)
         if args.command == "organize":
             with media_job():
-                organize(args.source, args.destination, args.by, args.apply)
-            return 0
+                conflicts = organize(args.source, args.destination, args.by, args.apply)
+            return int(bool(conflicts))
         data = run(args)
         if args.command == "batch":
             if args.json or args.redact:
@@ -1149,6 +1149,8 @@ def main(argv=None, legacy=False):
             if args.command == "batch"
             else "Interrupted. Check metadata history before retrying."
             if args.command in (*exchange.COMMANDS, *library_cli.COMMANDS, *suggestions.COMMANDS)
+            else "Canceled. Rerun to copy the remaining files."
+            if args.command == "organize"
             else "Canceled. Rerun to resume from saved probe results.",
             file=sys.stderr,
         )

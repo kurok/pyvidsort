@@ -1070,8 +1070,13 @@ python3 pyvidsort.py ~/Downloads ~/Movies/Sorted --by date --apply
 ```
 
 The original two-path script remains available. It previews one folder,
-skips symlinks and existing targets, and copies only with `--apply`. Date
-sorting uses the local filesystem modification time. This command is separate
+skips symlinks and existing targets, and copies only with `--apply`. A copy
+gets its final name when it is complete. After an interruption, run the same
+command again. A killed process can leave a hidden `.pyvidsort-*.part` file,
+which you can delete. An existing target with a different size or type is
+reported in the preview and the copy, and the command exits with 1. It can be an incomplete copy from an earlier
+version. A target of the same size is skipped without comparing its content.
+Date sorting uses the local filesystem modification time. This command is separate
 from the read-only catalog and duplicate checks.
 
 Run `python3 -m unittest` from the repository root.
