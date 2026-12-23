@@ -1123,7 +1123,9 @@ function displayPlan(plan) {
             "muted",
             entry.state === "purged"
               ? "Permanently removed. Survivor · " + entry.purge.survivor
-              : "Interrupted purge. Inspect in a new purge session.",
+              : entry.state === "missing"
+                ? "Missing after an interrupted purge. Survivor · " + entry.purge.survivor
+                : "Interrupted purge. Inspect in a new purge session.",
           ),
         );
       } else if (entry.output)

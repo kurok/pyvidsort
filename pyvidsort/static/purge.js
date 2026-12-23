@@ -107,13 +107,15 @@ async function initPurge() {
               delta(row.purge.delta_bytes) +
               " · survivor " +
               row.purge.survivor
-            : row.waiting_for_master
-              ? "LRF · separate review after master purge"
-              : !row.eligible
-                ? "Unavailable for purge"
-                : isEdit
-                  ? "Archived edit · original restored"
-                  : "Quarantined original";
+            : row.state === "missing"
+              ? "Missing after an interrupted purge · survivor " + row.purge.survivor
+              : row.waiting_for_master
+                ? "LRF · separate review after master purge"
+                : !row.eligible
+                  ? "Unavailable for purge"
+                  : isEdit
+                    ? "Archived edit · original restored"
+                    : "Quarantined original";
       text.append(el("div", "muted", label), el("div", "mono muted", row.id));
       card.append(check, text);
       entries.append(card);

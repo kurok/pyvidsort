@@ -997,10 +997,12 @@ entries, recovery manifests, unrelated files and unselected LRFs stay in place.
 
 **After interruption**, reconnect the same drive and inspect history.
 For a `purging` entry with the verified file still present, preview again
-or use `--restore-only` to recover a staged original. If the file is
-missing or both names exist, preserve the journal and directory for
-manual inspection. A crash after removal can leave the result unresolved.
-A `purged` entry has no Undo. See [ADR 0010](docs/decisions/0010-permanent-purge.md)
+or use `--restore-only` to recover a staged original. If both names exist,
+preserve the journal and directory for manual inspection. A crash after
+removal can leave a `purging` entry whose file is missing. It blocks new
+plans on the volume until you
+[close it as missing](docs/cleanup-cli.md#close-a-purge-whose-file-is-missing).
+A `purged` or `missing` entry has no Undo. See [ADR 0010](docs/decisions/0010-permanent-purge.md)
 and the [Docker measurements](TESTING.md#measuring-recovery-and-purge).
 
 ### Resource limits and recovery

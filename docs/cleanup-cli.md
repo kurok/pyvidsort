@@ -184,9 +184,10 @@ name is occupied or a stored original has changed, preserve all copies
 and [resolve the conflict](macos-validation.md#recovery-runbook) before
 previewing the batch restore. Quarantine never rolls back over a new file.
 
-Master purge leaves the quarantined LRF untouched. Only after master
-purge can you preview the separate LRF ID for permanent removal. Its
-keeper must still match and the original decision must still be valid.
+Master purge leaves the quarantined LRF untouched. Only after the master
+is purged or closed as `missing` can you preview the separate LRF ID for
+permanent removal. Its keeper must still match and the original decision
+must still be valid.
 If unsure, recover both before purging either file.
 
 ## Resolve a mount change or name conflict
@@ -260,8 +261,45 @@ can remain in `purging`. Reconnect the original volume, inspect the
 affected folders and run `pyvidsort restore --volume Trial --history`.
 Preview recovery for the operation ID. Undo can return a verified
 staged original while preserving a hold. Leave the staging name alone.
-Inspect missing or conflicting files manually. A new purge attempt
+Inspect conflicting files manually. A new purge attempt
 requires a new preview and confirmation.
+
+### Close a purge whose file is missing
+
+If the process stops right after the removal, the journal still says
+`purging` but the file is gone. New plans, browser batches and
+`--confirm-root` stay blocked, because nothing proves that purge removed
+the file. Someone could also have moved it. First look in the operation
+folder, in the Trash and in any place where you may have put the file.
+
+```sh
+pyvidsort purge --volume Trial "$run" --close-missing --preview
+pyvidsort purge --volume Trial "$run" --close-missing --apply
+```
+
+The command never moves or removes a file. It reads the survivor in full
+and compares the operation folder with the journal. On macOS it asks the
+filesystem for the ID of the missing file, which also finds the file in
+the Trash. Other systems search the scanned folder only. The preview
+reports folders that could not be read. After you type the `MISSING …`
+phrase, all checks run again. The entry then becomes `missing`. This ends
+Undo, credits no space and lets you plan cleanup again after a rescan.
+
+The entry stays blocked in these cases:
+
+- The drive is offline, or its device or root folder has changed. Mount it
+  at the old path again. If its device number changed, reconnect it until
+  the number matches. A scan under a new volume name does not close this
+  entry, and cleanup there stays blocked by the old volume.
+- The operation folder is absent or replaced, its `recovery.json` differs
+  from the journal, or the folder holds a marker or any other file.
+- The file still exists under another name. Return it to the operation
+  folder with its `original` or `.purge-…` name, then use Restore. Restore
+  refuses a changed file. In that case, or if it is a newer copy, make
+  and check another copy, then remove the reported file yourself.
+- The survivor is absent, changed or rejected. For a whole recording,
+  another cataloged exact copy is enough after a rescan. Return a
+  retained edit, a restored original or an LRF to its recorded path.
 
 ## Review a batch in the browser
 

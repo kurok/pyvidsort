@@ -68,7 +68,7 @@ def paired_records(session, record):
     storage.check_pair(master["path"], preview["path"])
     storage.check_pair(master["survivor"]["path"], preview["survivor"]["path"])
     if record is preview:
-        if master["state"] != "purged":
+        if master["state"] not in ("purged", "missing"):
             raise Stale(
                 "Review and purge the master separately before its LRF, or restore the pair."
             )
@@ -266,16 +266,24 @@ def exact_survivor(session, record, db):
     raise Stale("No independent byte-identical survivor was verified. Restore or rescan.")
 
 
-def locate(folder, record, name):
-    if record["state"] != "purging":
-        return name
+def staged_name(record):
     staged = record["purge"]["staged"]
     if not re.fullmatch(r"\.purge-[0-9a-f]{32}", staged):
         raise Stale("Invalid interrupted operation.")
+    return staged
+
+
+def locate(folder, record, name):
+    if record["state"] != "purging":
+        return name
+    staged = staged_name(record)
     a, b = storage.info_at(folder, name), storage.info_at(folder, staged)
-    if bool(a) == bool(b):
+    if a and b:
+        raise Stale("Interrupted purge has conflicting media. Inspect the journal manually.")
+    if not a and not b:
         raise Stale(
-            "Interrupted purge has missing or conflicting media. Inspect the journal manually."
+            "The file is missing after an interrupted purge. Inspect the quarantine folder, "
+            "then use purge --close-missing in a terminal."
         )
     return name if a else staged
 
@@ -409,6 +417,7 @@ def remove(session, journal, record, item):
             "kind": item["kind"],
             "before_bytes": before,
             "logical_bytes": target[2],
+            "folder": folder_id(vault),
         }
         journal.save(record, "purging")
         session.check_volume()
@@ -446,6 +455,177 @@ def remove(session, journal, record, item):
         return record["purge"]
 
 
+def folder_id(folder):
+    info = os.fstat(folder)
+    return [info.st_dev, info.st_ino]
+
+
+def known_id(vault, target):
+    """Ask macOS for a file ID. This also finds a file in the Trash or an unreadable folder."""
+    try:
+        if not os.path.samestat(os.stat("/.vol/{}/{}".format(*folder_id(vault))), os.fstat(vault)):
+            return None
+    except OSError:
+        return None  # Other systems need a folder walk.
+    try:
+        os.stat(f"/.vol/{target[0]}/{target[1]}")
+    except FileNotFoundError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+def check_gone(session, vault, target):
+    """Refuse a file that still exists under any name. Its absence cannot say who removed it."""
+    known = known_id(vault, target)
+    if known is False:
+        return "filesystem", 0
+    unread = []
+    for folder, _, names in os.walk(session.directory, onerror=unread.append):
+        for name in names:
+            path = os.path.join(folder, name)
+            info = os.lstat(path)
+            # A moved file can have a new modification time. A reused inode also blocks here.
+            if [info.st_dev, info.st_ino, info.st_size] == target[:3]:
+                raise Stale(
+                    f"A file with the ID and size of the quarantined file exists at {path!r}. "
+                    "Return it to its quarantine folder, or replace it with a new copy."
+                )
+    if known:
+        raise Stale("The quarantined file still exists elsewhere on this drive. Check the Trash.")
+    return "folder", len(unread)
+
+
+def check_manifest(vault, record):
+    """Match the folder to its journal entry. The manifest can only block, never authorize."""
+    try:
+        fd = os.open("recovery.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=vault)
+        with os.fdopen(fd, "rb") as stream:
+            saved = json.loads(stream.read(16 << 20))
+    except (OSError, ValueError, RecursionError):
+        saved = None
+    # Only these fields are added after the manifest was written.
+    if saved != {k: v for k, v in record.items() if k not in ("state", "purge", "restore_target")}:
+        raise Stale("The recovery manifest is missing or differs from the journal.")
+
+
+def remaining(session, record, prior, db):
+    """Verify every survivor again. Another exact copy can replace a keeper that moved."""
+    kept = []
+    if prior == "restored" or record["output"]:
+        path, expected = (
+            (record["output"], record["edited"])
+            if prior == "applied"
+            else (str(storage.restore_path(record)), record["original"])
+        )
+        live = live_path(path)
+        with storage.directory(session, live.parent) as folder:
+            storage.verify(folder, live.name, expected)
+        kept.append(path)
+    if prior == "applied" and (not record["output"] or record.get("survivor")):
+        peer = record if record.get("master_id") else {**record, "survivor": None}
+        kept.append(exact_survivor(session, peer, db)[0])
+    return kept
+
+
+def inspect_missing(session, record):
+    """Collect evidence for a purge that lost its file. Never move or remove anything."""
+    if record["state"] != "purging":
+        raise Stale("Only an interrupted purge can be closed as missing.")
+    prior, name, target = describe(record)
+    staged = staged_name(record)
+    session.check_volume()
+    try:
+        with closing(
+            sqlite3.connect((session.home / "catalog.sqlite").as_uri() + "?mode=ro", uri=True)
+        ) as db:
+            survivors = remaining(session, record, prior, db)
+    except OSError as exc:
+        raise Stale("The surviving file is unavailable. Return it to its recorded path.") from exc
+    try:
+        with storage.directory(session, record["archive"]) as vault:
+            # Older entries have no folder ID and rely on the manifest.
+            if record["purge"].get("folder", folder_id(vault)) != folder_id(vault):
+                raise Stale("The quarantine folder was replaced. Return the original folder.")
+            names = set(os.listdir(vault)) - {".DS_Store"}
+            if names & {name, staged}:
+                raise Stale("The quarantined file is present. Preview purge or restore instead.")
+            check_manifest(vault, record)
+            if names != {"recovery.json"}:
+                raise Stale("Unexpected files or a hold in the quarantine folder. Inspect them.")
+            searched, unread = check_gone(session, vault, target)
+            storage.check_folder(session, record["archive"], vault)
+            # A later power loss must not bring back a file recorded as missing.
+            os.fsync(vault)
+    except FileNotFoundError as exc:
+        raise Stale("The quarantine folder is missing or changing. Inspect the drive.") from exc
+    session.check_volume()
+    return {
+        "id": record["id"],
+        "path": record["path"],
+        "missing": f"{record['archive']}/{staged}",
+        "logical_bytes": target[2],
+        "survivors": survivors,
+        "searched": searched,
+        "unreadable_folders": unread,
+    }
+
+
+def close_missing(session, args):
+    """Record an unresolved purge after local confirmation. Never report it as a removal."""
+    if len(args.ids) != 1 or args.goal_bytes:
+        raise ValueError("Use --close-missing with one operation ID and no space goal.")
+    journal = storage.Journal(session)
+
+    def check():
+        record = next((r for r in journal.records() if r["id"] == args.ids[0]), None)
+        if not record:
+            raise Stale("Unknown operation for this volume.")
+        return record, inspect_missing(session, record)
+
+    with exclusive(session):
+        approved = check()
+    record, item = approved
+    if args.json:
+        print(json.dumps(item))
+        return 0
+    print(f"Volume {session.root['name']!r} · interrupted purge · nothing will be removed")
+    print(item["id"], repr(item["path"]))
+    print(f"  Missing {item['missing']!r} · {item['logical_bytes']:,} bytes")
+    for path in item["survivors"]:
+        print("  Verified survivor", repr(path))
+    if item["searched"] == "filesystem":
+        print("  No file with this ID is left on the drive")
+    else:
+        print(
+            "  Not found in the scanned folder. Locations outside it were not checked ·",
+            item["unreadable_folders"],
+            "unreadable folders",
+        )
+    print("  This cannot prove that purge removed the file. No space is credited.")
+    if not args.apply:
+        return 0
+    started = time.monotonic()
+    phrase = "MISSING " + item["id"][:8]
+    try:
+        answer = input(f"End recovery for this file · type {phrase} > ")
+    except (EOFError, KeyboardInterrupt):
+        answer = ""
+    if answer != phrase:
+        print("Cancelled.")
+        return 1
+    if time.monotonic() - started >= TTL:
+        raise Stale("Confirmation expired. Preview again.")
+    with exclusive(session), journal.attempt(item["id"], "close missing"):
+        if check() != approved:
+            raise Stale("The entry or its survivor changed. Preview again.")
+        record["purge"]["survivor"] = item["survivors"][0]
+        journal.save(record, "missing")
+    print("Recorded as missing. Rescan before planning more cleanup.")
+    return 0
+
+
 def reason(exc):
     return (
         str(exc)
@@ -467,7 +647,7 @@ class Purge:
         with exclusive(self.session):
             entries = []
             history = self.journal.records()
-            purged = {r["id"] for r in history if r["state"] == "purged"}
+            purged = {r["id"] for r in history if r["state"] in ("purged", "missing")}
             for r in history:
                 eligible = r["state"] in ("applied", "purging") or (
                     r["state"] == "restored" and bool(r["output"])
@@ -581,6 +761,8 @@ def terminal(session, args):
         args.json or not args.ids or not sys.stdin.isatty() or not sys.stdout.isatty()
     ):
         raise ValueError("Use explicit operation IDs and an interactive terminal for purge.")
+    if args.close_missing:
+        return close_missing(session, args)
     if not args.ids:
         data = service.listing()
         if args.json:

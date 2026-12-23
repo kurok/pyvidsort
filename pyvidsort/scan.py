@@ -237,10 +237,10 @@ def scan(
 
     def check_remap(old):
         if cleanup.exists():
-            from .quarantine import journal_volume, operations
+            from .quarantine import FINISHED, journal_volume, operations
 
             records = operations(cleanup, journal_volume(old))
-            if any(row["state"] not in {"restored", "purged"} for row in records):
+            if any(row["state"] not in FINISHED for row in records):
                 raise ValueError(
                     "Recover pending quarantines before changing this volume mapping. "
                     "Use restore --at-root for the same drive or choose a new volume name."

@@ -569,8 +569,10 @@ and the separate [USB-backed run](#usb-backed-recovery).
    and type `RESTORE` for one recoverable operation. A prepared entry whose
    original never moved can be reconciled after verification.
 3. For an interrupted purge, restore the verified staged original if still
-   present, or re-verify from a new purge session. Missing or conflicting
-   names require manual inspection. A completed purge has no Undo.
+   present, or re-verify from a new purge session. Conflicting names
+   require manual inspection. If the file is gone, inspect the drive and
+   then [close the entry](cleanup-cli.md#close-a-purge-whose-file-is-missing).
+   A completed purge has no Undo.
 4. If the volume lacks exclusive rename, keep all copies. Back up the
    complete tree separately and use the recovery manifest and SHA-256 to
    check any manual recovery into an empty destination. Never overwrite a

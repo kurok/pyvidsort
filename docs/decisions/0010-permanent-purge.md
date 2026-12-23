@@ -66,6 +66,8 @@ present can instead be restored through Undo. An interruption between
 unlink and journal completion may leave neither name. Block retry and
 require inspection in this case or if both names exist. Never infer a
 successful removal or credit its logical size from an absent file.
+A person can [close the entry](#a-file-that-is-missing-after-an-interruption)
+after inspection.
 
 Before cancelling a staged purge for Undo, check the intended recovery
 path under the same rules as the final restore. Honor an explicit
@@ -111,6 +113,48 @@ Keep the drive idle and a separate backup.
 See [fault and recovery tests](../../TESTING.md#changes-during-final-purge-checks)
 and [native results](../macos-validation.md#late-hold-after-purge-staging).
 
+### A file that is missing after an interruption
+
+A `purging` entry without a file blocks later plans and a new root for
+the volume. No evidence on the drive can show who removed the file. An
+unlink by purge and a removal by another program leave the same folder.
+Do not close such an entry automatically and never record it as `purged`.
+
+`purge --close-missing` accepts one operation ID. It can only change the
+journal, to the separate final state `missing`. It credits no space.
+Require all of this evidence, a typed phrase in a terminal and a second
+full check after the phrase:
+
+| Evidence | What it excludes |
+| --- | --- |
+| The same root device and folder ID | An offline or replaced drive |
+| The folder ID saved with the `purging` intent and a `recovery.json` equal to the journal | A replaced or emptied quarantine folder |
+| Neither journaled name, no hold and no other file in that folder | A purge that stopped before unlink, a renamed file |
+| No file with the recorded ID on the filesystem | A file moved to another folder or the Trash |
+| A survivor with a fresh full digest | Closing the entry of a last copy |
+
+macOS can look up a file ID through `/.vol`, also in folders that cannot
+be listed. Permission errors count as an existing file. Other systems
+walk the scanned folder and compare device, inode and size. A changed
+modification time does not hide a moved file. A newer file of the same size
+that reuses the inode also blocks. They cannot see a move outside that
+folder, so the preview says so.
+A copy or clone followed by a removal of the original is not detectable
+anywhere. The typed confirmation covers this gap. Entries from earlier versions
+have no saved folder ID and rely on the manifest. The manifest can block
+this command. It never authorizes a move or a removal.
+
+A keeper that moved can be replaced by another cataloged exact copy,
+because nothing is removed here. Outside the quarantine folder, holds and
+changed decisions on the lost file do not block closing. A paired LRF still
+needs its own purge review, which reads the master keeper again. Sync the
+folder before the journal write, so that a power loss does not return a file
+recorded as missing.
+
+A journal marker just before unlink was considered. It narrows the
+interval but still precedes the unlink, so it proves nothing, and it adds
+a slow write between the last checks and the removal.
+
 ## Alternatives and consequences
 
 A timed purge, a reusable approval file or a generic yes flag could
@@ -119,6 +163,9 @@ Full reads of the target and potential survivors cost I/O, especially
 with many equal-size files. They avoid relying on stale hashes and need
 no new media index. The journal gains fields without a catalog migration.
 Complete pending operations and back up local state before downgrading.
+An earlier version treats a `missing` entry as pending. It blocks a new
+root for that volume and the purge of a paired LRF. It also shows an Undo
+button, which fails without a change.
 
 Report logical bytes separately from before and after available space.
 Subtract positive measured gains from the requested goal. Concurrent

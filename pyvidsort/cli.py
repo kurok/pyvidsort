@@ -223,6 +223,11 @@ def parser():
     purge.add_argument("--volume", required=True)
     purge.add_argument("ids", metavar="RUN_ID", nargs="*")
     purge.add_argument("--goal-bytes", type=number, default=0)
+    purge.add_argument(
+        "--close-missing",
+        action="store_true",
+        help="record one interrupted purge whose file is gone, without removing anything",
+    )
     mode = purge.add_mutually_exclusive_group()
     mode.add_argument("--preview", action="store_true", help="verify survivors only (default)")
     mode.add_argument(

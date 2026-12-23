@@ -491,6 +491,43 @@ class PlanTests(ReviewFixture):
         self.assertEqual(self.paired_keeper.read_bytes(), b"changed")
         self.assertEqual(self.reference.read_bytes(), self.original)
 
+    def test_lrf_purge_after_the_master_was_closed_as_missing(self):
+        self.prepare_pair()
+        self.freeze()
+        self.approve(*self.q, "--apply")
+        service = Purge(Session.recovery(self.db, self.home, "Test"))
+        uid = self.entry["paired_lrf"]["id"]
+        lrf = {"ids": [uid], "goal_bytes": 0}
+        for run in (self.entry["id"], uid):
+            selection = {"ids": [run], "goal_bytes": 0}
+            save = service.journal.save
+
+            def killed(record, state, save=save):
+                if state == "purged":
+                    raise KeyboardInterrupt
+                save(record, state)
+
+            permit = confirmation(service.preview(selection))
+            with (
+                patch.object(service.journal, "save", killed),
+                self.assertRaises(KeyboardInterrupt),
+            ):
+                service.commit(permit)
+            self.assertTrue(service.preview(lrf)["blocked"])
+            self.invoke("scan", self.root, "--volume", "Test", "--confirm-root")
+            service = Purge(Session.recovery(self.db, self.home, "Test"))
+            answer = ["MISSING " + run[:8]]
+            close = ["purge", "--volume", "Test", run, "--close-missing", "--apply"]
+            self.approve(*close, answers=answer)
+        states = {r["id"]: r["state"] for r in service.journal.records()}
+        self.assertEqual(set(states.values()), {"missing"})
+        self.assertEqual(self.paired_keeper.read_bytes(), b"preview")
+        self.assertEqual(self.reference.read_bytes(), self.original)
+        # Finished entries no longer block a new location for this volume.
+        other = self.home.parent / "other"
+        other.mkdir()
+        self.invoke("scan", other, "--volume", "Test", "--confirm-root")
+
     def test_hold_added_between_moves_blocks_only_remaining_rename(self):
         self.prepare_pair()
         self.freeze()

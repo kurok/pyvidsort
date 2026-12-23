@@ -756,6 +756,15 @@ An already purged master stays purged when recovering its LRF.
 Rejecting the master keeper during the LRF checks must block LRF removal
 even when a third identical master exists.
 
+The `close_missing` tests stop purge between the real unlink and the
+last journal write. Check that new plans are blocked before the entry
+is closed and accepted afterwards, that no file changes and that the
+entry becomes `missing` without a space credit. The command must refuse
+a file moved inside or outside the scanned folder, both names, a
+replaced or absent quarantine folder, a changed manifest, a hold, an
+offline or replaced drive and a changed survivor. The test for a file
+outside the scanned folder uses the real file ID lookup only on macOS.
+
 The quick browser path can reach purge without a frozen survivor. Test
 the only matching peer marked Reject, another eligible live copy and
 a late rejection that requires a new approval. The automated macOS

@@ -214,9 +214,11 @@ Each removal reacquires current evidence under the worker lock. The
 journal moves from `applied` or `restored` through `purging` to `purged`.
 The intermediate state records a private staging name so a fresh process
 can locate and verify the file after interruption. A missing file after
-an interrupted unlink requires inspection. Only a completed operation
-contributes to the logical total. Free-space deltas are independent
-measurements on the volume.
+an interrupted unlink requires inspection. `purge --close-missing` checks
+the folder, the file ID and the survivor, then records `missing` after a
+typed confirmation. It never moves or unlinks a file. Only a completed
+operation contributes to the logical total. Free-space deltas are
+independent measurements on the volume.
 
 The verifier retains a small set of directory and file stamps for
 one item at a time. After checking holds and reading the paired content,

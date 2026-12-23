@@ -10,7 +10,7 @@ from collections import Counter
 from contextlib import closing, contextmanager
 
 from . import archive, catalog, library, plans
-from .quarantine import Journal
+from .quarantine import FINISHED, Journal
 from .resources import BudgetReached
 from .review import Session, Stale
 
@@ -149,9 +149,7 @@ class Workspace:
                 d["choice"] in ("trim", "delete")
                 for d in session.store.read(session.items).values()
             )
-            quarantined = sum(
-                r["state"] not in ("restored", "purged") for r in Journal(session).records()
-            )
+            quarantined = sum(r["state"] not in FINISHED for r in Journal(session).records())
         return {
             "volume": self.volume,
             "state": state,

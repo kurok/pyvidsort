@@ -18,6 +18,8 @@ from .review import Stale
 
 VAULT = ".pyvidsort-quarantine"
 RESERVE = 64 << 20
+# Entries that no longer need recovery. "missing" is a file that vanished during a purge.
+FINISHED = frozenset({"restored", "purged", "missing"})
 
 
 def component(name):

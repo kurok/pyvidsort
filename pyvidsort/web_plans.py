@@ -7,6 +7,7 @@ import time
 from contextlib import closing
 
 from . import catalog, cleanup, library, plans
+from .quarantine import FINISHED
 from .review import Session, Stale
 
 
@@ -68,11 +69,7 @@ class Basket:
             assets = library.records(index, review, {"volume": volume})
             snapshot = plans.snapshot(index, session, review)
         selected, keep, _ = cleanup.groups(session)
-        active = {
-            r["path"]
-            for r in self.service.journal.records()
-            if r["state"] not in {"restored", "purged"}
-        }
+        active = {r["path"] for r in self.service.journal.records() if r["state"] not in FINISHED}
         choices = {}
         rows = []
         for item in assets:

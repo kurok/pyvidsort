@@ -64,6 +64,12 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 23 December 2026 · An interrupted [purge](0010-permanent-purge.md) whose
+  file is gone can be closed as `missing` after a local check and a typed
+  confirmation, for [#117](https://github.com/kurok/pyvidsort/issues/117).
+  Nothing is moved or removed, and the entry never counts as purged.
+  Quarantine and Undo in 0009, the paired LRF order in 0025 and the
+  capability check in 0011 are unchanged.
 - 23 December 2026 · The [inventory](0001-local-catalog.md) now recognizes
   four more card layouts for
   [#116](https://github.com/kurok/pyvidsort/issues/116). These are `M4ROOT` and

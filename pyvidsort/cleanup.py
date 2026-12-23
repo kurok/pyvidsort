@@ -193,7 +193,7 @@ class Cleanup:
                 entry["paired_path"] = record["master_path"]
             elif record.get("preview_id"):
                 entry["paired_path"] = record["companion"]["path"]
-            if record["state"] in ("purged", "purging"):
+            if record["state"] in ("purged", "purging", "missing"):
                 entry["purge"] = record["purge"]
                 if record["state"] == "purging" and record["purge"]["prior"] == "applied":
                     active.update((record["path"], record["output"]))

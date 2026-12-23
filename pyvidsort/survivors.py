@@ -59,11 +59,11 @@ class Survivors:
         self.identities = set()
         self.archived = defaultdict(set)
         self.unavailable = set()
-        pending = [r for r in history if r["state"] not in {"restored", "purged"}]
+        pending = [r for r in history if r["state"] not in storage.FINISHED]
         # A preview still depends on the master keeper after its master purge.
         paired = {r["master_id"] for r in pending if r.get("master_id")}
         for row in history:
-            if row["state"] in {"restored", "purged"} and row["id"] not in paired:
+            if row["state"] in storage.FINISHED and row["id"] not in paired:
                 continue
             keeper = row.get("survivor")
             if keeper:
