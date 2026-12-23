@@ -579,6 +579,9 @@ Use the quality extra for pictures and the audio extra for sound.
 `--audition` also requires ffplay. It plays two seconds from A and then B
 at the strongest match. Only the first mono or stereo track is sampled.
 A soundtrack warning calls for listening to the complete originals.
+If a soundtrack ends early or cannot be decoded there, the picture match
+stays. The sound result names the side and the time that could not be
+compared, `--audition` plays nothing and the command exits with status 1.
 
 An offset of −3 s means 3 s in A aligns with 0 s in B. Review unchecked
 heads, gaps and tails on both sides. Matched intervals span observed

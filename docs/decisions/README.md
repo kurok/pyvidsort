@@ -64,6 +64,11 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 23 December 2026 · For [#121](https://github.com/kurok/pyvidsort/issues/121)
+  [pair overlap](0019-pair-overlap.md) keeps the picture match when the
+  optional sound check cannot read two seconds from a side. The report
+  stays incomplete and names that side. A spent budget, a changed file or a
+  lost drive still returns no match.
 - 23 December 2026 · For [#120](https://github.com/kurok/pyvidsort/issues/120)
   the [storage queue](0017-storage-review.md) leaves out only the clips
   named in an error and keeps checking the others. A spent budget, a pause

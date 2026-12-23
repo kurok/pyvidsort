@@ -9,9 +9,10 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from pyvidsort.cli import main
-from pyvidsort.resources import Budget
+from pyvidsort.resources import TIME_REACHED, Budget, BudgetReached
 from test_redundancy import clip, frames, redundancy
 
 if redundancy:
@@ -147,8 +148,6 @@ class OverlapTests(unittest.TestCase):
         if importlib.util.find_spec("silero_vad_lite"):
             result = self.invoke(*command, "--audio")
             if shutil.which("ffplay"):
-                from unittest.mock import patch
-
                 with patch.dict("os.environ", SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="dummy"):
                     played = self.invoke(*command, "--audition")
                 self.assertEqual(played["matches"], result["matches"])
@@ -159,3 +158,121 @@ class OverlapTests(unittest.TestCase):
         self.assertEqual(before, {f: f.read_bytes() for f in src.iterdir()})
         (src / "wide.mp4").write_bytes(b"changed")
         self.assertFalse(self.invoke(*command, code=1)["matches"])
+
+    def unheard(self, **sides):
+        """Expected sound result. Two seconds are sampled in the middle of the match."""
+        spans = []
+        for side, (start, end) in sides.items():
+            begin = (start + end) / 2 - 1
+            spans.append(f"{side} at {begin:.3f}–{begin + 2:.3f} s")
+        return "not compared, could not read two seconds of sound in " + " and ".join(spans)
+
+    @unittest.skipUnless(
+        shutil.which("ffmpeg")
+        and shutil.which("ffprobe")
+        and importlib.util.find_spec("silero_vad_lite"),
+        "Requires FFmpeg and the audio extra",
+    )
+    def test_short_soundtrack_keeps_picture_match(self):
+        from pyvidsort import audio
+
+        src = self.base / "input"
+        src.mkdir()
+        for name, data, sound in [("wide", self.data[:16], 16), ("short", self.data[3:13], 3)]:
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-v",
+                    "error",
+                    "-nostdin",
+                    "-f",
+                    "rawvideo",
+                    "-pix_fmt",
+                    "gray",
+                    "-s",
+                    "320x180",
+                    "-r",
+                    "10",
+                    "-i",
+                    "pipe:0",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    f"sine=frequency=440:duration={sound}",
+                    "-threads",
+                    "1",
+                    "-c:v",
+                    "mpeg4",
+                    "-g",
+                    "5",
+                    "-c:a",
+                    "aac",
+                    src / (name + ".mp4"),
+                ],
+                input=np.repeat(data, 10, axis=0).tobytes(),
+                check=True,
+            )
+        before = {f: f.read_bytes() for f in src.iterdir()}
+        self.invoke("scan", str(src), "--profile", "light")
+        command = ["compare", "wide.mp4", "short.mp4", "--overlap"]
+        picture = self.invoke(*command)
+        self.assertEqual(picture["conclusion"], "approximate visual overlap")
+        for flag in ("--audio", "--audition"):
+            with patch.object(overlap.subprocess, "run", wraps=subprocess.run) as run:
+                result = self.invoke(*command, flag, code=1)
+            self.assertFalse([c for c in run.call_args_list if c.args[0][0] == "ffplay"])
+            self.assertEqual(result["conclusion"], picture["conclusion"])
+            self.assertEqual(result["unchecked"], picture["unchecked"])
+            (match,), (expected,) = result["matches"], picture["matches"]
+            self.assertEqual(match["audio"], self.unheard(B=match["b"]))
+            self.assertEqual({**match, "audio": "unchecked"}, expected)
+            self.assertEqual([e["path"] for e in result["errors"]], ["short.mp4"])
+            self.assertFalse(result["complete"])
+        self.assertEqual(before, {f: f.read_bytes() for f in src.iterdir()})
+
+        # Name the other side, or both of them.
+        swapped = self.invoke("compare", "short.mp4", "wide.mp4", "--overlap", "--audio", code=1)
+        (match,) = swapped["matches"]
+        self.assertEqual(match["audio"], self.unheard(A=match["a"]))
+        with patch.object(audio, "decode", side_effect=OSError("Incomplete audio")):
+            silent = self.invoke(*command, "--audio", code=1)
+        (match,) = silent["matches"]
+        self.assertEqual(match["audio"], self.unheard(A=match["a"], B=match["b"]))
+        self.assertEqual([e["path"] for e in silent["errors"]], ["wide.mp4", "short.mp4"])
+
+        # A pause or a lost drive can also look like a decoding error.
+        away = self.base / "away"
+        pause = self.base / "work" / "pause"
+        for lose, undo in (
+            (pause.touch, pause.unlink),
+            (lambda: src.rename(away), lambda: away.rename(src)),
+        ):
+            calls = []
+
+            def decode(*args, lose=lose, calls=calls):
+                calls.append(args)
+                if len(calls) == 2:
+                    lose()
+                raise OSError("Incomplete audio")
+
+            with patch.object(audio, "decode", side_effect=decode):
+                stopped = self.invoke(*command, "--audio", code=1)
+            undo()
+            self.assertEqual(stopped["matches"], [])
+            self.assertEqual(stopped["conclusion"], "inconclusive")
+
+        # A spent budget or a changed file still discards the whole result.
+        with patch.object(audio, "decode", side_effect=BudgetReached(TIME_REACHED)):
+            stopped = self.invoke(*command, "--audio", code=1)
+        self.assertEqual(stopped["matches"], [])
+        self.assertEqual(stopped["conclusion"], "inconclusive")
+
+        def change(*args):
+            with (src / "short.mp4").open("ab") as f:
+                f.write(b"x")
+            raise OSError("Incomplete audio near 7.000s")
+
+        with patch.object(audio, "decode", side_effect=change):
+            changed = self.invoke(*command, "--audio", code=1)
+        self.assertEqual(changed["matches"], [])
+        self.assertIn("File changed during read", [e["error"] for e in changed["errors"]])

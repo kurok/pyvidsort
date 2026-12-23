@@ -2063,6 +2063,9 @@ the measured offset was −3 s and +3 s in reverse order. The first frame
 matched the cut and the last observation was 0.1 s before the exclusive
 end at 10 fps. The samples used an LRF for one side and original frames
 for refinement. A 440 Hz versus 880 Hz soundtrack raised a warning.
+A soundtrack that ends before the sampled two seconds must keep the
+picture match, name the side without sound and leave the report incomplete.
+A file that changes during the sound check must still discard the match.
 The optional ffplay trial uses dummy SDL devices and does not verify the
 speakers. Other tests use generated fingerprints for inserted material,
 a moving repeated slate, a static shot, a shared intro and a ten-second

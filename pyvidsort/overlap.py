@@ -129,24 +129,34 @@ def sound(pcm):
     return spectrum / max(float(np.linalg.norm(spectrum)), 1e-12)
 
 
-def soundtrack(pair, records, sources, budget, play):
+def soundtrack(pair, records, sources, budget, play, errors):
     from . import audio
 
     if not all(r["audio"] for r in records):
         return "different track counts" if any(r["audio"] for r in records) else "no audio streams"
+    layouts = [
+        next(s for s in r["streams"] if s["codec_type"] == "audio").get("channels") for r in records
+    ]
+    if any(channels not in (1, 2) for channels in layouts):
+        return "unsupported channel count"
     snippets = []
     times = []
-    for key, record, source in zip(("a", "b"), records, sources):
-        track = next(s for s in record["streams"] if s["codec_type"] == "audio")
-        channels = track.get("channels")
-        if channels not in (1, 2):
-            return "unsupported channel count"
+    missing = []
+    for key, record, source, channels in zip(("a", "b"), records, sources, layouts):
         start = round(sum(pair[key]) / 2 - 1, 4)
         times.append(start)
         budget.check(source["size"])
         tick = time.monotonic()
-        snippets.append(audio.decode(source["f"], start, 2 * audio.RATE, channels, budget))
+        try:
+            snippets.append(audio.decode(source["f"], start, 2 * audio.RATE, channels, budget))
+        except OSError as exc:
+            # A short or damaged soundtrack leaves the picture evidence intact.
+            # The caller still checks the budget, both files and the drive.
+            errors.append({"path": record["path"], "error": str(exc)})
+            missing.append(f"{key.upper()} at {start:.3f}–{start + 2:.3f} s")
         budget.throttle(tick)
+    if missing:
+        return "not compared, could not read two seconds of sound in " + " and ".join(missing)
     pair["audition_starts"] = times
     if play:
         for pcm in snippets:
@@ -267,7 +277,7 @@ def compare(
                     ):
                         p.update(trial)
                 if i == 0 and (audio or audition):
-                    p["audio"] = soundtrack(p, records, sources, budget, audition)
+                    p["audio"] = soundtrack(p, records, sources, budget, audition, result["errors"])
             gaps = describe(records, pairs)
             budget.check()
         if not catalog.online(root):
