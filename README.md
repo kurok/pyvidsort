@@ -457,6 +457,18 @@ making a decision.
   insufficient evidence. Inspect `insufficient`, `skipped`, `fallbacks` and
   `errors` separately. Trims, changes of speed or framing, and different
   keyframe spacing can cause missed matches. Shared scenes can cause false hits.
+* A streamed or unfinished recording, such as an MKV written to a pipe, may
+  record no duration. Visual and quality checks skip it, and another scan
+  cannot help unless the file has changed since. Keep the original, write a
+  remuxed copy to a new file and scan the folder that holds the copy.
+
+  ```sh
+  ffmpeg -n -i streamed.mkv -map 0 -c copy remuxed.mkv
+  ```
+
+  The new file needs a format that stores a duration. Use `.mp4` for a raw
+  `.m2v` stream. Still images, such as DNG, have no duration and stay skipped.
+  A clip that was only inventoried needs `scan --profile light` instead.
 
 ### Technical quality review
 

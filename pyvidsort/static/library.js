@@ -36,6 +36,8 @@ for (const [name, label] of Object.entries(fields)) {
   l.append(input);
   $("fields").append(l);
 }
+const durationHelp =
+  "Run a light scan. If the file records no duration, scan a remuxed copy.";
 function notice(text = "") {
   $("status").hidden = !text;
   $("status").textContent = text;
@@ -559,7 +561,7 @@ async function choose(item, reconnecting = false) {
       notice(
         r.card.duration
           ? "Direct playback unavailable. Try Inspect recording for a compatible preview."
-          : "Unable to play. Check the source and run a light scan.",
+          : "Unable to play. Check the source. " + durationHelp,
       );
     video.src = "/media/" + r.media + "/original";
     showProposals(item, r.proposals);
@@ -724,7 +726,7 @@ $("editor").onsubmit = async (e) => {
     if (!$("start").value || !$("end").value) return notice("Set both an in point and an out point.");
     payload.start = Number($("start").value);
     payload.end = Number($("end").value);
-    if (!active.duration) return notice("Run a light scan of this clip before saving a range.");
+    if (!active.duration) return notice("This clip has no duration. " + durationHelp);
     if (payload.end > active.duration)
       return notice("This clip ends at " + active.duration + " s. Set an earlier out point.");
     if (payload.start >= payload.end) return notice("Set the out point after the in point.");

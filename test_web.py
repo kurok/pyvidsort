@@ -11,7 +11,8 @@ import threading
 import unittest
 from pathlib import Path
 
-from pyvidsort import catalog
+from pyvidsort import catalog, visual
+from pyvidsort.resources import Budget
 from pyvidsort.review import Session, Stale
 from pyvidsort.web import Server, byte_range
 
@@ -103,6 +104,27 @@ class ReviewFixture(unittest.TestCase):
 
 
 class ReviewTests(ReviewFixture):
+    @unittest.skipUnless(shutil.which("ffmpeg"), "Requires FFmpeg")
+    def test_missing_duration_hint(self):
+        def hint(metadata):
+            self.db.execute("UPDATE clips SET metadata=?", (metadata,))
+            _, report = visual.collect_features(
+                self.db,
+                "Test",
+                Budget(self.home),
+                samples=1,
+                extractor=None,
+                namespace="",
+                version_prefix="",
+            )
+            result = dict(self.result, queue=[], warnings=report["warnings"])
+            return Session(self.db, self.home, result).summary["review_hint"]
+
+        self.assertIn("light scan", hint(None))
+        advice = hint(json.dumps({"duration": None, "streams": []}))
+        self.assertNotIn("light scan", advice)
+        self.assertIn("remuxed copy", advice)
+
     def test_local_origin_and_private_queue(self):
         self.launch()
         self.assertEqual(self.server.server_address[0], "127.0.0.1")

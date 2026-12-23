@@ -217,11 +217,9 @@ def quality(
                 budget.skipped += 1
                 continue
             if not math.isfinite(duration) or duration <= 0:
-                result["skipped"][path] = "Missing duration. Scan with --profile light"
-                if not result["warnings"]:
-                    result["warnings"].append(
-                        "Missing duration or metadata. Run scan --profile light."
-                    )
+                result["skipped"][path], advice = media.missing_duration(row["metadata"])
+                if advice not in result["warnings"]:
+                    result["warnings"].append(advice)
                 budget.skipped += 1
                 continue
             try:

@@ -284,7 +284,7 @@ class LibraryTests(ReviewFixture):
         self.assertEqual([(s["start"], s["end"]) for s in saved], [(3, 6.7067)])
 
         choose(self.reference.name)
-        refused("1", "2", "Run a light scan of this clip")
+        refused("1", "2", "This clip has no duration. Run a light scan.")
         # A light scan in another tab counts when the clip is opened again.
         with self.db:
             self.db.execute(
@@ -296,6 +296,16 @@ class LibraryTests(ReviewFixture):
         page.fill("#end", "2")
         page.click("#preview")
         page.locator("#confirm").wait_for()
+
+    def test_refused_range_names_the_problem(self):
+        select = {"start": 3, "end": 5, "name": "", "keywords": [], "notes": "", "origin": "manual"}
+        data = {**library.EMPTY, "ranges": [select]}
+        for duration, message in (
+            (None, "has no duration. Run a light scan."),
+            (4.0, "within 4.0 s"),
+        ):
+            with self.assertRaisesRegex(ValueError, message):
+                library.validate(data, duration)
 
     def test_find_names_different_drives_and_filters(self):
         from pyvidsort import catalog

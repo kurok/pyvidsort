@@ -64,6 +64,12 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 23 December 2026 · Clips without a duration are still skipped by the
+  checks in [0003](0003-quality.md), 0005, 0007, 0017 and 0019. For
+  [#124](https://github.com/kurok/pyvidsort/issues/124) the message now
+  separates a clip that was never probed from a file that records no
+  duration, using the metadata saved under [0001](0001-local-catalog.md).
+  Nothing estimates a duration or changes the file.
 - 23 December 2026 · Range notes in private tag imports follow the merge
   rules in [0013](0013-batches-and-exchange.md), for
   [#123](https://github.com/kurok/pyvidsort/issues/123). A different note

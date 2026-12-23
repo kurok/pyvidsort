@@ -313,7 +313,7 @@ class PriorityTests(unittest.TestCase):
     def test_interactive_review_names_what_was_not_checked(self):
         self.inventory()
         failed = {"path": "y.mov", "error": "Short read"}
-        warning = "No eligible clip durations. Scan with --profile light for visual evidence."
+        warning = "No visual evidence for 6 clips. Missing duration. Run scan --profile light"
         for errors, answers, expected in (
             ([failed], [""] * 20, "Not checked 'y.mov' Short read\n"),
             ([failed], ["q"], "Not checked 'y.mov' Short read\n"),
@@ -333,6 +333,67 @@ class PriorityTests(unittest.TestCase):
                 rc = main([*self.q, "--interactive", "--work-dir", str(self.home)])
                 self.assertEqual(rc, 1)
                 self.assertIn(expected, err.getvalue())
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires ffmpeg")
+    def test_missing_duration_advice(self):
+        def encode(*args):
+            return subprocess.run(
+                ["ffmpeg", "-nostdin", "-v", "error", *map(str, args)],
+                check=True,
+                capture_output=True,
+            ).stdout
+
+        # A muxer that cannot seek back never writes the duration.
+        streamed = self.root / "streamed.mkv"
+        source = ("-f", "lavfi", "-i", "testsrc2=s=160x96:r=12:d=4", "-c:v", "libx264")
+        streamed.write_bytes(encode(*source, "-g", "12", "-threads", "1", "-f", "matroska", "-"))
+        second = self.root / "second.mkv"
+        second.write_bytes(streamed.read_bytes() + b"\0")
+        commands = [["analyze", "--volume", "Demo"]]
+        if importlib.util.find_spec("numpy"):
+            commands.append(["quality", "--volume", "Demo"])
+            commands.append(["redundancy", "--volume", "Demo"])
+            pair = ["compare", "streamed.mkv", "second.mkv", "--overlap"]
+            commands.append([*pair, "--volume", "Demo"])
+        for profile in ("inventory", "light"):
+            self.invoke("scan", self.root, "--volume", "Demo", "--profile", profile)
+            for command in (*commands, [*self.q, "--goal", "20GiB"]):
+                data = self.invoke(*command, code=1)
+                (advice,) = [w for w in data["warnings"] if "duration" in w]
+                for text in (advice, *data.get("skipped", {}).values()):
+                    if profile == "inventory":
+                        self.assertIn("--profile light", text)
+                    else:
+                        self.assertNotIn("--profile light", text)
+                        self.assertIn("records no usable duration", text)
+                if profile == "light":
+                    self.assertIn("ffmpeg -n -i INPUT -map 0 -c copy OUTPUT", advice)
+
+        # The suggested step gives the copy a duration and leaves the original alone.
+        second.unlink()
+        before = streamed.read_bytes()
+        encode("-i", streamed, "-map", "0", "-c", "copy", self.root / "remuxed.mkv")
+        self.invoke("scan", self.root, "--volume", "Demo", "--profile", "light")
+        data = self.invoke("analyze", "--volume", "Demo", code=1)
+        self.assertEqual(list(data["skipped"]), ["streamed.mkv"])
+        self.assertEqual(data["coverage"]["remuxed.mkv"]["usable"], 3)
+        self.assertEqual(streamed.read_bytes(), before)
+
+        # Several files with the same cause share one warning.
+        (self.root / "other.mkv").write_bytes(before)
+        self.invoke("scan", self.root, "--volume", "Demo", "--profile", "light")
+        data = self.invoke("analyze", "--volume", "Demo", code=1)
+        self.assertEqual(list(data["skipped"]), ["other.mkv", "streamed.mkv"])
+        self.assertEqual(len(data["warnings"]), 1)
+
+        # The storage queue names both causes, although other clips have a duration.
+        (self.root / "other.mkv").unlink()
+        (self.root / "new.mkv").write_bytes(before + b"\0")
+        self.invoke("scan", self.root, "--volume", "Demo", "--profile", "inventory")
+        for command in (["analyze", "--volume", "Demo"], [*self.q, "--goal", "20GiB"]):
+            warnings = self.invoke(*command, code=1)["warnings"]
+            for text in ("Run scan --profile light", "Another scan cannot add it unless"):
+                self.assertEqual(sum(text in w for w in warnings), 1, warnings)
 
     def test_nonoverlapping_changes_are_weak(self):
         from pyvidsort.visual import match_pairs

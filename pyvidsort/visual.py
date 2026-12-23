@@ -504,9 +504,10 @@ def collect_features(
             if "possible active recording" in reasons:
                 reason = "possible active recording"
             if reason or not math.isfinite(duration) or duration <= 0:
-                result["skipped"][path] = reason or "Missing duration. Run scan --profile light"
-                if not reason and not result["warnings"]:
-                    result["warnings"].append("Missing metadata or duration for some files")
+                missing, advice = media.missing_duration(row["metadata"])
+                result["skipped"][path] = reason or missing
+                if not reason and advice not in result["warnings"]:
+                    result["warnings"].append(advice)
                 budget.skipped += 1
                 continue
             try:

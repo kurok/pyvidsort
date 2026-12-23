@@ -115,7 +115,7 @@ def selects(items, handles):
         d = item["data"]
         for s in d["ranges"]:
             if not item["duration"]:
-                raise Stale("Run a light scan to refresh durations.")
+                raise Stale("A recording has no duration. " + media.DURATION_HELP)
             yield {
                 **{k: item[k] for k in IDENTITY},
                 "name": s["name"],

@@ -16,6 +16,7 @@ from . import (
     exchange,
     inspection,
     library,
+    media,
     plans,
     priority,
     references,
@@ -159,7 +160,7 @@ class Library:
                         raise ValueError("Select two different clips.")
                     items = self.selection(index, db, ids)
                     if any(not item["duration"] for item in items):
-                        raise Stale("A recording has no duration. Check the source and light scan.")
+                        raise Stale("A recording has no duration. " + media.DURATION_HELP)
                     items.sort(key=lambda item: ids.index(item["id"]))
                     return {"cards": [self.open(index, db, item["id"])["card"] for item in items]}
                 if action in ("archive", "copy", "selects"):

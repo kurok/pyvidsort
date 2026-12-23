@@ -251,7 +251,7 @@
       for (const reason of row.reasons) reasons.append(element("li", reason));
       entry.append(reasons);
       if (unavailable) {
-        entry.append(element("p", "Playback needs a recording duration. Run a light scan to refresh the catalog.", "storageUnavailable"));
+        entry.append(element("p", "Playback needs a recording duration. Run a light scan. If the file records no duration, scan a remuxed copy.", "storageUnavailable"));
       }
       rows.append(entry);
     }
@@ -299,7 +299,7 @@
       }
       if (!modal.open) return;
       if (!cards.every(hasDuration)) {
-        throw new Error("Playback needs a recording duration. Run a light scan to refresh the catalog.");
+        throw new Error("Playback needs a recording duration. Run a light scan. If the file records no duration, scan a remuxed copy.");
       }
       const refresh = () => refreshAfterInspection(choices, inspect).catch((error) => status(error.message, true));
       video.pause();

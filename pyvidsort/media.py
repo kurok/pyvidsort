@@ -99,6 +99,23 @@ def open_checked(root, relative, expected):
         os.close(fd)
 
 
+NOT_PROBED = "Missing duration. Run scan --profile light"
+# For messages that cannot tell the two cases apart.
+DURATION_HELP = "Run a light scan. If the file records no duration, scan a remuxed copy."
+NO_DURATION = (
+    "The file records no usable duration. Another scan cannot add it unless the file has changed"
+)
+REMUX = (
+    NO_DURATION + ". This is common for a streamed or unfinished recording. Keep the original, "
+    "write a remuxed copy with ffmpeg -n -i INPUT -map 0 -c copy OUTPUT and scan the copy"
+)
+
+
+def missing_duration(metadata):
+    """Give a short reason and the advice. A saved probe means that a rescan cannot help."""
+    return (NO_DURATION, REMUX) if metadata else (NOT_PROBED, NOT_PROBED)
+
+
 class Unreadable(PermissionError):
     """The file is still the one in the inventory, but this account cannot open it."""
 

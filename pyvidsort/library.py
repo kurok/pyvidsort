@@ -341,12 +341,13 @@ def validate(d, duration):
             "origin",
         }:
             raise ValueError("Invalid select.")
+        if not duration:
+            raise ValueError("This recording has no duration. " + media.DURATION_HELP)
         if (
-            not duration
-            or not all(type(s[f]) in (int, float) and math.isfinite(s[f]) for f in ("start", "end"))
+            not all(type(s[f]) in (int, float) and math.isfinite(s[f]) for f in ("start", "end"))
             or not 0 <= s["start"] < s["end"] <= duration
         ):
-            raise ValueError("Select must fit within a probed clip. Run a light scan.")
+            raise ValueError(f"The range must end after it starts and fit within {duration} s.")
         s["name"] = text(s["name"])
         s["keywords"] = keywords(s["keywords"])
         s["notes"] = text(s["notes"], 2000)

@@ -247,12 +247,15 @@ def run(index, db, home, args, filters):
     candidates = {i["path"] for i in library.records(index, db, filters)}
     excluded = dict(exact["excluded"])
     assets = {}
+    untimed = {}
     for entry in index.execute(
         "SELECT path,metadata,failure FROM clips WHERE root=?", (args.volume,)
     ):
         path = entry["path"]
         item = by_path[path]
         assets[path] = detail(item, json.loads(entry["metadata"] or "{}"), args)
+        if not assets[path]["duration"]:
+            _, untimed[path] = media.missing_duration(entry["metadata"])
         if entry["failure"]:
             excluded.setdefault(path, []).append("unreadable media")
         if assets[path]["valuable_audio"]:
@@ -306,10 +309,12 @@ def run(index, db, home, args, filters):
                 warnings.extend(report["warnings"])
             except (ModuleNotFoundError, ValueError) as exc:
                 warnings.append("Technical sampling unavailable. " + str(exc))
-    if not paths and (eligible - reserved) and mode != "exact" and target_missing:
-        warnings.append(
-            "No eligible clip durations. Scan with --profile light for visual evidence."
-        )
+    if mode != "exact" and target_missing:
+        reasons = [untimed[n] for n in eligible - reserved if n in untimed]
+        for reason in sorted(set(reasons)):
+            count = reasons.count(reason)
+            clips = "1 clip" if count == 1 else f"{count} clips"
+            warnings.append(f"No visual evidence for {clips}. {reason}")
     rows = arrange(assets, eligible, groups, pairs, technical, excluded)
     directory = Path(root["path"])
     for path in {side["path"] for r in rows for side in (r["clip"], r["survivor"]) if side}:

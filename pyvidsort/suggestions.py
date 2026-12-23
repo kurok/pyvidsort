@@ -599,7 +599,7 @@ def infer(index, db, home, args, review_before):
     if not items:
         return {
             **report,
-            "skipped": "No eligible online Keep clips with duration. Run a light scan.",
+            "skipped": "No eligible online Keep clips with duration. " + media.DURATION_HELP,
         }
     if auto:
         try:

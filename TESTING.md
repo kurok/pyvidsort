@@ -2162,16 +2162,20 @@ uses the shared execution service on APFS and exFAT images.
 
 ## Technical evidence review
 
-Run `python -m unittest test_quality test_evidence test_priority` with the
-audio extra. The generated eight-second fixture has four black seconds
-followed by moving content and a continuous tone. Only the opening
-window should trigger near blank. Both sound windows should be audible.
-A separate silent fixture checks dismissal, restoration and unchanged
-technical scores. Damaged input should receive no score. In the storage
-queue one damaged clip should be named in `errors` while the dark clips
-beside it keep their technical rows. A spent budget should still stop the
-later checks. Chrome checks on-demand evidence from the library. The original media checks cover
-synthetic patterns, without measuring independent creator preferences.
+Run `python -m unittest test_quality test_evidence test_priority` with
+the audio extra. The generated eight-second fixture has four black
+seconds followed by moving content and a continuous tone. Only the
+opening window should trigger near blank. Both sound windows should be
+audible. A separate silent fixture checks dismissal, restoration and
+unchanged technical scores. Damaged input should receive no score. In
+the storage queue one damaged clip should be named in `errors` while the
+dark clips beside it keep their technical rows. A spent budget should
+still stop the later checks. A generated MKV written to a pipe has no
+duration. After an inventory scan the message should ask for a light
+scan. After a light scan it should give the remux command, and the
+remuxed copy should be sampled. Chrome checks on-demand evidence from
+the library. The original media checks cover synthetic patterns, without
+measuring independent creator preferences.
 
 ## Offline references and relinking
 
