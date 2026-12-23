@@ -132,7 +132,7 @@ function begin({clips,cues,elapsed}) {
   const choices = Array.from(document.querySelectorAll("[data-choice]"));
   const groupIds = labeling ? [...new Set(clips.map(c => c.group))].filter(g => g !== null) : [];
   const pending = new Map();
-  let cue = -1, ready = false, failed = false, pinned = -1, canceling = false, correction = "";
+  let cue = -1, ready = false, failed = false, pinned = -1, canceling = 0, correction = "";
   $("welcome").hidden = true;
   $("study").hidden = false;
   $("amount").hidden = labeling;
@@ -187,8 +187,6 @@ function begin({clips,cues,elapsed}) {
       missing.push("These holds leave too few copies to meet the goal. Cancel if this set is unsuitable.");
     $("labelStatus").textContent = [correction, missing.length ? missing.join(" ") :
       "All recordings labeled. Check your choices before continuing."].filter(Boolean).join(" ");
-    canceling = false;
-    $("stop").textContent = "Cancel";
     $("claim").disabled = failed || missing.length > 0;
   }
   function update() {
@@ -316,9 +314,20 @@ function begin({clips,cues,elapsed}) {
     update();
   };
   $("claim").onclick = () => finish("claimed");
-  $("stop").onclick = () => {
+  function keepLabels() {
+    canceling = 0;
+    $("stop").textContent = "Cancel";
+  }
+  if (labeling) {
+    document.addEventListener("click", event => { if (event.target !== $("stop")) keepLabels(); }, true);
+    for (const v of [player,side]) for (const name of ["play","seeking"]) v.addEventListener(name, keepLabels);
+  }
+  $("stop").onkeydown = event => { if (labeling && event.repeat) event.preventDefault(); };
+  $("stop").onclick = event => {
+    // Ignore the rest of a double click or a quick second key press.
+    if (labeling && (event.detail > 1 || canceling && performance.now() - canceling < 500)) return;
     if (labeling && !canceling) {
-      canceling = true;
+      canceling = performance.now();
       $("stop").textContent = "Discard all labels";
       return;
     }

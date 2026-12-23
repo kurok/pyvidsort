@@ -634,8 +634,7 @@ class TimedReviewTests(unittest.TestCase):
             finally:
                 browser.close()
         self.assertEqual(len(waits), 3)
-        self.assertIn("Set 1: marked moments 1", statuses[0])
-        self.assertIn("This set: marked moments 2", statuses[0])
+        self.assertIn("Marked moments: set 1 has 1, this set has 2.", statuses[0])
         marks = [
             sum(len(clip["good_seconds"]) for clip in result[mode]["clips"].values())
             for mode in study.MODES

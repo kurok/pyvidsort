@@ -116,8 +116,11 @@ bytes exist. It compares candidate copies byte for byte and rejects
 recordings shared between sets. Once both sets are labeled, it checks
 which copies remain eligible in each group, compares their byte totals
 and checks for equal counts of important moments. If the labels of set 2
-differ from set 1, the page stays open with every label, shows both counts
-and lets you correct set 2.
+differ from set 1, the page stays open with every label, names the counts
+that differ and lets you correct set 2. The tool refuses the sets before
+labeling if no choice of holds can make them match. If set 2 cannot match
+the holds of set 1, the page of set 1 stays open and gives an example that
+works.
 
 1. Watch every recording with audio. Pin a reference if needed.
    The copies in a numbered group are identical. Choose **Preferred
@@ -130,8 +133,8 @@ and lets you correct set 2.
    interval protects its recording. **Undo mark** can remove a mark.
    Check the clip's hold separately. Finish or undo pending In points.
 3. Choose **Save labels** for each set. Allow at least one important
-   interval per set. Before set 2 the page shows how many intervals
-   set 1 has. The two sets must have equal numbers of marked
+   interval per set. Before set 2 the page shows how many intervals and
+   removable copies per group set 1 has. The two sets must have equal numbers of marked
    intervals, sufficient eligible bytes and comparable workloads.
    If the material is unsuitable, cancel and replace the sets.
 

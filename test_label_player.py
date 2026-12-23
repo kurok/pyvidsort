@@ -144,9 +144,32 @@ class LabelPlayerTests(unittest.TestCase):
         self.assertIsNone(self.page.evaluate("window.answer ?? null"))
         self.assertEqual(stop.inner_text(), "Discard all labels")
         # Any other action keeps the labels.
-        self.select(1)
-        self.assertEqual(stop.inner_text(), "Cancel")
-        stop.click()
+        for act in (
+            lambda: self.page.click("#clip1"),
+            lambda: self.page.click("#pin"),
+            lambda: self.page.click("h2"),
+            lambda: self.page.evaluate("player.dispatchEvent(new Event('play'))"),
+            lambda: self.page.evaluate("player.dispatchEvent(new Event('seeking'))"),
+        ):
+            act()
+            self.assertEqual(stop.inner_text(), "Cancel")
+            # A double click only asks.
+            stop.dblclick()
+            stop.press("Enter")
+            self.assertIsNone(self.page.evaluate("window.answer ?? null"))
+            self.assertEqual(stop.inner_text(), "Discard all labels")
+        # A key that is held down only asks, also after a pause.
+        self.page.click("h2")
+        stop.focus()
+        self.page.keyboard.down("Enter")
+        self.page.wait_for_timeout(600)
+        self.page.keyboard.down("Enter")
+        self.page.keyboard.up("Enter")
+        # So does a slow double click.
+        self.page.wait_for_timeout(600)
+        self.page.evaluate("$('stop').dispatchEvent(new MouseEvent('click', {detail: 2}))")
+        self.assertIsNone(self.page.evaluate("window.answer ?? null"))
+        self.assertEqual(stop.inner_text(), "Discard all labels")
         stop.click()
         self.assertEqual(self.page.evaluate("window.answer.end"), "stopped")
 

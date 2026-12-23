@@ -7,6 +7,7 @@ import os
 import stat
 import unittest
 from contextlib import nullcontext, redirect_stderr, redirect_stdout
+from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import ModuleType
@@ -160,8 +161,10 @@ class OrganizerTests(unittest.TestCase):
         self.assertEqual(page.evaluate.call_args_list[0].args[1]["note"][:6], "Set 1:")
         revise = page.evaluate.call_args_list[3].args
         self.assertIn("revise", revise[0])
-        self.assertIn("Set 1: marked moments 1, outside the numbered groups 1", revise[1])
-        self.assertIn("This set: marked moments 2, outside the numbered groups 2", revise[1])
+        self.assertIn("Marked moments: set 1 has 1, this set has 2.", revise[1])
+        self.assertIn("outside the numbered groups: set 1 has 1, this set has 2.", revise[1])
+        self.assertNotIn("Copies", revise[1])
+        self.assertNotIn("Bytes", revise[1])
         self.assertNotIn(".mp4", revise[1])
 
         # A generated check has nobody to correct it.
@@ -174,6 +177,77 @@ class OrganizerTests(unittest.TestCase):
         for name in ("formats", "duration", "shared_recordings"):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 organizer.correction({"mismatches": ["labeled_moments", name]})
+
+    def test_correction_names_every_count_that_differs(self):
+        same = dict.fromkeys(organizer.COUNTS, 2)
+        for key, name in organizer.COUNTS.items():
+            first, second = ([1, 1], [2, 0]) if key.endswith("per_group") else (2000, 3000)
+            text = organizer.correction(
+                {
+                    "mismatches": [key],
+                    "max_byte_difference": 500,
+                    "manual": {**same, key: first},
+                    "assisted": {**same, key: second},
+                }
+            )
+            shown = [organizer.listed(value) for value in (first, second)]
+            with self.subTest(key=key):
+                self.assertNotEqual(*shown)
+                self.assertIn(f"{name}: set 1 has {shown[0]}, this set has {shown[1]}.", text)
+                self.assertEqual(text.count("set 1 has"), 1)
+                self.assertEqual("Hold copies in other groups" in text, key in organizer.SIZES)
+                self.assertEqual("difference is 500 bytes" in text, key.endswith("_bytes"))
+        self.assertEqual(organizer.listed([1, 1]), "1 and 1")
+
+    def test_sets_that_no_label_can_match_are_refused_before_labeling(self):
+        def sets(*shapes):
+            return {
+                mode: {"exact": {"groups": [{"copies": [0] * n, "size": b} for n, b in shape]}}
+                for mode, shape in zip(organizer.MODES, shapes)
+            }
+
+        for left, right, goal, gap, advice in (
+            ([(1, 100)], [(1, 101)], 50, 0, "larger --max-byte-difference"),
+            ([(1, 100)], [(1, 101)], 50, 1, None),
+            ([(1, 101)], [(1, 100)], 50, 1, None),
+            ([(1, 100)], [(1, 100)], 101, 0, "smaller --goal-bytes"),
+            # A hold can make groups of different sizes match.
+            ([(3, 10), (1, 10)], [(2, 10), (2, 10)], 30, 0, None),
+            ([(3, 10), (1, 10)], [(2, 10), (2, 10)], 40, 99, "smaller --goal-bytes"),
+            # Equal copies, but one set needs more of them to reach the goal.
+            ([(2, 1000), (2, 1000)], [(2, 990), (2, 990)], 3000, 100, "smaller --goal-bytes"),
+            ([(1, 10), (1, 90)], [(1, 90), (1, 10)], 100, 0, None),
+            # The order of the groups does not matter.
+            ([(2, 10), (1, 10)], [(1, 10), (2, 10)], 30, 0, None),
+        ):
+            with self.subTest(left=left, right=right, goal=goal, gap=gap):
+                if advice is None:
+                    organizer.check_holds(sets(left, right), goal, gap)
+                    continue
+                with self.assertRaises(organizer.Unfinished) as error:
+                    organizer.check_holds(sets(left, right), goal, gap)
+                self.assertIn(advice, str(error.exception))
+                self.assertIn("Nothing was saved", str(error.exception))
+
+    def test_first_set_is_corrected_while_its_page_is_open(self):
+        shapes = ([(3, 10), (1, 10)], [(2, 10), (2, 10)])
+        sets = {
+            mode: {"exact": {"groups": [{"copies": [0] * n, "size": b} for n, b in shape]}}
+            for mode, shape in zip(organizer.MODES, shapes)
+        }
+
+        def labels(*removable):
+            clips, groups = {}, []
+            for group, n in enumerate(removable):
+                members = [f"{group}-{i}" for i in range(4)]
+                clips.update({uid: {"protected": i >= n} for i, uid in enumerate(members)})
+                groups.append({"members": members})
+            return {"clips": clips, "expected_exact": groups}
+
+        text = organizer.check_first(labels(3, 1), sets, 20, 0)
+        self.assertIn("Copies that can go now: group 1: 3, group 2: 1.", text)
+        self.assertIn("Set 2 can match, for example: group 1: 2, group 2: 1.", text)
+        self.assertIsNone(organizer.check_first(labels(2, 1), sets, 20, 0))
 
     def test_every_early_end_gives_its_reason(self):
         for change, reason in (
@@ -237,8 +311,10 @@ class OrganizerTests(unittest.TestCase):
                 self.assertEqual(labels["schema"], 2)
                 self.assertEqual([call.args[3] for call in played.call_args_list], [1, 2])
                 one, two = (call.kwargs for call in played.call_args_list)
-                self.assertEqual((one["note"], one["check"]), (None, None))
-                self.assertIn("marked moments 2, outside the numbered groups 1", two["note"])
+                self.assertIsNone(one["note"])
+                self.assertIsNone(one["check"](labels["manual"]))
+                self.assertIn("marked moments 2, outside the numbered groups 1,", two["note"])
+                self.assertIn("in each group, highest first, 1.", two["note"])
                 self.assertIsNone(two["check"](labels["assisted"]))
                 recheck.assert_called_once_with(base / "preflight", roots, sets)
                 played.reset_mock()
@@ -257,6 +333,15 @@ class OrganizerTests(unittest.TestCase):
                 with (
                     patch.dict(sets["assisted"]["exact"], {"groups": []}),
                     self.assertRaises(ValueError),
+                ):
+                    organizer.trial(base, None, roots, 10, 0, 0)
+                larger = deepcopy(sets["assisted"])
+                larger["clips"]["a.mp4"]["bytes"] = larger["clips"]["b.mp4"]["bytes"] = 11
+                larger["exact"]["logical_potential_bytes"] = 11
+                larger["exact"]["groups"][0].update(size=11, logical_potential_bytes=11)
+                with (
+                    patch.dict(sets, {"assisted": larger}),
+                    self.assertRaises(organizer.Unfinished),
                 ):
                     organizer.trial(base, None, roots, 10, 0, 0)
                 played.assert_not_called()

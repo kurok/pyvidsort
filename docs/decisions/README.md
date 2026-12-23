@@ -64,6 +64,11 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 23 December 2026 · The correction message names each count that differs,
+  and sets that no choice of holds can match are refused before labeling,
+  for [#141](https://github.com/kurok/pyvidsort/issues/141). Unequal groups
+  that holds can make comparable are still accepted, as in
+  [0053](0053-review-comparisons.md).
 - 23 December 2026 · If the labels of the second study set differ from the
   first, the organizer can now correct them, for
   [#139](https://github.com/kurok/pyvidsort/issues/139). The page kept no

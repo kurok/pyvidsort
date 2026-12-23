@@ -1,6 +1,8 @@
 """Prepare a private, versioned worksheet for two matched creator review sets."""
 
 import argparse
+import bisect
+import itertools
 import json
 import os
 import secrets
@@ -11,10 +13,20 @@ from pyvidsort import catalog, duplicates, library
 from pyvidsort.exchange import MAX_FILE
 from tools import observe_review
 from tools.benchmark_readonly import roster, trial_directory, within_source
-from tools.evaluate_review import count, matched_media, require, score, span
+from tools.evaluate_review import count, matched_media, minimum_to_goal, require, score, span
 
 MODES = observe_review.MODES
 LIMIT = 1800
+COUNTS = {
+    "labeled_moments": "Marked moments",
+    "labeled_unique_moments": "Marked moments outside the numbered groups",
+    "eligible_copies": "Copies that can go",
+    "eligible_copies_per_group": "Copies that can go in each group, highest first",
+    "minimum_copies_to_goal": "Fewest copies that reach the goal",
+    "minimum_keepers_to_goal": "Fewest groups that reach the goal",
+    "eligible_logical_bytes": "Bytes in copies that can go",
+}
+SIZES = {"minimum_copies_to_goal", "minimum_keepers_to_goal", "eligible_logical_bytes"}
 
 
 class Unfinished(ValueError):
@@ -104,25 +116,112 @@ def wait(page, expression, timeout, late):
         raise
 
 
-def counts(result):
-    """Describe the marks and removable copies of one set without its recordings."""
-    return (
-        f"marked moments {result['labeled_moments']}, outside the numbered groups "
-        f"{result['labeled_unique_moments']}, copies that can go {result['eligible_copies']} "
-        f"({result['eligible_logical_bytes']:,} bytes)"
-    )
+def listed(value):
+    return " and ".join(map(str, value)) if isinstance(value, list) else f"{value:,}"
 
 
 def correction(result):
-    """Explain which labels differ, or return None if both sets match."""
-    if not result["mismatches"]:
+    """Name every count that differs, or return None if both sets match."""
+    differ = set(result["mismatches"])
+    if not differ:
         return None
-    # Labels cannot change these. The media check before labeling already compares them.
-    require(not {"shared_recordings", "formats", "duration"} & set(result["mismatches"]))
-    first, second = (counts(result[mode]) for mode in MODES)
+    # Labels cannot change the others. The media check before labeling already compares them.
+    require(differ <= COUNTS.keys())
+    first, second = (result[mode] for mode in MODES)
+    lines = [
+        f"{name}: set 1 has {listed(first[key])}, this set has {listed(second[key])}."
+        for key, name in COUNTS.items()
+        if key in differ
+    ]
+    if "eligible_logical_bytes" in differ:
+        lines.append(f"The allowed difference is {result['max_byte_difference']:,} bytes.")
+    if differ <= SIZES:
+        lines.append("Hold copies in other groups.")
+    lines.append("Correct this set and save again. Your labels are still here.")
+    return " ".join(["The sets do not match yet.", *lines])
+
+
+def removable(labels):
+    """Count the copies that can go in each group, in the order shown on the page."""
+    return [
+        sum(not labels["clips"][uid]["protected"] for uid in group["members"])
+        for group in labels["expected_exact"]
+    ]
+
+
+def summary(labels):
+    """Describe what set 2 has to match, without naming a recording."""
+    clips = labels["clips"]
+    marks = {uid: len(clip["good_seconds"]) for uid, clip in clips.items()}
+    groups = [group["members"] for group in labels["expected_exact"]]
+    unique = sum(n for uid, n in marks.items() if not any(uid in group for group in groups))
     return (
-        f"The sets do not match yet. Set 1: {first}. This set: {second}. "
-        "Correct this set and save again. Your labels are still here."
+        f"Set 1: marked moments {sum(marks.values())}, outside the numbered groups {unique}, "
+        f"copies that can go in each group, highest first, {listed(sorted(removable(labels), reverse=True))}. Match these numbers here."
+    )
+
+
+def profile(copies, sizes, goal):
+    """Return what the matching rules compare for the removable copies of each group."""
+    single = [size for n, size in zip(copies, sizes) for _ in range(n)]
+    groups = [n * size for n, size in zip(copies, sizes)]
+    key = tuple(sorted(copies)), minimum_to_goal(single, goal), minimum_to_goal(groups, goal)
+    return key, sum(groups)
+
+
+def holds(comparison, goal):
+    """Map each profile that holds can produce to its byte totals and the copies per group."""
+    groups = comparison["exact"]["groups"]
+    sizes = [group["size"] for group in groups]
+    options = {}
+    for copies in itertools.product(*(range(len(g["copies"]) + 1) for g in groups)):
+        if sum(n * size for n, size in zip(copies, sizes)) >= goal:
+            key, total = profile(copies, sizes, goal)
+            options.setdefault(key, {})[total] = copies
+    return options
+
+
+def fitting(left, right, tolerance):
+    """Yield the copies per group from left that some choice of holds in right can match."""
+    for key in left.keys() & right.keys():
+        totals = sorted(right[key])
+        for total, copies in left[key].items():
+            i = bisect.bisect_left(totals, total - tolerance)
+            if i < len(totals) and totals[i] <= total + tolerance:
+                yield copies
+
+
+def check_holds(sets, goal, tolerance):
+    """Refuse sets before labeling if no choice of holds can match them."""
+    left, right = (holds(sets[mode], goal) for mode in MODES)
+    if any(fitting(left, right, tolerance)):
+        return
+    change = (
+        "larger --max-byte-difference" if left.keys() & right.keys() else "smaller --goal-bytes"
+    )
+    raise Unfinished(
+        f"No labels can match the copies in these sets. Use a {change} or other sets. "
+        "Nothing was saved."
+    )
+
+
+def check_first(labels, sets, goal, tolerance):
+    """Explain why set 2 cannot match the holds of set 1, or return None if it can."""
+    left, right = (holds(sets[mode], goal) for mode in MODES)
+    copies = removable(labels)
+    sizes = [group["size"] for group in sets[MODES[0]]["exact"]["groups"]]
+    key, total = profile(copies, sizes, goal)
+    if any(fitting({key: {total: copies}}, right, tolerance)):
+        return None
+    example = max(fitting(left, right, tolerance), key=lambda option: (sum(option), option))
+
+    def shown(values):
+        return ", ".join(f"group {i}: {n}" for i, n in enumerate(values, 1))
+
+    return (
+        f"Set 2 cannot match these holds. Copies that can go now: {shown(copies)}. "
+        f"Set 2 can match, for example: {shown(example)}. Change the holds and save again. "
+        "Your labels are still here."
     )
 
 
@@ -213,13 +312,18 @@ def trial(
     home = base / "preflight"
     sets = observe_review.scan_sets(home, roots, MODES)
     check_match(sets, goal, max_duration_difference_ms)
+    check_holds(sets, goal, max_byte_difference)
     labels = {
         "schema": 2,
         "goal_bytes": goal,
         "max_byte_difference": max_byte_difference,
         "max_duration_difference_ms": max_duration_difference_ms,
     }
-    note = check = None
+    note = None
+
+    def check(first):
+        return check_first(first, sets, goal, max_byte_difference)
+
     for number, mode in enumerate(MODES, 1):
         require(roster(roots[mode]) == before[mode])
         labels[mode] = collect(
@@ -234,13 +338,7 @@ def trial(
             check=check,
         )
         if number == 1:
-            marks = {uid: len(c["good_seconds"]) for uid, c in labels[mode]["clips"].items()}
-            grouped = {uid for g in labels[mode]["expected_exact"] for uid in g["members"]}
-            unique = sum(n for uid, n in marks.items() if uid not in grouped)
-            note = (
-                f"Set 1: marked moments {sum(marks.values())}, outside the numbered groups "
-                f"{unique}. Mark the same numbers here."
-            )
+            note = summary(labels[mode])
 
             def check(second):
                 return correction(score({**labels, MODES[1]: second}, sets=sets))
