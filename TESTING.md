@@ -2250,6 +2250,13 @@ moves and remounts the same image elsewhere. It also checks that a
 master purge leaves the preview recoverable until a new LRF approval.
 The harness accepts no paths. Never substitute personal media.
 
+`test_plans.py` also simulates a drive that returns with a new device
+number. It restores a whole recording, a trim, an interrupted LRF pair and
+an interrupted purge. It checks that a changed manifest, file or folder is
+refused. A separate manual trial on APFS disk images confirmed the restore,
+the rescan and a new quarantine after a real change of the number. No
+physical USB drive was used.
+
 ## Scan after a generated trim
 
 Run `python -m unittest -v test_cleanup test_batch` on disposable fixtures.

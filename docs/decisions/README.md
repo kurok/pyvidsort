@@ -64,6 +64,11 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 23 December 2026 · Undo works after a drive gets a new device number, for
+  [#129](https://github.com/kurok/pyvidsort/issues/129). The amendment in
+  [0025](0025-paired-recovery.md) explains the evidence that replaces the
+  number. Quarantine in 0009 and purge in 0010 still require the saved
+  number.
 - 23 December 2026 · An interrupted [purge](0010-permanent-purge.md) whose
   file is gone can be closed as `missing` after a local check and a typed
   confirmation, for [#117](https://github.com/kurok/pyvidsort/issues/117).

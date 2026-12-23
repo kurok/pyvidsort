@@ -68,11 +68,32 @@ removing a second file. A restored LRF can be used independently of a
 master and can contain different material. Always check the pair before
 review. Other companion formats remain protected.
 
-The alternate path check intentionally fails if the OS assigns a new
-device number. Use the original mapping or follow the manual recovery
-procedure. Existing rows without paired IDs retain single-file behavior.
+The alternate path check first failed whenever the OS assigned a new
+device number. The amendment below replaces that rule. Existing rows without paired IDs retain single-file behavior.
 No schema change is required. Complete outstanding recoveries before
 downgrading to a version unaware of paired entries or alternate targets.
+
+## Amendment · New device number
+
+[Issue #129](https://github.com/kurok/pyvidsort/issues/129) showed that a
+new device number left no way to restore. macOS assigns the number at
+connection, so it can change without any change to the drive.
+
+`restore --at-root` now accepts a new number, at the old or a new path. It
+requires the same root inode, a recovery manifest that equals the journal
+entry, and the recorded inode, size, time and SHA-256 of each file. It
+repeats these checks after a separate `SAME DRIVE` phrase. The saved
+device number is replaced only in memory. The journal keeps the original
+identity, and the catalog changes only with a later confirmed scan.
+
+The manifest is not a proof of authority. It shows that this folder tree
+took part in the operation, and the journal still decides what is restored.
+An image clone passes every check. A file copy can also pass if its files
+happen to get the same inode numbers. The result is a restore on the wrong
+drive, never a removal, so a warning and the typed phrase are enough.
+Purge does not accept a new number, because the same mistake there would
+remove a file. An interrupted purge that cannot be restored stays blocked
+until the old number returns.
 
 ## Verification
 

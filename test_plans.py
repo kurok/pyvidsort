@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import shutil
 import sqlite3
 import subprocess
@@ -636,15 +637,192 @@ class PlanTests(ReviewFixture):
         self.root.mkdir()
         self.invoke(*args, new, code=2)
         self.root.rmdir()
+        self.assertNotIn("device_changed", self.invoke(*args, new)["entries"][0])
         entries = self.invoke(*args, new, "--preview")["entries"]
         self.assertEqual(len(entries), 2)
         self.assertEqual({r["state"] for r in entries}, {"prepared"})
         self.assertEqual({r["recovery_root"] for r in entries}, {str(new)})
-        self.approve(*args, new, "--apply")
+        self.approve(*args, new, "--apply", answers=["RESTORE 2"])
         self.assertEqual((new / self.target.name).read_bytes(), self.original)
         self.assertEqual((new / self.proxy.name).read_bytes(), b"preview")
         self.assertEqual(self.db.execute("SELECT path FROM roots").fetchone()[0], str(self.root))
         self.invoke("scan", new, "--volume", "Test", "--confirm-root")
+
+    def renumber(self):
+        """Save old device numbers, as if the drive had returned with a new one."""
+        old = self.db.execute("SELECT * FROM roots WHERE name='Test'").fetchone()
+        with self.db:
+            self.db.execute("UPDATE roots SET device=device+1 WHERE name='Test'")
+        new = self.db.execute("SELECT * FROM roots WHERE name='Test'").fetchone()
+        with closing(sqlite3.connect(self.home / "cleanup.sqlite")) as db, db:
+            for uid, data in db.execute("SELECT id,data FROM operations").fetchall():
+                row = json.loads(data)
+                manifest = self.root / row["archive"] / "recovery.json"
+                saved = json.loads(manifest.read_text())
+                for entry in (row, saved):
+                    for key in ("original", "edited"):
+                        if entry.get(key):
+                            entry[key][0] = new["device"]
+                manifest.write_text(json.dumps(saved))
+                db.execute(
+                    "UPDATE operations SET volume=?,data=? WHERE id=? AND volume=?",
+                    (
+                        quarantine.journal_volume(new),
+                        json.dumps(row),
+                        uid,
+                        quarantine.journal_volume(old),
+                    ),
+                )
+
+    def reconnected(self):
+        self.reject()
+        self.freeze()
+        self.approve(*self.q, "--apply")
+        self.renumber()
+        with closing(sqlite3.connect(self.home / "cleanup.sqlite")) as db:
+            row = json.loads(db.execute("SELECT data FROM operations").fetchone()[0])
+        self.archive = self.root / row["archive"]
+        return [*self.undo, self.entry["id"], "--at-root", self.root]
+
+    def test_restore_after_a_new_device_number(self):
+        args = self.reconnected()
+        scan = ["scan", self.root, "--volume", "Test", "--confirm-root"]
+        self.invoke(*scan, code=2)
+        for command in (self.undo, ["purge", "--volume", "Test"]):
+            out = io.StringIO()
+            with patch("sys.stderr", out):
+                self.approve(*command, self.entry["id"], code=2)
+            self.assertIn("restore --at-root", out.getvalue())
+        before = snapshot(self.root)
+        (entry,) = self.invoke(*args, "--preview")["entries"]
+        self.assertTrue(entry["device_changed"])
+        self.approve(*args, "--apply", answers=["RESTORE 1"], code=2)
+        self.assertEqual(before, snapshot(self.root))
+        saved = tuple(self.db.execute("SELECT * FROM roots").fetchone())
+        self.approve(*args, "--apply", answers=["SAME DRIVE RESTORE 1"])
+        self.assertEqual(self.target.read_bytes(), self.original)
+        self.assertEqual(tuple(self.db.execute("SELECT * FROM roots").fetchone()), saved)
+        self.invoke(*scan)
+        item = next(i for i in self.invoke("find")["items"] if i["path"] == self.target.name)
+        self.invoke("decide", item["id"], "--reject", "--reason", "reviewed again")
+        self.file.unlink()
+        self.freeze()
+        self.approve(*self.q, "--apply")
+        self.assertFalse(self.target.exists())
+
+    def test_new_device_number_needs_matching_recovery_folders(self):
+        args = self.reconnected()
+        manifest = self.archive / "recovery.json"
+        stored = self.archive / "original.mp4"
+        good = manifest.read_bytes()
+        away = self.archive.with_name("away")
+
+        def refuse():
+            before = snapshot(self.root)
+            self.invoke(*args, code=2)
+            self.approve(*args, "--apply", code=2)
+            self.assertEqual(before, snapshot(self.root))
+            self.assertFalse(self.target.exists())
+
+        for data in (b"{}", good.replace(b"edit.mp4", b"next.mp4")):
+            manifest.write_bytes(data)
+            refuse()
+        manifest.unlink()
+        refuse()
+        manifest.write_bytes(good)
+        listing = [*self.undo, "--at-root", self.root]
+        (entry,) = self.invoke(*listing)["entries"]
+        self.assertTrue(entry["recovery_folder_matches"])
+        self.archive.rename(away)
+        refuse()
+        (entry,) = self.invoke(*listing)["entries"]
+        self.assertFalse(entry["recovery_folder_matches"])
+        error = self.invoke(*args, code=2)["errors"][0]["error"]
+        self.assertIn("recovery folder is missing", error)
+        away.rename(self.archive)
+        info = stored.stat()
+        stored.write_bytes(b"9876543210")
+        os.utime(stored, ns=(info.st_atime_ns, info.st_mtime_ns))
+        refuse()
+        stored.write_bytes(self.original)
+        os.utime(stored, ns=(info.st_atime_ns, info.st_mtime_ns))
+        # This copy has other file numbers. That is usual, but not certain.
+        original = self.root.rename(self.root.with_name("first"))
+        shutil.copytree(original, self.root)
+        refuse()
+        error = self.invoke(*self.undo, self.entry["id"], code=2)["errors"][0]["error"]
+        self.assertIn("Drive offline or replaced", error)
+        shutil.rmtree(self.root)
+        original.rename(self.root)
+
+        def replace(prompt):
+            manifest.write_bytes(b"{}")
+            return "SAME DRIVE RESTORE 1"
+
+        self.approve(*args, "--apply", answers=replace, code=1)
+        self.assertFalse(self.target.exists())
+        manifest.write_bytes(good)
+        self.approve(*args, "--apply")
+        self.assertEqual(self.target.read_bytes(), self.original)
+
+    def test_new_device_number_and_path_with_an_interrupted_pair(self):
+        self.prepare_pair()
+        self.freeze()
+        self.approve(*self.q, "--apply")
+        self.renumber()
+        new = self.root.rename(self.home.parent / "remounted")
+        args = [*self.undo, "--batch", self.rev, "--at-root", new]
+        self.root.mkdir()
+        self.invoke(*args, code=2)
+        self.root.rmdir()
+        move = quarantine.move
+
+        def unplug(*args):
+            move(*args)
+            raise OSError("lost drive")
+
+        with patch.object(quarantine, "move", unplug):
+            self.approve(*args, "--apply", code=1)
+        self.assertIn("restoring", {r["state"] for r in self.invoke(*args)["entries"]})
+        self.approve(*args, "--apply")
+        self.assertEqual((new / self.target.name).read_bytes(), self.original)
+        self.assertEqual((new / self.proxy.name).read_bytes(), b"preview")
+        self.invoke("scan", new, "--volume", "Test", "--confirm-root")
+
+    def test_alternate_root_needs_a_changed_path_or_number(self):
+        self.reject()
+        self.freeze()
+        self.approve(*self.q, "--apply")
+        entry = [*self.undo, self.entry["id"]]
+        error = self.invoke(*entry, "--at-root", self.root, code=2)["errors"][0]["error"]
+        self.assertIn("without --at-root", error)
+        # Another folder at the old path has another inode.
+        away = self.root.rename(self.root.with_name("away"))
+        self.root.mkdir()
+        error = self.invoke(*entry, code=2)["errors"][0]["error"]
+        self.assertIn("Drive offline or replaced", error)
+        self.root.rmdir()
+        away.rename(self.root)
+        self.approve(*entry, "--apply")
+        self.assertEqual(self.target.read_bytes(), self.original)
+
+    def test_new_device_number_after_an_interrupted_purge(self):
+        self.reject()
+        self.freeze()
+        self.approve(*self.q, "--apply")
+        uid = self.entry["id"]
+        purge = Purge(Session.recovery(self.db, self.home, "Test"))
+        body = confirmation(purge.preview({"ids": [uid], "goal_bytes": 0}))
+        with patch("pyvidsort.purge.os.unlink", side_effect=OSError("unplug")):
+            self.assertTrue(purge.commit(body)["errors"])
+        self.renumber()
+        self.target.write_bytes(b"newer")
+        args = [*self.undo, uid, "--at-root", self.root, "--keep-both"]
+        restored = self.root / self.invoke(*args)["entries"][0]["restore_target"]
+        self.approve(*args, "--apply")
+        self.assertEqual(self.target.read_bytes(), b"newer")
+        self.assertEqual(restored.read_bytes(), self.original)
+        self.invoke("scan", self.root, "--volume", "Test", "--confirm-root")
 
     def test_second_move_and_restore_interruption(self):
         self.prepare_pair()
@@ -722,7 +900,51 @@ class PlanTests(ReviewFixture):
         self.assertTrue(self.target.exists())
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
-    def test_frozen_segment_edit_and_restore(self):
+    def test_trim_can_be_restored_after_a_new_device_number(self):
+        before = self.trimmed()
+        self.renumber()
+        edit = self.root / self.entry["output"]
+        content = edit.read_bytes()
+        args = [*self.undo, self.entry["id"], "--at-root", self.root]
+        edit.write_bytes(b"changed")
+        self.invoke(*args, code=2)
+        self.assertFalse(self.target.exists())
+        edit.unlink()
+        self.invoke(*args, code=2)
+        edit.write_bytes(content)
+        self.invoke(*args, code=2)
+
+        # The recreated edit has another file number. Record it as the published one.
+        info = edit.stat()
+        with closing(sqlite3.connect(self.home / "cleanup.sqlite")) as db, db:
+            row = json.loads(db.execute("SELECT data FROM operations").fetchone()[0])
+            row["edited"][1:4] = [info.st_ino, info.st_size, info.st_mtime_ns]
+            db.execute("UPDATE operations SET data=?", (json.dumps(row),))
+        saved = {k: v for k, v in row.items() if k != "state"}
+        (self.root / row["archive"] / "recovery.json").write_text(json.dumps(saved))
+        self.approve(*args, "--apply")
+        self.assertEqual(self.target.read_bytes(), before)
+        self.assertFalse(edit.exists())
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
+    def test_unpublished_trim_can_be_restored_after_a_new_device_number(self):
+        move = quarantine.move
+
+        def unplug(src, name, dst, target):
+            if name == "edit.mp4":
+                raise OSError("lost drive")
+            move(src, name, dst, target)
+
+        with patch.object(quarantine, "move", unplug):
+            before = self.trimmed(code=1)
+        self.assertFalse((self.root / self.entry["output"]).exists())
+        self.renumber()
+        args = [*self.undo, self.entry["id"], "--at-root", self.root]
+        self.approve(*args, "--apply", answers=["SAME DRIVE RESTORE 1"])
+        self.assertEqual(self.target.read_bytes(), before)
+        self.assertFalse((self.root / self.entry["output"]).exists())
+
+    def trimmed(self, code=0):
         self.target.unlink()
         subprocess.run(
             [
@@ -753,9 +975,15 @@ class PlanTests(ReviewFixture):
         session = Session(self.db, self.home, self.result)
         session.mark(dict(self.body, key=next(iter(session.items)), choice="trim", trim=[1.5, 3]))
         self.freeze()
-        self.approve(*self.q, "--apply")
-        self.assertFalse(self.target.exists())
-        self.assertTrue((self.root / self.entry["output"]).exists())
+        self.approve(*self.q, "--apply", code=code)
+        # The edit is published before the original moves.
+        self.assertEqual(self.target.exists(), code != 0)
+        self.assertEqual((self.root / self.entry["output"]).exists(), code == 0)
+        return before
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
+    def test_frozen_segment_edit_and_restore(self):
+        before = self.trimmed()
         self.target.write_bytes(b"newer version")
         self.approve(*self.undo, self.entry["id"], "--keep-both", "--apply")
         self.assertEqual(self.target.read_bytes(), b"newer version")

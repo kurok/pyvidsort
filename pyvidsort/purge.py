@@ -295,7 +295,7 @@ def recover_pending(session, record, journal, *, keep_both=False):
         raise Stale("A restored edit has no original to recover.")
     with storage.directory(session, record["archive"]) as vault:
         found = locate(vault, record, name)
-        stamp = storage.verify(vault, found, expected)
+        stamp = storage.verify(vault, found, session.live(expected))
         # A collision after confirmation must not move a staged original or
         # change the pending operation to applied. Restore checks again.
         path = storage.restore_path(record, keep_both)

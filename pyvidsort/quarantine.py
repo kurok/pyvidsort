@@ -596,6 +596,7 @@ def reconcile(session, record, journal, progress, preview, keep_both):
     path = restore_path(record, keep_both)
     with directory(session, path.parent) as parent, directory(session, record["archive"]) as vault:
         progress("Verifying original and edited content")
+        expected = session.live(record["original"])
         name = record["stored"]
         if preview and record["state"] == "purging":
             from .purge import locate
@@ -604,7 +605,7 @@ def reconcile(session, record, journal, progress, preview, keep_both):
         original = info_at(vault, name)
         check_restore_target(session, record, parent, path, original, keep_both)
         original_fd, original_name = (vault, name) if original else (parent, path.name)
-        original_stamp = verify(original_fd, original_name, record["original"])
+        original_stamp = verify(original_fd, original_name, expected)
         published = False
         if record["output"]:
             output = Path(record["output"]).name
@@ -612,9 +613,9 @@ def reconcile(session, record, journal, progress, preview, keep_both):
             if published == bool(info_at(vault, "edit.mp4")):
                 raise Stale("Edited copy missing or ambiguous. Check both locations.")
             if published:
-                edit_stamp = verify(parent, output, record["edited"])
+                edit_stamp = verify(parent, output, session.live(record["edited"]))
             else:
-                verify(vault, "edit.mp4", record["edited"])
+                verify(vault, "edit.mp4", session.live(record["edited"]))
         session.check_volume()
         if original or published:
             require_moves(parent)
@@ -630,7 +631,7 @@ def reconcile(session, record, journal, progress, preview, keep_both):
             if catalog.stamp(os.stat(name, dir_fd=vault, follow_symlinks=False)) != original_stamp:
                 raise Stale("Quarantined original changed.")
             move(vault, name, parent, path.name)
-        verify(parent, path.name, record["original"])
+        verify(parent, path.name, expected)
         if published:
             check_locations(session, path, parent, record, vault)
             if catalog.stamp(os.stat(output, dir_fd=parent, follow_symlinks=False)) != edit_stamp:

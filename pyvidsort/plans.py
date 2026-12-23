@@ -65,7 +65,9 @@ def commands(plan, parsers, common):
     )
     r.add_argument("--batch", help="restore outstanding operations for a plan revision")
     r.add_argument(
-        "--at-root", type=Path, help="recover at a new mount path for the same root identity"
+        "--at-root",
+        type=Path,
+        help="recover the same drive at a new mount path or with a new device number",
     )
     m = r.add_mutually_exclusive_group()
     m.add_argument("--preview", action="store_true")
@@ -538,19 +540,56 @@ def quarantine(index, db, home, args):
 
 
 class RemountedRecovery(Session):
-    """Verify a temporary restore path without rebinding the catalog or journal."""
+    """Verify a temporary restore path or a new device number.
+
+    The catalog and the journal keep the saved mapping.
+    """
+
+    def attach(self, directory):
+        self.mapping = self.root
+        self.directory = directory
+        try:
+            device = catalog.identity(directory)[0]
+        except OSError as exc:
+            raise Stale("Recovery requires the scanned folder at a real path.") from exc
+        self.renumbered = device != self.mapping["device"]
+        self.root = {**self.mapping, "device": device}
+
+    @property
+    def saved_root(self):
+        return self.mapping
+
+    def live(self, identity):
+        same = identity[0] == self.mapping["device"]
+        return [self.root["device"], *identity[1:]] if same else identity
 
     def check_volume(self):
-        old = Path(self.root["path"])
-        try:
-            old.lstat()
-        except FileNotFoundError:
-            pass
-        else:
-            raise Stale("The old root is still present or has been reused. Inspect both locations.")
+        old = Path(self.mapping["path"])
+        if self.directory == old and not self.renumbered:
+            raise Stale(
+                "The old root is still present with its saved device number. "
+                "Use restore without --at-root."
+            )
+        if self.directory != old:
+            try:
+                old.lstat()
+            except FileNotFoundError:
+                pass
+            else:
+                raise Stale(
+                    "The old root is still present or has been reused. Inspect both locations."
+                )
         if not catalog.online({**self.root, "path": str(self.directory)}):
-            raise Stale("Recovery requires the same device and directory identity at a real path.")
+            raise Stale("Recovery requires the same directory identity at a real path.")
         self.check_generation()
+
+    def check_entry(self, record):
+        """Without the device number, only its recovery folder ties an entry to this drive."""
+        try:
+            with storage.directory(self, record["archive"]) as vault:
+                purge.check_manifest(vault, record)
+        except FileNotFoundError as exc:
+            raise Stale("The recovery folder is missing. This can be another drive.") from exc
 
 
 def restore(index, home, args):
@@ -574,13 +613,15 @@ def restore(index, home, args):
         raise Stale("Resolve a conflict for one explicit operation ID at a time.")
     if args.at_root is not None:
         session = RemountedRecovery.recovery(index, home, args.volume)
-        session.directory = args.at_root.expanduser().absolute()
+        journal = storage.Journal(session)
+        session.attach(args.at_root.expanduser().absolute())
         if catalog.inside(session.directory, home) or catalog.inside(home, session.directory):
             raise Stale("Recovery and private work directories must be separate.")
     else:
         session = Session.recovery(index, home, args.volume)
+        journal = storage.Journal(session)
+    renumbered = args.at_root is not None and session.renumbered
     session.check_volume()
-    journal = storage.Journal(session)
     rows = journal.records()
     if args.batch and args.ids or len(set(args.ids)) != len(args.ids):
         raise Stale("Choose distinct operation IDs or one batch revision.")
@@ -606,11 +647,25 @@ def restore(index, home, args):
             item["related_id"] = r.get("master_id") or r["preview_id"]
         if args.at_root is not None:
             item["recovery_root"] = str(session.directory)
+        if renumbered:
+            item["device_changed"] = True
+        return item
+
+    def listed(r):
+        item = summary(r)
+        if renumbered:
+            try:
+                session.check_entry(r)
+                item["recovery_folder_matches"] = True
+            except (OSError, ValueError):
+                item["recovery_folder_matches"] = False
         return item
 
     if not (args.ids or args.batch):
-        return {"entries": [summary(r) for r in rows if can_restore(r)]}
+        return {"entries": [listed(r) for r in rows if can_restore(r)]}
     for row in selected:
+        if renumbered:
+            session.check_entry(row)
         storage.restore(
             session, row, journal, lambda message: None, preview=True, keep_both=args.keep_both
         )
@@ -625,8 +680,12 @@ def restore(index, home, args):
         print(row["id"], "Restore", repr(target), "Archive edit", repr(row["output"]))
         if target != row["path"]:
             print("  Leave existing path untouched", repr(row["path"]))
+    if renumbered:
+        print("The device number of this drive changed. Its recovery folders match the journal.")
+    if args.at_root is not None:
+        print("A clone or copy of the drive can look the same. Disconnect it before you continue.")
     started = time.monotonic()
-    confirm("RESTORE " + str(len(selected)))
+    confirm(("SAME DRIVE " if renumbered else "") + "RESTORE " + str(len(selected)))
     if time.monotonic() - started >= TTL:
         raise Stale("Restore confirmation expired.")
     result["entries"] = []
@@ -635,6 +694,8 @@ def restore(index, home, args):
             session.check_volume()
             if row not in journal.records():
                 raise Stale("Recovery record changed.")
+            if renumbered:
+                session.check_entry(row)
             if row["state"] == "purging":
                 purge.recover_pending(session, row, journal, keep_both=args.keep_both)
             storage.restore(session, row, journal, lambda message: None, keep_both=args.keep_both)

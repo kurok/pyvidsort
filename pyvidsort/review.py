@@ -353,20 +353,35 @@ class Session:
 
     def check_volume(self):
         if not catalog.online(self.root):
+            if catalog.renumbered(self.root):
+                raise Stale(
+                    "The device number at this path changed. If it is the same drive, recover "
+                    "pending quarantines with restore --at-root and this path, then use scan "
+                    "--confirm-root. An interrupted purge that cannot be restored needs the old "
+                    "device number. Otherwise reconnect the right drive."
+                )
             raise Stale("Drive offline or replaced. Reconnect and restart review.")
         self.check_generation()
 
+    @property
+    def saved_root(self):
+        """The mapping in the catalog. Recovery can use other live numbers."""
+        return self.root
+
+    def live(self, identity):
+        """Translate a recorded file identity to the connected drive."""
+        return identity
+
     def check_generation(self):
+        saved = self.saved_root
         with closing(
             sqlite3.connect((self.home / "catalog.sqlite").as_uri() + "?mode=ro", uri=True)
         ) as db:
             row = db.execute(
                 "SELECT generation,complete,device,inode,path FROM roots WHERE name=?",
-                (self.root["name"],),
+                (saved["name"],),
             ).fetchone()
-        if row != tuple(
-            self.root[k] for k in ("generation", "complete", "device", "inode", "path")
-        ):
+        if row != tuple(saved[k] for k in ("generation", "complete", "device", "inode", "path")):
             raise Stale("The catalog was rescanned. Restart review.")
 
     def check_target(self, token):

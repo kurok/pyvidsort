@@ -243,7 +243,8 @@ def scan(
             if any(row["state"] not in FINISHED for row in records):
                 raise ValueError(
                     "Recover pending quarantines before changing this volume mapping. "
-                    "Use restore --at-root for the same drive or choose a new volume name."
+                    "Use restore --at-root for the same drive, also if only its device number "
+                    "changed. Choose a new volume name for another drive."
                 )
 
     generation, device, inode, remap = catalog.begin(

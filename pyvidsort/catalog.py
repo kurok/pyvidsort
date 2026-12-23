@@ -205,6 +205,20 @@ def online(root):
         return False
 
 
+def renumbered(root):
+    """Check for the same folder number under another device number. Alone it proves nothing."""
+    try:
+        path = Path(root["path"])
+        device, inode = identity(path)
+        return (
+            path.resolve(strict=True) == path
+            and inode == int(root["inode"])
+            and device != root["device"]
+        )
+    except OSError:
+        return False
+
+
 # Reserve exact managed names only, including interrupted reference writes.
 PREVIEW = re.compile(
     r"(?:reference-[0-9a-f]{32}|sample-[0-9a-f]{64}|[0-9a-f]{32}\.partial)\.preview"

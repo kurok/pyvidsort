@@ -201,7 +201,9 @@ pyvidsort duplicates --volume Travel --prefer 'Originals/*' --backup 'Backup/*'
 - The catalog checks root path, device number and directory inode. If a drive
   moves or an identity changes, check the device before passing
   `--confirm-root` or use a new name. Filesystem IDs can be recycled.
-  Resolve pending quarantines before changing a volume's mapping.
+  Resolve pending quarantines before changing a volume's mapping. If only
+  the device number changed,
+  [restore them with `--at-root`](docs/cleanup-cli.md#restore-after-the-device-number-changed).
   If the confirmed scan stops early, `find --offline-only` still shows
   the previous inventory and its tags. Check the drive again and retry
   with `--confirm-root`, or reconnect the original and scan it normally.

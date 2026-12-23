@@ -52,7 +52,8 @@ A drive can return with a new device number or at another path. An
 overlapping folder is then recognized only while at least one of its
 recordings is unchanged there. If you edited, replaced, moved or deleted all
 of them, scan that folder again with `--confirm-root` before cleanup. If it
-has a pending quarantine, scan it under a new volume name instead.
+has a pending quarantine,
+[restore that first](#restore-after-the-device-number-changed).
 
 A copy of a drive can have the same file numbers and times as the original.
 If both were scanned and cleanup of one is refused, connect the other drive
@@ -201,10 +202,54 @@ pyvidsort restore --volume Trial --at-root "$new_root" --batch "$revision" --app
 ```
 
 This checks the device, directory inode, catalog generation and file
-contents. It refuses a changed identity, symlink or reused old path.
-A changed device number can require manual recovery. The temporary
-path is used only for this restore. Do not use `scan --confirm-root`
-to bypass recovery. Rebinding is blocked while operations are pending.
+contents. It refuses another folder, a symlink or a reused old path. The
+temporary path is used only for this restore. Do not use
+`scan --confirm-root` to bypass recovery. Rebinding is blocked while
+operations are pending.
+
+### Restore after the device number changed
+
+macOS can give a drive a new device number when you connect it again.
+Restore and purge then stop, and so does `scan --confirm-root` while a
+quarantine is pending. Your files are safe. Pass the current path of the
+scanned folder to `--at-root`, even if it is the old path:
+
+```sh
+pyvidsort restore --volume Trial --at-root "$root" --batch "$revision" --preview
+pyvidsort restore --volume Trial --at-root "$root" --batch "$revision" --apply
+pyvidsort scan "$root" -r --volume Trial --confirm-root
+```
+
+Repeat the other options of your first scan too, such as `--profile`.
+Without `-r`, recordings in subfolders leave the catalog. The scan starts
+a new journal for the volume. The history of earlier operations is then no
+longer listed, and an archived `edit.mp4` of a restored trim can no longer
+be purged by its ID. Save `restore --history` first if you need it.
+
+The device number no longer identifies the drive, so the command checks
+other evidence. The scanned folder must have the same inode number. Each
+selected operation folder must hold a `recovery.json` that equals the
+journal entry. Each file must have the recorded inode, size, time and
+SHA-256. The phrase to type then starts with `SAME DRIVE`. Restore all
+pending entries before you scan. Purge stays blocked until that scan and
+a new review.
+
+Without an ID or a revision, the command only lists the journal entries.
+`recovery_folder_matches` then shows whether the connected drive has the
+operation folder of each entry.
+
+An image clone of the drive passes all these checks, and a file copy can
+pass them by chance. If you restore on a clone or copy, the journal says
+`restored` while the original drive still holds the file in quarantine.
+Disconnect every clone and copy before you continue.
+
+An interrupted purge can stay blocked. This applies if its file is gone,
+or if it was removing an edit whose original you had already restored.
+Restore cannot finish these entries. Reconnect the drive until the old
+number returns, then finish the purge or
+[close it as missing](#close-a-purge-whose-file-is-missing).
+
+### Resolve a name conflict
 
 When a regular file occupies the original filename, select **one** ID.
 Inspect the generated sibling name first. Both files will remain.

@@ -562,7 +562,7 @@ and the separate [USB-backed run](#usb-backed-recovery).
 
 1. Stop all writers. Reconnect the same volume at its original location.
    Preserve the catalog, review and cleanup databases and quarantine tree.
-   If the same volume remounted elsewhere, inspect
+   If the same volume remounted elsewhere or has a new device number, use
    [restore --at-root](cleanup-cli.md#resolve-a-mount-change-or-name-conflict).
    Never use `--confirm-root` to bypass a recovery identity mismatch.
 2. Open `pyvidsort web --volume Trial --restore-only`. Review the history
