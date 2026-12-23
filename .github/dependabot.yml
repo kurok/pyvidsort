@@ -10,6 +10,7 @@ updates:
   - package-ecosystem: pip
     directories:
       - /
+      - /.github
       - /native
     schedule:
       interval: monthly

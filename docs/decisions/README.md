@@ -65,6 +65,12 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 23 December 2026 · CI tests Python 3.14 only and caches pinned Python
+  packages and the Ubuntu packages of FFmpeg. A slow mirror had stretched
+  the FFmpeg step from 20 seconds to as much as 20 minutes. Support for
+  Python 3.9 is unchanged, but its check is now a
+  [local run](../../TESTING.md#verify-the-python-distribution). No decision
+  record changes.
 - 23 December 2026 · The correction message names each count that differs,
   and sets that no choice of holds can match are refused before labeling,
   for [#141](https://github.com/kurok/pyvidsort/issues/141). Unequal groups

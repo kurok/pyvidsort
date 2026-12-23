@@ -32,7 +32,8 @@ work into a milestone, add its acceptance checklist and tracker entry
 together. See the [audit procedure](TESTING.md#verify-the-github-roadmap).
 
 CI runs the standard library test suite with the quality extra on
-Linux, checks Ruff and installs a wheel in an isolated environment.
+Linux with Python 3.14, checks Ruff and installs a wheel in an isolated environment.
+Python 3.9 is supported but [checked locally](TESTING.md#verify-the-python-distribution).
 For local tests use one media job at a time per account. Run the
 browser and optional dependency checks separately when relevant.
 

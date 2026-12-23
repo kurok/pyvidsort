@@ -61,9 +61,26 @@ outside the checkout. Keep the core install free of optional dependencies.
 The [CI workflow](.github/workflows/ci.yml) is included with the source
 distribution. It compares every installed
 HTML, CSS and JavaScript asset with its source. It runs the synthetic
-tests on Linux with Python 3.9 and 3.14, FFmpeg and NumPy. Each matrix
-job has a separate runner. On a local machine, running two media suites
-under the same account can cause contention for the shared worker.
+tests on Linux with Python 3.14, FFmpeg and NumPy. On a local machine,
+running two media suites under the same account can cause contention for
+the shared worker.
+
+CI does not test other Python versions. The package still supports Python
+3.9, so run the suite with it before a release and after a change to
+syntax, imports or file handling. The system Python of macOS is 3.9. Use
+a virtual environment, because the visual tests are skipped without NumPy:
+
+```sh
+/usr/bin/python3 -m venv /tmp/pyvidsort-3.9
+/tmp/pyvidsort-3.9/bin/python -m pip install '.[quality]'
+/tmp/pyvidsort-3.9/bin/python -m unittest
+```
+
+CI keeps its downloads in the GitHub Actions cache. Python packages are
+pinned in `.github/requirements-tests.txt` and
+`.github/requirements-wheel.txt`, and a changed file starts a new cache.
+The Ubuntu packages of FFmpeg are stored per runner image version. A new
+image, a week without runs or a failed first run means another download.
 
 ## Verify the GitHub roadmap
 

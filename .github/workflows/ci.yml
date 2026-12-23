@@ -10,24 +10,39 @@ permissions:
 
 jobs:
   tests:
-    name: Tests (Python ${{ matrix.python-version }})
+    name: Tests (Python 3.14)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ['3.9', '3.14']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: ${{ matrix.python-version }}
-      - name: Install FFmpeg
+          python-version: '3.14'
+          cache: pip
+          cache-dependency-path: .github/requirements-tests.txt
+      # The packages must match what the runner image already has installed.
+      - name: Identify the runner image
+        id: image
+        run: echo "version=${ImageOS:?}-${ImageVersion:?}" >> "$GITHUB_OUTPUT"
+      - name: Restore FFmpeg packages
+        id: ffmpeg
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/ffmpeg-packages
+          key: ffmpeg-${{ runner.arch }}-${{ steps.image.outputs.version }}
+      - name: Download FFmpeg packages
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends ffmpeg
+          sudo apt-get clean
+          sudo apt-get install --yes --no-install-recommends --download-only ffmpeg
+          mkdir -p ~/ffmpeg-packages
+          cp /var/cache/apt/archives/*.deb ~/ffmpeg-packages/
+      - name: Install FFmpeg
+        run: |
+          sudo dpkg --install ~/ffmpeg-packages/*.deb
           for program in ffmpeg ffprobe; do
             "$program" -hide_banner -protocols | awk '
               /^Input:/ { input = 1 }
@@ -38,13 +53,14 @@ jobs:
           done
       - name: Install visual test dependencies
         run: |
-          python -m pip install --only-binary=:all: '.[quality]'
+          python -m pip install --only-binary=:all: \
+            --constraint .github/requirements-tests.txt \
+            --build-constraint .github/requirements-tests.txt \
+            ruff '.[quality]'
       - name: Run synthetic test suite
         run: python -m unittest -v
       - name: Check lint and formatting
-        if: matrix.python-version == '3.14'
         run: |
-          python -m pip install ruff
           ruff check pyvidsort tools test_*.py
           ruff format --check pyvidsort tools test_*.py
 
@@ -59,9 +75,13 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.14'
+          cache: pip
+          cache-dependency-path: .github/requirements-wheel.txt
       - name: Build the source distribution and install its wheel
+        env:
+          PIP_CONSTRAINT: ${{ github.workspace }}/.github/requirements-wheel.txt
         run: |
-          python -m pip install build
+          python -m pip install --only-binary=:all: build
           python -m build --outdir "$RUNNER_TEMP/wheels"
           python -m venv "$RUNNER_TEMP/package"
           "$RUNNER_TEMP/package/bin/python" -m pip install --no-index --no-deps \
