@@ -27,7 +27,7 @@ No stale-path remapping or transfer of destructive authority is allowed.
 
 ### Observing an offline lookup
 
-The [private task](../creator-trial.md#try-an-offline-lookup-by-itself)
+The [private task](../development/creator-trial.md#try-an-offline-lookup-by-itself)
 runs against a separate local library of bounded copies. The task
 controls load only in a disposable Playwright session. The normal
 library collects no timings or choices for this study. An explicit
@@ -55,21 +55,21 @@ full recording read and cannot be recovered from an offline JPEG.
 
 ## Verification
 
-See [reference tests](../../test_references.py) and
-[the library protocol](../library.md#save-a-private-reference-frame).
+See [reference tests](../../tests/test_references.py) and
+[the library protocol](../guide/library.md#save-a-private-reference-frame).
 Tests cover no-read offline retrieval, stale IDs, linked entries, cache
 pressure, identical destinations and protected range recovery.
 
-The [reconnect check](../../TESTING.md#offline-replay-in-a-browser)
+The [reconnect check](../development/testing.md#offline-replay-in-a-browser)
 opens the library while the volume is absent. A tag search must make
 zero media requests. After remount, the same search must select the
 matching range and present a video frame inside it. The
-[disposable trial](../walkthrough.md#offline-replay-on-disposable-camera-previews)
+[disposable trial](../results/walkthrough.md#offline-replay-on-disposable-camera-previews)
 verified this with a stable mount path on both APFS and exFAT. A different
 mount path still requires verified relinking. Playback grants no cleanup
 authority.
 
-The first [creator lookup result](../creator-trial.md#creator-lookup-result)
+The first [creator lookup result](../development/creator-trial.md#creator-lookup-result)
 recorded zero offline media requests and a wrong clip. This supports the
 separation between lookup usability, offline isolation and replay
 verification. It does not establish a replay engine failure or require a

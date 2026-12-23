@@ -46,12 +46,12 @@ until a creator completes the comparison.
 
 ## Verification
 
-Run the [guided lookup checks](../../TESTING.md#timed-offline-lookup),
-[tagging checks](../../TESTING.md#guided-tagging-checks) and
-[matched rehearsal](../creator-trial.md#compare-both-assignments-and-orders).
-The [USB example](../walkthrough.md#eight-pairs-on-usb) uses generated
+Run the [guided lookup checks](../development/testing.md#timed-offline-lookup),
+[tagging checks](../development/testing.md#guided-tagging-checks) and
+[matched rehearsal](../development/creator-trial.md#compare-both-assignments-and-orders).
+The [USB example](../results/walkthrough.md#eight-pairs-on-usb) uses generated
 recordings. No trial authorizes cleanup.
 
 ## Handover
 
-The [handover](../../HANDOVER.md) explains how to resume the creator checks, which [0054](0054-unverified-closure.md) closed without verification. The distinction between scripted checks and creator evidence still applies. The handover grants no new media permissions.
+The [handover](../development/handover.md) explains how to resume the creator checks, which [0054](0054-unverified-closure.md) closed without verification. The distinction between scripted checks and creator evidence still applies. The handover grants no new media permissions.

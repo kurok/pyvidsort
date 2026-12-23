@@ -4,7 +4,7 @@ Status — Accepted
 
 ## Context
 
-The [roadmap checker](../../TESTING.md#verify-the-github-roadmap)
+The [roadmap checker](../development/testing.md#verify-the-github-roadmap)
 assumed every GitHub issue belonged to a milestone. A first-time
 contributor could break the audit by filing a valid bug report.
 Community members also need a safe way to describe a problem without
@@ -13,7 +13,7 @@ sharing a personal recording, log or catalog.
 ## Decision
 
 Use issue forms for reproducible bugs and feature requests. Keep
-security reports on a [private channel](../../SECURITY.md). Count
+security reports on a [private channel](../../.github/SECURITY.md). Count
 open and closed issues outside the tracker with no milestone separately.
 The checker still requires a matching milestone, tracker entry and
 acceptance checklist for every issue referenced by either system.
@@ -38,7 +38,7 @@ macOS drive behavior, creator judgments or MLX performance.
 
 ## Verification
 
-Run `python -m unittest -v test_roadmap` and the full issue audit.
+Run `python -m unittest -v tests.test_roadmap` and the full issue audit.
 Include open and closed community reports, a missing tracker reference
 and a tracked issue with no milestone. Verify that only the first two
 reports are excluded from milestone totals and that no body text leaks.

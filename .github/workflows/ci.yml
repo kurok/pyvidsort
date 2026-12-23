@@ -61,8 +61,8 @@ jobs:
         run: python -m unittest -v
       - name: Check lint and formatting
         run: |
-          ruff check pyvidsort tools test_*.py
-          ruff format --check pyvidsort tools test_*.py
+          ruff check pyvidsort tools tests
+          ruff format --check pyvidsort tools tests
 
   wheel:
     name: Install and check wheel

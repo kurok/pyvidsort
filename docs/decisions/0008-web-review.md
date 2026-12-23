@@ -72,9 +72,9 @@ current marks, while the Undo stack lasts only for the active page.
 
 ## Verification
 
-[HTTP and store tests](../../test_web.py) check authorization, expiry,
+[HTTP and store tests](../../tests/test_web.py) check authorization, expiry,
 ranges, stale revisions, changed media, rescans, protected targets and
-original sound with a silent proxy. Run the [browser check](../../TESTING.md#local-browser-review)
+original sound with a silent proxy. Run the [browser check](../development/testing.md#local-browser-review)
 to compare shifted synthetic clips with distinct tones, switch tracks,
 cross a compatibility chunk boundary, save and export marks and verify
 unchanged source bytes.

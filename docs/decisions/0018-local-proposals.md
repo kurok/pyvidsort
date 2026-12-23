@@ -66,13 +66,13 @@ before recommending this feature on constrained machines.
 
 ## Validation
 
-[Test cases](../../test_suggestions.py) cover protocol restrictions, RAM,
+[Test cases](../../tests/test_suggestions.py) cover protocol restrictions, RAM,
 timeouts, cancellation, unchanged work, real generated LRF decoding,
 corrections, dismissals, undo, stale revisions and aggregate evaluation.
-[Generated LRF tests](../../test_shared_samples.py) replace the preview
+[Generated LRF tests](../../tests/test_shared_samples.py) replace the preview
 between cached requests and remove it during the final request. In
 both cases the next run can retry the clip.
-[Shutdown tests](../../test_model_runtime.py) reproduce a runner
+[Shutdown tests](../../tests/test_model_runtime.py) reproduce a runner
 surviving the server. Waiting for the server alone left the runner's
 lock held after cancellation. Both the deadline and final cleanup
 therefore target the private process group. The log reader can stop
@@ -81,6 +81,6 @@ members of the job's group. A process that independently starts a
 new session is outside that boundary.
 
 [Browser checks](../../tools/check_web.py) use a seeded proposal.
-The Ollama preflight skipped on the test Mac. The [MLX trial](../../TESTING.md#live-mlx-check)
+The Ollama preflight skipped on the test Mac. The [MLX trial](../development/testing.md#live-mlx-check)
 verified live Gemma inference and shutdown on generated footage.
 Neither workflow has independent creator accuracy or time measurements.

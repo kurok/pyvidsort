@@ -31,7 +31,7 @@ verification rules in [0010](0010-permanent-purge.md) and
 
 ## Verification
 
-The [trim and batch tests](../../TESTING.md#scan-after-a-generated-trim)
+The [trim and batch tests](../development/testing.md#scan-after-a-generated-trim)
 check zero media reads, a lookalike, a replacement, protection, stale
-sessions and byte-identical restore. The [native image checks](../macos-validation.md#journal-reader-recheck)
+sessions and byte-identical restore. The [native image checks](../results/macos-validation.md#journal-reader-recheck)
 repeat disconnect, space and purge scenarios with the shared reader.

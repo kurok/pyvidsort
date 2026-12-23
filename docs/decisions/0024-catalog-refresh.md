@@ -47,8 +47,8 @@ recovery journal with an older snapshot after a move.
 
 ## Verification
 
-[Inventory tests](../../test_inventory.py) cover migration, interrupted
+[Inventory tests](../../tests/test_inventory.py) cover migration, interrupted
 refresh, failure protection and coarse master and LRF clocks.
-[Batch tests](../../test_batch.py) check resumed reports.
-[Native checks](../macos-validation.md#catalog-upgrade-and-recovery)
+[Batch tests](../../tests/test_batch.py) check resumed reports.
+[Native checks](../results/macos-validation.md#catalog-upgrade-and-recovery)
 simulate a version 2 catalog with a generated recording in quarantine.

@@ -47,7 +47,7 @@ the original consumes space. Timeline scores are never deletion permissions.
 
 ## Verification
 
-[Segment tests](../../test_segments.py) cover timed black frames after the
+[Segment tests](../../tests/test_segments.py) cover timed black frames after the
 minute boundary, LRF and original paths, warm runs, interruptions, estimate
-arithmetic, sparse samples and unchanged inputs. Use [the testing guide](../../TESTING.md)
+arithmetic, sparse samples and unchanged inputs. Use [the testing guide](../development/testing.md)
 to compare aggregate results across devices.

@@ -168,7 +168,7 @@ on separately staged copies. Keep agent wall time, model inference
 and local replay costs distinct. Related annotators and a single pass per
 condition limit the conclusions to that sample. The independent creator
 evaluation remains open. See the
-[blind agent comparison](../local-tags.md#blind-agent-tag-comparison).
+[blind agent comparison](../guide/local-tags.md#blind-agent-tag-comparison).
 
 ## Source clip retrieval
 
@@ -200,22 +200,22 @@ behavior, label quality or a person's timing.
 
 ## Verification
 
-[Retrieval tests](../../test_tag_retrieval.py) cover ties, zero matches,
+[Retrieval tests](../../tests/test_tag_retrieval.py) cover ties, zero matches,
 invalid inputs, privacy and the boundary between query and candidate.
-See the [paired camera run](../local-tags.md#can-tags-find-the-source-clip).
+See the [paired camera run](../guide/local-tags.md#can-tags-find-the-source-clip).
 
-[Suggestion tests](../../test_suggestions.py) use test responses and
+[Suggestion tests](../../tests/test_suggestions.py) use test responses and
 generated media. Check omissions, duplicates, mixed trials, stale
 exports, missing timestamps, malformed input, nonfinite metrics and a
-completed clip with no proposals. The [private procedure](../../TESTING.md#optional-local-vision-model)
+completed clip with no proposals. The [private procedure](../development/testing.md#optional-local-vision-model)
 describes what still needs a real runtime and human evaluation.
-[The two-catalog test](../../test_tag_workflow.py) compares retrieval
+[The two-catalog test](../../tests/test_tag_workflow.py) compares retrieval
 counts with offline searches using two same-named generated files,
 scripted responses and fixed example times. It checks both a successful
 search based on range keywords alone and an extra match on the wrong clip.
-[Guided checks](../../test_observe_tags.py) cover changed inputs, private
+[Guided checks](../../tests/test_observe_tags.py) cover changed inputs, private
 file creation, cancellation, blank references and a two-pass browser
-trial. [Generated MLX runs](../../TESTING.md#guided-tagging-checks)
+trial. [Generated MLX runs](../development/testing.md#guided-tagging-checks)
 exercise the installed models separately from independent human evidence.
 
 [ADR 0052](0052-tag-corrections.md) adds corrections to the guided passes and

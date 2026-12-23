@@ -46,7 +46,7 @@ fields. Reverting the change leaves private worksheets valid.
 
 ## Verification
 
-Run `python -m unittest test_observe_review test_review_sets test_review_trial`.
+Run `python -m unittest tests.test_observe_review tests.test_review_sets tests.test_review_trial`.
 The tests use generated labels and clips. They cover each kind of conflict,
 a conflicting suggestion from the real queue, groups of two and four against
 two groups of three, and holds that make unequal groups comparable. The

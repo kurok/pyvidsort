@@ -50,7 +50,7 @@ An unavailable counter aborts a requested measurement. Never substitute
 zero or an estimate. Emit only stage deltas, a connection category,
 method and measurement overhead. Discard raw OS output and identifiers.
 
-The [USB scan comparison](../walkthrough.md#usb-scan-comparison) requires
+The [USB scan comparison](../results/walkthrough.md#usb-scan-comparison) requires
 a USB connection before enumeration. A counter alone cannot establish
 the transport. Check the exact set of paths with metadata across both
 light and deep runs, and disclose only counts. Reject failed probes and
@@ -86,16 +86,16 @@ quarantine and purge checks remain in force. No schema migration is needed.
 
 ## Verification
 
-[Worker tests](../../test_workers.py) start a second Python process on
+[Worker tests](../../tests/test_workers.py) start a second Python process on
 a different catalog, release the first by interruption and terminate
 a disposable lock holder. They also check unsafe lock paths, cache
 reuse, a busy decoder, bounded admission, dropped clients and direct
-byte reads. The [resource trial](../walkthrough.md#shared-worker-recheck)
-repeats the private read-only measurements. [Counter tests](../../test_device_reads.py)
+byte reads. The [resource trial](../results/walkthrough.md#shared-worker-recheck)
+repeats the private read-only measurements. [Counter tests](../../tests/test_device_reads.py)
 exercise identity changes, resets, missing measurements, a busy preview
-and inventory without opening media. See the [two internal SSD passes](../walkthrough.md#whole-disk-reads)
-and [image checks](../macos-validation.md#read-only-profile-comparison).
-The [physical FAT32 run](../walkthrough.md#read-only-fat32-usb-results)
+and inventory without opening media. See the [two internal SSD passes](../results/walkthrough.md#whole-disk-reads)
+and [image checks](../results/macos-validation.md#read-only-profile-comparison).
+The [physical FAT32 run](../results/walkthrough.md#read-only-fat32-usb-results)
 checks six scans on the same generated sample with a real USB counter.
 Record catalog reuse separately from device reads. A repeat probe on
 a coarse clock can read from the OS cache and leave that counter

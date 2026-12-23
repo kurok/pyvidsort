@@ -120,7 +120,7 @@ of file stamps and cannot establish who supplied the labels.
 
 ### Independent organizer
 
-Use a separate local player session for [independent labeling](../creator-trial.md#label-both-sets-in-the-browser).
+Use a separate local player session for [independent labeling](../development/creator-trial.md#label-both-sets-in-the-browser).
 Show exact group membership. Withhold ranking, preferred identities,
 timings and arm names. Ask the organizer to choose each preferred copy
 and mark important ranges. Require complete choices and revalidate them
@@ -138,7 +138,7 @@ This workflow cannot verify that two different people used the device.
 
 ### Agent-selected ranges
 
-The [editorial simulation](../creator-trial.md#simulated-editorial-choices)
+The [editorial simulation](../development/creator-trial.md#simulated-editorial-choices)
 used an independent reference organizer and fresh reviewers for each
 set and mode. Score full coverage of the reference ranges separately
 from partial overlap and rejections of distinct recordings. All three
@@ -158,11 +158,11 @@ mode. Replaying a copy never increases the amount of distinct storage
 available. Keep creator times, independently rated mistakes and rescues
 unknown when a script supplies the choices.
 
-The [camera replay](../walkthrough.md#matched-playback-in-both-orders)
+The [camera replay](../results/walkthrough.md#matched-playback-in-both-orders)
 exercised playback and byte accounting with these controls. It leaves
 the default queue, required human review and cleanup rules unchanged.
 
-Provide a [separate rehearsal command](../creator-trial.md#rehearse-on-two-prepared-folders)
+Provide a [separate rehearsal command](../development/creator-trial.md#rehearse-on-two-prepared-folders)
 for prepared sets. Derive temporary control roles from the checked
 preflight inventory inside the same USB measurement. Reuse the
 version and workload checks. The scripted driver receives the roles
@@ -203,13 +203,13 @@ the largest measured single-process high-water mark, sampled working
 space and catalog size. Keep the time spent deciding on contact sheets
 separate. Leave the human time to goal, time savings and resource
 deltas unset. Count each eligible exact copy once and grant no cleanup
-authority. The [internal-storage replay](../walkthrough.md#browser-replay-of-agent-decisions)
+authority. The [internal-storage replay](../results/walkthrough.md#browser-replay-of-agent-decisions)
 exercises this protocol. Human review and creator USB measurements
 remain open.
 
 ## Alternatives and consequences
 
-The existing [export protocol](../creator-trial.md#run-the-two-methods)
+The existing [export protocol](../development/creator-trial.md#run-the-two-methods)
 supports other players and longer studies. The timed tool gives both
 methods the same player and consistent timing boundaries. It requires
 compatible media, Playwright and enough temporary space for three small
@@ -220,14 +220,14 @@ concurrent change. Keep the test sets stable.
 
 ## Verification
 
-[Player tests](../../test_observe_review.py) exercise the two passes,
+[Player tests](../../tests/test_observe_review.py) exercise the two passes,
 stops, rescues, explicit ratings, range validation, temporary locations
 and missing USB counters. A generated case reaches the exact target
 with one verified copy, then confirms that visual and technical cues
-can be evaluated without crediting their bytes. [Matched-set tests](../../test_review_sets.py)
+can be evaluated without crediting their bytes. [Matched-set tests](../../tests/test_review_sets.py)
 check missing keepers, withheld comparisons and source replacement.
 The exact-goal evidence case requires FFmpeg and FFprobe with the `fd`
 protocol and FFmpeg's `libx264` and `aac` encoders.
-Use the [generated check](../../TESTING.md#timed-browser-review) before a
-private study. The [camera rehearsal](../walkthrough.md#timed-review-rehearsal)
+Use the [generated check](../development/testing.md#timed-browser-review) before a
+private study. The [camera rehearsal](../results/walkthrough.md#timed-review-rehearsal)
 records scripted costs only.

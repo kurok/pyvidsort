@@ -4,7 +4,7 @@ Status — Accepted
 
 ## Context
 
-In [the camera trial](../accuracy.md#changed-endings-on-camera-previews)
+In [the camera trial](../results/accuracy.md#changed-endings-on-camera-previews)
 for [#31](https://github.com/kurok/pyvidsort/issues/31), an accurate
 seek at 5.75 seconds missed edits confined to the last three frames of a
 six-second video. Sampling every recording more often would increase
@@ -67,9 +67,9 @@ acting. The default keyframe and aligned comparisons remain unchanged.
 
 ## Verification
 
-[Generated controls](../../TESTING.md#aligned-comparison-and-private-accuracy)
+[Generated controls](../development/testing.md#aligned-comparison-and-private-accuracy)
 exercise real FFmpeg decoding, LRF selection, localized edits, incomplete
-evidence, redaction, caching and batch resume. The [camera measurements](../accuracy.md#bounded-edit-checks)
+evidence, redaction, caching and batch resume. The [camera measurements](../results/accuracy.md#bounded-edit-checks)
 separate held-out trials from development results and record both first
 and repeat costs.
 

@@ -25,7 +25,7 @@ classifiers = [
 Repository = "https://github.com/kurok/pyvidsort"
 Documentation = "https://github.com/kurok/pyvidsort#quick-start"
 Issues = "https://github.com/kurok/pyvidsort/issues"
-Roadmap = "https://github.com/kurok/pyvidsort/blob/main/docs/roadmap.md"
+Roadmap = "https://github.com/kurok/pyvidsort/blob/main/docs/development/roadmap.md"
 Contributing = "https://github.com/kurok/pyvidsort/blob/main/CONTRIBUTING.md"
 
 [project.optional-dependencies]

@@ -9,11 +9,11 @@ Five acceptance criteria on [#2](https://github.com/kurok/pyvidsort/issues/2),
 [#31](https://github.com/kurok/pyvidsort/issues/31) need an organizer who
 labels real footage and a different person who reviews it against the clock.
 The software work in those issues is finished. The only recorded creator
-attempt is an [offline lookup](../creator-trial.md#creator-lookup-result) that
+attempt is an [offline lookup](../development/creator-trial.md#creator-lookup-result) that
 ended with a different clip. No labeled review or tagging session was
 completed, and the maintainer decided on 23 December 2026 not to run one.
 
-The [roadmap check](../../TESTING.md#verify-the-github-roadmap) accepted two
+The [roadmap check](../development/testing.md#verify-the-github-roadmap) accepted two
 states only. An issue was open, or it was closed with every criterion checked.
 Closing these issues would have failed the check or required marks for
 evidence that does not exist.
@@ -45,12 +45,12 @@ rest on automated checks and measurements. Cleanup remains experimental.
 Earlier decision records may still call a creator check open. That evidence is
 missing.
 
-The trial tools and [protocols](../creator-trial.md) stay available. To take up
-a check, reopen its issue with #1 and follow the [handover](../../HANDOVER.md).
+The trial tools and [protocols](../development/creator-trial.md) stay available. To take up
+a check, reopen its issue with #1 and follow the [handover](../development/handover.md).
 
 ## Verification
 
-Run `python -m unittest test_roadmap`. The tests use synthetic exports. They
+Run `python -m unittest tests.test_roadmap`. The tests use synthetic exports. They
 cover open and closed trackers, a wrongly checked box, a not planned issue
 with every criterion checked, other closing reasons, a reopened issue and
 exports with a missing or invalid reason.

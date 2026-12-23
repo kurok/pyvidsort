@@ -15,7 +15,7 @@ from pyvidsort import library, quarantine, suggestions
 from pyvidsort.cleanup import Cleanup
 from pyvidsort.cli import parser, run
 from pyvidsort.web import Server
-from test_redundancy import frames
+from tests.test_redundancy import frames
 
 
 def fixture(root):

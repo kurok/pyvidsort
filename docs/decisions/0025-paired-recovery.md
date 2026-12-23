@@ -97,11 +97,11 @@ until the old number returns.
 
 ## Verification
 
-[Terminal tests](../../test_plans.py) exercise interrupted moves, changed
+[Terminal tests](../../tests/test_plans.py) exercise interrupted moves, changed
 survivors, conflicting paths and interrupted restore. Generated pairs
 also exercise keeper loss, archive replacement and reused source names
 during LRF verification, followed by recovery of the original bytes.
 [Browser tests](../../tools/check_web.py)
 exercise cancellation, keyboard approval, four separate restores and
-UTC history. See the [native APFS trial](../macos-validation.md#paired-lrf-recovery)
+UTC history. See the [native APFS trial](../results/macos-validation.md#paired-lrf-recovery)
 for an actual unmount and remount of a disposable image.

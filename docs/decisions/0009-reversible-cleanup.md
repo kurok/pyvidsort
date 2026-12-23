@@ -82,7 +82,7 @@ A failed check leaves the journal available for inspection. Restore
 can verify an unmoved original at its live name. This narrows the
 interval for external changes. It cannot make multiple filesystem
 operations atomic or protect against changes after the final check.
-See [late space loss](../macos-validation.md#low-space-after-the-journal-commit).
+See [late space loss](../results/macos-validation.md#low-space-after-the-journal-commit).
 
 ## Alternatives and consequences
 
@@ -98,7 +98,7 @@ The tested macOS exFAT and FAT32 drivers lack the required move.
 
 ## Verification
 
-The [USB reconnect trial](../macos-validation.md#recovery-across-a-physical-usb-reconnect)
+The [USB reconnect trial](../results/macos-validation.md#recovery-across-a-physical-usb-reconnect)
 left a prepared operation after a successful rename. The test detached
 the APFS image before physically removing the read-only USB drive.
 After reconnection a fresh session restored the original from the
@@ -106,14 +106,14 @@ verified image and local journal. The image retained its device
 identity. This result does not justify relaxing identity checks or
 assuming durability during an active write.
 
-[Cleanup tests](../../test_cleanup.py) exercise conflicting marks, stale
+[Cleanup tests](../../tests/test_cleanup.py) exercise conflicting marks, stale
 tickets, volume replacement, read-only directories, companion locks,
 insufficient space, interrupted moves, corruption, collisions, generated
 H.264/AAC output and byte-identical restoration. The [browser check](../../tools/check_web.py)
 covers cancellation, retained playback, confirmation, reload and Undo.
-See [Docker Desktop](../../TESTING.md#docker-desktop) for platform coverage.
+See [Docker Desktop](../development/testing.md#docker-desktop) for platform coverage.
 
-[Saved mark tests](../../test_saved_holds.py) verify that changing the
+[Saved mark tests](../../tests/test_saved_holds.py) verify that changing the
 ranking cannot hide an earlier Keep or reference. A single-recording
 preview considers the latest active decisions on the named root. It
 uses relative path, device, inode, length and modification time to

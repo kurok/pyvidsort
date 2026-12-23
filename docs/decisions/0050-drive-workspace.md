@@ -50,6 +50,6 @@ standalone modes and catalog formats remain compatible.
 
 ## Verification
 
-See the [focused tests and generated browser walkthrough](../../TESTING.md#local-browser-review).
-The [workspace guide](../library.md#drive-workspace) covers supported
+See the [focused tests and generated browser walkthrough](../development/testing.md#local-browser-review).
+The [workspace guide](../guide/library.md#drive-workspace) covers supported
 operations and the distinction between projected and released space.

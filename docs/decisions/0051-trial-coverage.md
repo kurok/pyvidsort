@@ -46,7 +46,7 @@ restores the earlier behavior.
 
 ## Verification
 
-Run `python -m unittest test_benchmark_coverage test_benchmark_readonly test_accuracy`.
+Run `python -m unittest tests.test_benchmark_coverage tests.test_benchmark_readonly tests.test_accuracy`.
 The boundary test runs the real comparison and its budget on two sparse
 512 MiB files with simulated reads. Other tests cover each stop reason, a
 hidden take, an edited hidden sidecar and excluded system folders. All

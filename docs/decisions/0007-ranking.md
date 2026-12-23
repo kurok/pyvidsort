@@ -90,7 +90,7 @@ accounting and user preferences remain separate roadmap work.
 
 ## Verification
 
-[Ranking tests](../../test_ranking.py) cover competing signals, matched
+[Ranking tests](../../tests/test_ranking.py) cover competing signals, matched
 references, disjoint estimates, identity changes, redaction and warmed
-cache reuse. Follow the [testing guide](../../TESTING.md#combined-ranking)
+cache reuse. Follow the [testing guide](../development/testing.md#combined-ranking)
 to compare a fresh run with one that permits no additional media reads.

@@ -1,6 +1,6 @@
 # Put approved clip keywords in a new video
 
-Use a [JSON sidecar](batch-and-exchange.md#tags-sidecars-and-editor-ranges)
+Use a [JSON sidecar](guide/batch-and-exchange.md#tags-sidecars-and-editor-ranges)
 for original camera media, range keywords, mixed formats or little free
 space. Embedding is an optional, full-file operation for standalone
 FFmpeg derivatives. It leaves the input untouched and does no transcoding.

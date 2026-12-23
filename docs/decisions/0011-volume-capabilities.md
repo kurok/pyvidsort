@@ -40,15 +40,15 @@ An exFAT write workflow needs a separately reviewed recovery design.
 
 ## Verification
 
-[Unit tests](../../test_cleanup.py) exercise valid, unsupported, unknown
+[Unit tests](../../tests/test_cleanup.py) exercise valid, unsupported, unknown
 and failed queries, an offline approval and rejection before staging.
-[Purge tests](../../test_purge.py) check that a lost capability preserves
-the recoverable state. [Native validation](../macos-validation.md) covers
+[Purge tests](../../tests/test_purge.py) check that a lost capability preserves
+the recoverable state. [Native validation](../results/macos-validation.md) covers
 ordinary local storage, read-only remounts, low space, interrupted APFS
 moves and the exFAT limitation. A clean image unmount cannot establish
 power-loss durability or behavior after a real USB disconnect.
 
-On the [nearly full FAT32 volume](../macos-validation.md#nearly-full-physical-usb-volume)
+On the [nearly full FAT32 volume](../results/macos-validation.md#nearly-full-physical-usb-volume)
 the capability check blocked cleanup before staging even with a
 verified duplicate. A separate USB-backed APFS image reached the
 free-space checks both before and after journal commit. Keep the

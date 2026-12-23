@@ -49,7 +49,7 @@ cleanup limitations on additional streams still apply.
 
 ## Verification
 
-[HTTP tests](../../test_web.py) measure the decoded frequencies of two
+[HTTP tests](../../tests/test_web.py) measure the decoded frequencies of two
 original tracks combined with a silent LRF. They reject invalid ordinals
 and changed or unavailable media. [Browser checks](../../tools/check_web.py)
 cover a solo recording, pairs, three related takes, timing, metadata

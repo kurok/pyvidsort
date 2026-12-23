@@ -45,6 +45,6 @@ service establishes byte equality.
 
 ## Verification
 
-Use `python -m unittest test_overlap test_redundancy` for synthetic
+Use `python -m unittest tests.test_overlap tests.test_redundancy` for synthetic
 timestamps, generated video, conflicts, budgets and redaction. See
-[the measurement notes](../../TESTING.md#ordered-pair-review).
+[the measurement notes](../development/testing.md#ordered-pair-review).

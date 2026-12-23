@@ -57,8 +57,8 @@ installs and the existing Docker images require no compiler.
 
 ## Verification
 
-Run the [Rust and Python checks](../../TESTING.md#optional-rust-checks).
+Run the [Rust and Python checks](../development/testing.md#optional-rust-checks).
 They cover window eviction, timing and distance limits, missing anchors,
 rounding, input bounds, slice boundaries and complete report equality.
-The [measurements](../accuracy.md#rust-comparison-costs) include real
+The [measurements](../results/accuracy.md#rust-comparison-costs) include real
 previews, disposable copy controls and cached repeats.

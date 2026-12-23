@@ -121,17 +121,17 @@ media access requirements stay unchanged.
 
 ## Verification
 
-[Inventory tests](../../test_inventory.py) cover unsupported catalog versions,
+[Inventory tests](../../tests/test_inventory.py) cover unsupported catalog versions,
 cache pruning, root moves, links, read-only inputs and interrupted scans.
-[Interruption tests](../../test_scan_disconnect.py) replace directories
+[Interruption tests](../../tests/test_scan_disconnect.py) replace directories
 temporarily, end traversal early and simulate device loss before and
 during probing. They also distinguish a decoder deadline from a device
 timeout, exit a process after a checkpoint and abort the final update.
-[Recovery tests](../../test_plans.py) switch roots after the identity
+[Recovery tests](../../tests/test_plans.py) switch roots after the identity
 check, restore a pending quarantine and check generated edit exclusions.
-[Image trials](../macos-validation.md#interrupted-inventory) cover
+[Image trials](../results/macos-validation.md#interrupted-inventory) cover
 normal unmounts during a rescan of a changed file and read-only scans.
-The [physical USB test](../macos-validation.md#physical-usb-disconnect-during-inventory)
+The [physical USB test](../results/macos-validation.md#physical-usb-disconnect-during-inventory)
 interrupted a live read-only traversal after one subfolder. The partial
 pass left both prior IDs and a tag searchable offline. Exact comparison
 remained blocked until a complete rescan.

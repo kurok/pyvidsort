@@ -59,14 +59,14 @@ savings. Reserving both sides can omit other related takes from the short
 queue. The full pair report remains available. A zero-overlap check
 alone can promote different takes when just one edge coincides. The
 expanded rule can demote reframed footage or miss motion in the same
-area. Neither rule checks audio. The [generated trial](../../TESTING.md#labeled-visual-and-storage-review)
+area. Neither rule checks audio. The [generated trial](../development/testing.md#labeled-visual-and-storage-review)
 informed the rule and cannot estimate accuracy on unseen footage.
 
 ## Validation
 
-See the [region trial](../accuracy.md#similar-backgrounds),
-[test_change_regions.py](../../test_change_regions.py),
-[test_priority.py](../../test_priority.py) and
+See the [region trial](../results/accuracy.md#similar-backgrounds),
+[tests/test_change_regions.py](../../tests/test_change_regions.py),
+[tests/test_priority.py](../../tests/test_priority.py) and
 [the generated trial](../../tools/benchmark_similarity.py) for low-detail
 frames, sparse keyframes, variable frame rate, orientation, HDR markers,
 sound conflicts, locked paths, queue overlap and report consistency.

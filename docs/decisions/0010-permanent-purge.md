@@ -9,7 +9,7 @@ and may create a second file. Finalizing a choice requires surrendering
 Undo, and a duration estimate cannot predict free space. This extends
 the local journal for [#18](https://github.com/kurok/pyvidsort/issues/18)
 and the browser in [#23](https://github.com/kurok/pyvidsort/issues/23).
-The [USB-backed pair trial](../macos-validation.md#recovery-across-a-physical-usb-reconnect)
+The [USB-backed pair trial](../results/macos-validation.md#recovery-across-a-physical-usb-reconnect)
 for [#19](https://github.com/kurok/pyvidsort/issues/19) verified both
 survivors after separate master and LRF approvals. Count measured free
 space only on the filesystem that held the archived files.
@@ -81,7 +81,7 @@ and move capability before staging the file. If the folder was replaced,
 leave the original stored name intact. Recovering an interrupted purge
 also requires the same archive before moving a staged file back. Keep
 the final hold, identity and survivor checks before unlink. The
-[archive replacement test](../../test_purge.py) requires a fresh approval
+[archive replacement test](../../tests/test_purge.py) requires a fresh approval
 after the correct folder is back in place.
 
 ### Last checks before unlink
@@ -110,8 +110,8 @@ unexpected folder. These checks narrow the interval for another writer.
 They cannot prevent every change between verification and unlink.
 Keep the drive idle and a separate backup.
 
-See [fault and recovery tests](../../TESTING.md#changes-during-final-purge-checks)
-and [native results](../macos-validation.md#late-hold-after-purge-staging).
+See [fault and recovery tests](../development/testing.md#changes-during-final-purge-checks)
+and [native results](../results/macos-validation.md#late-hold-after-purge-staging).
 
 ### A file that is missing after an interruption
 
@@ -183,14 +183,14 @@ exclusive rename capability before issuing or acting on purge approval.
 
 ## Verification
 
-[Unit and service tests](../../test_purge.py) cover changed and missing
+[Unit and service tests](../../tests/test_purge.py) cover changed and missing
 survivors, holds, links, interrupted staging, replay, unrelated files and
 the post-unlink gap. The [Chromium check](../../tools/check_web.py)
 exercises cancellation, both trim outcomes and explicit acknowledgment.
-Repeat the [Docker benchmark](../../TESTING.md#measuring-recovery-and-purge)
+Repeat the [Docker benchmark](../development/testing.md#measuring-recovery-and-purge)
 to measure interrupted recovery, space and CPU on disposable media.
 
-[Cross-queue checks](../../test_saved_holds.py) supplement the journal
+[Cross-queue checks](../../tests/test_saved_holds.py) supplement the journal
 snapshot with the latest saved intervals. An older journal may omit marks
 from another ranking. Reject a purge when a Keep protects the target,
 a removed range overlaps a saved reference, or the registered roots

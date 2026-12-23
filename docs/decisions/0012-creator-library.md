@@ -48,7 +48,7 @@ because they cannot enforce these additional holds.
 
 ## Verification
 
-[Tests](../../test_library.py) exercise revision conflicts, duplicate
+[Tests](../../tests/test_library.py) exercise revision conflicts, duplicate
 survival, project references, Unicode, offline volumes and holds added
 after preview. The [browser check](../../tools/check_web.py) covers
 playback, range marking, matching seeks, preview, bulk editing and undo.

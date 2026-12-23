@@ -8,8 +8,8 @@ and search approved keywords even when the drive is disconnected.
 The catalog stays on your computer.
 
 [Quick start](#quick-start) · [Try it on copies](#try-your-own-footage) ·
-[Walkthrough](docs/walkthrough.md) · [Roadmap](docs/roadmap.md) ·
-[Get help](SUPPORT.md) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md) ·
+[Walkthrough](docs/results/walkthrough.md) · [Roadmap](docs/development/roadmap.md) ·
+[Get help](.github/SUPPORT.md) · [Contribute](CONTRIBUTING.md) · [Security](.github/SECURITY.md) ·
 [Apache-2.0 license](LICENSE)
 
 | What you want to do | Start here |
@@ -18,7 +18,7 @@ The catalog stays on your computer.
 | Find exact copies without decoding video | [Scan a USB drive](#scan-a-usb-drive) |
 | Compare short edits and check for unique endings | [Visual comparison with DJI previews](#dji-previews-and-visual-comparison) |
 | Decide which segments are worth keeping | [Review the ranked queue](#review-the-ranked-queue-in-a-browser) |
-| Find a shot while the drive is away | [Local library](docs/library.md) and [optional Gemma tagging](docs/local-tags.md) |
+| Find a shot while the drive is away | [Local library](docs/guide/library.md) and [optional Gemma tagging](docs/guide/local-tags.md) |
 
 **Development status** · Python 3.9+ on macOS and Linux. Scanning is
 read-only. Applying cleanup is experimental and requires explicit permission
@@ -54,7 +54,7 @@ space goal. Use **Analyze segments** when you want to review individual
 passages. That step requires FFmpeg and the audio extra.
 
 **Preview cleanup** shows the plan without moving anything. Follow the
-[workspace guide](docs/library.md#drive-workspace) for verified keeper
+[workspace guide](docs/guide/library.md#drive-workspace) for verified keeper
 copies, recovery and the permissions required to apply a plan. If you
 already have a catalog, omit `--scan-folder` to keep scanning disabled.
 
@@ -62,78 +62,78 @@ already have a catalog, omit `--scan-folder` to keep scanning disabled.
 
 [Review ranked segments in your browser](#review-the-ranked-queue-in-a-browser),
 compare recordings and mark what to keep, trim or delete.
-[Tag clips and save reusable ranges](docs/library.md) with `pyvidsort web
+[Tag clips and save reusable ranges](docs/guide/library.md) with `pyvidsort web
 --volume Trial --library`. Use `pyvidsort review --interactive --resume`
 to record whole-clip decisions or `pyvidsort find --include-offline` to
 search disconnected drives. Add `--origins` to see
-[where each clip keyword came from](docs/library.md#keyword-sources).
+[where each clip keyword came from](docs/guide/library.md#keyword-sources).
 In the library, filter by **Pending suggestions** to
-[review a keyword across checked clips](docs/local-tags.md#review-before-adding-keywords).
-[Save an optional offline frame](docs/library.md#save-a-private-reference-frame)
+[review a keyword across checked clips](docs/guide/local-tags.md#review-before-adding-keywords).
+[Save an optional offline frame](docs/guide/library.md#save-a-private-reference-frame)
 with `pyvidsort reference CLIP --at 12 --cache-mib 32`. The frame stays
 in the private work cache and can be evicted.
 After reconnecting the same drive, choose
-[Reconnect selected clip](docs/library.md#reconnect-a-selected-clip)
+[Reconnect selected clip](docs/guide/library.md#reconnect-a-selected-clip)
 to open the matching range without repeating the search.
-[Optional local Gemma suggestions](docs/local-tags.md) require an existing
-model and human review. On Apple silicon, [try an installed MLX model](docs/local-tags.md#gemma-4-with-mlx)
+[Optional local Gemma suggestions](docs/guide/local-tags.md) require an existing
+model and human review. On Apple silicon, [try an installed MLX model](docs/guide/local-tags.md#gemma-4-with-mlx)
 in a short-lived offline worker. With both models installed,
-[`gemma4-auto`](docs/local-tags.md#e4b-first-with-selective-31b-review)
+[`gemma4-auto`](docs/guide/local-tags.md#e4b-first-with-selective-31b-review)
 starts with E4B and asks 31B to recheck conflicting or sparse descriptions.
 For routes and coasts, add
-[`--auto-policy clip-combined-v5`](docs/local-tags.md#combined-terrain-review)
+[`--auto-policy clip-combined-v5`](docs/guide/local-tags.md#combined-terrain-review)
 to preview and apply. It keeps v3's general suggestions and rechecks
 selected pictures for water, trails and landscapes with v4. Allow
 extra time for those pictures. Check proposed tags before
 accepting them into offline search. Budget for
 31B peak memory even if only one clip needs review.
-[Set a memory budget](docs/local-tags.md#control-the-cost)
+[Set a memory budget](docs/guide/local-tags.md#control-the-cost)
 before running either backend. Manual tagging works independently.
-[Compare manual and assisted tagging](docs/local-tags.md#guided-browser-trial)
+[Compare manual and assisted tagging](docs/guide/local-tags.md#guided-browser-trial)
 on numbered copies, with separate reference labels and real offline searches.
-[Run resumable jobs or exchange decisions, tags and editor ranges](docs/batch-and-exchange.md).
-[Archive reviewed keepers](docs/batch-and-exchange.md#verified-keeper-archives)
+[Run resumable jobs or exchange decisions, tags and editor ranges](docs/guide/batch-and-exchange.md).
+[Archive reviewed keepers](docs/guide/batch-and-exchange.md#verified-keeper-archives)
 to a separate location with resume and readback verification.
 [Write keywords to verified derivative copies](docs/embedded-keywords.md)
 or use sidecars for camera originals.
 Scanning, reports and ordinary review leave originals in place.
 [Reversible cleanup](#preview-cleanup-and-undo-an-edit) requires a separate
 write-enabled session and confirmation for one recording or a
-[reviewed batch](docs/cleanup-cli.md#review-a-batch-in-the-browser).
-[Paired LRF quarantine](docs/cleanup-cli.md#quarantine-a-duplicate-and-its-lrf)
+[reviewed batch](docs/guide/cleanup.md#review-a-batch-in-the-browser).
+[Paired LRF quarantine](docs/guide/cleanup.md#quarantine-a-duplicate-and-its-lrf)
 is optional and requires two verified survivors.
 [Permanent purge](#permanently-remove-selected-quarantine-files) requires
 a separate review of the files that will survive. Visual matching,
 redundancy detection and quality scoring are experimental.
 See the [roadmap](https://github.com/kurok/pyvidsort/issues/1) and
-[implementation and test coverage by issue](docs/roadmap.md).
+[implementation and test coverage by issue](docs/development/roadmap.md).
 
 **macOS drive compatibility.** The tested FAT32 USB drive and exFAT
 image support scanning, comparison and review. Their macOS drivers
 could not guarantee the exclusive moves needed for
 quarantine, restore moves and purge. The app checks this before staging.
 APFS passed the disposable image checks. See the
-[macOS measurements and recovery runbook](docs/macos-validation.md).
-The [physical USB disconnect test](docs/macos-validation.md#physical-usb-disconnect-during-inventory)
+[macOS measurements and recovery runbook](docs/results/macos-validation.md).
+The [physical USB disconnect test](docs/results/macos-validation.md#physical-usb-disconnect-during-inventory)
 preserved earlier records during a read-only scan. Power loss during a
 write remains untested.
-See [scan, ranking and offline search results](docs/walkthrough.md).
-Use the [private creator trial](docs/creator-trial.md) to compare manual
+See [scan, ranking and offline search results](docs/results/walkthrough.md).
+Use the [private creator trial](docs/development/creator-trial.md) to compare manual
 and assisted review against the same logical byte goal. Before timing,
-[check both sets](docs/creator-trial.md#check-the-media) for repeated
+[check both sets](docs/development/creator-trial.md#check-the-media) for repeated
 recordings, format differences and unequal playback durations.
-The [timed local player](docs/creator-trial.md#use-the-timed-player)
+The [timed local player](docs/development/creator-trial.md#use-the-timed-player)
 can run both passes with temporary catalogs. It records the time to a
 verified review goal and leaves your library and media unchanged.
 
 [Contribute](CONTRIBUTING.md) · [Working with coding agents](CONTRIBUTING.md#working-with-coding-agents) ·
-[Architecture](docs/architecture.md) ·
-[Decision records](docs/decisions/README.md) · [Testing](TESTING.md)
+[Architecture](docs/development/architecture.md) ·
+[Decision records](docs/decisions/README.md) · [Testing](docs/development/testing.md)
 
 **Upgrading an existing catalog.** Stop jobs and back up the private work
 directory first. Opening the catalog upgrades it to schema 3. Keep any
 quarantine and its recovery journal together. See
-[upgrade and recovery checks](docs/macos-validation.md#catalog-upgrade-and-recovery)
+[upgrade and recovery checks](docs/results/macos-validation.md#catalog-upgrade-and-recovery)
 and [rollback precautions](docs/decisions/0024-catalog-refresh.md).
 
 ## Setup and examples
@@ -156,7 +156,7 @@ Check `ffprobe_fd_input` before scanning for metadata and
 `ffmpeg_fd_input` before decoding frames. These flags describe the
 tools' advertised support for reading an already-open file. If the
 tools are missing, inventory and exact comparisons still work.
-See [diagnostic checks](TESTING.md#check-local-capabilities).
+See [diagnostic checks](docs/development/testing.md#check-local-capabilities).
 
 ### Try your own footage
 
@@ -173,7 +173,7 @@ python3 -m pyvidsort catalog stats
 Add `--profile light --details` to scan for codec, dimensions, rotation, frame
 rate, duration, creation time and audio streams. Missing fields are unknown.
 Use `--json` for a private report or `--redact` for counts and metrics only.
-See [the local test guide](TESTING.md) for known examples and measurements.
+See [the local test guide](docs/development/testing.md) for known examples and measurements.
 
 ### Scan a USB drive
 
@@ -203,7 +203,7 @@ pyvidsort duplicates --volume Travel --prefer 'Originals/*' --backup 'Backup/*'
   `--confirm-root` or use a new name. Filesystem IDs can be recycled.
   Resolve pending quarantines before changing a volume's mapping. If only
   the device number changed,
-  [restore them with `--at-root`](docs/cleanup-cli.md#restore-after-the-device-number-changed).
+  [restore them with `--at-root`](docs/guide/cleanup.md#restore-after-the-device-number-changed).
   If the confirmed scan stops early, `find --offline-only` still shows
   the previous inventory and its tags. Check the drive again and retry
   with `--confirm-root`, or reconnect the original and scan it normally.
@@ -217,7 +217,7 @@ pyvidsort duplicates --volume Travel --prefer 'Originals/*' --backup 'Backup/*'
   interrupted rescan keeps the previous version's tags searchable offline.
   A complete rescan identifies the replacement separately.
   Reconnect the expected volume and repeat the scan with the same root
-  and options before playback or comparison. See [interrupted scans](docs/library.md#interrupted-scans).
+  and options before playback or comparison. See [interrupted scans](docs/guide/library.md#interrupted-scans).
 - Duplicate checks narrow by length and edge fingerprints, then perform full
   byte comparisons. Files are checked for changes before and after reading.
   Exact matches say nothing about whether a video is playable. Select a
@@ -228,7 +228,7 @@ pyvidsort duplicates --volume Travel --prefer 'Originals/*' --backup 'Backup/*'
   Logical potential excludes the keeper. Clones and compression may yield
   less physical space. No space is freed by running these commands.
 - Single-volume `duplicates --exact --json` includes a private `member_ids`
-  map for each group. The [creator study](docs/creator-trial.md#check-both-sets-before-timing)
+  map for each group. The [creator study](docs/development/creator-trial.md#check-both-sets-before-timing)
   uses those IDs to check the reviewed versions. Use `--redact` for totals
   without paths or clip IDs.
 
@@ -290,7 +290,7 @@ Use `pyvidsort review --volume Trial --goal 20GiB --list` to see
 verified duplicates first, then possible versions and technical concerns.
 Only verified logical copy bytes reduce the requested gap. Use
 `--evidence exact` to avoid visual sampling. See the
-[storage queue and export guide](docs/library.md#rank-a-storage-review).
+[storage queue and export guide](docs/guide/library.md#rank-a-storage-review).
 
 ### DJI previews and visual comparison
 
@@ -317,8 +317,8 @@ an export uses different keyframe spacing. It still prefers checked LRF
 previews. It costs more CPU, so start with the normal comparison. Both
 modes accept repeated `--clip` options for two or more recordings. Omit
 them to compare the entire volume. Each mode reuses its own measurements.
-See [accuracy and costs](docs/accuracy.md#camera-preview-trials) and the
-[aligned batch stage](docs/batch-and-exchange.md).
+See [accuracy and costs](docs/results/accuracy.md#camera-preview-trials) and the
+[aligned batch stage](docs/guide/batch-and-exchange.md).
 
 To look for a different ending or a brief insert, check the suspected
 versions together. This includes aligned sampling.
@@ -340,7 +340,7 @@ alignment and samples at 16 Hz. It covers clips up to eight seconds,
 then checks only the first two seconds, two near the middle and the last
 four. A change outside those windows or absent from the preview can be
 missed. Repeat with `--originals` to check the masters directly. Audio
-needs separate review. See the [measured costs and limits](docs/accuracy.md#bounded-edit-checks).
+needs separate review. See the [measured costs and limits](docs/results/accuracy.md#bounded-edit-checks).
 
 For a short insert anywhere in a longer take, use `--adaptive` on the
 suspected versions. It includes alignment and edit checks.
@@ -365,14 +365,14 @@ edits. Both lists show at most eight intervals and count omissions.
 The catalog can reuse the last completed selection without keeping a
 frame index. Edits too brief or subtle to sample, changes missing from
 an LRF, and audio-only changes may escape detection. See
-[the long-video comparison](docs/accuracy.md#adaptive-checks-on-long-recordings).
+[the long-video comparison](docs/results/accuracy.md#adaptive-checks-on-long-recordings).
 
 #### Optional Rust acceleration
 
 For large groups of similar-length clips, a local Rust extension can speed
 up fingerprint comparisons. It also packs frame signatures in memory for
 edit checks. FFmpeg still decodes the video, which dominates the first
-run on long recordings. See the [measured costs](docs/accuracy.md#rust-comparison-costs).
+run on long recordings. See the [measured costs](docs/results/accuracy.md#rust-comparison-costs).
 
 With a current stable Rust toolchain, run these commands from the checkout
 in the activated Python environment used for pyvidsort.
@@ -398,7 +398,7 @@ volume name for `Trial`. This works with or without Rust.
 PYVIDSORT_VIDEOTOOLBOX=1 python -m pyvidsort duplicates --volume Trial --similar --adaptive
 ```
 
-In the [six-clip camera test](docs/accuracy.md#videotoolbox-on-macos),
+In the [six-clip camera test](docs/results/accuracy.md#videotoolbox-on-macos),
 elapsed time fell from 26.33 to 17.73 seconds. Peak RSS rose from
 37.3 to 51.0 MiB. The option applies only to the adaptive second pass
 on macOS. It uses the same selected LRF or original. FFmpeg support
@@ -431,7 +431,7 @@ making a decision.
   may retry up to twice per recording, within four seconds of a keyframe.
   JSON distinguishes repeated timestamps, repeated fingerprints, low
   detail and decoder errors. By default the sampler saves no pictures.
-* To prepare [optional local tags](docs/local-tags.md#reuse-visual-samples),
+* To prepare [optional local tags](docs/guide/local-tags.md#reuse-visual-samples),
   add `--cache-samples --cache-mib 32` to the first `analyze` command.
   It also captures a small JPEG for each usable time in the same decode.
   This step never starts inference. The pictures share the private cache
@@ -447,7 +447,7 @@ making a decision.
   `weak_pairs`, outside version recommendations and the storage queue.
   The terminal shows each informative interval on both clips. In JSON,
   `change_evidence` links counts of shared and nearby edge changes to
-  [the matched times](docs/accuracy.md#similar-backgrounds).
+  [the matched times](docs/results/accuracy.md#similar-backgrounds).
   Agreement measures sampled frames only. Sound is unverified. Similarity
   cannot establish byte equality, project usage or safe deletion.
   With `--check-edits` or `--adaptive`, one missing or differing sample can still lead to
@@ -805,7 +805,7 @@ It never changes the score, identifies a keeper or selects an edit soundtrack.
 The audio detector requires a single supported track. Use **Inspect recording**
 in the library to audition other tracks even when a clip is absent from the queue.
 
-Press **I** on a match to [inspect the full pair](docs/library.md#inspect-two-recordings).
+Press **I** on a match to [inspect the full pair](docs/guide/library.md#inspect-two-recordings).
 **P** protects the entire review clip, **H** sets Later, and **R** opens a
 separate whole-clip rejection warning. Confirm each whole-clip choice or
 cancel it. Whole-clip Keep, Protect and Later hold the recording against
@@ -827,11 +827,11 @@ The analysis budget options apply when building the queue. Watching a
 recording and generating thumbnails or compatibility chunks require
 additional reads. The browser may buffer beyond the visible interval.
 See [local review design](docs/decisions/0008-web-review.md) and the
-[synthetic browser check](TESTING.md#local-browser-review).
+[synthetic browser check](docs/development/testing.md#local-browser-review).
 
 ### Preview cleanup and undo an edit
 
-For a [terminal walkthrough](docs/cleanup-cli.md), use `plan --volume Trial
+For a [terminal walkthrough](docs/guide/cleanup.md), use `plan --volume Trial
 --out cleanup.json` to freeze reviewed whole-clip rejects and segment cuts.
 `plan show cleanup.json` rechecks the exact selection. `quarantine` and
 `restore` require independent approval. `purge` is always separate.
@@ -851,7 +851,7 @@ pyvidsort plan --volume Trial --redact --max-bytes 0
 Open **Cleanup** to see one row per recording. To include whole-clip
 rejects or pause between recordings, choose **Review batch and whole-clip
 rejects** in a write-enabled session. Start with nothing selected. See the
-[batch safeguards](docs/cleanup-cli.md#review-a-batch-in-the-browser).
+[batch safeguards](docs/guide/cleanup.md#review-a-batch-in-the-browser).
 For individual segment decisions, inspect the timeline. Green ranges survive. Pink
 ranges would be removed. **Review** returns to a marked segment. **Play
 retained ranges** skips cuts in the browser without rendering an edit.
@@ -869,7 +869,7 @@ A saved **Keep** or comparison reference can block an overlapping cut
 even when that range is missing from the current queue. For example, a
 Keep at 1–3.5 s blocks a later request to remove 0–7 s. Check the earlier
 review before changing a mark. If the original is already in quarantine,
-[restore it](docs/cleanup-cli.md#quarantine-and-restore) before reviewing
+[restore it](docs/guide/cleanup.md#quarantine-and-restore) before reviewing
 a conflict. A Keep anywhere on an original blocks its permanent purge.
 Use one volume name for each recording tree. Cleanup stops if the same
 target falls under multiple registered roots on the device.
@@ -878,7 +878,7 @@ If a previous quarantine still depends on this recording, the next
 preview can show **survivor** as the reason for a block. Open Recovery
 history and restore the earlier original if you need to change keepers.
 Two open tabs can each show a valid preview. Applying the first can
-invalidate the second. [How survivor checks work](docs/cleanup-cli.md#keep-a-live-original).
+invalidate the second. [How survivor checks work](docs/guide/cleanup.md#keep-a-live-original).
 
 Overlapping cuts are counted once. For example, removing 10–30 s and
 25–40 s from a 100 MB, 100 s clip gives 30 MB potential savings and
@@ -920,12 +920,12 @@ pyvidsort web --volume Trial --allow-cleanup
 
 If the plan says **Review only**, leave the original and quarantine in
 place. Do not substitute an ordinary rename or reformat the drive.
-See [filesystem troubleshooting](docs/macos-validation.md#recovery-runbook).
+See [filesystem troubleshooting](docs/results/macos-validation.md#recovery-runbook).
 
 **Recovery after interruption.** Use `pyvidsort restore --volume Trial --history`
 to inspect recorded events offline. Reconnect the same volume in the same
 location for browser recovery. If it mounted elsewhere or a filename is
-occupied, see [alternate recovery options](docs/cleanup-cli.md#resolve-a-mount-change-or-name-conflict).
+occupied, see [alternate recovery options](docs/guide/cleanup.md#resolve-a-mount-change-or-name-conflict).
 Use the same work directory and volume name. This command opens
 the recovery history without ranking, encoding or enabling new edits.
 
@@ -936,7 +936,7 @@ pyvidsort web --volume Trial --restore-only
 Inspect `prepared`, `applied` or `restoring` entries and use Undo.
 If a hold appears, free space drops or a folder changes while the
 journal is being saved, the original may still be at its live path.
-Check [recovery after a late stop](docs/cleanup-cli.md#when-a-move-stops-after-confirmation)
+Check [recovery after a late stop](docs/guide/cleanup.md#when-a-move-stops-after-confirmation)
 before attempting another cleanup. A
 collision, missing file or identity mismatch stops recovery. Preserve
 both locations and resolve conflicts separately. Never overwrite an
@@ -947,7 +947,7 @@ the prior path and checksums for manual verification. The application
 does not import that file. An interrupted encode may leave staging files
 before a journal entry is written. At that stage the source is still in
 place. See [ADR 0009](docs/decisions/0009-reversible-cleanup.md) and
-[Docker Desktop tests](TESTING.md#docker-desktop).
+[Docker Desktop tests](docs/development/testing.md#docker-desktop).
 
 ### Permanently remove selected quarantine files
 
@@ -990,7 +990,7 @@ companion lock, linked file or failed identity check can block removal.
 Older quarantined originals without a saved decision snapshot must be
 restored, rescanned, reviewed and quarantined again before purge.
 If the survivor, paired preview, hold or folder changes during the
-[last checks](docs/cleanup-cli.md#separate-permanent-removal), stop
+[last checks](docs/guide/cleanup.md#separate-permanent-removal), stop
 and inspect recovery. The original may already have a staging name.
 
 The CLI lists history with no IDs. Replace `RUN_ID` with a listed operation
@@ -1019,9 +1019,9 @@ or use `--restore-only` to recover a staged original. If both names exist,
 preserve the journal and directory for manual inspection. A crash after
 removal can leave a `purging` entry whose file is missing. It blocks new
 plans on the volume until you
-[close it as missing](docs/cleanup-cli.md#close-a-purge-whose-file-is-missing).
+[close it as missing](docs/guide/cleanup.md#close-a-purge-whose-file-is-missing).
 A `purged` or `missing` entry has no Undo. See [ADR 0010](docs/decisions/0010-permanent-purge.md)
-and the [Docker measurements](TESTING.md#measuring-recovery-and-purge).
+and the [Docker measurements](docs/development/testing.md#measuring-recovery-and-purge).
 
 ### Resource limits and recovery
 
@@ -1048,10 +1048,10 @@ source checks. Each browser session limits pending and active preview
 requests to eight and runs one decoder at a time.
 
 To measure a drive from a checkout, run the
-[private scan comparison](TESTING.md#whole-disk-read-measurements).
+[private scan comparison](docs/development/testing.md#whole-disk-read-measurements).
 It checks inventory, light and deep scans twice on the same clips.
 The optional whole-disk counter includes other activity on that disk.
-On a [read-only FAT32 USB sample](docs/walkthrough.md#read-only-fat32-usb-results),
+On a [read-only FAT32 USB sample](docs/results/walkthrough.md#read-only-fat32-usb-results),
 16 originals and their LRFs took 24 KiB of catalog space in inventory.
 Both metadata profiles repeated all 16 probes. Use inventory for a
 quick listing and add metadata when you need it.
@@ -1074,7 +1074,7 @@ quick listing and add metadata when you need it.
 - SQLite lives in `~/.pyvidsort` unless overridden by `PYVIDSORT_HOME` or
   `--work-dir`. Keep this private directory outside the media tree.
   `catalog stats` reports database and cache sizes. `cache prune --max-mib 0`
-  clears [managed offline frames](docs/library.md#save-a-private-reference-frame)
+  clears [managed offline frames](docs/guide/library.md#save-a-private-reference-frame)
   and optional sample pictures, including interrupted writes.
   The default preview budget is
   128 MiB, configurable with `--cache-mib`. The least recently accessed

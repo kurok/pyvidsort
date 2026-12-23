@@ -11,7 +11,7 @@ shutdown check required before the second worker may start.
 ## Context
 
 For [#30](https://github.com/kurok/pyvidsort/issues/30), running 31B
-on every frame has a measurable cost. Our [first blind comparison](../local-tags.md#blind-agent-tag-comparison)
+on every frame has a measurable cost. Our [first blind comparison](../guide/local-tags.md#blind-agent-tag-comparison)
 also found that E4B missed more reference terms. The constrained
 responses have no calibrated confidence field. We need an observable
 rule for selecting clips and a way to check whether it helps retrieval.
@@ -25,7 +25,7 @@ for both passes. Check the expected text width and layer count for
 each configuration and reject overlapping weight files. These checks
 help catch configuration errors. They cannot authenticate the weights.
 
-Fix the [clip-disagreement-v1 rule](../local-tags.md#e4b-first-with-selective-31b-review)
+Fix the [clip-disagreement-v1 rule](../guide/local-tags.md#e4b-first-with-selective-31b-review)
 before opening evaluation labels. Look for missing visual categories,
 multiple or changing actions, changing shot types and any pair of frames
 whose tag intersection is less than half their union. Route whole clips
@@ -72,8 +72,8 @@ and exact search can move independently. Keep the mode optional.
 
 ## Verification
 
-Run the [synthetic checks](../../TESTING.md#selective-gemma-checks)
+Run the [synthetic checks](../development/testing.md#selective-gemma-checks)
 for routing boundaries, forged reports, worker release, failed handoff,
-anonymous replay and undo. The [separate camera comparison](../local-tags.md#selective-review-results)
+anonymous replay and undo. The [separate camera comparison](../guide/local-tags.md#selective-review-results)
 measures clip and tag agreement, resource use and exact offline results.
 Creator timing and independent human labels remain open.

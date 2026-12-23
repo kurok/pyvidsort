@@ -45,8 +45,8 @@ an independent backup.
 
 ## Verification
 
-[Archive tests](../../test_archive.py) cover same-name sources, collisions,
+[Archive tests](../../tests/test_archive.py) cover same-name sources, collisions,
 low space, changed partial data, successful resume, LRF copying and failed
 readback. [Browser checks](../../tools/check_web.py) cover CSV download,
 cancellation, typed confirmation and byte comparison. See the
-[archive workflow](../batch-and-exchange.md#verified-keeper-archives).
+[archive workflow](../guide/batch-and-exchange.md#verified-keeper-archives).

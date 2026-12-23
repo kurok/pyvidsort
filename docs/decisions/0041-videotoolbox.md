@@ -46,6 +46,6 @@ vary across machines. Visual results remain advisory.
 
 ## Verification
 
-Run the [generated and cache checks](../../TESTING.md#videotoolbox-checks).
-The [measurements](../accuracy.md#videotoolbox-on-macos) cover sampled
+Run the [generated and cache checks](../development/testing.md#videotoolbox-checks).
+The [measurements](../results/accuracy.md#videotoolbox-on-macos) cover sampled
 byte equality, known copy decisions, repeat reads and memory costs.

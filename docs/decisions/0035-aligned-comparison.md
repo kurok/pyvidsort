@@ -36,7 +36,7 @@ Retain the same duration limit, candidate bound, ordered match threshold,
 weak-pair rule and unverified audio status in both modes. Apply the
 [change comparison](0017-storage-review.md) to ordered frame matches
 only, using the same thresholds for originals and previews. See the
-[generated trials](../accuracy.md#similar-backgrounds).
+[generated trials](../results/accuracy.md#similar-backgrounds).
 A visual match cannot reduce
 a storage goal, choose a survivor or approve an operation. No score or
 worksheet enters the cleanup workflow.
@@ -58,7 +58,7 @@ the verified directory explicitly. Stop if that directory is unavailable.
 
 ## Short changes at the end
 
-Keep [whole-sequence precision](../accuracy.md#changed-endings-on-camera-previews)
+Keep [whole-sequence precision](../results/accuracy.md#changed-endings-on-camera-previews)
 separate from overlap discovery. Report partial edits in the negative
 set when asking if two versions contain the same sequence. Show how
 many of the proposed pairs are partial edits so a reviewer can judge
@@ -86,14 +86,14 @@ trims, changed speed, similar backgrounds or new endings. Use
 
 ## Verification
 
-[Inventory tests](../../test_inventory.py) cover a shifted re-encode,
+[Inventory tests](../../tests/test_inventory.py) cover a shifted re-encode,
 separate warm caches, budgets, stale inputs, unavailable frames and
-restricted comparisons. [Batch tests](../../test_batch.py) check profile
-validation and resume. [Private accuracy checks](../accuracy.md) compare
+restricted comparisons. [Batch tests](../../tests/test_batch.py) check profile
+validation and resume. [Private accuracy checks](../results/accuracy.md) compare
 the two modes on separate camera-derived sets and generated examples.
-[Scorer tests](../../test_accuracy.py) cover missing labels, unsupported
+[Scorer tests](../../tests/test_accuracy.py) cover missing labels, unsupported
 measurements, altered inputs, partial reports and false exact pairs.
-The [full-folder check](../walkthrough.md#full-folder-exact-comparison)
+The [full-folder check](../results/walkthrough.md#full-folder-exact-comparison)
 uses unequal file lengths as an independent negative control for byte
 identity. Equal lengths alone cannot establish a positive pair.
 Report eligible and excluded entries separately. A negative-only set
@@ -104,6 +104,6 @@ to compare file names and stamps before and after scoring. A sidecar
 edit or a new unrelated file stops the report. Since
 [ADR 0051](0051-trial-coverage.md) this includes hidden folders that
 the scanner enters. This check needs no
-extra reads of media contents. [Scratch directory regressions](../../test_benchmark_readonly.py)
+extra reads of media contents. [Scratch directory regressions](../../tests/test_benchmark_readonly.py)
 check creation attempts before the initial scan. The worksheet test
 compares selected path sets with all six benchmark scans.

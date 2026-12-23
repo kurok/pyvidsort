@@ -56,7 +56,7 @@ original unchanged. A hard crash can leave a private staging directory.
 
 ## Validation
 
-See [test_embed.py](../../test_embed.py) and [the Docker recipe](../../TESTING.md#embedded-keyword-compatibility).
+See [tests/test_embed.py](../../tests/test_embed.py) and [the Docker recipe](../development/testing.md#embedded-keyword-compatibility).
 Use generated videos only. Include same-name races, insufficient space,
 invalid readback, metadata changes, packet discrepancies and rescan.
 The MKV fixture fixes the track IDs before scanning. A separate case

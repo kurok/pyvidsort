@@ -27,28 +27,28 @@ adds to exact-copy savings.
 
 [Aligned sampling](0035-aligned-comparison.md) adds an optional seek
 strategy for exports whose keyframes land at different positions.
-[Private scoring](../accuracy.md) counts byte errors separately from
+[Private scoring](../results/accuracy.md) counts byte errors separately from
 same-picture candidates and records exclusions.
 
-[Media tests](../../test_inventory.py) include a changed middle byte, mixed
+[Media tests](../../tests/test_inventory.py) include a changed middle byte, mixed
 audio metadata, ambiguous previews, altered files, re-encodes and stale cache.
 
-For [matched reviews](../creator-trial.md#check-both-sets-before-timing),
+For [matched reviews](../development/creator-trial.md#check-both-sets-before-timing),
 private single-volume JSON reports include the [library](0012-creator-library.md)
 clip IDs of verified members. Derive them from the same root and scanned
 stamps after the byte check. This adds no media reads or catalog state.
 A file name, member length or path-based group ID alone cannot distinguish
-a later replacement. The [study tests](../../test_review_trial.py) check
+a later replacement. The [study tests](../../tests/test_review_trial.py) check
 that a new version fails to match the original decision export. Redacted
 output still omits all identities.
 
 ### Independent review sets
 
 Two folders can hold the same recordings under different clip IDs.
-For the [private study](../creator-trial.md#check-the-media), verify
+For the [private study](../development/creator-trial.md#check-the-media), verify
 within-set byte groups first. Compare a single representative of each
 verified group plus every singleton against equal lengths on the other
 side. Use the existing candidate filter and full byte comparison.
 A changed file, unavailable root or partial pass invalidates the check.
-The [collision test](../../test_review_sets.py) covers files with equal
+The [collision test](../../tests/test_review_sets.py) covers files with equal
 edges and a different middle. No cross-set match grants cleanup credit.

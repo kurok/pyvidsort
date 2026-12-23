@@ -8,7 +8,7 @@ remains available for earlier catalogs and comparisons.
 
 ## Context
 
-The [first selective review trial](../local-tags.md#selective-review-results)
+The [first selective review trial](../guide/local-tags.md#selective-review-results)
 for [#30](https://github.com/kurok/pyvidsort/issues/30) left ten clips
 with E4B. Their labels agreed across pictures, yet missed 30 of 85
 reference pairs. Thirteen omissions concerned framing or viewpoint.
@@ -62,9 +62,9 @@ sampled pictures. Choose the standalone model when appropriate.
 
 ## Verification
 
-Use [synthetic routing and archived-report tests](../../TESTING.md#selective-gemma-checks)
+Use [synthetic routing and archived-report tests](../development/testing.md#selective-gemma-checks)
 to check the five-term boundary, precedence, cache migration, failed
 handoff and invalid evidence. Freeze the rule before scoring new clips.
-Report [the general comparison and the separate targeted check](../local-tags.md#checking-stable-e4b-labels)
+Report [the general comparison and the separate targeted check](../guide/local-tags.md#checking-stable-e4b-labels)
 independently, including recovered and lost reference terms, extra
 suggestions, exact offline queries, CPU, wall time and peak memory.

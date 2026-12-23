@@ -38,7 +38,7 @@ ratings remain independent of signal measurements.
 
 ## Verification
 
-See [evidence tests](../../test_evidence.py) for a black opening with
+See [evidence tests](../../tests/test_evidence.py) for a black opening with
 sound, a moving ending, near silence, damaged input, unchanged scores,
 changed identity, undo and redaction. The browser check uses generated
 media only.

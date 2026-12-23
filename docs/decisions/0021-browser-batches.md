@@ -43,6 +43,6 @@ means another tab can invalidate a preview.
 
 ## Verification
 
-See [browser batch tests](../../test_web_plans.py), the
+See [browser batch tests](../../tests/test_web_plans.py), the
 [synthetic keyboard rehearsal](../../tools/check_web.py) and
-[macOS results](../macos-validation.md#shared-batch-execution-recheck).
+[macOS results](../results/macos-validation.md#shared-batch-execution-recheck).

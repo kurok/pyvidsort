@@ -62,13 +62,13 @@ the Ollama path remain independent of MLX. No catalog migration is needed.
 
 ## Verification
 
-[Worker tests](../../test_mlx_runtime.py) use disposable files and a
-scripted child process. The [live trial](../../TESTING.md#live-mlx-check)
+[Worker tests](../../tests/test_mlx_runtime.py) use disposable files and a
+scripted child process. The [live trial](../development/testing.md#live-mlx-check)
 used two installed models with one generated camera preview. It checked
 source stability, rejection under a low budget, cancellation, retry,
 repeat reuse, worker exit and preservation of manual metadata. It
 establishes no creator productivity or representative accuracy result.
-[Four additional camera clips](../../TESTING.md#constrained-mlx-output)
+[Four additional camera clips](../development/testing.md#constrained-mlx-output)
 exercised multiple requests in a worker. The generated pattern still
 produced plausible but incorrect terms. Schema compliance gives no
 assurance about factual accuracy.

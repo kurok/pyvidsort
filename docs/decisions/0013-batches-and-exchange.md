@@ -45,11 +45,11 @@ rating. Keep JSON for complete ranges.
 
 ## Verification
 
-[Batch tests](../../test_batch.py) cover interruption, offline drives,
-budgets, repeated work, Unicode and invalid actions. [Exchange tests](../../test_exchange.py)
+[Batch tests](../../tests/test_batch.py) cover interruption, offline drives,
+budgets, repeated work, Unicode and invalid actions. [Exchange tests](../../tests/test_exchange.py)
 cover multilingual sidecars, revision conflicts, changed paths, interrupted
 imports, FFmpeg keywords, XMP and bounded handles. See the
-[walkthrough](../batch-and-exchange.md).
+[walkthrough](../guide/batch-and-exchange.md).
 
 Use the same bounded JSON reader for tag and decision interchange
 and private review reports. Reject repeated field names in each object
@@ -57,7 +57,7 @@ after decoding escapes. Silently keeping the last value could override
 a protection choice, label or elapsed time. This preserves the existing
 schemas, file limits and CSV behavior.
 
-For the [private trial](../creator-trial.md), match exact members in
+For the [private trial](../development/creator-trial.md), match exact members in
 [0002](0002-comparison.md) to existing decision IDs. Preserve the export
 and import schemas. The external evaluator checks duplicate opportunities
 before comparing times. Matching clip counts alone allowed a comparison
@@ -65,14 +65,14 @@ of 200 eligible bytes with two billion. The evaluator can still
 report each review separately when the joint comparison is withheld.
 Study results cannot be imported as approvals.
 
-The [creator cost comparison](../creator-trial.md#record-the-cost-of-each-review)
+The [creator cost comparison](../development/creator-trial.md#record-the-cost-of-each-review)
 checks the number of labeled moments as well. A mismatched pair can show
 each method's totals but cannot produce a time saving or a cost delta.
 Keep optional review observations separate from exact preflight metrics.
 Unknown USB reads remain null and reviewed logical bytes confer no
-cleanup permission. See [trial tests](../../test_review_trial.py).
+cleanup permission. See [trial tests](../../tests/test_review_trial.py).
 
-The optional [media comparison](../creator-trial.md#check-the-media)
+The optional [media comparison](../development/creator-trial.md#check-the-media)
 binds the entire worksheet and both exports to the two prepared
 rosters. Require agreement on clip versions even for recordings
 outside duplicate groups. Withhold joint timing and resource changes

@@ -1,0 +1,648 @@
+"""Exercise final removal only in isolated test folders with generated data."""
+
+import io
+import json
+import os
+import sys
+import unicodedata
+from contextlib import redirect_stdout
+from unittest.mock import patch
+
+from pyvidsort import catalog, plans, purge, quarantine
+from pyvidsort.cleanup import Cleanup
+from pyvidsort.cli import main
+from pyvidsort.purge import Purge
+from pyvidsort.review import Session, Stale
+from tests.test_inventory import snapshot
+from tests.test_web import ReviewFixture
+
+
+def confirmation(preview):
+    return {
+        "ticket": preview["ticket"],
+        "confirm": preview["phrase"],
+        "acknowledgments": [e["ack"] for e in preview["items"] if e["ack"]],
+    }
+
+
+def interrupt_final_check(case, service, uid, change):
+    """Change real files after staging and hold verification, before the final checks."""
+    body = confirmation(service.preview({"ids": [uid], "goal_bytes": 0}))
+    check = purge.check_holds
+    triggered = []
+
+    def after_checks(session, record, prior, db):
+        result = check(session, record, prior, db)
+        if record["state"] == "purging":
+            triggered.append(record["id"])
+            change()
+        return result
+
+    with patch.object(purge, "check_holds", after_checks):
+        outcome = service.commit(body)
+    case.assertEqual(triggered, [uid])
+    case.assertTrue(outcome["errors"])
+    case.assertEqual((outcome["removed"], outcome["logical_bytes"]), ([], 0))
+    with case.assertRaises(Stale):
+        service.commit(body)
+    record = next(r for r in service.journal.records() if r["id"] == uid)
+    case.assertEqual(record["state"], "purging")
+    return record["purge"]["staged"]
+
+
+class PurgeTests(ReviewFixture):
+    def setUp(self):
+        super().setUp()
+        self.original = self.target.read_bytes()
+        self.reference.write_bytes(self.original)
+        self.inventory()
+        self.row["interval"] = [0, 7]
+        self.run_id = self.quarantine()
+        self.purge = Purge(self.session)
+        self.selection = {"ids": [self.run_id], "goal_bytes": 65536}
+        self.archive = self.root / quarantine.VAULT / self.run_id
+        self.stored = self.archive / "original.mp4"
+
+    def quarantine(self):
+        self.session = Session(self.db, self.home, self.result)
+        self.session.mark(dict(self.body, key=next(iter(self.session.items)), choice="delete"))
+        self.cleanup = Cleanup(self.session, True)
+        row = self.cleanup.preview()["files"][0]
+        self.cleanup.commit({"ticket": row["ticket"], "confirm": "APPLY"})
+        return row["id"]
+
+    def preview(self):
+        return self.purge.preview(self.selection)
+
+    def test_actual_removal_and_no_undo_or_neighbor_deletion(self):
+        other = self.archive / "unrelated.mp4"
+        other.write_bytes(b"keep")
+        preview = self.preview()
+        self.assertEqual(preview["items"][0]["kind"], "exact copy")
+        self.assertEqual(preview["logical_bytes"], 10)
+        self.assertTrue(self.stored.exists())
+        body = confirmation(preview)
+        result = self.purge.commit(body)
+        self.assertEqual(result["errors"], [])
+        self.assertEqual(result["logical_bytes"], 10)
+        self.assertEqual(result["delta_bytes"], result["after_bytes"] - result["before_bytes"])
+        self.assertEqual(result["remaining_bytes"], max(0, 65536 - max(0, result["delta_bytes"])))
+        self.assertFalse(self.stored.exists())
+        self.assertEqual(self.reference.read_bytes(), self.original)
+        self.assertEqual(other.read_bytes(), b"keep")
+        self.assertEqual(self.proxy.read_bytes(), b"preview")
+        history = self.cleanup.preview()["history"][0]
+        self.assertNotIn("ticket", history)
+        self.assertEqual(history["state"], "purged")
+        with self.assertRaises(Stale):
+            self.purge.commit(body)
+        self.assertTrue(self.preview()["blocked"])
+
+    def test_no_survivor_without_exact_content(self):
+        self.reference.write_bytes(b"unrelated!")
+        self.inventory_keeper()
+        self.assertTrue(self.preview()["blocked"])
+        self.assertNotIn("ticket", self.preview())
+        self.assertTrue(self.stored.exists())
+
+    def inventory_keeper(self):
+        with self.db:
+            self.db.execute(
+                "UPDATE clips SET stamp=? WHERE path=?",
+                (catalog.stamp(self.reference.stat()), self.reference.name),
+            )
+
+    def test_missing_keeper_and_changed_quarantine(self):
+        body = confirmation(self.preview())
+        self.reference.unlink()
+        self.assertTrue(self.purge.commit(body)["errors"])
+        self.assertEqual(self.stored.read_bytes(), self.original)
+        self.reference.write_bytes(self.original)
+        self.inventory_keeper()
+        body = confirmation(self.preview())
+        self.stored.write_bytes(b"tampered!!")
+        self.assertTrue(self.purge.commit(body)["errors"])
+        self.assertTrue(self.stored.exists())
+
+    def test_replaced_keeper_even_if_identical(self):
+        body = confirmation(self.preview())
+        self.reference.rename(self.root / "other.mp4")
+        self.reference.write_bytes(self.original)
+        self.inventory_keeper()
+        self.assertTrue(self.purge.commit(body)["errors"])
+        self.assertTrue(self.stored.exists())
+
+    def test_target_links_and_external_paths(self):
+        body = confirmation(self.preview())
+        self.stored.unlink()
+        self.stored.symlink_to(self.reference)
+        self.assertTrue(self.purge.commit(body)["errors"])
+        self.assertTrue(self.stored.is_symlink())
+        self.assertEqual(self.reference.read_bytes(), self.original)
+        self.stored.unlink()
+        os.link(self.reference, self.stored)
+        self.assertTrue(self.preview()["blocked"])
+        for ids in ([str(self.reference)], ["../bad"], [], [self.run_id, self.run_id], ["a" * 32]):
+            with self.assertRaises(Stale):
+                self.purge.preview({"ids": ids, "goal_bytes": 0})
+
+    def test_holds_and_revision(self):
+        body = confirmation(self.preview())
+        (self.root / "edit.lock").touch()
+        self.assertTrue(self.purge.commit(body)["errors"])
+        (self.root / "edit.lock").unlink()
+        body = confirmation(self.preview())
+        self.session.store.save(next(iter(self.session.items)), 1, "keep", None)
+        self.assertTrue(self.purge.commit(body)["errors"])
+        self.assertTrue(self.stored.exists())
+
+    def test_cancel_expiry_and_confirmation(self):
+        body = confirmation(self.preview())
+        self.purge.cancel({"ticket": body["ticket"]})
+        with self.assertRaises(Stale):
+            self.purge.commit(body)
+        body = confirmation(self.preview())
+        with (
+            patch("pyvidsort.purge.time.monotonic", return_value=float("inf")),
+            self.assertRaises(Stale),
+        ):
+            self.purge.commit(body)
+        for bad in ({"confirm": "APPLY"}, {"confirm": "PURGE"}, {"ids": [self.run_id]}):
+            body = confirmation(self.preview())
+            with self.assertRaises(Stale):
+                self.purge.commit({**body, **bad})
+            with self.assertRaises(Stale):
+                self.purge.commit(body)
+        self.assertTrue(self.stored.exists())
+
+    def test_interrupted_purge_can_only_retry_after_new_preview(self):
+        body = confirmation(self.preview())
+        with patch("pyvidsort.purge.os.unlink", side_effect=OSError("unplug")):
+            self.assertTrue(self.purge.commit(body)["errors"])
+        fresh = Purge(Session.recovery(self.db, self.home, "Test"))
+        self.assertEqual(fresh.listing()["entries"][0]["state"], "purging")
+        with self.assertRaises(Stale):
+            fresh.commit(body)
+        result = fresh.commit(confirmation(fresh.preview(self.selection)))
+        self.assertEqual(result["logical_bytes"], 10)
+        self.assertEqual(self.reference.read_bytes(), self.original)
+
+    def test_archive_swap_during_intent_blocks_staging_and_unlink(self):
+        body = confirmation(self.preview())
+        save = self.purge.journal.save
+        detached = self.archive.with_name("detached")
+
+        def swap(record, state):
+            save(record, state)
+            if state == "purging":
+                self.archive.rename(detached)
+                self.archive.mkdir()
+
+        with patch.object(self.purge.journal, "save", swap):
+            result = self.purge.commit(body)
+        self.assertTrue(result["errors"])
+        self.assertFalse(result["removed"])
+        self.assertEqual((detached / self.stored.name).read_bytes(), self.original)
+        self.assertEqual(self.reference.read_bytes(), self.original)
+        self.assertFalse(list(self.archive.iterdir()))
+        self.archive.rename(self.archive.with_name("replacement"))
+        detached.rename(self.archive)
+        with self.assertRaises(Stale):
+            self.purge.commit(body)
+        self.assertFalse(self.purge.commit(confirmation(self.preview()))["errors"])
+        self.assertEqual(self.reference.read_bytes(), self.original)
+
+    def check_late_restore(self, staged):
+        self.assertEqual((self.archive / staged).read_bytes(), self.original)
+        service = Cleanup(Session.recovery(self.db, self.home, "Test"), restore_only=True)
+        ticket = service.preview()["history"][0]["ticket"]
+        service.commit({"ticket": ticket, "confirm": "RESTORE"})
+        self.assertEqual(self.target.read_bytes(), self.original)
+        self.assertEqual(self.reference.read_bytes(), self.original)
+
+    def test_mount_replaced_during_final_checks(self):
+        offline = self.root.with_name("offline")
+
+        def replace():
+            self.root.rename(offline)
+            self.root.mkdir()
+
+        staged = interrupt_final_check(self, self.purge, self.run_id, replace)
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.root.rmdir()
+        offline.rename(self.root)
+        self.check_late_restore(staged)
+
+    def test_archive_replaced_during_final_checks(self):
+        detached = self.archive.with_name("detached")
+
+        def swap():
+            self.archive.rename(detached)
+            self.archive.mkdir()
+
+        staged = interrupt_final_check(self, self.purge, self.run_id, swap)
+        self.assertEqual(list(self.archive.iterdir()), [])
+        self.archive.rmdir()
+        detached.rename(self.archive)
+        self.check_late_restore(staged)
+
+    def test_new_archive_hold_during_final_checks(self):
+        hold = self.archive / "late.KEEP"
+        staged = interrupt_final_check(self, self.purge, self.run_id, hold.touch)
+        self.assertTrue(self.preview()["blocked"])
+        self.check_late_restore(staged)
+        self.assertTrue(hold.exists())
+
+    def test_changed_live_companion_during_final_checks(self):
+        staged = interrupt_final_check(
+            self, self.purge, self.run_id, lambda: self.proxy.write_bytes(b"changed")
+        )
+        self.check_late_restore(staged)
+        self.assertEqual(self.proxy.read_bytes(), b"changed")
+
+    def test_late_collision_preserves_staged_purge_until_a_new_restore(self):
+        body = confirmation(self.preview())
+        with patch("pyvidsort.purge.os.unlink", side_effect=OSError("unplug")):
+            self.assertTrue(self.purge.commit(body)["errors"])
+        service = Cleanup(Session.recovery(self.db, self.home, "Test"), restore_only=True)
+        ticket = service.preview()["history"][0]["ticket"]
+        record = service.journal.records()[0]
+        staged = self.archive / record["purge"]["staged"]
+        self.assertEqual(staged.read_bytes(), self.original)
+        self.target.write_bytes(b"other take")
+        with self.assertRaisesRegex(Stale, "occupied"):
+            service.commit({"ticket": ticket, "confirm": "RESTORE"})
+        self.assertEqual(self.target.read_bytes(), b"other take")
+        self.assertEqual(self.reference.read_bytes(), self.original)
+        self.assertEqual(service.journal.records()[0], record)
+        self.assertEqual(staged.read_bytes(), self.original)
+        self.assertFalse(self.stored.exists())
+        self.target.rename(self.root / "other.mp4")
+        with self.assertRaises(Stale):
+            service.commit({"ticket": ticket, "confirm": "RESTORE"})
+        fresh = service.preview()["history"][0]["ticket"]
+        service.commit({"ticket": fresh, "confirm": "RESTORE"})
+        self.assertEqual(self.target.read_bytes(), self.original)
+        self.assertEqual((self.root / "other.mp4").read_bytes(), b"other take")
+
+    def test_restore_after_interrupted_purge(self):
+        body = confirmation(self.preview())
+        with patch("pyvidsort.purge.os.unlink", side_effect=OSError("unplug")):
+            self.assertTrue(self.purge.commit(body)["errors"])
+        service = Cleanup(Session.recovery(self.db, self.home, "Test"), restore_only=True)
+        ticket = service.preview()["history"][0]["ticket"]
+        service.commit({"ticket": ticket, "confirm": "RESTORE"})
+        self.assertEqual(self.target.read_bytes(), self.original)
+        self.assertTrue(self.preview()["blocked"])
+
+    def test_interruption_after_unlink_is_never_counted_twice(self):
+        body = confirmation(self.preview())
+        unlink = os.unlink
+
+        def interrupted(*args, **kwargs):
+            unlink(*args, **kwargs)
+            raise InterruptedError()
+
+        with patch("pyvidsort.purge.os.unlink", side_effect=interrupted):
+            self.assertTrue(self.purge.commit(body)["errors"])
+        self.assertTrue(self.preview()["blocked"])
+        self.assertEqual(self.reference.read_bytes(), self.original)
+
+    def lose_file(self, run=None):
+        """Stop between a real unlink and the final journal write, like a killed process."""
+        selection = {**self.selection, "ids": [run or self.run_id]}
+        body = confirmation(self.purge.preview(selection))
+        save = self.purge.journal.save
+
+        def killed(record, state):
+            if state == "purged":
+                raise KeyboardInterrupt
+            save(record, state)
+
+        with (
+            patch.object(self.purge.journal, "save", killed),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.purge.commit(body)
+        return self.entry(run)
+
+    def entry(self, run=None):
+        run = run or self.run_id
+        return next(r for r in self.purge.journal.records() if r["id"] == run)
+
+    def close_missing(self, *extra, run=None, answer=None, code=0):
+        out, err = io.StringIO(), io.StringIO()
+        base = ["purge", run or self.run_id, "--volume", "Test", "--work-dir", str(self.home)]
+        with (
+            redirect_stdout(out),
+            patch("sys.stderr", err),
+            patch("sys.stdin.isatty", return_value=True),
+            patch.object(out, "isatty", return_value=True),
+            patch("builtins.input", side_effect=answer or (lambda s: s[s.index("MISSING") : -3])),
+        ):
+            result = main([*base, "--close-missing", *extra])
+        self.assertEqual(result, code, out.getvalue() + err.getvalue())
+        return out.getvalue() + err.getvalue()
+
+    def refuse_missing(self, message, **options):
+        record = self.entry()
+        self.assertIn(message, self.close_missing("--apply", code=2, **options))
+        self.assertEqual(self.entry(), record)
+        self.assertEqual(record["state"], "purging")
+
+    def test_missing_after_unlink_can_be_closed_without_another_removal(self):
+        record = self.lose_file()
+        self.assertEqual(record["state"], "purging")
+        self.assertFalse((self.archive / record["purge"]["staged"]).exists())
+        self.assertIn("--close-missing", self.preview()["blocked"][0]["error"])
+        with self.assertRaisesRegex(Stale, "interrupted operations"):
+            plans.freeze(self.db, self.home, "Test", 0)
+        before = snapshot(self.root)
+        self.assertIn(self.reference.name, self.close_missing())
+        item = json.loads(self.close_missing("--json"))
+        self.assertEqual(item["survivors"], [self.reference.name])
+        self.close_missing("--apply", answer=lambda text: "yes", code=1)
+        self.assertEqual(self.entry(), record)
+        with patch("pyvidsort.purge.os.unlink", side_effect=AssertionError("removal")):
+            self.close_missing("--apply")
+        self.assertEqual(snapshot(self.root), before)
+        closed = self.entry()
+        self.assertEqual(closed["state"], "missing")
+        self.assertNotIn("delta_bytes", closed["purge"])
+        self.assertEqual(self.purge.journal.events()[self.run_id][-1]["state"], "missing")
+        self.assertFalse(self.purge.listing()["entries"][0]["eligible"])
+        self.assertTrue(self.preview()["blocked"])
+        history = Cleanup(self.session, True).preview()["history"][0]
+        self.assertEqual(history["state"], "missing")
+        self.assertNotIn("ticket", history)
+        self.assertIn("Only an interrupted purge", self.close_missing("--apply", code=2))
+        # The volume accepts a plan for another copy, which still needs its own survivor.
+        self.target.write_bytes(self.original)
+        self.inventory()
+        self.session = Session(self.db, self.home, self.result)
+        self.session.mark(dict(self.body, key=next(iter(self.session.items)), choice="delete"))
+        planned = plans.freeze(self.db, self.home, "Test", 0)[0]["recordings"]
+        self.assertEqual([i["survivor"]["path"] for i in planned], [self.reference.name])
+
+    def test_close_missing_refuses_a_file_that_was_moved(self):
+        body = confirmation(self.preview())
+        with patch("pyvidsort.purge.os.unlink", side_effect=OSError("unplug")):
+            self.assertTrue(self.purge.commit(body)["errors"])
+        staged = self.archive / self.entry()["purge"]["staged"]
+        self.refuse_missing("is present")
+        moved = staged.rename(self.root / "rescued.mp4")
+        self.refuse_missing("rescued.mp4")
+        with patch.object(purge, "known_id", return_value=None):
+            self.refuse_missing("rescued.mp4")
+            # Another program can change the modification time of a moved file.
+            stamp = moved.stat()
+            os.utime(moved, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 10**9))
+            self.refuse_missing("rescued.mp4")
+            os.utime(moved, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        # A file outside the scanned folder is only visible through its file ID.
+        moved = moved.rename(self.home.parent / "outside.mp4")
+        with patch.object(purge, "known_id", return_value=True):
+            self.refuse_missing("elsewhere on this drive")
+        if sys.platform == "darwin":
+            self.refuse_missing("elsewhere on this drive")
+        moved.rename(self.stored)
+        staged.write_bytes(b"other take")
+        self.refuse_missing("is present")
+        self.assertIn("conflicting", self.preview()["blocked"][0]["error"])
+        staged.unlink()
+        self.assertFalse(self.purge.commit(confirmation(self.preview()))["errors"])
+
+    def test_close_missing_needs_the_original_folder(self):
+        record = self.lose_file()
+        detached = self.archive.rename(self.archive.with_name("detached"))
+        self.refuse_missing("folder is missing")
+        self.archive.mkdir()
+        self.refuse_missing("replaced")
+        manifest = (detached / "recovery.json").read_bytes()
+        (self.archive / "recovery.json").write_bytes(manifest)
+        self.refuse_missing("replaced")
+        # An older entry has no folder ID. Its manifest must still match.
+        record["purge"].pop("folder")
+        self.purge.journal.save(record, "purging")
+        (self.archive / "recovery.json").write_bytes(manifest.replace(b"edit.mp4", b"next.mp4"))
+        self.refuse_missing("manifest")
+        saved = json.loads(manifest)
+        for changed in (
+            {"id": saved["id"]},
+            {k: v for k, v in saved.items() if k != "original"},
+            {**saved, "extra": None},
+            [saved],
+        ):
+            (self.archive / "recovery.json").write_text(json.dumps(changed))
+            self.refuse_missing("manifest")
+        (self.archive / "recovery.json").unlink()
+        self.refuse_missing("manifest")
+        self.archive.rmdir()
+        detached.rename(self.archive)
+        for name in ("late.keep", "copy.mp4"):
+            extra = self.archive / name
+            extra.touch()
+            self.refuse_missing("Unexpected files or a hold")
+            extra.unlink()
+        self.close_missing("--apply")
+
+    def test_close_missing_needs_the_drive_and_a_verified_survivor(self):
+        self.lose_file()
+        offline = self.root.rename(self.home.parent / "offline")
+        self.refuse_missing("Drive offline or replaced")
+        self.root.mkdir()
+        self.refuse_missing("Drive offline or replaced")
+        self.root.rmdir()
+        offline.rename(self.root)
+        self.reference.write_bytes(b"unrelated!")
+        self.inventory_keeper()
+        self.refuse_missing("No independent byte-identical survivor")
+        self.reference.write_bytes(self.original)
+        # A new file could reuse the lost file's inode on Linux. Keep the same one.
+        aside = self.reference.rename(self.root / "aside.mp4")
+        self.refuse_missing("No independent byte-identical survivor")
+        aside.rename(self.reference)
+        self.inventory_keeper()
+
+        def change(text):
+            self.reference.write_bytes(b"late write")
+            return text[text.index("MISSING") : -3]
+
+        self.refuse_missing("No independent byte-identical survivor", answer=change)
+        self.assertTrue(
+            self.purge.journal.events()[self.run_id][-1]["state"].startswith("close missing failed")
+        )
+
+    def test_close_missing_rechecks_after_confirmation(self):
+        self.lose_file()
+
+        def returned(text):
+            self.stored.write_bytes(self.original)
+            return text[text.index("MISSING") : -3]
+
+        self.refuse_missing("is present", answer=returned)
+        self.stored.unlink()
+        with patch.object(purge, "TTL", 0):
+            self.refuse_missing("expired")
+        self.assertIn("one operation ID", self.close_missing("--goal-bytes", "1", code=2))
+        self.assertIn("Unknown operation", self.close_missing(run="a" * 32, code=2))
+        self.assertIn("interactive terminal", self.close_missing("--apply", "--json", code=2))
+
+    def test_close_missing_for_a_trim_and_its_archived_edit(self):
+        def render(src, dest, *args):
+            dest.write(b"edited")
+            dest.flush()
+
+        self.cleanup.commit(
+            {"ticket": self.cleanup.preview()["history"][0]["ticket"], "confirm": "RESTORE"}
+        )
+        self.row["interval"] = [1, 3]
+        self.inventory()
+        with patch.object(quarantine, "render", render):
+            first = self.quarantine()
+        ticket = next(h for h in self.cleanup.preview()["history"] if h["id"] == first)["ticket"]
+        self.cleanup.commit({"ticket": ticket, "confirm": "RESTORE"})
+        self.assertEqual(self.lose_file(first)["purge"]["prior"], "restored")
+        self.assertIn("'edit.mp4'", self.close_missing("--apply", run=first))
+        self.inventory()
+        with patch.object(quarantine, "render", render):
+            second = self.quarantine()
+        record = self.lose_file(second)
+        edit = self.root / record["output"]
+        aside = edit.rename(self.root / "aside.mp4")
+        self.assertIn("unavailable", self.close_missing("--apply", run=second, code=2))
+        aside.rename(edit)
+        self.assertIn(edit.name, self.close_missing("--apply", run=second))
+        self.assertEqual(self.entry(second)["purge"]["survivor"], edit.name)
+
+    def test_hold_file_and_older_journal(self):
+        hold = self.archive / ".keep"
+        hold.touch()
+        self.assertTrue(self.preview()["blocked"])
+        hold.unlink()
+        record = self.purge.journal.records()[0]
+        record.pop("decisions")
+        self.purge.journal.save(record, "applied")
+        self.assertTrue(self.preview()["blocked"])
+
+    def test_late_hold_blocks_purge_in_either_unicode_form(self):
+        composed, decomposed = (unicodedata.normalize(f, "é") for f in ("NFC", "NFD"))
+        (record,) = self.purge.journal.records()
+        for clip, marker in ((composed, decomposed), (decomposed, composed)):
+            with self.subTest(clip=ascii(clip)):
+                accented = {**record, "path": clip + ".mp4"}
+                purge.check_holds(self.session, accented, "applied", self.db)
+                hold = self.root / (marker + ".keep")
+                hold.touch()
+                with self.assertRaisesRegex(Stale, "former path"):
+                    purge.check_holds(self.session, accented, "applied", self.db)
+                hold.unlink()
+
+    def test_unavailable_moves_leave_purge_and_restore_recoverable(self):
+        body = confirmation(self.preview())
+        with patch.object(quarantine, "require_moves", side_effect=Stale("Review only")):
+            self.assertTrue(self.purge.commit(body)["errors"])
+            self.assertTrue(self.preview()["blocked"])
+            ticket = self.cleanup.preview()["history"][0]["ticket"]
+            with self.assertRaises(Stale):
+                self.cleanup.commit({"ticket": ticket, "confirm": "RESTORE"})
+        self.assertEqual(self.purge.listing()["entries"][0]["state"], "applied")
+        self.assertEqual(self.stored.read_bytes(), self.original)
+
+    def test_changed_drive_identity(self):
+        body = confirmation(self.preview())
+        offline = self.home.parent / "offline"
+        self.root.rename(offline)
+        self.root.mkdir()
+        with self.assertRaises(Stale):
+            self.purge.commit(body)
+        self.assertTrue((offline / self.stored.relative_to(self.root)).is_file())
+
+    def test_subset_and_stopping_after_failure(self):
+        self.target = self.root / "second.mp4"
+        self.target.write_bytes(self.original)
+        self.row["path"] = self.target.name
+        self.row["source"] = "original"
+        self.inventory()
+        second = self.quarantine()
+        batch = self.purge.preview({"ids": [self.run_id, second], "goal_bytes": 0})
+        self.assertEqual(len(batch["items"]), 2)
+        self.assertEqual(self.preview()["logical_bytes"], 10)
+        with self.assertRaises(Stale):
+            self.purge.commit(confirmation(batch))
+        batch = self.purge.preview({"ids": [self.run_id, second], "goal_bytes": 0})
+        self.stored.write_bytes(b"tampered!!")
+        result = self.purge.commit(confirmation(batch))
+        self.assertEqual(result["not_attempted"], 1)
+        self.assertEqual(result["logical_bytes"], 0)
+        self.assertTrue((self.root / quarantine.VAULT / second / "original.mp4").exists())
+        only_second = self.purge.preview({"ids": [second], "goal_bytes": 0})
+        self.assertEqual(self.purge.commit(confirmation(only_second))["logical_bytes"], 10)
+        self.assertTrue(self.stored.exists())
+
+    def test_cli_preview_does_not_issue_an_approval(self):
+        buf = io.StringIO()
+        args = ["purge", self.run_id, "--work-dir", str(self.home), "--volume", "Test", "--json"]
+        with redirect_stdout(buf):
+            self.assertEqual(main([*args, "--preview"]), 0)
+        result = json.loads(buf.getvalue())
+        self.assertNotIn("ticket", result)
+        self.assertNotIn("phrase", result)
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(main([*args, "--apply"]), 2)
+        self.assertTrue(self.stored.exists())
+
+    def test_cli_tty_needs_fresh_phrase(self):
+        args = ["purge", self.run_id, "--work-dir", str(self.home), "--volume", "Test", "--apply"]
+        with (
+            redirect_stdout(io.StringIO()),
+            patch("sys.stdin.isatty", return_value=True),
+            patch("sys.stdout.isatty", return_value=True),
+            patch("builtins.input", return_value="yes"),
+            patch("sys.stderr", new=io.StringIO()),
+        ):
+            self.assertEqual(main(args), 2)
+        self.assertTrue(self.stored.exists())
+        with (
+            redirect_stdout(io.StringIO()),
+            patch("sys.stdin.isatty", return_value=True),
+            patch("sys.stdout.isatty", return_value=True),
+            patch("builtins.input", side_effect=lambda text: text.split("type ")[1].split(" >")[0]),
+        ):
+            self.assertEqual(main(args), 0)
+        self.assertFalse(self.stored.exists())
+        self.assertEqual(self.reference.read_bytes(), self.original)
+
+    def test_changed_survivor_during_staging_blocks_unlink(self):
+        body = confirmation(self.preview())
+        move = quarantine.move
+
+        def changed(*args):
+            move(*args)
+            self.reference.write_bytes(b"changed")
+
+        with patch.object(quarantine, "move", changed):
+            self.assertTrue(self.purge.commit(body)["errors"])
+        entry = self.purge.listing()["entries"][0]
+        self.assertEqual((self.archive / entry["purge"]["staged"]).read_bytes(), self.original)
+        self.assertTrue(self.preview()["blocked"])
+
+    def test_server_requires_separate_mode(self):
+        self.launch(allow_cleanup=True)
+        headers = {**self.auth, "Origin": self.server.origin, "Content-Type": "application/json"}
+        self.assertEqual(
+            self.request("/api/purge/preview", headers, json.dumps(self.selection), "POST")[0], 403
+        )
+        self.assertTrue(self.stored.exists())
+
+    def test_local_api_confirmation_and_replay(self):
+        self.launch(allow_purge=True)
+        headers = {**self.auth, "Content-Type": "application/json"}
+        path = "/api/purge/preview"
+        self.assertEqual(self.request(path, headers, json.dumps(self.selection), "POST")[0], 403)
+        headers["Origin"] = self.server.origin
+        p = json.loads(self.request(path, headers, json.dumps(self.selection), "POST")[2])
+        body = json.dumps(confirmation(p))
+        self.assertEqual(self.request("/api/purge/confirm", headers, body, "POST")[0], 200)
+        self.assertFalse(self.stored.exists())
+        self.assertEqual(self.request("/api/purge/confirm", headers, body, "POST")[0], 409)

@@ -62,9 +62,9 @@ not authenticate a catalog rewritten together with its images.
 
 ## Verification
 
-[Integration tests](../../test_shared_samples.py) use generated MP4
+[Integration tests](../../tests/test_shared_samples.py) use generated MP4
 and LRF files, a disposable HTTP server, a zero media byte budget,
 damaged and linked entries, replacement, eviction and batch restart.
-[Benchmark results](../../TESTING.md#shared-sample-benchmark) compare
+[Benchmark results](../development/testing.md#shared-sample-benchmark) compare
 timestamps, charges, CPU and storage. Live Gemma and physical USB
 measurements remain separate field checks.

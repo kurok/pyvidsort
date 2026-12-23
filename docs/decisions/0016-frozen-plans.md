@@ -45,11 +45,11 @@ immediate savings. Estimated allocations can differ from free-space gains.
 
 ## Validation
 
-See [test_plans.py](../../test_plans.py), [native rehearsals](../macos-validation.md)
-and the [CLI walkthrough](../cleanup-cli.md). Hardware disconnects and
+See [tests/test_plans.py](../../tests/test_plans.py), [native rehearsals](../results/macos-validation.md)
+and the [CLI walkthrough](../guide/cleanup.md). Hardware disconnects and
 filesystem crash consistency need a separate physical test.
 
-The shared [saved protections check](../../test_saved_holds.py)
+The shared [saved protections check](../../tests/test_saved_holds.py)
 also applies to the frozen selection. Check registered roots that
 cover each actual target and resolve saved intervals before accepting
 a new plan. A late Keep or ambiguous root invalidates the operation.
@@ -80,5 +80,5 @@ cost additional drive time. A changed candidate or an exhausted CLI
 budget can stop the operation. Journal visibility is limited to the
 same work directory and registered volume identity.
 
-See the [regression tests](../../test_live_survivors.py) and the
-[two-ticket rehearsal](../macos-validation.md#two-previews-for-the-last-live-copy).
+See the [regression tests](../../tests/test_live_survivors.py) and the
+[two-ticket rehearsal](../results/macos-validation.md#two-previews-for-the-last-live-copy).
