@@ -160,7 +160,12 @@ function list() {
 function mark(which) {
   if (!active?.editable || selected.size || !Number.isFinite(video.duration)) return;
   $("range").open = true;
-  $(which).value = Number(video.currentTime.toFixed(3));
+  const at = Number(video.currentTime.toFixed(3));
+  const end = active.duration || Infinity;
+  // Rounding at the end can pass the recorded duration.
+  $(which).value = Math.min(at, end);
+  if (at - end > 0.1)
+    notice("The catalog ends this clip at " + end + " s. The mark was moved back to that time.");
 }
 $("markIn").onclick = () => mark("start");
 $("markOut").onclick = () => mark("end");
@@ -534,6 +539,8 @@ async function choose(item, reconnecting = false) {
       ...(reconnecting ? { revision: item.revision } : {}),
     });
     if (id !== opening) return false;
+    // A scan in another tab can add a duration after the search.
+    item.duration = r.card.duration || null;
     if (r.card.duration) {
       $("openPlayer").hidden = false;
       $("openPlayer").onclick = () => {
@@ -717,6 +724,10 @@ $("editor").onsubmit = async (e) => {
     if (!$("start").value || !$("end").value) return notice("Set both an in point and an out point.");
     payload.start = Number($("start").value);
     payload.end = Number($("end").value);
+    if (!active.duration) return notice("Run a light scan of this clip before saving a range.");
+    if (payload.end > active.duration)
+      return notice("This clip ends at " + active.duration + " s. Set an earlier out point.");
+    if (payload.start >= payload.end) return notice("Set the out point after the in point.");
     payload.name = $("name").value;
   }
   try {

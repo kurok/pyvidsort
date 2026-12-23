@@ -684,6 +684,12 @@ The Chrome check also tests I/O marking, preview cancellation, Unicode
 search, seeking to the matched range, undo, editing two checked clips and
 narrow-screen overflow. See the [library guide](docs/library.md).
 
+`test_library` includes a Chrome check when Playwright is installed and
+`CHROME_PATH` is set. A clip of 6.7067 seconds must accept an out mark at
+its end, and typed ranges that are too long, reversed or empty must show
+the reason. For a manual check with real playback, generate a clip at
+29.97 frames per second, play it to the end and press O.
+
 ## Native macOS disk images
 
 Run `python -m tools.benchmark_macos` from the repository root on macOS.

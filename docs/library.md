@@ -199,9 +199,13 @@ The main library player opens the original. For other codecs, open
 select a numbered soundtrack to hear it in a short preview. The chooser
 shows language, codec and channel information when available. The
 inspector starts at the library player's position. Return to the main
-player to mark in and out with I and O. Add keywords,
-preview the selection and save. Check multiple rows to preview a batch of
-whole-clip edits. Use **Undo last edit** before leaving the session.
+player to mark in and out with I and O. A mark set when playback reaches
+the end uses the exact end of the clip. If the player runs longer than
+the catalog records, the mark moves back to the recorded end and the
+page says so. The page explains a range that is empty, reversed or
+longer than the clip. Add keywords, preview the selection and save.
+Check multiple rows to preview a batch of whole-clip edits. Use **Undo
+last edit** before leaving the session.
 
 CLI filters include all keywords by default, `--any-tag`, `--exclude-tag`,
 `--since`, `--until`, duration bounds, minimum dimensions, rating, choice,

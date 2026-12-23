@@ -64,6 +64,11 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 23 December 2026 · Browser marks at the end of a clip stop at the
+  recorded duration, for [#122](https://github.com/kurok/pyvidsort/issues/122).
+  The [range checks](0012-creator-library.md) in the local store are
+  unchanged and still decide what can be saved. The page now explains a
+  range that they would refuse.
 - 23 December 2026 · For [#121](https://github.com/kurok/pyvidsort/issues/121)
   [pair overlap](0019-pair-overlap.md) keeps the picture match when the
   optional sound check cannot read two seconds from a side. The report

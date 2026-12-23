@@ -1,7 +1,9 @@
 import io
 import json
+import os
 import unicodedata
 from contextlib import redirect_stdout
+from unittest import skipUnless
 from unittest.mock import patch
 
 from pyvidsort import library
@@ -9,6 +11,11 @@ from pyvidsort.cleanup import Cleanup
 from pyvidsort.cli import main
 from pyvidsort.review import Stale
 from test_web import ReviewFixture
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    sync_playwright = None
 
 
 class LibraryTests(ReviewFixture):
@@ -211,6 +218,84 @@ class LibraryTests(ReviewFixture):
         self.root.rename(self.home.parent / "offline")
         self.assertFalse(send({"action": "find"})["items"][0]["editable"])
         send({"action": "open", "id": uid}, 409)
+
+    @skipUnless(sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required")
+    def test_browser_marks_stay_inside_the_clip(self):
+        name = self.target.name
+        meta = {"duration": "6.7067", "streams": [{"codec_type": "video"}]}
+        with self.db:
+            self.db.execute("UPDATE clips SET metadata=? WHERE path=?", (json.dumps(meta), name))
+            self.db.execute("UPDATE clips SET metadata='{}' WHERE path!=?", (name,))
+        self.launch(library_only=True)
+        pw = sync_playwright().start()
+        self.addCleanup(pw.stop)
+        browser = pw.chromium.launch(headless=True, executable_path=os.environ["CHROME_PATH"])
+        self.addCleanup(browser.close)
+        page = browser.new_page()
+        page.set_default_timeout(5000)
+        page.goto(self.server.origin + "/#" + self.server.token)
+        status = page.locator("#status")
+
+        def choose(path):
+            page.locator(".clip button").filter(has_text=path).click()
+            # The fixture has no decodable video. Supply the playhead after it fails to load.
+            page.wait_for_function("path => active?.path === path && video.error", arg=path)
+            page.evaluate(
+                """() => Object.defineProperties(video, {
+                    duration: {value: 6.7067, configurable: true},
+                    currentTime: {value: 0, writable: true, configurable: true}
+                })"""
+            )
+            page.evaluate("() => document.activeElement.blur()")
+
+        def mark(key, at):
+            page.evaluate("at => video.currentTime = at", at)
+            page.keyboard.press(key)
+
+        def refused(start, end, message):
+            page.evaluate("() => document.querySelector('#range').open = true")
+            page.fill("#start", start)
+            page.fill("#end", end)
+            page.evaluate("() => notice()")
+            page.click("#preview")
+            status.filter(has_text=message).wait_for()
+            self.assertFalse(page.locator("#confirm").is_visible())
+
+        choose(name)
+        mark("i", 1.23456)
+        self.assertEqual(page.input_value("#start"), "1.235")
+        mark("o", 6.7067)
+        self.assertEqual(page.input_value("#end"), "6.7067")
+        self.assertFalse(status.is_visible() and "moved back" in status.inner_text())
+        mark("o", 7.9)
+        self.assertEqual(page.input_value("#end"), "6.7067")
+        status.filter(has_text="The mark was moved back to that time.").wait_for()
+        refused("3", "6.707", "This clip ends at 6.7067 s.")
+        refused("5", "4", "Set the out point after the in point.")
+        refused("5", "5", "Set the out point after the in point.")
+        page.evaluate("() => document.activeElement.blur()")
+        mark("i", 3)
+        mark("o", 6.7067)
+        page.click("#preview")
+        page.locator("#confirm").wait_for()
+        page.click("#apply")
+        page.locator("#selects").filter(has_text="3–6.7067 s").wait_for()
+        saved = self.invoke("find", "--search", name)["items"][0]["data"]["ranges"]
+        self.assertEqual([(s["start"], s["end"]) for s in saved], [(3, 6.7067)])
+
+        choose(self.reference.name)
+        refused("1", "2", "Run a light scan of this clip")
+        # A light scan in another tab counts when the clip is opened again.
+        with self.db:
+            self.db.execute(
+                "UPDATE clips SET metadata=? WHERE path=?", (json.dumps(meta), self.reference.name)
+            )
+        choose(self.reference.name)
+        page.evaluate("() => document.querySelector('#range').open = true")
+        page.fill("#start", "1")
+        page.fill("#end", "2")
+        page.click("#preview")
+        page.locator("#confirm").wait_for()
 
     def test_find_names_different_drives_and_filters(self):
         from pyvidsort import catalog
