@@ -64,6 +64,11 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 23 December 2026 · Ctrl-C during an archive now prints the manifest path
+  and records the unfinished file with the status `interrupted`, for
+  [#125](https://github.com/kurok/pyvidsort/issues/125). The
+  [archive decision](0014-verified-archives.md) keeps its transfer log and
+  resume checks. With `--redact` the path is not printed.
 - 23 December 2026 · Clips without a duration are still skipped by the
   checks in [0003](0003-quality.md), 0005, 0007, 0017 and 0019. For
   [#124](https://github.com/kurok/pyvidsort/issues/124) the message now

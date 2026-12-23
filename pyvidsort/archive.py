@@ -21,6 +21,14 @@ SUPPORTED = {".xmp", ".xml", ".srt", ".json", ".wav", ".aac", ".thm", ".lrf"}
 BLOCK = 1024 * 1024
 
 
+class Interrupted(KeyboardInterrupt):
+    """Ctrl-C after the manifest was created. Carries its path to the terminal message."""
+
+    def __init__(self, manifest):
+        super().__init__()
+        self.manifest = manifest
+
+
 def add_command(commands, common):
     p = commands.add_parser(
         "archive",
@@ -329,6 +337,12 @@ def transfer(db, index, dest, entry, resume):
         return "verified"
 
 
+def note(out, dest, member, errors):
+    out.write(json.dumps({**member, "destination": str(dest.directory), "errors": errors}) + "\n")
+    out.flush()
+    os.fsync(out.fileno())
+
+
 def apply(index, home, items, dest, resume, plan):
     fresh = prepare(index, home, items, dest, resume, layout=plan.get("layout", "source"))
     if fresh["errors"] or fresh["members"] != plan["members"] or plan["errors"]:
@@ -336,25 +350,29 @@ def apply(index, home, items, dest, resume, plan):
     report = {**fresh, "applied": True, "verified": 0}
     manifest = home / ("archive-" + secrets.token_hex(12) + ".jsonl")
     report["manifest"] = str(manifest)
-    with closing(journal(home)) as db, manifest.open("x", encoding="utf-8") as out:
-        for member in report["members"]:
-            entry = {k: v for k, v in member.items() if k not in ("action", "copied_bytes")}
-            try:
-                member["status"] = transfer(db, index, dest, entry, resume)
-                report["verified"] += 1
-            except (OSError, Stale, sqlite3.Error) as exc:
-                member["status"] = "failed"
-                report["errors"].append({"path": entry["output"], "error": str(exc)})
-            out.write(
-                json.dumps(
-                    {**member, "destination": str(dest.directory), "errors": report["errors"]}
-                )
-                + "\n"
-            )
-            out.flush()
-            os.fsync(out.fileno())
-            if report["errors"]:
-                break
+    stopped = False
+    try:
+        with closing(journal(home)) as db, manifest.open("x", encoding="utf-8") as out:
+            for member in report["members"]:
+                entry = {k: v for k, v in member.items() if k not in ("action", "copied_bytes")}
+                try:
+                    member["status"] = transfer(db, index, dest, entry, resume)
+                    report["verified"] += 1
+                except (OSError, Stale, sqlite3.Error) as exc:
+                    member["status"] = "failed"
+                    report["errors"].append({"path": entry["output"], "error": str(exc)})
+                except KeyboardInterrupt:
+                    stopped = True
+                    note(out, dest, {**member, "status": "interrupted"}, report["errors"])
+                    raise
+                note(out, dest, member, report["errors"])
+                if report["errors"]:
+                    break
+    except (KeyboardInterrupt, OSError) as exc:
+        # A full disk must not hide the interrupt. The transfer log is enough to resume.
+        if isinstance(exc, OSError) and not stopped:
+            raise
+        raise Interrupted(manifest if manifest.exists() else None) from exc
     return report
 
 

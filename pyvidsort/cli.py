@@ -1160,11 +1160,14 @@ def main(argv=None, legacy=False):
         partial = bool(data.get("errors") or data.get("warnings"))
         display(args, data, "partial" if partial else "ok")
         return 1 if partial else 0
-    except KeyboardInterrupt:
+    except KeyboardInterrupt as exc:
+        manifest = None if getattr(args, "redact", False) else getattr(exc, "manifest", None)
         print(
             "Interrupted. Check quarantine history before retrying."
             if args.command in ("purge", "quarantine", "restore")
-            else "Archive interrupted. Inspect the manifest before using --resume."
+            else f"Archive interrupted. Inspect manifest {str(manifest)!r} before using --resume."
+            if manifest
+            else "Archive interrupted. Preview with --resume before copying again."
             if args.command == "archive"
             else "Interrupted. Check batch status before resuming."
             if args.command == "batch"

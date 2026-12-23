@@ -1,8 +1,9 @@
 import io
 import json
 import os
+import resource
 import unicodedata
-from contextlib import closing, redirect_stdout
+from contextlib import closing, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -241,6 +242,87 @@ class ArchiveTests(ReviewFixture):
             changed.write_bytes(changed.read_bytes()[::-1])
             os.utime(changed, ns=(info.st_atime_ns, info.st_mtime_ns))
             self.assertIn(reason, refused())
+
+    def interrupted(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            rc = main([*map(str, args), "--work-dir", str(self.home)])
+        self.assertEqual((rc, out.getvalue()), (130, ""), err.getvalue())
+        return err.getvalue()
+
+    def test_interrupt_names_a_manifest_with_the_unfinished_file(self):
+        self.keep()
+        copy = archive.copy_stream
+
+        def stop(src, out, already):
+            if os.fstat(src.fileno()).st_size == 10:
+                return copy(src, out, already)
+            out.write(src.read(4))
+            raise KeyboardInterrupt
+
+        with patch.object(archive, "copy_stream", stop):
+            message = self.interrupted(*self.args, "--apply")
+        (manifest,) = self.home.glob("archive-*.jsonl")
+        self.assertIn(repr(str(manifest)), message)
+        rows = [json.loads(line) for line in manifest.read_text().splitlines()]
+        self.assertEqual(
+            [(Path(r["output"]).name, r["status"]) for r in rows],
+            [(self.target.name, "verified"), (self.proxy.name, "interrupted")],
+        )
+        self.assertFalse((self.output.parent / self.proxy.name).exists())
+        result = self.invoke(*self.args, "--resume", "--apply")
+        self.assertEqual((result["verified"], result["required_bytes"]), (2, 3))
+        self.assertNotEqual(result["manifest"], str(manifest))
+
+    def test_interrupt_survives_a_manifest_that_cannot_be_written(self):
+        self.keep()
+        limits = resource.getrlimit(resource.RLIMIT_FSIZE)
+        self.addCleanup(resource.setrlimit, resource.RLIMIT_FSIZE, limits)
+
+        def stop(*args):
+            # Writes fail from here on, also when the manifest is closed.
+            resource.setrlimit(resource.RLIMIT_FSIZE, (0, limits[1]))
+            raise KeyboardInterrupt
+
+        with patch.object(archive, "copy_stream", stop):
+            message = self.interrupted(*self.args, "--apply")
+        resource.setrlimit(resource.RLIMIT_FSIZE, limits)
+        (manifest,) = self.home.glob("archive-*.jsonl")
+        self.assertEqual(manifest.read_text(), "")
+        self.assertIn(repr(str(manifest)), message)
+        self.assertEqual(self.invoke(*self.args, "--resume", "--apply")["verified"], 2)
+
+    def test_failed_manifest_write_is_still_an_error(self):
+        self.keep()
+        with patch.object(archive, "note", side_effect=OSError("No space left on device")):
+            result = self.invoke(*self.args, "--apply", code=2)
+        self.assertIn("No space left", result["errors"][0]["error"])
+
+    def test_interrupt_message_without_a_manifest_or_with_redaction(self):
+        self.keep()
+        with patch.object(archive, "prepare", side_effect=KeyboardInterrupt):
+            message = self.interrupted(*self.args, "--apply")
+        self.assertIn("Preview with --resume", message)
+        self.assertNotIn("manifest", message)
+        journal = archive.journal
+        opened = []
+
+        def stop(home):
+            opened.append(home)
+            if len(opened) == 3:
+                raise KeyboardInterrupt
+            return journal(home)
+
+        # Both checks opened the transfer log. The copy has not created its manifest yet.
+        with patch.object(archive, "journal", stop):
+            message = self.interrupted(*self.args, "--apply")
+        self.assertEqual(list(self.home.glob("archive-*.jsonl")), [])
+        self.assertNotIn("manifest", message)
+        with patch.object(archive, "copy_stream", side_effect=KeyboardInterrupt):
+            message = self.interrupted(*self.args, "--apply", "--redact")
+        self.assertEqual(len(list(self.home.glob("archive-*.jsonl"))), 1)
+        self.assertIn("Archive interrupted", message)
+        self.assertNotIn(str(self.home), message)
 
     def test_corrupt_destination_or_link(self):
         self.keep()

@@ -663,12 +663,15 @@ XMP never replaces an existing file. See the
 
 Use `python -m unittest -v test_archive` with the generated sources and
 temporary destinations. Check same-name clips, a linked parent, foreign
-output, failed readback, interrupted append, modified prefix, LRF copying,
-insufficient space, zero source changes and repeat verification. Add a
-tag between an interrupted copy and its resume. Change each other field of
-the saved transfer and check that resume is refused. The browser workflow
-also downloads a CSV and verifies a confirmed copy.
-See [the archive guide](docs/batch-and-exchange.md#verified-keeper-archives).
+output, failed readback, interrupted append, modified prefix, LRF
+copying, insufficient space, zero source changes and repeat
+verification. Add a tag between an interrupted copy and its resume.
+Change each other field of the saved transfer and check that resume is
+refused. For a manual check, press Ctrl-C while a large generated file
+is copied. Check that the printed manifest names the file as
+`interrupted`, then resume. The browser workflow also downloads a CSV
+and verifies a confirmed copy. See [the archive
+guide](docs/batch-and-exchange.md#verified-keeper-archives).
 
 ## Creator library
 
