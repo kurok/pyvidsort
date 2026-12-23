@@ -208,6 +208,186 @@ class SavedHoldTests(ReviewFixture):
                     self.assertEqual(bool(service.preview()["blocked"]), blocked, name)
         self.assertTrue((nested / self.target.name).exists())
 
+    def test_volume_with_an_old_device_number_still_blocks_cleanup(self):
+        nested = self.root / "card"
+        nested.mkdir()
+        self.target.rename(nested / self.target.name)
+        self.row.update(path="card/edit.mp4", source="original")
+        stamp = catalog.stamp((nested / self.target.name).stat())
+        with self.db:
+            self.db.execute(
+                "UPDATE clips SET path=?,stamp=?,lrf=NULL WHERE path=?",
+                (self.row["path"], stamp, self.target.name),
+            )
+        service = self.deletion()
+        catalog.begin(self.db, "Nested", nested, False)
+        old = json.loads(stamp)
+        old[0] += 1
+        other = [old[0], old[1] + 1, *old[2:]]
+        # Another card with the same layout gives this clip the same number and name.
+        twin = [*old[:2], old[2] + 1, old[3] + 1, *old[4:]]
+        inode = nested.stat().st_ino
+        sibling = self.root / "sibling"
+        sibling.mkdir()
+        missing = self.root / "missing"
+        for number, recorded, path, blocked in (
+            (inode, old, nested, True),
+            (inode + 1, old, nested, True),
+            (inode, old, missing, True),
+            (inode, old, sibling, True),
+            (inode, None, nested, False),
+            (inode, other, nested, False),
+            (inode, twin, nested, False),
+            (inode, twin, missing, False),
+            (inode + 1, old, missing, False),
+            (inode + 1, old, sibling, False),
+        ):
+            with self.subTest(number=number - inode, recorded=recorded, path=path.name):
+                with self.db:
+                    self.db.execute(
+                        "UPDATE roots SET device=?,inode=?,path=? WHERE name='Nested'",
+                        (old[0], str(number), str(path)),
+                    )
+                    self.db.execute("DELETE FROM clips WHERE root='Nested'")
+                    if recorded:
+                        self.db.execute(
+                            """INSERT INTO clips
+                            (root,path,generation,size,stamp,protections,companions)
+                            VALUES('Nested','edit.mp4',1,10,?,'[]','[]')""",
+                            (json.dumps(recorded),),
+                        )
+                self.assertEqual(bool(service.preview()["blocked"]), blocked)
+
+    def returned_drive(self, folder, path):
+        """Save a volume with an old device number, an edited clip and one more recording."""
+        folder.mkdir(parents=True)
+        self.target.rename(folder / self.target.name)
+        self.row.update(
+            path=str((folder / self.target.name).relative_to(self.root)), source="original"
+        )
+        stamp = catalog.stamp((folder / self.target.name).stat())
+        with self.db:
+            self.db.execute(
+                "UPDATE clips SET path=?,stamp=?,lrf=NULL WHERE path=?",
+                (self.row["path"], stamp, self.target.name),
+            )
+        service = self.deletion()
+        catalog.begin(self.db, "Nested", folder, False)
+        with self.db:
+            self.db.execute(
+                "UPDATE roots SET device=device+1,path=? WHERE name='Nested'", (str(path),)
+            )
+        return service, json.loads(stamp)
+
+    def record(self, name, stamp):
+        with self.db:
+            self.db.execute(
+                """INSERT OR REPLACE INTO clips
+                (root,path,generation,size,stamp,protections,companions)
+                VALUES('Nested',?,1,10,?,'[]','[]')""",
+                (name, json.dumps(stamp)),
+            )
+
+    def test_original_folder_below_the_saved_path_blocks_cleanup(self):
+        card = self.root / "card"
+        folder = card / "2024"
+        service, stamp = self.returned_drive(folder, card)
+        neighbor = folder / "other.mp4"
+        neighbor.write_bytes(b"other")
+        self.record("edit.mp4", [*stamp[:3], stamp[3] + 1, *stamp[4:]])
+        self.assertTrue(service.preview()["files"])
+        self.record("other.mp4", json.loads(catalog.stamp(neighbor.stat())))
+        self.assertTrue(service.preview()["blocked"])
+
+    def test_connected_original_does_not_block_its_copy(self):
+        original = self.root / "original"
+        original.mkdir()
+        service, stamp = self.returned_drive(self.root / "card", original)
+        self.record("edit.mp4", stamp)
+        kept = original / "other.mp4"
+        kept.write_bytes(b"other")
+        self.record("other.mp4", json.loads(catalog.stamp(kept.stat())))
+        self.assertTrue(service.preview()["blocked"])
+
+        # Pretend that the other folder is on its own drive, with equal numbers.
+        saved = self.db.execute("SELECT device,inode FROM roots WHERE name='Nested'").fetchone()
+        identity = catalog.identity
+
+        def numbers(path):
+            return (saved[0], int(saved[1])) if path == original else identity(path)
+
+        with patch.object(catalog, "identity", numbers):
+            self.assertTrue(service.preview()["files"])
+            # A copy can take the old place. Only its change time is different.
+            info = kept.stat()
+            kept.chmod(0o600)
+            os.utime(kept, ns=(info.st_atime_ns, info.st_mtime_ns))
+            self.assertTrue(service.preview()["blocked"])
+            self.record("other.mp4", json.loads(catalog.stamp(kept.stat())))
+            self.assertTrue(service.preview()["files"])
+            # Another card does not hold the recordings.
+            kept.write_bytes(b"changed")
+            self.assertTrue(service.preview()["blocked"])
+
+    def test_any_unchanged_recording_identifies_a_renamed_folder(self):
+        nested = self.root / "card"
+        nested.mkdir()
+        self.target.rename(nested / self.target.name)
+        self.row.update(path="card/edit.mp4", source="original")
+        with self.db:
+            self.db.execute(
+                "UPDATE clips SET path=?,stamp=?,lrf=NULL WHERE path=?",
+                (
+                    self.row["path"],
+                    catalog.stamp((nested / self.target.name).stat()),
+                    self.target.name,
+                ),
+            )
+        neighbor = nested / "sub" / "other.mp4"
+        neighbor.parent.mkdir()
+        neighbor.write_bytes(b"other")
+        service = self.deletion()
+        ticket = service.preview()["files"][0]["ticket"]
+        catalog.begin(self.db, "Nested", nested, False)
+        with self.db:
+            self.db.execute("UPDATE roots SET path='/missing/card' WHERE name='Nested'")
+        # The target was replaced after the nested scan, so only the neighbor is known there.
+        self.assertTrue(service.preview()["files"])
+        with self.db:
+            self.db.execute(
+                """INSERT INTO clips(root,path,generation,size,stamp,protections,companions)
+                VALUES('Nested','sub/other.mp4',1,5,?,'[]','[]')""",
+                (catalog.stamp(neighbor.stat()),),
+            )
+        with self.assertRaisesRegex(Stale, "ambiguous"):
+            service.commit({"ticket": ticket, "confirm": "APPLY"})
+        neighbor.write_bytes(b"changed")
+        self.assertTrue(service.preview()["files"])
+
+    def test_root_with_the_same_numbers_blocks_under_an_unrelated_path(self):
+        service = self.deletion()
+        catalog.begin(self.db, "Alias", self.root, False)
+        with self.db:
+            self.db.execute("UPDATE roots SET path='/missing' WHERE name='Alias'")
+        self.assertTrue(service.preview()["blocked"])
+
+    def test_volume_with_an_old_device_number_blocks_purge(self):
+        recovery, selection, _ = self.archived()
+        purge = Purge(recovery)
+        permit = confirmation(purge.preview(selection))
+        catalog.begin(self.db, "Alias", self.root, False)
+        with self.db:
+            self.db.execute("UPDATE roots SET device=device+1 WHERE name='Alias'")
+            self.db.execute(
+                """INSERT INTO clips(root,path,generation,size,stamp,protections,companions)
+                SELECT 'Alias',path,1,size,stamp,'[]','[]' FROM clips
+                WHERE root='Test' AND path=?""",
+                (self.target.name,),
+            )
+        self.assertTrue(purge.commit(permit)["errors"])
+        self.assertNotIn("ticket", purge.preview(selection))
+        self.restore(recovery)
+
     def test_another_spelling_of_a_parent_folder_blocks_purge(self):
         recovery, selection, _ = self.archived()
         purge = Purge(recovery)

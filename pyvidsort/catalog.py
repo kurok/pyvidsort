@@ -110,21 +110,21 @@ DATA_VOLUME = Path("/System/Volumes/Data")
 
 def folder_chain(path):
     """Identify a path and its parents. Text can differ by case, accents or a firmlink."""
-    found = set()
+    found = {}
     for folder in (path, *path.parents):
         # A file that exists has reachable parents. Skip only missing folders below them.
         try:
             info = folder.stat()
         except OSError:
             continue
-        found.add((info.st_dev, info.st_ino))
+        found[info.st_dev, info.st_ino] = folder
     # On macOS, /Users and /private belong to the data volume, but their parent is /.
     try:
         info = DATA_VOLUME.stat()
     except OSError:
         return found
     if any(device == info.st_dev for device, _ in found):
-        found.add((info.st_dev, info.st_ino))
+        found[info.st_dev, info.st_ino] = DATA_VOLUME
     return found
 
 

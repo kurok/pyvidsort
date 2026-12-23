@@ -33,12 +33,21 @@ def active_marks(db, volume):
         yield key, choice, json.loads(raw)
 
 
+def is_unchanged(path, state):
+    try:
+        info = path.stat()
+    except OSError:
+        return False
+    return [info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns][: len(state)] == state
+
+
 class CleanupGuards:
     """Check ambiguous roots and saved protections without adding any cuts."""
 
     def __init__(self, session):
         self.session = session
         self.recordings = {}
+        self.folders = {}
 
     @cached_property
     def other_roots(self):
@@ -46,26 +55,56 @@ class CleanupGuards:
         path = self.session.home / "catalog.sqlite"
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
             return db.execute(
-                "SELECT name,path,inode FROM roots WHERE device=? AND name<>?",
-                (root["device"], root["name"]),
+                "SELECT name,path,device,inode FROM roots WHERE name<>?", (root["name"],)
             ).fetchall()
 
-    def lists(self, volume, path, identity):
-        """Check whether another volume recorded this file, also after an edit in place."""
+    def recordings_of(self, volume):
         if volume not in self.recordings:
-            files = self.recordings[volume] = defaultdict(list)
             database = self.session.home / "catalog.sqlite"
             with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
-                for name, stamp in db.execute(
-                    "SELECT path,stamp FROM clips WHERE root=?", (volume,)
-                ):
-                    saved = json.loads(stamp)
-                    files[tuple(saved[:2])].append((catalog.side_key(Path(name).name), saved[2:4]))
-        name = catalog.side_key(Path(path).name)
+                self.recordings[volume] = [
+                    (name, json.loads(stamp)[1:5])
+                    for name, stamp in db.execute(
+                        "SELECT path,stamp FROM clips WHERE root=?", (volume,)
+                    )
+                ]
+        return self.recordings[volume]
+
+    def edited(self, volume, path, identity):
+        """An edit in place keeps the file number and the name. So can a clip on another card."""
+        base = catalog.side_key(Path(path).name)
         return any(
-            name == other or list(identity[2:4]) == state
-            for other, state in self.recordings[volume].get(tuple(identity[:2]), ())
+            state[0] == identity[1] and catalog.side_key(Path(name).name) == base
+            for name, state in self.recordings_of(volume)
         )
+
+    def holds(self, volume, folder, fields=3):
+        """Look for an unchanged recording that proves a folder still holds a volume."""
+        key = (volume, folder, fields)
+        if key not in self.folders:
+            self.folders[key] = any(
+                is_unchanged(folder / name, state[:fields])
+                for name, state in self.recordings_of(volume)
+            )
+        return self.folders[key]
+
+    def recorded(self, volume, folder, identity):
+        state = list(identity[1:4])
+        return any(state == saved[:3] for _, saved in self.recordings_of(volume)) or self.holds(
+            volume, folder
+        )
+
+    def is_connected(self, volume, path, device, inode):
+        """Check for a drive in its own place. Then a match by number is a copy of it.
+
+        A copy can take the place of the original and have equal numbers and times. Only the
+        change time, the fourth field, is new.
+        """
+        try:
+            found = catalog.identity(path)
+        except OSError:
+            return False
+        return found == (device, int(inode)) and self.holds(volume, path, 4)
 
     @cached_property
     def intervals(self):
@@ -93,15 +132,28 @@ class CleanupGuards:
         target = self.session.directory / path
         # Check the live folder and the saved identity. A replaced folder keeps its path, and
         # a renamed one keeps its identity. The next drive can reuse a device and folder
-        # number, so a saved identity also needs a record of this file.
-        chain = catalog.folder_chain(target) if self.other_roots else ()
-        for name, other, inode in self.other_roots:
-            if (
-                inode == self.session.root["inode"]
-                or catalog.inside(target, Path(other), chain)
-                or (self.session.root["device"], int(inode)) in chain
-                and self.lists(name, path, identity)
-            ):
+        # number, and a returned drive can get a new device number. Then only a recording
+        # shows that it is the same folder.
+        chain = catalog.folder_chain(target) if self.other_roots else {}
+        for name, other, device, inode in self.other_roots:
+            other = Path(other)
+            live = catalog.inside(target, other, chain)
+            # A returned drive can also be mounted at another path. Find the folder by number.
+            folder = chain.get((self.session.root["device"], int(inode)))
+            if device == self.session.root["device"]:
+                blocked = (
+                    live
+                    or inode == self.session.root["inode"]
+                    or folder is not None
+                    and (self.edited(name, path, identity) or self.recorded(name, folder, identity))
+                )
+            else:
+                blocked = (live and self.recorded(name, other, identity)) or (
+                    folder is not None
+                    and self.recorded(name, folder, identity)
+                    and not self.is_connected(name, other, device, inode)
+                )
+            if blocked:
                 raise Stale("Recording belongs to ambiguous volume roots. Check the named folders.")
         for role, start, end in self.intervals.get((str(path), *identity[:4]), ()):
             if (

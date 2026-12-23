@@ -64,6 +64,16 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 23 December 2026 · Reconnected drives for
+  [#115](https://github.com/kurok/pyvidsort/issues/115): the guard in 0009
+  and 0010 no longer skips a volume whose saved device number differs. It
+  looks for the folder by its saved path and by its number, and counts it if
+  one of its recordings is unchanged there. Numbers alone prove nothing,
+  because cards with the same layout share them. A volume without unchanged
+  recordings is not recognized until it is scanned again. A copy with equal
+  file numbers and times counts as the same drive, unless the other drive is
+  connected in its own place. The change time tells an original from a file
+  copy there, but not from an image clone.
 - 23 December 2026 · The overlapping-root check for
   [#113](https://github.com/kurok/pyvidsort/issues/113) compares device and
   inode numbers of the parent folders as well as path text. The guard in

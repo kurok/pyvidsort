@@ -43,10 +43,25 @@ and inspect the recovered recording. Do not discard review history to
 clear a hold.
 
 Use distinct source trees. Another name for the same folder, or an
-overlapping registered folder covering the selected file on the same
-device, blocks quarantine and purge. This also applies when the path is
-spelled differently. A sibling folder outside the target path is fine.
-Restore stays available under the original operation ID.
+overlapping registered folder covering the selected file, blocks quarantine
+and purge. This also applies when the path is spelled differently. A sibling
+folder outside the target path is fine. Restore stays available under the
+original operation ID.
+
+A drive can return with a new device number or at another path. An
+overlapping folder is then recognized only while at least one of its
+recordings is unchanged there. If you edited, replaced, moved or deleted all
+of them, scan that folder again with `--confirm-root` before cleanup. If it
+has a pending quarantine, scan it under a new volume name instead.
+
+A copy of a drive can have the same file numbers and times as the original.
+If both were scanned and cleanup of one is refused, connect the other drive
+too and scan it again with `--confirm-root`. Keep both connected. Restore
+or purge pending quarantines on a drive before you disconnect it.
+
+An image clone also keeps the change times. If you connect the clone at the
+old path of the original, scan every registered folder of the original again
+before cleanup. Otherwise its protections can be missed.
 
 The private JSON file contains relative paths, root location and identity,
 generation, revision, decisions, reasons, source and reference checks,
