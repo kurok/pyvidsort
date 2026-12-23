@@ -65,6 +65,9 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 23 December 2026 · A picture tour shows the main steps with screens of the
+  current web pages. `python -m tools.make_tour` makes it from generated clips
+  in a temporary directory. No product behavior or decision changes.
 - 23 December 2026 · Issue forms set labels and ask whether a video file
   moved or disappeared. CI cancels outdated pull request runs, never runs on
   `main`. `CHANGELOG.md` records what a user can notice. ADR 0048 still

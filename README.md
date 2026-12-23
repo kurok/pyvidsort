@@ -7,6 +7,10 @@ Scan local or USB drives with Python, compare clips in your browser
 and search approved keywords even when the drive is disconnected.
 The catalog stays on your computer.
 
+[![Nine slides: scan a drive, find exact copies, compare similar takes, mark what to keep, search with the drive unplugged, undo a cleanup, delete in a separate step, install.](docs/assets/tour.gif)](docs/tour.md)
+
+The same slides as [still pictures with commands](docs/tour.md).
+
 [Quick start](#quick-start) · [Try it on copies](#try-your-own-footage) ·
 [Walkthrough](docs/results/walkthrough.md) · [Roadmap](docs/development/roadmap.md) ·
 [Get help](.github/SUPPORT.md) · [Contribute](CONTRIBUTING.md) · [Security](.github/SECURITY.md) ·
@@ -34,7 +38,7 @@ git clone https://github.com/kurok/pyvidsort.git
 cd pyvidsort
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e .
+python -m pip install .
 pyvidsort doctor --redact
 ```
 
@@ -476,7 +480,7 @@ Install the optional dependency in the project environment. Use a completed
 light scan of the same volume. Review the lowest scores first.
 
 ```sh
-python -m pip install -e '.[quality]'
+python -m pip install '.[quality]'
 pyvidsort quality --volume Trial
 pyvidsort quality --volume Trial --clip 'day1/shot.MP4' --originals --json
 pyvidsort quality --volume Trial --samples 5 --duty 50 --redact
@@ -612,7 +616,7 @@ It can find a shorter edit inside its source. To check a specific pair, include
 both relative paths. A single `--clip` checks only that recording.
 
 ```sh
-python -m pip install -e '.[quality]'
+python -m pip install '.[quality]'
 pyvidsort redundancy --volume Trial
 pyvidsort redundancy --volume Trial --clip 'source.MP4' --clip 'edit.mp4' --originals --json
 pyvidsort redundancy --volume Trial --duty 50 --redact
@@ -662,7 +666,7 @@ NumPy and [Silero VAD Lite](https://pypi.org/project/silero-vad-lite/).
 The detector works locally after installation. It produces no transcript.
 
 ```sh
-python -m pip install -e '.[audio]'
+python -m pip install '.[audio]'
 pyvidsort redundancy --volume Trial --audio
 pyvidsort redundancy --volume Trial --audio --clip 'day1/shot.MP4' --json
 pyvidsort redundancy --volume Trial --audio --redact
@@ -710,7 +714,7 @@ visual repeats, long holds and technically poor sections with the original
 soundtrack. The default terminal view shows the first ten candidates.
 
 ```sh
-python -m pip install -e '.[audio]'
+python -m pip install '.[audio]'
 pyvidsort rank --volume Trial --limit 5
 pyvidsort rank --volume Trial --clip 'day1/shot.MP4' --limit 0
 pyvidsort rank --volume Trial --json
@@ -757,7 +761,7 @@ Install the audio extra and FFmpeg with the `fd` protocol. If you have
 already run `rank`, the browser command reuses the cached evidence.
 
 ```sh
-python -m pip install -e '.[audio]'
+python -m pip install '.[audio]'
 pyvidsort web --volume Trial
 # To focus on a pair, include both paths relative to the scanned root.
 pyvidsort web --volume Trial --clip 'camera/shot.MP4' --clip 'edit/grade.mp4'
