@@ -231,9 +231,13 @@ does not cancel an active copy.
 
 Keep `archive.sqlite` and the private `archive-*.jsonl` manifests in
 the work directory. An interrupted run may leave a hidden part file on the
-destination. Reconnect both drives and preview with `--resume`. A missing,
-changed or untracked destination must be inspected manually. Rechecking
-the prefix and completed copies requires source reads. Each published
-file has passed a SHA-256 readback. The archive never moves or deletes
-the sources. The tested macOS exFAT driver is unsuitable as an archive
+destination. Reconnect both drives and preview with `--resume`. You can
+edit tags, ratings or notes before you resume, as long as the clip is still
+marked Keep and the clip and its companions are unchanged. With
+`--collection`, check that the edit does not remove the clip from the
+collection, or resume with `--clip`. A clip outside the selection is not
+resumed or reported. A missing, changed or untracked destination must be
+inspected manually. Rechecking the prefix and completed copies requires
+source reads. Each published file has passed a SHA-256 readback. The
+archive never moves or deletes the sources. The tested macOS exFAT driver is unsuitable as an archive
 destination because it cannot publish files with exclusive rename.

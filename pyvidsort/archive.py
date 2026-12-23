@@ -159,6 +159,11 @@ def load(db, dest, entry):
     return json.loads(row[0]) if row else None
 
 
+def same_transfer(saved, entry):
+    # A tag or a note changes only the revision. members() checks Keep and the source again.
+    return {**saved, "revision": None} == {**entry, "revision": None}
+
+
 def existing(db, dest, entry, resume):
     target = Path(entry["output"])
     record = load(db, dest, entry)
@@ -169,7 +174,7 @@ def existing(db, dest, entry, resume):
                 if info:
                     raise Stale("An untracked archive destination exists.")
                 return "new", 0
-            if not resume or record["entry"] != entry:
+            if not resume or not same_transfer(record["entry"], entry):
                 raise Stale(
                     "Tracked destination. Resume requires the original selection and sources."
                 )

@@ -25,7 +25,10 @@ Check interrupted prefixes in full before appending. Hash the source and
 read the completed file back. Require verified contents, current volume
 identity and the [exclusive move](0011-volume-capabilities.md) for
 publication. Verify the published file again. Recheck tracked successes
-on resume and stop at the first failure. Preserve a per-attempt private
+on resume and stop at the first failure. Record the metadata revision
+with each transfer, but do not compare it on resume. A tag or a note does
+not change the file. Resume still needs a current Keep and the same clip,
+paths, size and source stamp. Preserve a per-attempt private
 manifest. No archive path can authorize quarantine or deletion.
 
 ## Alternatives and consequences

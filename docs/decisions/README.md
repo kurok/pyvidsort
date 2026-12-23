@@ -64,6 +64,11 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 23 December 2026 · Metadata edits no longer block archive resume, for
+  [#118](https://github.com/kurok/pyvidsort/issues/118). The
+  [archive decision](0014-verified-archives.md) now excludes the metadata
+  revision from the resume check. The transfer log format is unchanged, so
+  logs from earlier versions can resume too.
 - 23 December 2026 · Undo works after a drive gets a new device number, for
   [#129](https://github.com/kurok/pyvidsort/issues/129). The amendment in
   [0025](0025-paired-recovery.md) explains the evidence that replaces the

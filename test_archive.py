@@ -2,7 +2,7 @@ import io
 import json
 import os
 import unicodedata
-from contextlib import redirect_stdout
+from contextlib import closing, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -172,6 +172,75 @@ class ArchiveTests(ReviewFixture):
         self.assertEqual(result["verified"], 2)
         self.assertEqual(result["required_bytes"], 13)
         self.assertEqual(self.output.read_bytes(), self.target.read_bytes())
+
+    def test_resume_after_a_metadata_edit(self):
+        self.keep()
+
+        def disconnect(src, out, already):
+            out.write(src.read(4))
+            raise OSError("simulated disconnect")
+
+        with patch.object(archive, "copy_stream", disconnect):
+            self.invoke(*self.args, "--apply", code=1)
+        self.invoke("tag", "add", self.uid, "--tag", "coast")
+        plan = self.invoke(*self.args, "--resume")
+        self.assertEqual([m["action"] for m in plan["members"]], ["resume", "new"])
+        self.assertEqual(self.invoke(*self.args, "--resume", "--apply")["required_bytes"], 13)
+        self.assertEqual(self.output.read_bytes(), self.target.read_bytes())
+        self.invoke("tag", "add", self.uid, "--tag", "beach")
+        self.assertEqual(self.invoke(*self.args, "--resume", "--apply")["verified"], 2)
+
+    def test_metadata_edit_does_not_relax_other_resume_checks(self):
+        self.keep()
+        self.invoke(*self.args, "--apply")
+        self.invoke("tag", "add", self.uid, "--tag", "coast")
+        self.invoke(*self.args, "--apply", code=1)
+        with closing(archive.journal(self.home)) as db:
+            for target, data in db.execute("SELECT target,data FROM transfers").fetchall():
+                saved = json.loads(data)
+                for field in set(saved["entry"]) - {"revision"}:
+                    entry = {**saved["entry"], field: "other"}
+                    with self.subTest(field=field):
+                        with db:
+                            db.execute(
+                                "UPDATE transfers SET data=? WHERE target=?",
+                                (json.dumps({**saved, "entry": entry}), target),
+                            )
+                        (error,) = self.invoke(*self.args, "--resume", code=1)["errors"]
+                        self.assertIn("original selection and sources", error["error"])
+                with db:
+                    db.execute("UPDATE transfers SET data=? WHERE target=?", (data, target))
+        self.assertEqual(self.invoke(*self.args, "--resume", "--apply")["verified"], 2)
+        self.output.write_bytes(b"tampered!!")
+        self.invoke(*self.args, "--resume", "--apply", code=1)
+        self.assertEqual(self.output.read_bytes(), b"tampered!!")
+        self.invoke("decide", self.uid, "--undecided")
+        (error,) = self.invoke(*self.args, "--resume", code=1)["errors"]
+        self.assertIn("explicit whole-clip Keep", error["error"])
+
+    def test_metadata_edit_does_not_hide_changed_files(self):
+        self.keep()
+        self.invoke(*self.args, "--apply")
+        self.invoke("tag", "add", self.uid, "--tag", "coast")
+
+        def refused():
+            (error,) = self.invoke(*self.args, "--resume", "--apply", code=1)["errors"]
+            return error["error"]
+
+        # An identical file is still another file.
+        archived = self.output.rename(self.dest / "archived")
+        self.output.write_bytes(archived.read_bytes())
+        self.assertIn("Archive member changed", refused())
+        archived.replace(self.output)
+        self.assertEqual(self.invoke(*self.args, "--resume", "--apply")["verified"], 2)
+        for changed, reason in (
+            (self.proxy, "Recording or LRF changed"),
+            (self.target, "File changed since inventory"),
+        ):
+            info = changed.stat()
+            changed.write_bytes(changed.read_bytes()[::-1])
+            os.utime(changed, ns=(info.st_atime_ns, info.st_mtime_ns))
+            self.assertIn(reason, refused())
 
     def test_corrupt_destination_or_link(self):
         self.keep()
