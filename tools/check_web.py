@@ -973,7 +973,7 @@ def check_takes(browser, original):
                 page.goto(f"{server.origin}/#{server.token}")
                 expect(page.locator(".clip")).to_have_count(5)
                 page.locator(".clip button").filter(has_text="damaged.mp4").click()
-                expect(page.locator("#facts")).to_contain_text("damaged, unsupported or changed")
+                expect(page.locator("#facts")).to_contain_text("damaged, unsupported, not readable")
                 expect(page.locator("#openPlayer")).to_be_hidden()
                 page.locator(".clip button").filter(has_text="dark.mp4").click()
                 expect(page.locator("#openPlayer")).to_be_visible()

@@ -378,17 +378,20 @@ def scan(
         db.commit()
         if pending:
             progress(f"{len(pending)} probes planned ({result['planned_probe_bytes']} input bytes)")
-        for path, stamp, _, table in pending:
+        for done, (path, stamp, _, table) in enumerate(pending, 1):
             reasons = protected.get(path, [])
             key = metadata = failure = None
             # Exit the checked handle normally even after a decoder error so
             # a missing or changed source takes precedence over a bad clip.
             problem = None
-            with media.open_checked(root, path, stamp) as f:
-                try:
-                    metadata = json.dumps(media.probe(f, profile, threads, budget))
-                except (media.UnsupportedMedia, media.ProbeTimeout, ValueError) as exc:
-                    problem = exc
+            try:
+                with media.open_checked(root, path, stamp) as f:
+                    try:
+                        metadata = json.dumps(media.probe(f, profile, threads, budget))
+                    except (media.UnsupportedMedia, media.ProbeTimeout, ValueError) as exc:
+                        problem = exc
+            except media.Unreadable:
+                problem = "Permission denied. Check the file's access rights and rescan."
             if problem is None:
                 key = probe_key
                 if "probe failed or changed" in reasons:
@@ -410,9 +413,9 @@ def scan(
                 "WHERE root=? AND path=?",
                 (key, metadata, failure, json.dumps(reasons), name, path),
             )
-            if budget.probes % 25 == 0:
+            if done % 25 == 0:
                 db.commit()
-                progress(f"Probed {budget.probes} videos")
+                progress(f"Probed {done} videos")
         if catalog.identity(root) != (device, inode):
             raise OSError("Drive identity changed during scan")
         if inventory_complete:

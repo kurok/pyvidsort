@@ -210,8 +210,9 @@ pyvidsort duplicates --volume Travel --prefer 'Originals/*' --backup 'Backup/*'
   A completed remap assigns new clip IDs without transferring tags.
 - If a directory changes, a selected folder is missed or a media file
   disappears during a metadata probe, the scan stays incomplete. A device
-  I/O error also stops the pass. An unsupported recording or decoder timeout
-  on an unchanged file protects only that clip. Search retained clips with
+  I/O error also stops the pass. An unsupported recording, a decoder timeout
+  or a file without read access protects only that clip, as long as the file
+  is unchanged. Search retained clips with
   `find --offline-only`. If a recording changed at the same path, an
   interrupted rescan keeps the previous version's tags searchable offline.
   A complete rescan identifies the replacement separately.

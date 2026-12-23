@@ -78,9 +78,14 @@ def open_checked(root, relative, expected):
             child = os.open(part, flags | os.O_DIRECTORY, dir_fd=fd)
             os.close(fd)
             fd = child
-        with os.fdopen(
-            os.open(parts[-1], flags | os.O_NONBLOCK, dir_fd=fd), "rb", buffering=0
-        ) as f:
+        try:
+            source = os.open(parts[-1], flags | os.O_NONBLOCK, dir_fd=fd)
+        except PermissionError as exc:
+            # A lost or replaced drive must not look like one file without access.
+            if stamp(os.stat(parts[-1], dir_fd=fd, follow_symlinks=False)) != expected:
+                raise OSError("File changed since inventory") from exc
+            raise Unreadable(exc.errno, exc.strerror, exc.filename) from exc
+        with os.fdopen(source, "rb", buffering=0) as f:
             before = os.fstat(f.fileno())
             if not stat.S_ISREG(before.st_mode) or stamp(before) != expected:
                 raise OSError("File changed since inventory")
@@ -92,6 +97,10 @@ def open_checked(root, relative, expected):
                 raise OSError("File changed during read")
     finally:
         os.close(fd)
+
+
+class Unreadable(PermissionError):
+    """The file is still the one in the inventory, but this account cannot open it."""
 
 
 class ProbeTimeout(TimeoutError):

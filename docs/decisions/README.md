@@ -64,6 +64,11 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 23 December 2026 · One file without read access no longer ends a metadata
+  scan, for [#119](https://github.com/kurok/pyvidsort/issues/119). The
+  [catalog](0001-local-catalog.md) now records it as a protected
+  clip after it checks that the file is unchanged. A lost or replaced
+  drive still leaves the scan incomplete.
 - 23 December 2026 · Metadata edits no longer block archive resume, for
   [#118](https://github.com/kurok/pyvidsort/issues/118). The
   [archive decision](0014-verified-archives.md) now excludes the metadata

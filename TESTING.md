@@ -338,6 +338,15 @@ remains recoverable if the original directory changes during the check.
 The [macOS procedure](docs/macos-validation.md#interrupted-root-changes)
 also exercises two read-only images at new mount points.
 
+### Files without read access
+
+Run `python -m unittest -v test_scan_disconnect`. The tests remove access to
+one generated clip and scan with both probe profiles. The scan must complete,
+report and protect that clip, probe the other one and try the first clip again
+on the next pass. They also raise a permission error while the file
+disappears or changes. That scan must stay incomplete and keep the earlier
+entries. Run them as a normal user, because root can bypass file permissions.
+
 ### Changed recordings at a checkpoint
 
 Run `python -m unittest -v test_scan_disconnect`. The tests use a replacement

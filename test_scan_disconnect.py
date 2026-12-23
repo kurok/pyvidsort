@@ -335,7 +335,7 @@ scan(catalog.connect(home), root, "Trial", Budget(home), recursive=True, progres
         self.assertEqual(repeat["recording_issues"], {"a/take.mp4": "broken"})
 
     def test_unplug_while_probing_is_not_a_broken_recording(self):
-        for fault in (errno.EIO, errno.ENODEV, errno.ETIMEDOUT):
+        for fault in (errno.EIO, errno.ENODEV, errno.ETIMEDOUT, errno.EACCES):
             with (
                 self.subTest(errno=fault),
                 patch.object(media, "tool", return_value="test fd"),
@@ -348,6 +348,106 @@ scan(catalog.connect(home), root, "Trial", Budget(home), recursive=True, progres
                 self.assertEqual(probe.call_count, 1)
                 self.assertEqual(report["recording_issues"], {})
                 self.verify_interruption()
+
+    def test_file_without_read_access_protects_only_that_clip(self):
+        denied = self.root / "a" / "take.mp4"
+        mode = denied.stat().st_mode & 0o777
+        found = {"duration": 4, "streams": []}
+        try:
+            denied.chmod(0)
+            if os.access(denied, os.R_OK):
+                self.skipTest("Current account can bypass file permissions")
+            # Neither the repeated scan nor the deeper profile may reuse the failure.
+            for profile, probes in (("light", 1), ("light", 0), ("deep", 1)):
+                with (
+                    self.subTest(profile=profile, probes=probes),
+                    patch.object(media, "tool", return_value="test fd"),
+                    patch.object(media, "probe", return_value=found) as probe,
+                ):
+                    report = self.scan("--profile", profile, "--details", code=1)
+                    self.assertTrue(report["complete"])
+                    self.assertEqual(probe.call_count, probes)
+                    self.assertEqual(report["planned_probes"], probes + 1)
+                    self.assertEqual(list(report["recording_issues"]), ["a/take.mp4"])
+                    self.assertIn("Permission denied", report["recording_issues"]["a/take.mp4"])
+                    self.assertEqual(
+                        report["protected"], {"a/take.mp4": ["probe failed or changed"]}
+                    )
+                    self.assertEqual([c["metadata"] for c in report["clips"]], [None, found])
+                    compared = self.invoke("duplicates", "--volume", "Trial")
+                    self.assertEqual((compared["groups"], len(compared["excluded"])), ([], 1))
+        finally:
+            denied.chmod(mode)
+        with (
+            patch.object(media, "tool", return_value="test fd"),
+            patch.object(media, "probe", return_value=found) as probe,
+        ):
+            report = self.scan("--profile", "deep")
+        self.assertEqual((probe.call_count, report["protected"]), (1, {}))
+
+    def test_progress_counts_and_saves_files_without_read_access(self):
+        for number in range(28):
+            (self.root / f"{number:02}.mp4").write_bytes(b"original")
+        opened, seen = media.open_checked, []
+
+        def open_checked(root, path, stamp):
+            if Path(path).stem in {f"{n:02}" for n in range(20)}:
+                raise media.Unreadable(errno.EACCES, "Permission denied", path)
+            return opened(root, path, stamp)
+
+        def progress(message):
+            if message.startswith("Probed"):
+                # Another connection sees only committed rows.
+                with closing(catalog.connect(self.home)) as other:
+                    query = "SELECT count(*) FROM clips WHERE metadata IS NOT NULL OR failure > ''"
+                    seen.append((message, other.execute(query).fetchone()[0]))
+
+        with (
+            closing(catalog.connect(self.home)) as db,
+            patch.object(media, "tool", return_value="test fd"),
+            patch.object(media, "probe", return_value={"duration": 4, "streams": []}),
+            patch.object(media, "open_checked", open_checked),
+        ):
+            report = scan(
+                db,
+                self.root,
+                "Trial",
+                Budget(self.home),
+                recursive=True,
+                profile="light",
+                progress=progress,
+            )
+        self.assertTrue(report["complete"])
+        self.assertEqual(len(report["recording_issues"]), 20)
+        self.assertEqual(seen, [("Probed 25 videos", 25)])
+
+    def test_permission_error_on_a_lost_or_replaced_file_stops_the_scan(self):
+        first = self.root / "a" / "take.mp4"
+        away = self.base / "temporarily-away"
+        opened = os.open
+        for replaced in (False, True):
+
+            def denied(path, *args, replaced=replaced, **kwargs):
+                if path == first.name and not away.exists():
+                    first.rename(away)
+                    if replaced:
+                        first.write_bytes(b"another drive")
+                    raise PermissionError(errno.EACCES, "Permission denied", path)
+                return opened(path, *args, **kwargs)
+
+            try:
+                with (
+                    self.subTest(replaced=replaced),
+                    patch.object(media, "tool", return_value="test fd"),
+                    patch.object(media, "probe", side_effect=AssertionError),
+                    patch.object(os, "open", denied),
+                ):
+                    report = self.scan("--profile", "light", code=1)
+                    self.assertFalse(report["complete"])
+                    self.assertEqual(report["recording_issues"], {})
+            finally:
+                away.replace(first)
+            self.verify_interruption()
 
     def test_disappearance_in_decoder_error_still_checks_the_open_file(self):
         first = self.root / "a" / "take.mp4"

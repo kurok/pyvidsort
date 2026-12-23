@@ -502,7 +502,7 @@ async function choose(item, reconnecting = false) {
     item.width ? item.width + " × " + item.height : "",
     (item.bytes / 1e6).toFixed(2) + " MB",
     item.protections.includes("probe failed or changed")
-      ? "Video unavailable · damaged, unsupported or changed since scan"
+      ? "Video unavailable · damaged, unsupported, not readable or changed since scan"
       : "",
     item.protections.length ? "Protected · " + item.protections.join(", ") : "",
     d.favorite ? "Favorite" : "",

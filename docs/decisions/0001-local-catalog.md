@@ -37,6 +37,12 @@ checks even when the decoder reports unsupported content. Only record a
 clip-specific failure after those checks pass. Retry a decoder timeout
 on the next metadata pass. An OS timeout still ends the scan.
 
+If the account cannot open one file, check its name and stamp through the
+open parent directory. An unchanged file is a clip-specific failure. Try it
+again on every metadata pass, because access rights can change. A missing
+or replaced file, a folder without access or a permission error from the
+decoder still leaves the scan incomplete.
+
 ### Shareable capability checks
 
 The redacted diagnostic previously reported only whether the command
