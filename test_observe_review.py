@@ -35,7 +35,10 @@ class TimedReviewTests(unittest.TestCase):
             "duration": 5,
             "data": library.EMPTY,
         }
-        self.labels = {"clips": {"a": {"path": "secret.mp4"}}}
+        self.labels = {
+            "clips": {"a": {"path": "secret.mp4", "protected": False}},
+            "expected_exact": [],
+        }
         self.pick = {"viewed": True, "choice": "protected", "rejected": True, "ranges": [[1, 3]]}
         self.answer = {"feedback": ["wrong"], "picks": [self.pick]}
 
@@ -262,6 +265,13 @@ class TimedReviewTests(unittest.TestCase):
                     "technical": {"available": 1, "rated": 0, "wrong": 0},
                 },
             )
+            self.assertEqual(log["exact_label_conflicts"], 0)
+            labels["expected_exact"][0]["preferred"] = "b"
+            _, conflicting = study.freeze(
+                items, labels, {"picks": picks, "feedback": feedback}, cues
+            )
+            self.assertEqual(conflicting, {**log, "exact_label_conflicts": 1})
+            labels["expected_exact"][0]["preferred"] = "a"
             result = evaluate(labels, {**log, "elapsed_seconds": 10}, rows, goal, exact=None)
             self.assertEqual(result["reviewed_logical_bytes"], goal)
             self.assertEqual(result["shortfall_bytes"], 0)
@@ -294,6 +304,43 @@ class TimedReviewTests(unittest.TestCase):
             [(c["index"], c["reference"], c["seek"], c.get("reference_seek")) for c in cues],
             [(1, 0, 10.2, 10), (2, 0, 0, None), (2, None, 4, None)],
         )
+
+    def test_useful_exact_cue_is_counted_when_it_conflicts_with_labels(self):
+        names = ("keeper", "held", "moment", "spare", "other")
+        items = [{**self.item, "id": name, "path": f"secret-{name}.mp4"} for name in names]
+        labels = {
+            "clips": {
+                name: {"path": f"secret-{name}.mp4", "protected": name == "held"} for name in names
+            },
+            "expected_exact": [{"members": list(names[:4]), "preferred": "keeper", "bytes": 5}],
+        }
+        labels["clips"]["moment"]["good_seconds"] = [[1, 3]]
+        pick = {**self.pick, "choice": "later", "ranges": [], "rejected": False}
+
+        def log(*cues, rating="useful"):
+            cues = [{"index": names.index(name), "kind": kind} for name, kind in cues]
+            answer = {"picks": [pick] * len(items), "feedback": [rating] * len(cues)}
+            return study.freeze(items, labels, answer, cues)[1]
+
+        for name, expected in (("keeper", 1), ("held", 1), ("moment", 1), ("spare", 0)):
+            with self.subTest(candidate=name):
+                result = log((name, "exact"))
+                self.assertEqual(result["exact_label_conflicts"], expected)
+                self.assertEqual(result["suggestions"], 1)
+                self.assertEqual(result["wrong"], 0)
+                self.assertEqual(
+                    result["suggestions_by_kind"]["exact"],
+                    {"available": 1, "rated": 1, "wrong": 0},
+                )
+                self.assertNotIn("secret", json.dumps(result))
+        mixed = log(("keeper", "exact"), ("spare", "exact"), ("keeper", "version"))
+        self.assertEqual(mixed["exact_label_conflicts"], 1)
+        self.assertEqual(log(("held", "technical"))["exact_label_conflicts"], 0)
+        self.assertEqual(log()["exact_label_conflicts"], 0)
+        for rating in ("unrated", "wrong"):
+            result = log(("keeper", "exact"), rating=rating)
+            self.assertEqual(result["exact_label_conflicts"], 1)
+            self.assertEqual(result["wrong"], int(rating == "wrong"))
 
     def test_unseen_and_invalid_claims(self):
         for field, value in [
@@ -580,6 +627,7 @@ class TimedReviewTests(unittest.TestCase):
                         arm["suggestions_by_kind"]["exact"],
                         {"available": expected, "rated": expected, "wrong": 0},
                     )
+                    self.assertEqual(arm["exact_label_conflicts"], 0)
                     self.assertEqual(arm["analysis_warnings"], 0)
                     self.assertIsNone(arm["resources"]["usb_read_bytes"])
                     self.assertGreater(arm["storage"]["peak_bytes"]["total"], 0)

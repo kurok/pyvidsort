@@ -111,6 +111,16 @@ def minimum_to_goal(sizes, goal):
     raise ValueError("Insufficient eligible bytes for the goal.")
 
 
+def held_clips(labels):
+    """Clips the organizer wants kept, by explicit hold, marked moment or keeper choice."""
+    held = {
+        uid
+        for uid, clip in labels["clips"].items()
+        if clip["protected"] or clip.get("good_seconds")
+    }
+    return held | {group["preferred"] for group in labels["expected_exact"]}
+
+
 def evaluate(labels, log, rows, goal, exact):
     require(isinstance(labels, dict))
     clips = labels["clips"]
@@ -120,24 +130,24 @@ def evaluate(labels, log, rows, goal, exact):
     require(len(names) == len(clips) and all(isinstance(p, str) and p for p in names))
     require(all(type(c["protected"]) is bool for c in clips.values()))
     require(all(isinstance(c.get("good_seconds", []), list) for c in clips.values()))
-    protected = {uid for uid, c in clips.items() if c["protected"]}
     moments = [(uid, *span(s)) for uid, c in clips.items() for s in c.get("good_seconds", [])]
-    protected.update(uid for uid, _, _ in moments)
     expected = {}
     eligible = {}
     grouped = set()
     groups = labels["expected_exact"]
-    require(isinstance(groups, list))
+    require(isinstance(groups, list) and all(isinstance(group, dict) for group in groups))
+    protected = held_clips(labels)
+    copies_per_group = []
     for group in groups:
-        require(isinstance(group, dict))
         members, preferred, size = group["members"], group["preferred"], count(group["bytes"])
         require(isinstance(members, list) and len(set(members)) == len(members) >= 2 and size > 0)
         members = set(members)
         require(members <= clips.keys() and preferred in members and not grouped & members)
         grouped.update(members)
-        protected.add(preferred)
         expected[frozenset(clips[uid]["path"] for uid in members)] = size
-        for uid in members - protected:
+        copies = members - protected
+        copies_per_group.append(len(copies))
+        for uid in copies:
             eligible[uid] = (preferred, size)
     sizes = []
     bytes_by_keeper = {}
@@ -149,6 +159,7 @@ def evaluate(labels, log, rows, goal, exact):
         "clips": len(clips),
         "exact_groups": len(groups),
         "eligible_copies": len(eligible),
+        "eligible_copies_per_group": sorted(copies_per_group, reverse=True),
         "eligible_logical_bytes": sum(sizes),
         "minimum_copies_to_goal": minimum_to_goal(sizes, goal),
         "minimum_keepers_to_goal": minimum_to_goal(bytes_by_keeper.values(), goal),
@@ -335,6 +346,7 @@ def score(labels, observations=None, manual=None, assisted=None, *, exact=None, 
         for key in (
             "exact_groups",
             "eligible_copies",
+            "eligible_copies_per_group",
             "minimum_copies_to_goal",
             "minimum_keepers_to_goal",
             "labeled_moments",

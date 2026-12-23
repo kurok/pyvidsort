@@ -2,7 +2,7 @@
 
 [Start here in issue #104](https://github.com/kurok/pyvidsort/issues/104) · [Roadmap #1](https://github.com/kurok/pyvidsort/issues/1) · [Release checks](docs/roadmap.md#remaining-release-checks)
 
-**First action** — Continue with #2 below. The software failures in #31 and #30 are fixed, see [ADR 0051](docs/decisions/0051-trial-coverage.md) and [ADR 0052](docs/decisions/0052-tag-corrections.md). Keep each issue in its own PR. Leave #104 open until the linked work and evidence have been checked.
+**First action** — Collect the independent creator observations that remain open below. The software failures in #31, #30 and #2 are fixed, see [ADR 0051](docs/decisions/0051-trial-coverage.md), [ADR 0052](docs/decisions/0052-tag-corrections.md) and [ADR 0053](docs/decisions/0053-review-comparisons.md). Leave #104 open until the linked work and evidence have been checked.
 
 At the 23 December 2026 audit, [main at 99021ee](https://github.com/kurok/pyvidsort/commit/99021ee97cea17d904707f2dbfbf4c45bc749da3) included [the drive workspace](https://github.com/kurok/pyvidsort/pull/103). GitHub had 27 of 30 milestone issues complete and 114 of 119 acceptance items checked. Issue #104 coordinates the remaining work outside the milestone totals. Checked findings below are fixed. The others are open.
 
@@ -36,8 +36,8 @@ Use generated fixtures for regressions. For real trials use disposable copies, a
 
 ## 3. Compare like-for-like reviews · [#2](https://github.com/kurok/pyvidsort/issues/2)
 
-- [ ] In [the timed review](tools/observe_review.py), a cue can propose the organizer’s preferred copy for review and receive a Useful rating. Preserve that rating. Separately count exact candidates conflicting with independent keeper or protection labels. Keep identities private.
-- [ ] In [the comparison scorer](tools/evaluate_review.py), group sizes `[2, 4]` and `[3, 3]` can pass aggregate checks with different opportunities per keeper. Compare eligible copies per group before reporting a speedup. Preserve individual observations when withholding a comparison.
+- [x] In [the timed review](tools/observe_review.py), a cue can propose the organizer’s preferred copy for review and receive a Useful rating. Preserve that rating. Separately count exact candidates conflicting with independent keeper or protection labels. Keep identities private.
+- [x] In [the comparison scorer](tools/evaluate_review.py), group sizes `[2, 4]` and `[3, 3]` can pass aggregate checks with different opportunities per keeper. Compare eligible copies per group before reporting a speedup. Preserve individual observations when withholding a comparison.
 - [ ] Have an organizer [label both sets](docs/creator-trial.md#label-both-sets-in-the-browser). Have a different person [run the timed player](docs/creator-trial.md#use-the-timed-player). Record manual and assisted time, wrong suggestions, missed unique moments and rescues.
 - [ ] Ask whether the reviewed storage benefit justified USB reads, CPU and catalog size. Record surprises and the resulting default decision. Separate projected savings from measured free space. Quarantine alone frees zero bytes.
 

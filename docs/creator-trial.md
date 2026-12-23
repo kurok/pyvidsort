@@ -114,8 +114,8 @@ them before reviewing the footage. Before labeling, the tool checks
 formats, durations, clip and group counts, and whether enough duplicate
 bytes exist. It compares candidate copies byte for byte and rejects
 recordings shared between sets. Once both sets are labeled, it checks
-which copies remain eligible, compares their byte totals and checks
-for equal counts of important moments. If these checks fail, the tool
+which copies remain eligible in each group, compares their byte totals
+and checks for equal counts of important moments. If these checks fail, the tool
 withholds the worksheet.
 
 1. Watch every recording with audio. Pin a reference if needed.
@@ -289,8 +289,12 @@ python -m tools.evaluate_review "$trial/labels.json" \
 ```
 
 Check that `mismatches` is empty. Both sets need the same number of clips,
-labeled moments, exact groups and eligible copies. Compare two more
-counts before starting the timer.
+labeled moments, exact groups and eligible copies.
+`eligible_copies_per_group` lists the eligible copies in each exact group,
+largest first. Preferred keepers, protected clips and clips with marked
+moments are not eligible. The lists must be equal. For example, groups of
+two and four copies give `[3, 1]` and do not match two groups of three,
+which give `[2, 2]`. Compare two more counts before starting the timer.
 
 - `minimum_copies_to_goal` counts the fewest eligible rejections that
   could reach the target, taking the largest copies first.
@@ -299,7 +303,7 @@ counts before starting the timer.
   original and start with the largest group.
 
 These are separate lower bounds. A single review order might not achieve
-both. A mismatch in either count blocks the timed trial. When scoring
+both. A mismatch in the lists or in either count blocks the timed trial. When scoring
 existing exports you can still see each pass separately, but the paired
 time and resource differences stay null. A set with too few eligible
 bytes cannot be scored.
@@ -329,7 +333,7 @@ measurements before inviting a reviewer. It takes two separate folders
 with 2–20 playable recordings each. In each folder include at least one
 exact copy and enough redundant bytes to meet the goal. Use different
 recordings in the two folders. Match the stream formats, durations,
-copy opportunities and counts of distinct clips. The [browser setup](../TESTING.md#local-browser-review)
+eligible copies per group and counts of distinct clips. The [browser setup](../TESTING.md#local-browser-review)
 is the same as for the timed player.
 
 ```sh
@@ -511,6 +515,12 @@ The report records the selected `evidence` mode. Each pass reports
 available, rated and wrong suggestions. `analysis_warnings` counts queue
 warnings, including notices that analysis was unavailable. Warning text
 and clip identifiers stay out of the report.
+
+`exact_label_conflicts` counts exact suggestions that propose a clip the
+organizer wants kept. That is a preferred keeper, a protected clip or a clip
+with a marked moment. The reviewer cannot see these labels and may rate such
+a suggestion Useful. The rating stays in `suggestions_by_kind`. Read both
+numbers together.
 
 Credit applies only to verified exact copies whose independently
 labeled original is kept or protected. A timeout, early stop, missing keeper, shortfall or uncredited

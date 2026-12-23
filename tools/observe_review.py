@@ -20,7 +20,7 @@ from tools import prepare_review
 from tools.benchmark_readonly import observe_storage, roster, trial_directory
 from tools.benchmark_samples import generate
 from tools.device_reads import DeviceReads
-from tools.evaluate_review import ENDS, require, score, seconds, span
+from tools.evaluate_review import ENDS, held_clips, require, score, seconds, span
 
 MODES = ("manual", "assisted")
 EVIDENCE = ("auto", "all")
@@ -115,6 +115,8 @@ def freeze(items, labels, answer, suggestions):
         rows.append({**row, "choice": choice, "evidence": marks})
     feedback = answer["feedback"]
     require(isinstance(feedback, list) and len(feedback) == len(suggestions))
+    held = held_clips(labels)
+    conflicts = 0
     by_kind = {kind: {"available": 0, "rated": 0, "wrong": 0} for kind in KINDS}
     for cue, value in zip(suggestions, feedback):
         require(value in ("unrated", "useful", "wrong"))
@@ -123,11 +125,14 @@ def freeze(items, labels, answer, suggestions):
         counts["available"] += 1
         counts["rated"] += value != "unrated"
         counts["wrong"] += value == "wrong"
+        # The reviewer's rating stands. Labels are compared separately.
+        conflicts += cue["kind"] == "exact" and ids[items[cue["index"]]["path"]] in held
     return rows, {
         "rescued": rescued,
         "suggestions": len(feedback) - feedback.count("unrated"),
         "wrong": feedback.count("wrong"),
         "suggestions_by_kind": by_kind,
+        "exact_label_conflicts": conflicts,
     }
 
 
@@ -295,6 +300,7 @@ def observe(browser, home, labels, mode, limit, scripted, usb, evidence, *, repl
         first_preview_seconds=result["first_preview_seconds"],
         presented_suggestions=len(result["suggestions"]),
         suggestions_by_kind=log.pop("suggestions_by_kind"),
+        exact_label_conflicts=log.pop("exact_label_conflicts"),
         clips_loaded=sum(p["viewed"] for p in result["answer"]["picks"]),
     )
     if usb:

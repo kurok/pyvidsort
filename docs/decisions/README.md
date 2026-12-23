@@ -54,6 +54,7 @@
 | [0050](0050-drive-workspace.md) | Accepted | Connect scan, library, storage goals and cleanup in a drive-scoped browser session |
 | [0051](0051-trial-coverage.md) | Accepted | Explicit exact comparison limits, unknown partial results and one folder rule for trials |
 | [0052](0052-tag-corrections.md) | Accepted | Correct one saved keyword in guided tagging and keep suggestion decisions consistent |
+| [0053](0053-review-comparisons.md) | Accepted | Match eligible copies per group and count exact suggestions that conflict with labels |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -63,6 +64,9 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 23 December 2026 · [Review comparisons](0053-review-comparisons.md) extend
+  the workload checks in 0037. The export format in 0013 and the storage
+  queue in 0017 are unchanged. Reviewers still cannot see the labels.
 - 23 December 2026 · [Tag corrections](0052-tag-corrections.md) extend the
   guided passes in 0030 with the frozen preview from 0012. Human review
   under 0018 and the keyword history in 0031 still apply.

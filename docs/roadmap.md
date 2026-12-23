@@ -282,7 +282,9 @@ timing. In a generated test the two sets had equal eligible bytes and
 needed the same number of rejections, yet one required twice as many
 keepers. The [scorer](decisions/0037-timed-review.md#minimum-keeper-count)
 withheld the apparent six-second advantage. A repeated JSON field in
-a worksheet or decision report also stops the comparison.
+a worksheet or decision report also stops the comparison. The scorer now
+also compares [eligible copies per group](decisions/0053-review-comparisons.md),
+and the timed report counts exact suggestions that conflict with the labels.
 
 The [sample inventory check](walkthrough.md#selecting-a-small-sample)
 reduced median CPU for a 16-clip selection from 5.53 to 0.091 seconds

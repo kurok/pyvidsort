@@ -220,6 +220,59 @@ class TrialTests(unittest.TestCase):
         ]
         self.assertIn("exact_groups", self.result()["mismatches"])
 
+    def test_equal_totals_can_hide_different_copies_per_keeper(self):
+        layouts = {"manual": [2, 4], "assisted": [3, 3]}
+        for mode, layout in layouts.items():
+            uids = [f"g{group}{n}" for group, size in enumerate(layout) for n in range(size)]
+            side = self.truth[mode]
+            side["clips"] = {"c": side["clips"]["c"]}
+            side["clips"].update({uid: {"path": f"{uid}.mp4", "protected": False} for uid in uids})
+            side["expected_exact"] = [
+                {
+                    "members": [uid for uid in uids if uid[1] == str(group)],
+                    "preferred": f"g{group}0",
+                    "bytes": 200,
+                }
+                for group in range(2)
+            ]
+            rows = getattr(self, mode)[2:]
+            for n, uid in enumerate(uids, 10 if mode == "manual" else 20):
+                choice = {"g00": "keep", "g01": "reject"}.get(uid, "later")
+                row = {"volume": mode, "id": f"{n:032x}", "path": f"{uid}.mp4"}
+                rows.append({**row, "choice": choice, "evidence": []})
+            setattr(self, mode, rows)
+            self.notes[mode]["resources"] = {
+                "cpu_seconds": 1,
+                "catalog_bytes": 256,
+                "usb_read_bytes": None,
+            }
+        result = self.result()
+        for key in ("exact_groups", "eligible_copies", "eligible_logical_bytes"):
+            self.assertEqual(result["manual"][key], result["assisted"][key])
+        self.assertEqual(result["mismatches"], ["eligible_copies_per_group"])
+        self.assertEqual(result["manual"]["eligible_copies_per_group"], [3, 1])
+        self.assertEqual(result["assisted"]["eligible_copies_per_group"], [2, 2])
+        self.assertIsNone(result["seconds_saved"])
+        self.assertIsNone(result["resource_change"])
+        for mode, elapsed in (("manual", 22), ("assisted", 16)):
+            self.assertEqual(result[mode]["seconds_to_goal"], elapsed)
+            self.assertEqual(result[mode]["reviewed_logical_bytes"], 200)
+            self.assertEqual(result[mode]["resources"]["cpu_seconds"], 1)
+
+        # Holds decide what remains eligible. Group size and order do not.
+        self.truth["manual"]["clips"]["g13"]["protected"] = True
+        self.truth["assisted"]["clips"]["g02"]["protected"] = True
+        self.truth["assisted"]["expected_exact"].reverse()
+        result = self.result()
+        self.assertEqual(result["manual"]["eligible_copies_per_group"], [2, 1])
+        self.assertEqual(result["assisted"]["eligible_copies_per_group"], [2, 1])
+        self.assertEqual(result["mismatches"], [])
+        self.assertEqual(result["seconds_saved"], 6)
+        self.truth["manual"]["clips"]["g01"]["protected"] = True
+        result = self.result()
+        self.assertEqual(result["manual"]["eligible_copies_per_group"], [2, 0])
+        self.assertIn("eligible_copies_per_group", result["mismatches"])
+
     def test_shortfall_or_unsafe_decision_never_claims_a_speedup(self):
         self.manual[0]["choice"] = "later"
         result = self.result()

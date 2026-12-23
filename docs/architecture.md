@@ -397,7 +397,8 @@ decisions, offline lookup and checked playback. See [measurements](walkthrough.m
 outside the application. Private single-volume exact reports use
 `library.clip_id` for each verified member. The scorer can compare group
 membership and byte lengths to the worksheet before review, then match
-the same member IDs to the decision exports. It checks both workloads
+the same member IDs to the decision exports. It checks both workloads,
+including the [eligible copies in each group](decisions/0053-review-comparisons.md),
 before reporting a time difference. It reads no catalog, drive, plan
 or journal. Only aggregate observations leave the scorer.
 

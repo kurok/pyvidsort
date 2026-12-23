@@ -1870,6 +1870,12 @@ bytes, one keeper suffices on each side. Tests also duplicate a field
 in each scorer input and in a timed worksheet. Expect a private error
 and no score, even for an escaped spelling of the same field name.
 
+The [export regressions](test_review_trial.py) give one set groups of two
+and four copies and the other two groups of three, with equal totals and
+goals. Expect only an `eligible_copies_per_group` mismatch, both individual
+results and null comparative results. Holds that leave the same eligible
+copies per group must restore the comparison.
+
 Follow [local browser setup](#local-browser-review). From the checkout run
 
 ```sh
@@ -1903,6 +1909,9 @@ two visually similar clips with different sound, and one dark clip.
 It checks the default exact-only queue at a reached goal and the
 additional version and technical cues under `--evidence all`. It verifies
 counts by kind, warning counts and exact-copy-only storage credit.
+It then makes the proposed copy the preferred keeper. Expect one label
+conflict and unchanged ratings. Another test covers protected clips,
+marked moments and other kinds of suggestions.
 The test needs FFmpeg with fd support, FFprobe and NumPy.
 
 Check that each completed generated pass reports `first_preview_seconds`

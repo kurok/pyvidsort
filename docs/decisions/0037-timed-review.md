@@ -97,6 +97,7 @@ Treat this as a separate lower bound from the minimum rejection count.
 
 Require equality for each count before timing or comparing time and
 resource deltas. Byte tolerance applies only to total eligible bytes.
+[ADR 0053](0053-review-comparisons.md) adds the eligible copies in each group.
 Use the same calculation for exported results and preflight. It requires
 no new media reads. Reject ambiguous fields using the [interchange
 reader](0013-batches-and-exchange.md) before using any measurements.
