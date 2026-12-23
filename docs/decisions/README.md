@@ -55,6 +55,7 @@
 | [0051](0051-trial-coverage.md) | Accepted | Explicit exact comparison limits, unknown partial results and one folder rule for trials |
 | [0052](0052-tag-corrections.md) | Accepted | Correct one saved keyword in guided tagging and keep suggestion decisions consistent |
 | [0053](0053-review-comparisons.md) | Accepted | Match eligible copies per group and count exact suggestions that conflict with labels |
+| [0054](0054-unverified-closure.md) | Accepted | Close the creator checks as not planned and report them as unverified |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index

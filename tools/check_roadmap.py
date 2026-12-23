@@ -16,6 +16,9 @@ BRACKETED_BULLET = re.compile(r"[ \t]*[-*+]\s+\[")
 MARKDOWN_LINK = re.compile(r"(?:\\.|[^\\\]])*\](?:\([^)]*\)|\[[^\]]*\])")
 REFERENCE = re.compile(r"#([1-9][0-9]*)")
 CRITERIA_HEADINGS = {"Acceptance criteria", "Questions for a real-footage trial"}
+OPEN_REASONS = (None, "", "REOPENED")
+NOT_PLANNED = "NOT_PLANNED"
+CLOSED_REASONS = ("COMPLETED", NOT_PLANNED, "DUPLICATE")
 
 
 def positive_integer(value):
@@ -36,7 +39,7 @@ def read_issues(data):
     for issue in data:
         if (
             not isinstance(issue, dict)
-            or not {"number", "state", "body", "milestone"} <= issue.keys()
+            or not {"number", "state", "stateReason", "body", "milestone"} <= issue.keys()
         ):
             raise ValueError
         number = issue["number"]
@@ -45,6 +48,8 @@ def read_issues(data):
             not positive_integer(number)
             or number in issues
             or issue["state"] not in ("OPEN", "CLOSED")
+            or issue["stateReason"]
+            not in (OPEN_REASONS if issue["state"] == "OPEN" else CLOSED_REASONS)
             or not isinstance(issue["body"], str)
             or (
                 milestone is not None
@@ -132,6 +137,7 @@ def check_roadmap(issues):
 
     complete = criteria = checked = 0
     open_work = {}
+    unverified = {}
     for number, (milestone, marked) in sorted(references.items()):
         if number == TRACKER:
             problems.append(f"tracker references itself (#{TRACKER})")
@@ -162,25 +168,35 @@ def check_roadmap(issues):
         criteria += len(rows)
         checked += completed
         closed = issue["state"] == "CLOSED"
+        not_planned = closed and issue["stateReason"] == NOT_PLANNED
+        done = closed and not not_planned
         if not closed:
             open_work[number] = unchecked
-        if closed and unchecked:
+        if not_planned:
+            unverified[number] = unchecked
+            if rows and not unchecked and not malformed:
+                problems.append(f"#{number} is closed as not planned with every criterion checked")
+        elif closed and unchecked:
             problems.append(f"closed issue #{number} has unchecked criteria")
-        if marked != closed:
+        if marked != done:
             problems.append(f"tracker mark for #{number} disagrees with issue state")
         if marked and unchecked:
             problems.append(f"tracker marks #{number} complete with unchecked criteria")
-        if closed and len(sections) == 1 and rows and not unchecked and not malformed:
+        if done and len(sections) == 1 and rows and not unchecked and not malformed:
             complete += 1
 
     if issues[TRACKER]["state"] == "CLOSED" and open_work:
         problems.append(f"closed tracker #{TRACKER} has open issues")
+    if issues[TRACKER]["stateReason"] == "COMPLETED" and unverified:
+        problems.append(f"completed tracker #{TRACKER} has unverified issues")
 
     print(f"Tracked issues: {len(references)} ({complete} complete)")
     print(f"Untracked issues without a milestone: {untracked_without_milestone}")
     print(f"Acceptance criteria: {checked}/{criteria} checked")
     for number, unchecked in open_work.items():
         print(f"Open issue #{number}: {unchecked} unchecked")
+    for number, unchecked in unverified.items():
+        print(f"Closed without verification #{number}: {unchecked} unchecked")
     for problem in problems:
         print(f"Inconsistency: {problem}")
     return 1 if problems else 0

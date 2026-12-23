@@ -15,11 +15,16 @@ for the distinction between reports and tracked work.
 
 ## Remaining release checks
 
-Start with the [P0 handover](../HANDOVER.md) for trial blockers, reproduction steps and the evidence needed for each open issue.
+No creator has completed the timed review or the tagging trial. On
+23 December 2026 the maintainer decided to close these checks without that
+evidence.
+Their five criteria stay unchecked. See [ADR 0054](decisions/0054-unverified-closure.md)
+for the decision and the [handover](../HANDOVER.md) for how to resume them.
 
 After the [physical USB tests](macos-validation.md#recovery-across-a-physical-usb-reconnect),
 27 of 30 implementation issues are complete. We have verified 114 of
-119 acceptance items. Five checks remain across the three issues below.
+119 acceptance items. The other five were not verified. They belong to the
+three issues below, which are closed as not planned.
 Power loss during an active write remains untested.
 
 The [guided lookup](creator-trial.md#try-an-offline-lookup-by-itself)
@@ -29,7 +34,7 @@ and its keywords offline. Six camera previews replayed inside the selected range
 The [USB rehearsal](walkthrough.md#eight-pairs-on-usb) covers both
 assignments and playback orders. The [guided tagging check](../TESTING.md#guided-tagging-checks)
 can run the combined Gemma policy. These automated checks leave the
-five creator observations open. See [ADR 0049](decisions/0049-creator-rehearsals.md).
+five creator observations missing. See [ADR 0049](decisions/0049-creator-rehearsals.md).
 
 At the [earlier verification](#verification-snapshot), 23 of 30
 implementation issues had all acceptance items checked. The follow-up
@@ -42,7 +47,7 @@ scans against the same 16 recordings on internal storage. Only aggregate
 numbers are published. The [physical USB benchmark](walkthrough.md#read-only-fat32-usb-results)
 completes #7.
 
-| What is needed | Issues | Next verification |
+| Missing evidence | Issues | How to obtain it |
 | --- | --- | --- |
 | Independent creator observations | [#2](https://github.com/kurok/pyvidsort/issues/2), [#31](https://github.com/kurok/pyvidsort/issues/31) | Compare manual and assisted review on matched sets. Record missed moments, USB cost and time to the storage goal. Follow up on the missed lookup with a creator after the guide changes. |
 | Independently labeled clips | [#30](https://github.com/kurok/pyvidsort/issues/30) | Measure manual and assisted tagging on the same labeled set, including corrections, missed terms, retrieval and resource costs. |
@@ -61,7 +66,7 @@ rescan after reconnect verified one exact group.
 
 | Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
-| [#2](https://github.com/kurok/pyvidsort/issues/2) | Creator research and [walkthrough](walkthrough.md) | The [creator lookup](creator-trial.md#creator-lookup-result) recorded a wrong selection and no reported aids. All eight [scripted passes](walkthrough.md#matched-playback-in-both-orders) reached the byte goal. Creator review and the USB cost comparison remain open. |
+| [#2](https://github.com/kurok/pyvidsort/issues/2) | Creator research and [walkthrough](walkthrough.md) | The [creator lookup](creator-trial.md#creator-lookup-result) recorded a wrong selection and no reported aids. All eight [scripted passes](walkthrough.md#matched-playback-in-both-orders) reached the byte goal. Creator review and the USB cost comparison were [not done](decisions/0054-unverified-closure.md). |
 | [#3](https://github.com/kurok/pyvidsort/issues/3) | [18 generated examples](../TESTING.md#labeled-review-examples), private labels and redaction | Exact group, ranges and unchanged bytes checked. |
 | [#4](https://github.com/kurok/pyvidsort/issues/4) | [CLI installation and diagnostics](../README.md#quick-start), shared services and legacy copy preview | [Redacted diagnostics](../TESTING.md#check-local-capabilities) distinguish available tools, input protocols and the active Rust backend. macOS and Linux tested. Native Windows unsupported. |
 | [#5](https://github.com/kurok/pyvidsort/issues/5) | [Named volumes](../README.md#scan-a-usb-drive), repeated paths, RAW, card, companion and LRF handling | [Edit exclusions](../README.md#scan-after-a-trim), changed roots and [interrupted APFS and exFAT scans](macos-validation.md#interrupted-inventory) tested. [Earlier tags survive interrupted replacements](../TESTING.md#changed-recordings-at-a-checkpoint). The [physical FAT32 pull](macos-validation.md#physical-usb-disconnect-during-inventory) also passed. |
@@ -74,7 +79,7 @@ for #2 use full comparisons to detect a recording in both sets and
 check durations and formats. Of three scripted camera preview trials,
 one matched, one exceeded the duration limit and one repeated a shot.
 The [creator comparison](creator-trial.md#check-the-media) and #31
-still need independent labels and measured review times.
+still lack independent labels and measured review times.
 
 For #2 the [scripted lookup](../TESTING.md#timed-offline-lookup)
 selected six of six camera preview copies by comparing displayed
@@ -101,7 +106,7 @@ The [simulated editorial review](creator-trial.md#simulated-editorial-choices)
 for #2 identified both exact pairs in both modes. The manual reviewers
 fully covered three of four reference moments and the assisted reviewers
 covered two. The three partial marks overlapped their references.
-Creator review and timing checks remain open.
+Creator review and timing checks were not done.
 
 ## M2 · Similarity and quality
 
@@ -183,7 +188,7 @@ Whole-recording rejects now have a batch preview before enabling writes.
 The library can group [verified keeper copies](batch-and-exchange.md#verified-keeper-archives)
 by recording date or format (#28). [ADR 0050](decisions/0050-drive-workspace.md)
 keeps purge separate and limits scans and copies to launch-time folders.
-The remaining creator observations stay open.
+The remaining creator observations were not made.
 
 | Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
@@ -235,7 +240,7 @@ The [paired measurements](local-tags.md#cpu-and-memory-on-identical-inputs)
 showed 5.0% less CPU time on 16 clips with a 0.90 GiB increase in
 peak MLX allocation. The four-clip handoff cost stayed similar.
 All 162 proposals, timestamps and 33 offline result sets were
-unchanged. Creator observations for #30 and #31 remain open.
+unchanged. Creator observations for #30 and #31 were not made.
 
 [Coverage checks](decisions/0043-gemma-coverage.md) now recheck sparse
 descriptions and motion described only by shot size. [On 16 fresh clips](local-tags.md#checking-stable-e4b-labels)
@@ -258,7 +263,7 @@ For [#30](https://github.com/kurok/pyvidsort/issues/30), the
 [tag comparison](../TESTING.md#guided-tagging-checks) rejects proposals
 that the current runtime could not produce. Both local Gemma models
 passed the generated rehearsal. Independent creator labels and timed
-human passes remain outstanding.
+human passes are missing.
 
 The [blind agent comparison](local-tags.md#blind-agent-tag-comparison)
 used a frozen three-agent reference on 16 clips. The unassisted pass
@@ -274,7 +279,7 @@ accepted both local Gemma runs and refused four altered reports.
 For [#31](https://github.com/kurok/pyvidsort/issues/31), the
 [private detection checks](accuracy.md) cover 12 short recordings
 and two controlled sets of re-encodes. Technical measurements and known
-transformations establish the reference labels. Human judgments remain open.
+transformations establish the reference labels. Human judgments are missing.
 
 The [matched trial](creator-trial.md#check-both-sets-before-timing)
 now checks the minimum number of keepers needed on each side before
@@ -297,15 +302,15 @@ On each set the adaptive check located 14 of 14 three-frame insert
 occurrences, up from 2 of 14 with fixed windows. Both retained six
 of six clean re-encodes. In the two-minute trial cold CPU rose from
 3.95 to 11.75 seconds and the fresh catalog fell from 132 to 64 KiB.
-The next check for #31 is independent creator review of real decisions,
-including subtle edits and differences between previews and masters.
+Independent creator review of real decisions for #31 was not done. It
+would include subtle edits and differences between previews and masters.
 
 The [bounded edit check](accuracy.md#bounded-edit-checks) is available
 in the CLI, batch jobs and the private evaluator. Both new-source trials
 kept eight of eight full re-encodes and located 16 of 16 short edits.
 On native DJI copies the extra pass increased cold CPU from 5.98 to
 14.96 seconds. The repeat used 0.076 CPU seconds. Keep this optional
-and review both originals. Human judgments and creator timing remain open.
+and review both originals. Human judgments and creator timing are missing.
 
 The [earlier camera controls](accuracy.md#changed-endings-on-camera-previews)
 found all eight exact copies without false positives. Aligned sampling
@@ -316,7 +321,7 @@ for the 16-clip Gemma input.
 
 The [worksheet check](creator-trial.md#check-labels-against-the-recordings)
 for #31 rejects a stale label after a same-size replacement outside
-the exact groups. Independent creator labels remain outstanding.
+the exact groups. Independent creator labels are missing.
 
 The [timed browser trial](creator-trial.md#use-the-timed-player) checks a
 creator's claimed goal against the labeled keeper and exact copies.
@@ -324,7 +329,7 @@ creator's claimed goal against the labeled keeper and exact copies.
 the controls and recording costs. The [USB rehearsal](walkthrough.md#first-frame-and-usb-reads)
 measured 7,418,880 bytes during preparation and 2,310,144 bytes across
 the first two passes. Independent timing, label accuracy and offline
-retrieval remain open.
+retrieval were not verified.
 
 On the [physical USB camera trial](walkthrough.md#camera-previews-on-a-physical-usb-drive),
 each assisted pass found the same one eligible exact copy per set.
@@ -339,13 +344,13 @@ and starting orders. With full evidence enabled, median replay wall
 time was 9.8284 s manual and 10.8441 s assisted. The same verified
 copies gave 41,380,268 logical bytes across the two sets, with zero
 physical reclamation. Creator timing and USB reads during creator
-review remain open.
+review were not measured.
 
 | Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
 | [#29](https://github.com/kurok/pyvidsort/issues/29) | [Local-only suggestions](local-tags.md), opt-in model checks and budgets | [Eight tag frames reused](../TESTING.md#shared-sample-benchmark) without new video decoding. [Sampled memory limit](../TESTING.md#model-memory-guard) interrupted six blocked requests on macOS and Linux. [Live Gemma 4 on MLX](../TESTING.md#live-mlx-check) passed with both models. With [constrained output](../TESTING.md#constrained-mlx-output), both completed four camera clips and reused all four on repeat. Live Ollama remains untested. |
-| [#30](https://github.com/kurok/pyvidsort/issues/30) | [E4B with selective 31B review](local-tags.md#e4b-first-with-selective-31b-review), [proposal review](local-tags.md#review-before-adding-keywords), edits, dismissals, undo and private evaluation | [Trial checks](../TESTING.md#selective-gemma-checks) verify the producer for each clip. Independent creator labels and timed manual and assisted trials remain open. |
-| [#31](https://github.com/kurok/pyvidsort/issues/31) | [Private footage measurements and reproducible generated walkthrough](walkthrough.md) | 16 private clips analyzed read-only. Peak observed work files totaled 442,936 bytes. [Four disposable versions](walkthrough.md#offline-replay-on-disposable-camera-previews) verified a scripted byte target and offline recall on APFS and exFAT. USB reads during a creator trial, human review time and accuracy on independently labeled camera footage remain open. |
+| [#30](https://github.com/kurok/pyvidsort/issues/30) | [E4B with selective 31B review](local-tags.md#e4b-first-with-selective-31b-review), [proposal review](local-tags.md#review-before-adding-keywords), edits, dismissals, undo and private evaluation | [Trial checks](../TESTING.md#selective-gemma-checks) verify the producer for each clip. Independent creator labels and timed manual and assisted trials were [not done](decisions/0054-unverified-closure.md). |
+| [#31](https://github.com/kurok/pyvidsort/issues/31) | [Private footage measurements and reproducible generated walkthrough](walkthrough.md) | 16 private clips analyzed read-only. Peak observed work files totaled 442,936 bytes. [Four disposable versions](walkthrough.md#offline-replay-on-disposable-camera-previews) verified a scripted byte target and offline recall on APFS and exFAT. USB reads during a creator trial, human review time and accuracy on independently labeled camera footage were [not measured](decisions/0054-unverified-closure.md). |
 
 For [#30](https://github.com/kurok/pyvidsort/issues/30), the browser can
 review one suggestion across checked clips. The [trial scorer](local-tags.md#measure-usefulness-privately)
@@ -363,7 +368,7 @@ reopens clips with restored proposals before accepting the final pass.
 On [16 additional recordings](local-tags.md#can-tags-find-the-source-clip),
 E4B uniquely retrieved 9 source clips in 25.4 seconds of inference and
 31B retrieved 6 in 127.9 seconds. The larger model tied for first six
-times. Real creator timings and independent labels remain open.
+times. Real creator timings and independent labels are missing.
 
 The [combined terrain comparison](local-tags.md#combined-terrain-review)
 for [#30](https://github.com/kurok/pyvidsort/issues/30) and
@@ -382,7 +387,7 @@ On 23 December 2026 we verified the merge parents and file trees through
 [`7b5d67e`](https://github.com/kurok/pyvidsort/commit/7b5d67e31030c1d3f82f51cba7d82bc8b1000033).
 The [roadmap check](../TESTING.md#verify-the-github-roadmap) counted
 27 of 30 implementation issues complete and 114 of 119 criteria checked.
-Two criteria remain on #2, one on #30 and two on #31. Scripted reviews
+Two criteria were unchecked on #2, one on #30 and two on #31. Scripted reviews
 cannot establish how much time a creator saves or which moments matter.
 
 | Change | Automated verification |

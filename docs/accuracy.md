@@ -1,6 +1,6 @@
 # Measuring detection accuracy privately
 
-Use this procedure for [#31](https://github.com/kurok/pyvidsort/issues/31)
+Use this procedure from [#31](https://github.com/kurok/pyvidsort/issues/31)
 when you have recordings with independently known relationships. It
 measures detection. The [creator comparison](creator-trial.md) covers
 review time, retrieval and rescues. Neither test authorizes cleanup.
@@ -359,7 +359,7 @@ detail lost in LRFs still need original playback.
 **Check both endings before deciding which version to keep.** A high
 visual match can include a different final shot. The following tests
 used camera frames with known changes. Their counts describe those
-changes only. Independent labels on unmodified footage remain open.
+changes only. Independent labels on unmodified footage are missing.
 
 On 22 December 2026 we used the [same Mac](walkthrough.md#preparing-a-second-camera-sample-for-gemma),
 FFmpeg 9.0.2 and pyvidsort at `280a041`. We sorted 98 local LRFs of
@@ -742,4 +742,4 @@ These small controls cannot establish accuracy on unseen scenes. Cropping
 or a camera move can separate corresponding changes. Different subjects
 can cross the same part of the frame. Keep the fast first pass, reserve
 aligned sampling for suspected re-encodes and check the original before
-acting. Human review times and broader labeled accuracy remain open.
+acting. Human review times and broader labeled accuracy were not measured.

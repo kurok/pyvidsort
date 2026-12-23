@@ -587,8 +587,9 @@ proposal set than its raw run. There was one pass per condition.
 The reference annotators and reviewers used related models, and the
 common vocabulary and still pictures constrained every pass. These
 results describe agreement with the agent reference on this sample.
-Independent creator labels and timed human review remain open in
-[#30](https://github.com/kurok/pyvidsort/issues/30).
+Independent creator labels and timed human review were not done, and
+[#30](https://github.com/kurok/pyvidsort/issues/30) is
+[closed without them](decisions/0054-unverified-closure.md).
 
 ## Selective review results
 
@@ -667,7 +668,7 @@ all 16 clips. At 8,192 MiB the auto run stopped before inference.
 The cost of loading both models can vary. This small sample used still
 frames, a common vocabulary and related agent models. One reviewer per
 pass cannot establish whether the small differences after review will
-repeat. The [creator trial](#guided-browser-trial) remains open.
+repeat. The [creator trial](#guided-browser-trial) was not run.
 
 ## Checking stable E4B labels
 
@@ -716,7 +717,7 @@ Raw search simulated accepting every proposal in disposable catalogs.
 The original library was unchanged. Reviewers differed, so a change
 in reviewed scores cannot be attributed to routing alone. These small
 agent trials measure agreement on still frames. Creator accuracy and
-time savings remain open.
+time savings were not measured.
 
 ### Resources on the 16 new clips
 

@@ -747,7 +747,7 @@ Human `seconds_to_goal` and time savings remain unset.
 This small simulation measured playback under prescribed intervals
 with two exact pairs and no non-exact suggestions. Creator timing,
 creator judgment of retained moments and USB reads during creator
-review remain open. The default stays automatic based on the
+review were not measured. The default stays automatic based on the
 [physical USB comparison](#preparation-and-playback-costs) of the
 two analysis settings.
 

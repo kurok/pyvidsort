@@ -54,4 +54,4 @@ recordings. No trial authorizes cleanup.
 
 ## Handover
 
-The [P0 handover](../../HANDOVER.md) lists open measurement and review problems. The distinction between scripted checks and creator evidence still applies. The handover grants no new media permissions.
+The [handover](../../HANDOVER.md) explains how to resume the creator checks, which [0054](0054-unverified-closure.md) closed without verification. The distinction between scripted checks and creator evidence still applies. The handover grants no new media permissions.

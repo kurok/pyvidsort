@@ -73,7 +73,8 @@ issue numbers and discrepancies. It makes no network requests or edits.
 
 ```sh
 gh issue list --repo kurok/pyvidsort --state all --limit 1000 \
-  --json number,state,body,milestone | python3 -m tools.check_roadmap
+  --json number,state,stateReason,body,milestone |
+  python3 -m tools.check_roadmap
 python3 -m unittest -v test_roadmap
 ```
 
@@ -83,13 +84,17 @@ milestone or linking from the tracker brings an issue into scope.
 Each roadmap issue needs one checkbox under
 its numbered milestone link on #1 and one section titled
 `Acceptance criteria` or `Questions for a real-footage trial`. Use
-`- [ ] #2` for open work and check the box when the issue closes.
+`- [ ] #2` for open work and check the box when the issue is completed.
+Keep the box and the unmet criteria unchecked when an issue is closed as
+not planned. The report lists it as closed without verification and never
+as complete. See [ADR 0054](docs/decisions/0054-unverified-closure.md).
 Fenced examples and tasks outside the named sections do not count.
 
 Exit 0 means the checklists agree. Open work can remain. Exit 1 flags
-discrepancies such as a missing reference, a closed issue with unchecked
-criteria or a milestone mismatch. Exit 2 means the export or tracker
-could not be read, including an export that reaches the 1,000-item cap.
+discrepancies such as a missing reference, a completed issue with
+unchecked criteria or a milestone mismatch. Exit 2 means the export or tracker
+could not be read, including an export without `stateReason` or one that
+reaches the 1,000-item cap.
 Revisit the export limit before the repository reaches that size.
 An issue absent from both a filtered export and the tracker cannot
 be detected. The checker cannot establish whether test evidence is valid.
@@ -1532,7 +1537,7 @@ above. E4B returned ten proposals in 5.382 s elapsed and 5.076 CPU s.
 store grew by 20 KiB. Both model workers exited and both catalogs
 per model passed the offline lookup check with zero source changes.
 These scripted runs measure inference and exercise the empty and
-nonempty suggestion paths. The independent tagging trial remains open.
+nonempty suggestion paths. The independent tagging trial was not run.
 
 On 23 December the combined policy ran on the four generated clips
 in 30.9869 s of inference with 16.1566 CPU s. Sampled group RSS
@@ -2137,7 +2142,7 @@ a 1/12 s seek step, manual alignment, one moving side, byte comparison,
 clip holds, filtering, undo, ordinary marks, recovery and separate purge.
 The HEVC case exercises the server fallback explicitly. Browser codec
 autodetection varies by device. A real three-take creator trial and
-physical drive removal during playback remain open.
+physical drive removal during playback were not tested.
 
 ## Browser batch rehearsal
 

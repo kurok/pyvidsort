@@ -1,5 +1,9 @@
 # Compare two reviews privately
 
+No creator has completed this comparison. The issues below are closed
+[without that evidence](decisions/0054-unverified-closure.md). Reopen them
+if you run it.
+
 Use [issue #2](https://github.com/kurok/pyvidsort/issues/2) and
 [issue #31](https://github.com/kurok/pyvidsort/issues/31) to record aggregate
 outcomes. The [scorer](../tools/evaluate_review.py) compares the study
@@ -431,7 +435,7 @@ includes agent tool latency and excludes contact-sheet preparation,
 queue construction and browser replay. The [Chrome replay](walkthrough.md#browser-replay-of-agent-decisions)
 applied these choices in temporary catalogs without cleanup authority. Each cell
 has one reviewer, and the organizer and reviewers used related models.
-These results leave the creator review, ratings and timing checks open.
+These results do not replace creator review, ratings and timing.
 
 ## Use the timed player
 

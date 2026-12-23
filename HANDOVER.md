@@ -1,10 +1,10 @@
-# P0 handover · Start with the creator trial blockers
+# Handover · Resume the creator checks
 
-[Start here in issue #104](https://github.com/kurok/pyvidsort/issues/104) · [Roadmap #1](https://github.com/kurok/pyvidsort/issues/1) · [Release checks](docs/roadmap.md#remaining-release-checks)
+[Roadmap #1](https://github.com/kurok/pyvidsort/issues/1) · [Creator trial issue #104](https://github.com/kurok/pyvidsort/issues/104) · [Release checks](docs/roadmap.md#remaining-release-checks)
 
-**First action** — Collect the independent creator observations that remain open below. The software failures in #31, #30 and #2 are fixed, see [ADR 0051](docs/decisions/0051-trial-coverage.md), [ADR 0052](docs/decisions/0052-tag-corrections.md) and [ADR 0053](docs/decisions/0053-review-comparisons.md). Leave #104 open until the linked work and evidence have been checked.
+**Status** — The software work is complete. The five unchecked items below need independent creator observations. No labeled review or tagging session was completed, and on 23 December 2026 the maintainer decided to close #1, #2, #30, #31 and #104 as not planned. See [ADR 0054](docs/decisions/0054-unverified-closure.md). The roadmap counts 27 of 30 milestone issues as complete and 114 of 119 acceptance items as checked.
 
-At the 23 December 2026 audit, [main at 99021ee](https://github.com/kurok/pyvidsort/commit/99021ee97cea17d904707f2dbfbf4c45bc749da3) included [the drive workspace](https://github.com/kurok/pyvidsort/pull/103). GitHub had 27 of 30 milestone issues complete and 114 of 119 acceptance items checked. Issue #104 coordinates the remaining work outside the milestone totals. Checked findings below are fixed. The others are open.
+**To resume** — Reopen #1 and the issue whose check you want to run, then follow its section below. The earlier software failures are fixed, see [ADR 0051](docs/decisions/0051-trial-coverage.md), [ADR 0052](docs/decisions/0052-tag-corrections.md) and [ADR 0053](docs/decisions/0053-review-comparisons.md).
 
 ## Resume safely
 
@@ -15,13 +15,13 @@ git status --short --branch
 git fetch origin main
 gh pr list --state open
 gh issue list --state open
-gh issue list --state all --limit 1000 --json number,state,body,milestone |
+gh issue list --state all --limit 1000 --json number,state,stateReason,body,milestone |
   python -m tools.check_roadmap
 ```
 
 Use generated fixtures for regressions. For real trials use disposable copies, an isolated work directory and a separate backup. Keep file names, labels, catalogs, raw reports, screenshots and private session links off GitHub. Publish aggregates only. Leave cleanup and purge disabled.
 
-## 1. Unblock the walkthrough · [#31](https://github.com/kurok/pyvidsort/issues/31)
+## 1. Measure the walkthrough · [#31](https://github.com/kurok/pyvidsort/issues/31)
 
 - [x] In [the read-only benchmark](tools/benchmark_readonly.py), two identical 512 MiB recordings require the full 1 GiB comparison plus 128 KiB of edge reads. The fixed allowance stops the run. Test the boundary with simulated reads. Keep the inexpensive default, allow an explicit bounded increase, and report the limit, incomplete coverage and retry instructions. Never count an incomplete comparison as zero duplicates.
 - [x] Align the benchmark roster and [accuracy snapshot](tools/evaluate_accuracy.py) with [scanner exclusions](pyvidsort/scan.py). A recording under `.takes/` can be scanned but missing from the first-preview roster. A changed sidecar there can escape the label check. Test both cases and keep excluded system folders out.
@@ -51,4 +51,4 @@ python -m unittest test_observe_tags test_tag_workflow test_tag_retrieval
 python -m unittest test_observe_review test_review_sets test_review_trial
 ```
 
-Link the PRs and aggregate evidence in [#104](https://github.com/kurok/pyvidsort/issues/104). Update the guide, roadmap and applicable decision records in each PR. Recheck CI and the live roadmap after integration. Keep the five field checks open until supported by independent observations. Automated runs and agent labels are useful rehearsals. They cannot supply a creator’s judgments or timing.
+Link the PRs and aggregate evidence in [#104](https://github.com/kurok/pyvidsort/issues/104). Update the guide, roadmap and applicable decision records in each PR. Recheck CI and the live roadmap after integration. Keep the five field checks unchecked until supported by independent observations. Automated runs and agent labels are useful rehearsals. They cannot supply a creator’s judgments or timing.

@@ -11,17 +11,24 @@ MILESTONE = "### [M1 · Synthetic](https://github.com/kurok/pyvidsort/milestone/
 CRITERIA = "### Acceptance criteria"
 
 
-def issue(number, state="CLOSED", body=f"{CRITERIA}\n- [x] synthetic", milestone=1):
+def issue(
+    number,
+    state="CLOSED",
+    body=f"{CRITERIA}\n- [x] synthetic",
+    milestone=1,
+    reason=None,
+):
     return {
         "number": number,
         "state": state,
+        "stateReason": reason or ("COMPLETED" if state == "CLOSED" else ""),
         "body": body,
         "milestone": {"number": milestone} if milestone is not None else None,
     }
 
 
-def tracker(rows, state="OPEN"):
-    return issue(1, state, f"{MILESTONE}\n{rows}", None)
+def tracker(rows, state="OPEN", reason=None):
+    return issue(1, state, f"{MILESTONE}\n{rows}", None, reason)
 
 
 def check(snapshot):
@@ -114,6 +121,88 @@ class RoadmapTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
         self.assertIn("closed tracker #1 has open issues", result.stdout)
 
+    def test_not_planned_issue_keeps_its_unchecked_criteria(self):
+        body = f"{CRITERIA}\n- [x] synthetic\n- [ ] synthetic"
+        for state, reason in (("OPEN", None), ("CLOSED", "NOT_PLANNED")):
+            with self.subTest(tracker=state):
+                result = check(
+                    [
+                        tracker("- [ ] #2\n- [x] #3", state, reason),
+                        issue(2, body=body, reason="NOT_PLANNED"),
+                        issue(3),
+                    ]
+                )
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                self.assertIn("Tracked issues: 2 (1 complete)", result.stdout)
+                self.assertIn("Acceptance criteria: 2/3 checked", result.stdout)
+                self.assertIn("Closed without verification #2: 1 unchecked", result.stdout)
+                self.assertNotIn("Open issue", result.stdout)
+
+    def test_not_planned_issue_cannot_be_marked_complete(self):
+        unchecked = f"{CRITERIA}\n- [ ] synthetic"
+        for mark, body, diagnostics in (
+            (
+                "x",
+                unchecked,
+                (
+                    "tracker mark for #2 disagrees with issue state",
+                    "tracker marks #2 complete with unchecked criteria",
+                ),
+            ),
+            (
+                " ",
+                f"{CRITERIA}\n- [x] synthetic",
+                ("#2 is closed as not planned with every criterion checked",),
+            ),
+            (" ", "### Notes", ("#2 has no acceptance checklist",)),
+        ):
+            with self.subTest(mark=mark, body=body):
+                result = check(
+                    [tracker(f"- [{mark}] #2"), issue(2, body=body, reason="NOT_PLANNED")]
+                )
+                self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+                self.assertIn("Tracked issues: 1 (0 complete)", result.stdout)
+                self.assertEqual(result.stdout.count("Inconsistency:"), len(diagnostics))
+                for diagnostic in diagnostics:
+                    self.assertIn(f"Inconsistency: {diagnostic}", result.stdout)
+
+    def test_not_planned_issue_keeps_the_other_rules(self):
+        malformed = f"{CRITERIA}\n- [x] synthetic\n- [?] synthetic"
+        unchecked = f"{CRITERIA}\n- [ ] synthetic"
+        for child, diagnostic in (
+            (issue(2, body=malformed, reason="NOT_PLANNED"), "#2 has a malformed"),
+            (issue(2, body=unchecked, milestone=2, reason="NOT_PLANNED"), "#2 has a different"),
+        ):
+            with self.subTest(diagnostic=diagnostic):
+                result = check([tracker("- [ ] #2"), child])
+                self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+                self.assertIn(f"Inconsistency: {diagnostic}", result.stdout)
+                self.assertNotIn("every criterion checked", result.stdout)
+
+    def test_completed_tracker_cannot_have_unverified_children(self):
+        child = issue(2, body=f"{CRITERIA}\n- [ ] synthetic", reason="NOT_PLANNED")
+        result = check([tracker("- [ ] #2", state="CLOSED"), child])
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        self.assertIn("completed tracker #1 has unverified issues", result.stdout)
+
+    def test_only_not_planned_excuses_unchecked_criteria(self):
+        body = f"{CRITERIA}\n- [ ] synthetic"
+        for reason in ("COMPLETED", "DUPLICATE"):
+            with self.subTest(reason=reason):
+                result = check([tracker("- [ ] #2"), issue(2, body=body, reason=reason)])
+                self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+                self.assertIn("closed issue #2 has unchecked criteria", result.stdout)
+                self.assertNotIn("without verification", result.stdout)
+
+    def test_reopened_issue_is_open_work(self):
+        body = f"{CRITERIA}\n- [ ] synthetic"
+        for reason in ("REOPENED", "", None):
+            with self.subTest(reason=reason):
+                child = {**issue(2, "OPEN", body), "stateReason": reason}
+                result = check([tracker("- [ ] #2"), child])
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                self.assertIn("Open issue #2: 1 unchecked", result.stdout)
+
     def test_reports_invalid_criterion_marker_next_to_valid_markers(self):
         for marker in ("[?]", "[  ]", "[xx]", "[x", "["):
             with self.subTest(marker=marker):
@@ -146,6 +235,12 @@ class RoadmapTests(unittest.TestCase):
             [tracker("unusable")],
             [tracker("- [ ] #2"), issue(2), issue(2)],
             [tracker("- [ ] #2"), {"number": 2, "body": "hidden", "state": "CLOSED"}],
+            [tracker("- [x] #2"), {k: v for k, v in issue(2).items() if k != "stateReason"}],
+            [tracker("- [x] #2"), issue(2, reason="hidden")],
+            [tracker("- [x] #2"), {**issue(2), "stateReason": ""}],
+            [tracker("- [x] #2"), {**issue(2), "stateReason": None}],
+            [tracker("- [ ] #2"), issue(2, "OPEN", reason="NOT_PLANNED")],
+            [tracker("- [x] #2"), issue(2, reason="REOPENED")],
             [tracker("- [ ] #2"), issue(2, "hidden")],
             [tracker("- [ ] #2"), issue(2, milestone=True)],
             [tracker("- [x] #2"), issue(2), issue(3, body=None, milestone=None)],
