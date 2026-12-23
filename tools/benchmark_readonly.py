@@ -6,6 +6,7 @@ import io
 import json
 import os
 import stat
+import sys
 import tempfile
 import threading
 import time
@@ -16,10 +17,25 @@ from pathlib import Path
 
 from pyvidsort import catalog, media
 from pyvidsort.cli import parser, run
-from pyvidsort.resources import WORKER, Budget, BudgetReached, media_job
+from pyvidsort.duplicates import EDGE
+from pyvidsort.resources import (
+    BYTES_REACHED,
+    TIME_REACHED,
+    WORKER,
+    Budget,
+    BudgetReached,
+    media_job,
+)
 from pyvidsort.review import Stale
+from pyvidsort.scan import IGNORE
 from pyvidsort.suggestions import picture
 from tools.device_reads import DeviceReads, Unavailable
+
+GIB = 1 << 30
+EXACT_GIB = 1
+EXACT_MAX_GIB = 128
+EXACT_SECONDS = 90
+EXACT_MAX_SECONDS = 600
 
 
 class TrialDirectoryError(ValueError):
@@ -121,12 +137,21 @@ def observe_storage(home):
             sample()
 
 
-def execute(home, command, *params, sample_storage=False):
+def execute(home, command, *params, sample_storage=False, seconds=90):
     # No arbitrary CLI flags or media operations can enter from a manifest.
     if command not in {"scan", "duplicates", "analyze", "rank"}:
         raise ValueError("Read-only checks only.")
     args = parser().parse_args(
-        [command, *params, "--work-dir", str(home), "--volume", "Trial", "--max-seconds", "90"]
+        [
+            command,
+            *params,
+            "--work-dir",
+            str(home),
+            "--volume",
+            "Trial",
+            "--max-seconds",
+            str(seconds),
+        ]
     )
     with redirect_stderr(io.StringIO()):
         if not sample_storage:
@@ -151,7 +176,74 @@ def totals(home, data):
     }
 
 
+def exact_estimate(clips, excluded):
+    """Estimate reads for same-size clips, assuming every one is an identical copy."""
+    sizes = Counter(c["size"] for c in clips if c["size"] and c["path"] not in excluded)
+    amount = candidates = 0
+    for size, count in sizes.items():
+        if count < 2:
+            continue
+        candidates += count
+        amount += count * min(size, 2 * EDGE) + 2 * size * (count - 1)
+        if count > 8 and size > 2 * EDGE:
+            amount += count * size  # The comparison first hashes a large candidate group.
+    return candidates, amount
+
+
+def exact_report(home, data, clips, max_gib, seconds):
+    """Keep an unfinished comparison distinct from a complete one without duplicates."""
+    found = {
+        "groups": len(data["groups"]),
+        "logical_potential_bytes": data["logical_potential_bytes"],
+    }
+    excluded = data.get("excluded", {})
+    candidates, estimate = exact_estimate(clips, excluded)
+    report = {
+        **totals(home, data),
+        "limits": {"max_bytes": max_gib * GIB, "max_seconds": seconds},
+        "candidate_clips": candidates,
+        "protected_clips": len(excluded),  # Never compared, even in a complete run.
+        "estimated_read_bytes": estimate,
+    }
+    if data["complete"]:
+        return {**report, **found}
+    # A lower bound must never be read as the number of duplicates in the sample.
+    report.update(dict.fromkeys(found), verified_before_stop=found)
+    reasons = {error.get("error") for error in data["errors"]}
+    gib, longest = max_gib, seconds
+    if BYTES_REACHED in reasons:
+        report["stopped_by"] = "read limit"
+        limit = f"{max_gib} GiB read limit"
+        # Clips that differ late can need more than the estimate, so always move up.
+        gib = min(max(2 * max_gib, -(-estimate // GIB)), EXACT_MAX_GIB)
+    elif TIME_REACHED in reasons:
+        report["stopped_by"] = "time limit"
+        limit = f"{seconds} s time limit"
+        longest = EXACT_MAX_SECONDS
+    else:
+        report["stopped_by"] = "error"
+        report["retry"] = (
+            "Exact comparison is incomplete. Duplicates are unknown. "
+            "Check the source privately and rerun."
+        )
+        return report
+    # Repeat a limit that was already raised, or the retry would fall back to its default.
+    steps = []
+    if gib != EXACT_GIB:
+        steps.append(f"--exact-gib {gib}")
+    if longest != EXACT_SECONDS:
+        steps.append(f"--exact-seconds {longest}")
+    if (gib, longest) == (max_gib, seconds):
+        steps.append("a smaller --limit")
+    report["retry"] = (
+        f"Exact comparison reached its {limit}. Duplicates are unknown. "
+        f"Rerun with {' and '.join(steps)}."
+    )
+    return report
+
+
 def roster(root):
+    """Stamp every entry in the folders that the scanner can enter."""
     device = root.stat().st_dev
     # Check both master and companion entries. Do not read full media to build the snapshot.
     result = {}
@@ -163,7 +255,7 @@ def roster(root):
         dirs[:] = [
             d
             for d in dirs
-            if not d.startswith(".")
+            if d.casefold() not in IGNORE
             and not os.path.ismount(Path(folder) / d)
             and os.stat(d, dir_fd=fd, follow_symlinks=False).st_dev == device
         ]
@@ -214,9 +306,19 @@ def measure(
     device_reads=False,
     scans_only=False,
     usb_trial=False,
+    exact_gib=EXACT_GIB,
+    exact_seconds=EXACT_SECONDS,
 ):
     if usb_trial:
         scans_only = device_reads = True
+    if (
+        type(exact_gib) is not int
+        or type(exact_seconds) is not int
+        or not EXACT_GIB <= exact_gib <= EXACT_MAX_GIB
+        or not EXACT_SECONDS <= exact_seconds <= EXACT_MAX_SECONDS
+        or (scans_only and (exact_gib, exact_seconds) != (EXACT_GIB, EXACT_SECONDS))
+    ):
+        raise ValueError("Use bounded exact limits with a run that compares files.")
     if rank and scans_only:
         raise ValueError("Choose scans only or ranking.")
     if root.is_symlink() or folder.is_symlink() or not 1 <= count <= 20:
@@ -242,8 +344,8 @@ def measure(
     def observed(operation):
         return counter.measure(operation) if counter else operation()
 
-    def stage(home, *args):
-        return observed(lambda: execute(home, *args, sample_storage=sample_storage))
+    def stage(home, *args, **options):
+        return observed(lambda: execute(home, *args, sample_storage=sample_storage, **options))
 
     def finish():
         check()
@@ -321,12 +423,15 @@ def measure(
     if scans_only:
         return finish()
     home = folder / "light"
-    copies = stage(home, "duplicates", "--exact", "--max-bytes", str(1 << 30))
-    report["exact"] = {
-        **totals(home, copies),
-        "groups": len(copies["groups"]),
-        "logical_potential_bytes": copies["logical_potential_bytes"],
-    }
+    copies = stage(
+        home,
+        "duplicates",
+        "--exact",
+        "--max-bytes",
+        str(exact_gib * GIB),
+        seconds=exact_seconds,
+    )
+    report["exact"] = exact_report(home, copies, clips, exact_gib, exact_seconds)
     coverage = {}
     for command in ["analyze", "rank"] if rank else ["analyze"]:
         for attempt in ("cold", "warm"):
@@ -375,7 +480,28 @@ def main():
     p.add_argument(
         "--sample-storage", action="store_true", help="sample private work files every 10 ms"
     )
+    p.add_argument(
+        "--exact-gib",
+        type=int,
+        choices=range(EXACT_GIB, EXACT_MAX_GIB + 1),
+        metavar=f"{EXACT_GIB}-{EXACT_MAX_GIB}",
+        default=EXACT_GIB,
+        help="read limit for the exact comparison in GiB (default %(default)s)",
+    )
+    p.add_argument(
+        "--exact-seconds",
+        type=int,
+        choices=range(EXACT_SECONDS, EXACT_MAX_SECONDS + 1),
+        metavar=f"{EXACT_SECONDS}-{EXACT_MAX_SECONDS}",
+        default=EXACT_SECONDS,
+        help="time limit for the exact comparison in seconds (default %(default)s)",
+    )
     args = p.parse_args()
+    if (args.scans_only or args.usb_trial) and (args.exact_gib, args.exact_seconds) != (
+        EXACT_GIB,
+        EXACT_SECONDS,
+    ):
+        p.error("exact limits need a comparison")
     try:
         source = args.input.expanduser()
         root = source.resolve(strict=True)
@@ -391,8 +517,12 @@ def main():
                 device_reads=args.device_reads,
                 scans_only=args.scans_only,
                 usb_trial=args.usb_trial,
+                exact_gib=args.exact_gib,
+                exact_seconds=args.exact_seconds,
             )
         print(json.dumps(report, indent=2))
+        if retry := report.get("exact", {}).get("retry"):
+            print(retry, file=sys.stderr)
         if not report["complete"]:
             raise SystemExit(1)
     except USBTrialError as exc:

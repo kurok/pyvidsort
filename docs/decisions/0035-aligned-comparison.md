@@ -101,7 +101,9 @@ cannot measure recall or establish any visual relationship.
 The worksheet includes sidecar stamps in each affected clip's version.
 Both modes reuse the [read-only benchmark](../../tools/benchmark_readonly.py)
 to compare file names and stamps before and after scoring. A sidecar
-edit or a new unrelated file stops the report. This check needs no
+edit or a new unrelated file stops the report. Since
+[ADR 0051](0051-trial-coverage.md) this includes hidden folders that
+the scanner enters. This check needs no
 extra reads of media contents. [Scratch directory regressions](../../test_benchmark_readonly.py)
 check creation attempts before the initial scan. The worksheet test
 compares selected path sets with all six benchmark scans.

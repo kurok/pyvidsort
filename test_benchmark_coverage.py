@@ -9,6 +9,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+from pyvidsort import duplicates
 from tools import benchmark_readonly as benchmark
 
 
@@ -122,11 +123,15 @@ class CoverageTests(unittest.TestCase):
             patch.object(benchmark, "first_preview", return_value={"source": "master"}),
             patch.object(sys, "argv", ["trial", str(self.source)]),
             redirect_stdout(io.StringIO()) as out,
+            redirect_stderr(io.StringIO()) as err,
             self.assertRaises(SystemExit) as stop,
         ):
             benchmark.main()
         self.assertEqual(stop.exception.code, 1)
+        self.assertIn("Duplicates are unknown.", err.getvalue())
+        self.assertNotIn(self.master, err.getvalue())
         report = json.loads(out.getvalue())
+        self.assertIsNone(report["exact"]["groups"])
         self.assertFalse(report["complete"])
         self.assertEqual(report["incomplete_stages"], ["exact"])
         self.assertNotIn(self.master, out.getvalue())
@@ -156,3 +161,151 @@ class CoverageTests(unittest.TestCase):
             report["incomplete_stages"], ["light_cold", "light_warm", "deep_cold", "deep_warm"]
         )
         self.assertNotIn("first_jpeg", report)
+
+    def compare_large_pair(self, **limits):
+        """Run the real comparison on sparse files. Simulate its reads, keep its budget."""
+        for name in ("a.mp4", "b.mp4"):
+            with (self.source / name).open("wb") as f:
+                f.truncate(1 << 29)
+        execute = benchmark.execute
+
+        def stage(home, command, *args, **kwargs):
+            real = command in {"scan", "duplicates"}
+            return (execute if real else self.stage)(home, command, *args, **kwargs)
+
+        def read(file, length, budget):
+            budget.check(length)
+            budget.read_bytes += length
+            return b"same"
+
+        home = self.home / str(limits)
+        home.mkdir()
+        with (
+            patch.object(benchmark, "execute", side_effect=stage),
+            patch.object(benchmark, "first_preview", return_value={"source": "master"}),
+            patch.object(duplicates, "read", side_effect=read),
+            patch("pyvidsort.media.tool", return_value="ffprobe fd"),
+            patch("pyvidsort.media.probe", return_value={"duration": 2, "streams": []}),
+        ):
+            return benchmark.measure(self.source, home, 3, **limits)
+
+    def test_default_read_limit_leaves_a_large_pair_unknown_with_a_working_retry(self):
+        report = self.compare_large_pair()
+        exact = report["exact"]
+        needed = (1 << 30) + 4 * duplicates.EDGE
+        self.assertFalse(report["complete"])
+        self.assertEqual(report["incomplete_stages"], ["exact"])
+        self.assertIsNone(exact["groups"])
+        self.assertIsNone(exact["logical_potential_bytes"])
+        self.assertEqual(exact["verified_before_stop"], {"groups": 0, "logical_potential_bytes": 0})
+        self.assertEqual(exact["stopped_by"], "read limit")
+        self.assertEqual(exact["limits"], {"max_bytes": 1 << 30, "max_seconds": 90})
+        self.assertEqual((exact["candidate_clips"], exact["estimated_read_bytes"]), (2, needed))
+        self.assertLessEqual(exact["metrics"]["charged_bytes"], 1 << 30)
+        self.assertIn("Duplicates are unknown. Rerun with --exact-gib 2.", exact["retry"])
+        self.assertNotIn("a.mp4", json.dumps(report))
+
+        report = self.compare_large_pair(exact_gib=2)
+        exact = report["exact"]
+        self.assertTrue(report["complete"])
+        self.assertEqual((exact["groups"], exact["logical_potential_bytes"]), (1, 1 << 29))
+        self.assertEqual(exact["metrics"]["charged_bytes"], needed)
+        self.assertEqual(exact["limits"]["max_bytes"], 2 << 30)
+        self.assertNotIn("retry", exact)
+        self.assertNotIn("verified_before_stop", exact)
+
+    def exact(self, reason, *limits, size=1 << 29, groups=()):
+        data = self.stage(self.home, "duplicates")
+        data.update(
+            complete=False,
+            errors=[{"error": reason}],
+            groups=list(groups),
+            excluded={"held.mp4": ["creator hold"]},
+        )
+        clips = [{"path": f"{i}.mp4", "size": size} for i in range(2)]
+        clips.append({"path": "held.mp4", "size": size})
+        return benchmark.exact_report(self.home, data, clips, *limits)
+
+    def test_each_stop_names_its_limit_and_a_possible_next_step(self):
+        read, late = benchmark.BYTES_REACHED, benchmark.TIME_REACHED
+        for reason, limits, size, stopped, retry in (
+            # The estimate already fits, so clips differing late must still move up.
+            (read, (4, 90), 1 << 29, "read limit", "--exact-gib 8."),
+            (read, (1, 90), 5 << 30, "read limit", "--exact-gib 11."),
+            (read, (100, 90), 1 << 29, "read limit", "--exact-gib 128."),
+            (read, (128, 90), 1 << 29, "read limit", "--exact-gib 128 and a smaller --limit."),
+            # The estimate is an upper guess for unlike clips. Offer the largest limit first.
+            (read, (1, 90), 1 << 40, "read limit", "with --exact-gib 128."),
+            # Keep a limit raised earlier, or the advice alternates between two stops.
+            (read, (1, 600), 1 << 31, "read limit", "--exact-gib 5 and --exact-seconds 600."),
+            (late, (5, 90), 1 << 31, "time limit", "--exact-gib 5 and --exact-seconds 600."),
+            (late, (1, 90), 1 << 29, "time limit", "with --exact-seconds 600."),
+            (late, (1, 600), 1 << 29, "time limit", "--exact-seconds 600 and a smaller --limit."),
+            ("private.mp4", (1, 90), 1 << 29, "error", "Check the source privately and rerun."),
+        ):
+            with self.subTest(reason=reason, limits=limits, size=size):
+                report = self.exact(reason, *limits, size=size, groups=["found"])
+                self.assertEqual(report["stopped_by"], stopped)
+                self.assertTrue(report["retry"].endswith(retry), report["retry"])
+                self.assertIn("Duplicates are unknown.", report["retry"])
+                self.assertIsNone(report["groups"])
+                self.assertEqual(report["verified_before_stop"]["groups"], 1)
+                self.assertEqual(report["candidate_clips"], 2)
+                self.assertEqual(report["protected_clips"], 1)
+                self.assertNotIn("private.mp4", json.dumps(report))
+
+    def test_exact_limits_are_bounded_and_need_a_comparison(self):
+        for limits in (
+            {"exact_gib": 0},
+            {"exact_gib": 129},
+            {"exact_gib": True},
+            {"exact_seconds": 89},
+            {"exact_seconds": 601},
+            {"exact_gib": 2, "scans_only": True},
+            {"exact_seconds": 600, "usb_trial": True},
+        ):
+            with self.subTest(limits=limits), self.assertRaisesRegex(ValueError, "exact limits"):
+                benchmark.measure(self.source, self.home, 1, **limits)
+        for flags in (["--exact-gib", "129"], ["--exact-gib", "2", "--scans-only"]):
+            with (
+                self.subTest(flags=flags),
+                patch.object(sys, "argv", ["trial", str(self.source), *flags]),
+                redirect_stderr(io.StringIO()) as err,
+                self.assertRaises(SystemExit) as stop,
+            ):
+                benchmark.main()
+            self.assertEqual(stop.exception.code, 2)
+            self.assertNotIn(str(self.source), err.getvalue())
+
+    def test_roster_covers_hidden_takes_and_skips_system_folders(self):
+        for folder in (".takes", ".Trashes", ".pyvidsort-quarantine", "$RECYCLE.BIN"):
+            (self.source / folder).mkdir()
+            (self.source / folder / "clip.mp4").write_bytes(folder.encode())
+        with (
+            patch("pyvidsort.media.tool", return_value="ffprobe fd"),
+            patch("pyvidsort.media.probe", return_value={"duration": 2, "streams": []}),
+        ):
+            scan = benchmark.execute(
+                self.home / "scan",
+                "scan",
+                str(self.source),
+                "-r",
+                "--details",
+                "--profile",
+                "light",
+            )
+        scanned = {c["path"] for c in scan["clips"]}
+        entries = benchmark.roster(self.source)
+        self.assertEqual(scanned, {self.master, ".takes/clip.mp4"})
+        self.assertEqual(set(entries), {*scanned, self.proxy})
+        # The first preview needs a roster entry for every scanned clip.
+        hidden = [c for c in scan["clips"] if c["path"] == ".takes/clip.mp4"]
+        with patch.object(benchmark, "picture", side_effect=self.picture):
+            preview = benchmark.first_preview.__wrapped__(
+                self.home, self.source, hidden, entries, {".takes/clip.mp4": {"source": "original"}}
+            )
+        self.assertEqual((preview["source"], self.reads), ("master", [b".takes"]))
+        (self.source / ".Trashes/clip.mp4").write_bytes(b"emptied")
+        self.assertEqual(benchmark.roster(self.source), entries)
+        (self.source / ".takes/clip.mp4").write_bytes(b"replaced")
+        self.assertNotEqual(benchmark.roster(self.source), entries)

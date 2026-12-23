@@ -146,7 +146,8 @@ For [#31](https://github.com/kurok/pyvidsort/issues/31), prepare a
 `--prepare --limit 16` and use the same folder for
 `python -m tools.benchmark_readonly "$root" --limit 16 --rank --sample-storage --device-reads`.
 Keep the worksheet outside the source and check the sample before
-labeling. A later addition or removal can shift the selected paths.
+labeling. If the report names a limit for the exact comparison, follow
+its `retry` step before you use any duplicate count. A later addition or removal can shift the selected paths.
 
 On the Mac described above, all six scans matched the worksheet's 16
 paths and lengths, selected from 215 nonempty recordings. One empty

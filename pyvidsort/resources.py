@@ -54,6 +54,10 @@ def media_job(*, enabled=True, wait=0):
         os.close(fd)
 
 
+TIME_REACHED = "Time budget reached"
+BYTES_REACHED = "Media byte budget reached"
+
+
 class BudgetReached(Exception):
     pass
 
@@ -84,9 +88,9 @@ class Budget:
         if self.pause.exists():
             raise BudgetReached("Paused. Remove the work directory's pause file and rerun.")
         if self.seconds is not None and time.monotonic() - self.start >= self.seconds:
-            raise BudgetReached("Time budget reached")
+            raise BudgetReached(TIME_REACHED)
         if self.max_bytes is not None and self.charged + amount > self.max_bytes:
-            raise BudgetReached("Media byte budget reached")
+            raise BudgetReached(BYTES_REACHED)
         if self.reserve and shutil.disk_usage(self.home).free < self.reserve:
             raise BudgetReached("Work disk free-space floor reached")
         self.charged += amount

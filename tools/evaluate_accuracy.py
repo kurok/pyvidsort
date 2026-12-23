@@ -180,11 +180,12 @@ def snapshot(home, entries):
             ]
             # The catalog stores sidecar names only. Bind their observed stamps
             # without changing the worksheet format or tokens for other clips.
-            if row["path"] in entries:
-                for name in json.loads(row["companions"]):
-                    sibling = Path(row["path"]).with_name(name).as_posix()
-                    require(sibling in entries)
-                    identity.append(entries[sibling])
+            # Refuse a scanned clip outside the roster, or an edit could go unnoticed.
+            require(row["path"] in entries)
+            for name in json.loads(row["companions"]):
+                sibling = Path(row["path"]).with_name(name).as_posix()
+                require(sibling in entries)
+                identity.append(entries[sibling])
             result[row["path"]] = {
                 "version": hashlib.sha256(json.dumps(identity).encode()).hexdigest(),
                 "bytes": row["size"],

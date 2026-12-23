@@ -372,7 +372,10 @@ remain shared.
 
 `tools/benchmark_readonly.py` restricts private input to the scan, exact
 comparison, visual analysis, ranking and in-memory frame readers. It checks
-source stamps between passes and emits aggregate counters. An opt-in worker
+source stamps between passes and emits aggregate counters. The snapshot uses
+the scanner's list of excluded folders. The exact comparison has its own read
+and time limits, and an unfinished one reports unknown duplicates
+([ADR 0051](decisions/0051-trial-coverage.md)). An opt-in worker
 samples only the current temporary profile. It reads directory entries and
 file sizes without following links. The main thread checks sampler errors
 before publishing the counters. The first in-memory preview takes the

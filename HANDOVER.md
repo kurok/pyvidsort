@@ -2,9 +2,9 @@
 
 [Start here in issue #104](https://github.com/kurok/pyvidsort/issues/104) · [Roadmap #1](https://github.com/kurok/pyvidsort/issues/1) · [Release checks](docs/roadmap.md#remaining-release-checks)
 
-**First action** — Reproduce the two #31 failures below on generated files before scheduling a reviewer. Keep each issue in its own PR. Leave #104 open until the linked work and evidence have been checked.
+**First action** — Continue with #30 below. The two #31 software failures are fixed, see [ADR 0051](docs/decisions/0051-trial-coverage.md). Keep each issue in its own PR. Leave #104 open until the linked work and evidence have been checked.
 
-At the 23 December 2026 audit, [main at 99021ee](https://github.com/kurok/pyvidsort/commit/99021ee97cea17d904707f2dbfbf4c45bc749da3) included [the drive workspace](https://github.com/kurok/pyvidsort/pull/103). GitHub had 27 of 30 milestone issues complete and 114 of 119 acceptance items checked. Issue #104 coordinates the remaining work outside the milestone totals. The findings below are open. This document changes no software.
+At the 23 December 2026 audit, [main at 99021ee](https://github.com/kurok/pyvidsort/commit/99021ee97cea17d904707f2dbfbf4c45bc749da3) included [the drive workspace](https://github.com/kurok/pyvidsort/pull/103). GitHub had 27 of 30 milestone issues complete and 114 of 119 acceptance items checked. Issue #104 coordinates the remaining work outside the milestone totals. Checked findings below are fixed. The others are open.
 
 ## Resume safely
 
@@ -23,8 +23,8 @@ Use generated fixtures for regressions. For real trials use disposable copies, a
 
 ## 1. Unblock the walkthrough · [#31](https://github.com/kurok/pyvidsort/issues/31)
 
-- [ ] In [the read-only benchmark](tools/benchmark_readonly.py), two identical 512 MiB recordings require the full 1 GiB comparison plus 128 KiB of edge reads. The fixed allowance stops the run. Test the boundary with simulated reads. Keep the inexpensive default, allow an explicit bounded increase, and report the limit, incomplete coverage and retry instructions. Never count an incomplete comparison as zero duplicates.
-- [ ] Align the benchmark roster and [accuracy snapshot](tools/evaluate_accuracy.py) with [scanner exclusions](pyvidsort/scan.py). A recording under `.takes/` can be scanned but missing from the first-preview roster. A changed sidecar there can escape the label check. Test both cases and keep excluded system folders out.
+- [x] In [the read-only benchmark](tools/benchmark_readonly.py), two identical 512 MiB recordings require the full 1 GiB comparison plus 128 KiB of edge reads. The fixed allowance stops the run. Test the boundary with simulated reads. Keep the inexpensive default, allow an explicit bounded increase, and report the limit, incomplete coverage and retry instructions. Never count an incomplete comparison as zero duplicates.
+- [x] Align the benchmark roster and [accuracy snapshot](tools/evaluate_accuracy.py) with [scanner exclusions](pyvidsort/scan.py). A recording under `.takes/` can be scanned but missing from the first-preview roster. A changed sidecar there can escape the label check. Test both cases and keep excluded system folders out.
 - [ ] Follow the [measurement protocol](docs/walkthrough.md#remaining-validation). Report hardware, formats, counts, cold and warm scans, CPU including children, peak RAM, reads when available, catalog bytes per clip, peak temporary and cache use, first preview and time to a reviewed storage target.
 - [ ] Report exact-match errors, near-match precision and recall, and technical false alarms separately. Include the creator comparison from #2 and an offline tagged-range lookup with playback after reconnect. The [previous guided attempt](docs/creator-trial.md#creator-lookup-result) chose another clip. Six scripted successes do not establish creator success.
 

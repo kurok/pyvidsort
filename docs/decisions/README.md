@@ -52,6 +52,7 @@
 | [0048](0048-community-triage.md) | Accepted | Keep community reports outside release counts until they enter a milestone or tracker |
 | [0049](0049-creator-rehearsals.md) | Accepted | Reopen a verified offline selection and separate scripted costs from creator decisions |
 | [0050](0050-drive-workspace.md) | Accepted | Connect scan, library, storage goals and cleanup in a drive-scoped browser session |
+| [0051](0051-trial-coverage.md) | Accepted | Explicit exact comparison limits, unknown partial results and one folder rule for trials |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -61,6 +62,9 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 23 December 2026 · [Trial coverage](0051-trial-coverage.md) reuses the
+  comparison in 0002 and the budgets in 0026 without changing them. The
+  worksheet check in 0035 now covers hidden folders that the scanner enters.
 - 23 December 2026 · [Drive workspace](0050-drive-workspace.md) extends
   [local review](0008-web-review.md) with on-demand analysis and
   [storage goals](0017-storage-review.md). It adds a preview-only route

@@ -1723,8 +1723,23 @@ python -m tools.benchmark_walkthrough
 python -m tools.benchmark_readonly "$HOME/Movies/pyvidsort-test/input" --limit 16 --rank --sample-storage
 ```
 
-Select 1–20 evenly spaced nonempty clips. The 90 second limit applies to
-each stage separately. Check the top-level `complete` flag before
+Select 1–20 evenly spaced nonempty clips. A 90 second limit applies to
+each stage separately. The exact comparison also stops after reading 1 GiB.
+A pair of identical 512 MiB recordings already needs slightly more.
+Raise the limits for that stage with `--exact-gib 1-128` and
+`--exact-seconds 90-600`.
+
+If the exact comparison stops early, `groups` and `logical_potential_bytes`
+are `null`, because the number of duplicates is unknown. `stopped_by` names
+the limit, `verified_before_stop` counts the groups already confirmed and
+`retry` gives the next step, also printed to stderr. `estimated_read_bytes`
+assumes that all `candidate_clips` of equal length are identical. Clips that
+differ only near the end can need more, so a second retry is possible.
+`protected_clips` counts recordings that the scanner protects, for example
+in card folders or with sidecars. They are never compared, even in a
+complete run.
+
+Check the top-level `complete` flag before
 comparing runs. A partial stage, an error, a warning or a missing
 requested first image puts the stage in `incomplete_stages` and makes
 the command exit 1 with aggregate diagnostics. Invalid invocations
@@ -1732,8 +1747,9 @@ exit 2. A failed source, inventory or device check can withhold the
 report entirely. Each stage with a catalog reports
 `catalog_bytes_per_clip` using the selected count as the denominator.
 Inspect source mix, budgets and reuse. Omit `--rank` for a lighter run.
-The source snapshot covers entries in visible directories on the same
-device and checks catalog stamps, without hashing the media. Inspect any
+The source snapshot covers the directories that the scanner can enter on the
+same device, including hidden ones such as `.takes/`. It skips the scanner's
+excluded system folders. It checks catalog stamps, without hashing the media. Inspect any
 report for privacy before sharing. See the [measured walkthrough](docs/walkthrough.md).
 
 For a [small sample from a large folder](docs/walkthrough.md#selecting-a-small-sample),

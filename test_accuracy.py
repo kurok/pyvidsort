@@ -337,6 +337,61 @@ class WorksheetTests(unittest.TestCase):
         ):
             trial.measure(self.root, self.path)
 
+    def test_hidden_take_sidecar_is_bound_but_system_folders_are_not(self):
+        for folder in (".takes", ".Trashes"):
+            (self.root / folder).mkdir()
+            (self.root / folder / "hidden.mp4").write_bytes(b"sample")
+            (self.root / folder / "hidden.xmp").write_bytes(b"private")
+        self.path.unlink()
+        self.assertEqual(trial.measure(self.root, self.path, create=True), {"prepared": 3})
+        doc = json.loads(self.path.read_text())
+        self.assertIn(".takes/hidden.mp4", doc["clips"])
+        for c in doc["clips"].values():
+            c.update(group("copy", "same"))
+        self.path.write_text(json.dumps(doc))
+
+        class Accepted(Exception):
+            pass
+
+        def replace(folder):
+            replacement = self.base / "replacement"
+            replacement.write_bytes(b"updated")
+            replacement.replace(self.root / folder / "hidden.xmp")
+
+        # Reaching the first probe means that every label version was accepted.
+        for folder, expected in ((".Trashes", Accepted), (".takes", ValueError)):
+            replace(folder)
+            with (
+                self.subTest(folder=folder),
+                patch("pyvidsort.media.tool", return_value="version fd"),
+                patch.object(trial, "read_labels", wraps=trial.read_labels) as labels,
+                patch.object(trial, "score", side_effect=AssertionError),
+                patch.object(trial, "invoke", side_effect=self.stop_after_scout(Accepted)),
+                self.assertRaises(expected),
+            ):
+                trial.measure(self.root, self.path)
+            labels.assert_called_once()
+
+    @staticmethod
+    def stop_after_scout(error):
+        real = trial.invoke
+
+        def stage(home, *args, **kwargs):
+            if home.name != "scout":
+                raise error
+            return real(home, *args, **kwargs)
+
+        return stage
+
+    def test_scanned_clip_missing_from_the_roster_stops_the_check(self):
+        entries = trial.roster(self.root)
+        home = self.base / "scout"
+        trial.invoke(home, "scan", self.root, "-r")
+        self.assertEqual(len(trial.snapshot(home, entries)), 2)
+        del entries["another.mp4"]
+        with self.assertRaises(ValueError):
+            trial.snapshot(home, entries)
+
     def test_refuse_missing_ambiguous_or_unknown_labels(self):
         for change in (
             {"exact": None},
