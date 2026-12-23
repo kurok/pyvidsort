@@ -1,3 +1,4 @@
+import errno
 import glob
 import io
 import json
@@ -8,7 +9,7 @@ import subprocess
 import sys
 import unicodedata
 import unittest
-from contextlib import closing, redirect_stderr, redirect_stdout
+from contextlib import closing, contextmanager, redirect_stderr, redirect_stdout
 from fnmatch import fnmatchcase
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -489,6 +490,100 @@ class InventoryTests(unittest.TestCase):
             (root / path).write_bytes(contents)
         self.invoke("scan", root, "--volume", name)
         return root
+
+    def test_failed_copy_is_left_out_of_an_exact_group(self):
+        names = ["a.mp4", "b.mp4", "c.mp4", "d.mp4"]
+        content = b"x" * (3 * duplicates.EDGE)
+        files = {name: self.video(name, content) for name in names}
+        other = bytearray(content)
+        other[len(other) // 2] = 0
+        self.video("other.mp4", bytes(other))
+        self.scan()
+        read = duplicates.read
+        for failed in (["a.mp4"], ["b.mp4"], ["d.mp4"], ["a.mp4", "b.mp4"], names):
+            damaged = {files[name].stat().st_ino for name in failed}
+
+            def damaged_read(f, length, budget, damaged=damaged):
+                # The edges can be read. Only the full comparison meets the damage.
+                if length != duplicates.EDGE and os.fstat(f.fileno()).st_ino in damaged:
+                    raise OSError(errno.EIO, "Input/output error")
+                return read(f, length, budget)
+
+            with self.subTest(failed=failed), patch.object(duplicates, "read", damaged_read):
+                report = self.duplicates(code=1)
+                self.assertEqual([e["path"] for e in report["errors"]], failed)
+                self.assertFalse(report["complete"])
+                healthy = [name for name in names if name not in failed]
+                found = [[g["keeper"], *g["copies"]] for g in report["groups"]]
+                self.assertEqual(found, [healthy] if healthy else [])
+
+        # The first copy matches one file before it fails. Its match proves nothing.
+        first, always = (files[name].stat().st_ino for name in ("a.mp4", "c.mp4"))
+        reads = 0
+
+        def failing_read(f, length, budget):
+            nonlocal reads
+            inode = os.fstat(f.fileno()).st_ino
+            if length != duplicates.EDGE:
+                reads += inode == first
+                if inode == always or inode == first and reads == 3:
+                    raise OSError(errno.EIO, "Input/output error")
+            return read(f, length, budget)
+
+        with patch.object(duplicates, "read", failing_read):
+            report = self.duplicates(code=1)
+        self.assertEqual([e["path"] for e in report["errors"]], ["c.mp4", "a.mp4"])
+        (group,) = report["groups"]
+        self.assertEqual([group["keeper"], *group["copies"]], ["b.mp4", "d.mp4"])
+
+        # The first copy cannot be opened again, or changes during its comparison.
+        opened = media.open_checked
+        for late in (False, True):
+            opens = 0
+
+            @contextmanager
+            def open_checked(root, path, stamp, late=late):
+                nonlocal opens
+                opens += path == "a.mp4"
+                failing = path == "a.mp4" and opens == 2
+                if failing and not late:
+                    raise OSError("File changed since inventory")
+                with opened(root, path, stamp) as f:
+                    yield f
+                    if failing:
+                        raise OSError("File changed during read")
+
+            with self.subTest(late=late), patch.object(media, "open_checked", open_checked):
+                report = self.duplicates(code=1)
+                self.assertEqual([e["path"] for e in report["errors"]], ["a.mp4"])
+                (group,) = report["groups"]
+                self.assertEqual([group["keeper"], *group["copies"]], names[1:])
+
+    def test_failed_copies_on_two_volumes_are_named_with_their_volume(self):
+        content = b"x" * (3 * duplicates.EDGE)
+        peer = self.home / "peer"
+        peer.mkdir()
+        damaged = set()
+        for name in ("a.mp4", "b.mp4", "c.mp4"):
+            local = self.video(name, content)
+            copy = peer / name
+            copy.write_bytes(content)
+            damaged |= {f.stat().st_ino for f in (local, copy) if name == "a.mp4"}
+        self.scan()
+        self.invoke("scan", peer, "--volume", "Peer")
+        read = duplicates.read
+
+        def damaged_read(f, length, budget):
+            if length != duplicates.EDGE and os.fstat(f.fileno()).st_ino in damaged:
+                raise OSError(errno.EIO, "Input/output error")
+            return read(f, length, budget)
+
+        with patch.object(duplicates, "read", damaged_read):
+            report = self.duplicates("--keeper-volume", "Peer", code=1)
+        self.assertEqual([e["path"] for e in report["errors"]], ["[USB] a.mp4", "[Peer] a.mp4"])
+        (group,) = report["groups"]
+        self.assertEqual((group["keeper_volume"], group["keeper"]), ("Peer", "b.mp4"))
+        self.assertEqual(group["copies"], ["b.mp4", "c.mp4"])
 
     def test_named_keepers_count_only_target_and_skip_unrelated_sizes(self):
         self.video("same.mov")

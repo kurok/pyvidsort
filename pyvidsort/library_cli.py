@@ -327,6 +327,15 @@ def interactive(args, parser, run):
     ):
         raise ValueError("Interactive review requires an online terminal session.")
     result = run(args)
+    # Name what was not checked before the first question.
+    for error in result.get("errors", []):
+        if "path" in error:
+            print("Not checked", repr(error["path"]), error["error"], file=sys.stderr)
+        else:
+            print("Checks incomplete.", error["error"], file=sys.stderr)
+    for warning in result.get("warnings", []):
+        print(warning, file=sys.stderr)
+    status = int(bool(result.get("errors") or result.get("warnings")))
     for i in result["items"]:
         if not i["online"] or not i["complete"]:
             continue
@@ -344,9 +353,9 @@ def interactive(args, parser, run):
                     .lower()
                 )
             except EOFError:
-                return 0
+                return status
             if cmd == "q":
-                return 0
+                return status
             if not cmd:
                 break
             if cmd not in ("k", "p", "l", "r"):
@@ -368,4 +377,4 @@ def interactive(args, parser, run):
             options.extend(["--reason", input("Reason (optional) > ")])
             run(parser().parse_args(options))
             break
-    return 0
+    return status

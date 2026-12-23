@@ -4,6 +4,7 @@ import hashlib
 import json
 import time
 from collections import defaultdict
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -57,12 +58,25 @@ def signature(clip, budget, full=False):
     return digest.digest()
 
 
+@contextmanager
+def naming(clip):
+    """Note which clip of a pair failed. An error passes both open files."""
+    try:
+        yield
+    except OSError as exc:
+        if not hasattr(exc, "clip"):
+            exc.clip = clip
+        raise
+
+
 def identical(a, b, budget):
-    with a.open() as left, b.open() as right:
+    with naming(a), a.open() as left, naming(b), b.open() as right:
         remaining = a.size
         while remaining:
             size = min(remaining, BLOCK)
-            if read(left, size, budget) != read(right, size, budget):
+            with naming(a):
+                chunk = read(left, size, budget)
+            if chunk != read(right, size, budget):
                 return False
             remaining -= size
     return True
@@ -84,21 +98,36 @@ def candidates(clips, budget, errors, full=False, *, target=None):
             yield group
 
 
-def partition(group, budget, *, target=None):
-    """Split small edge collisions using direct comparisons, without hashing whole videos."""
+def partition(group, budget, errors, *, target=None):
+    """Split small edge collisions using direct comparisons, without hashing whole videos.
+
+    A clip that fails is reported and left out. The others still need a full comparison.
+    """
     remaining = group
+    failed = set()
     while len(remaining) >= 2:
         first, *rest = remaining
         # Target rows come first. Stop when only off-volume candidates remain.
         if target is not None and first.volume != target:
             break
         matches = [first]
-        remaining = []
+        others = []
         for clip in rest:
-            if identical(first, clip, budget):
-                matches.append(clip)
+            try:
+                same = identical(first, clip, budget)
+            except OSError as exc:
+                errors.append({"path": exc.clip.label(target is not None), "error": str(exc)})
+                failed.add(exc.clip)
+                # A lost drive fails on open. A pause or a time limit must still work.
+                budget.check()
+                if exc.clip is first:
+                    # Nothing can rest on a clip that failed. Compare the others again.
+                    others = [c for c in rest if c not in failed]
+                    matches = []
+                    break
             else:
-                remaining.append(clip)
+                (matches if same else others).append(clip)
+        remaining = others
         if len(matches) > 1:
             yield matches
 
@@ -226,12 +255,7 @@ def duplicates(
                 continue
             progress(f"Checking {len(clips)} candidates of {size} bytes")
             for group in candidates(clips, budget, errors, target=target):
-                try:
-                    matched.extend(partition(group, budget, target=target))
-                except OSError as exc:
-                    errors.append(
-                        {"path": [c.label(target is not None) for c in group], "error": str(exc)}
-                    )
+                matched.extend(partition(group, budget, errors, target=target))
     except BudgetReached as exc:
         errors.append({"error": str(exc)})
     # A keeper can disappear while a later size bucket is being read.

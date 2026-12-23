@@ -308,6 +308,12 @@ The default stops after exact checks if those bytes meet a positive goal.
 and `all` also samples technical quality on the remaining candidates.
 These use the light scan and optional quality dependency. Set
 `--max-bytes`, `--max-seconds` or `--duty` to bound media work.
+A clip that cannot be read or decoded is named in `errors` and left out
+of the later checks. The other clips still get version and technical
+rows, and the command exits with status 1. With `--interactive` the
+failed clips are listed before the first question. A reached budget, a
+pause or a drive that stays disconnected ends the later checks for every
+clip.
 `--limit` caps displayed rows and their totals. Use `--output` with a new
 CSV or JSON path outside all scanned folders. CSV columns for both sides,
 reasons and evidence contain JSON. These private reports grant no cleanup

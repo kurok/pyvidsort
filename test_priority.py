@@ -1,16 +1,19 @@
 import csv
+import importlib.util
 import io
 import json
+import os
 import shutil
 import subprocess
 import unittest
-from contextlib import redirect_stdout
+from contextlib import closing, redirect_stderr, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from pyvidsort import priority
+from pyvidsort import catalog, priority
 from pyvidsort.cli import main
+from pyvidsort.resources import TIME_REACHED
 from test_inventory import snapshot
 
 
@@ -183,6 +186,153 @@ class PriorityTests(unittest.TestCase):
             self.assertEqual(sum(bool(a.get("accurate")) for a in record["samples"]), 2)
             self.assertEqual(len({a["time"] for a in record["samples"]}), 3)
         self.assertEqual(snapshot(self.root), before)
+
+    def damaged_inventory(self):
+        """Two dark clips beside one with intact headers and unreadable pictures."""
+        for name, seconds in (("dark.mp4", 4), ("gloom.mp4", 7), ("broken.mp4", 11)):
+            self.render(name, seconds)
+        path = self.root / "broken.mp4"
+        data = bytearray(path.read_bytes())
+        start = data.index(b"mdat")
+        length = int.from_bytes(data[start - 4 : start], "big") - 8
+        data[start + 4 : start + 4 + length] = bytes(length)
+        path.write_bytes(data)
+
+    def render(self, name, seconds, extra="null"):
+        dark = f"testsrc2=s=160x96:r=12:d={seconds},eq=brightness=-0.45:contrast=0.3,{extra}"
+        command = ["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", dark]
+        output = ["-c:v", "libx264", "-threads", "1", str(self.root / name)]
+        subprocess.run([*command, *output], check=True)
+
+    def kinds(self, report):
+        return {(r["kind"], r["clip"]["path"]) for r in report["queue"]}
+
+    @unittest.skipUnless(
+        shutil.which("ffmpeg") and shutil.which("ffprobe") and importlib.util.find_spec("numpy"),
+        "requires ffmpeg and the quality extra",
+    )
+    def test_damaged_clip_keeps_other_technical_rows(self):
+        self.damaged_inventory()
+        self.invoke("scan", self.root, "--volume", "Demo", "--profile", "light")
+        before = snapshot(self.root)
+        expected = {("technical", "dark.mp4"), ("technical", "gloom.mp4")}
+        for evidence in ("auto", "all"):
+            data = self.invoke(*self.q, "--goal", "20GiB", "--evidence", evidence, code=1)
+            self.assertEqual(self.kinds(data), expected)
+            self.assertEqual([e["path"] for e in data["errors"]], ["broken.mp4"])
+            self.assertEqual(data["verified_bytes"], 0)
+            self.assertEqual(data["remaining_bytes"], 20 << 30)
+        self.assertEqual(snapshot(self.root), before)
+
+        # An error in the exact stage also names one clip only.
+        shutil.copyfile(self.root / "dark.mp4", self.root / "twin.mp4")
+        self.invoke("scan", self.root, "--volume", "Demo", "--profile", "light")
+        info = (self.root / "twin.mp4").stat()
+        os.utime(self.root / "twin.mp4", ns=(info.st_atime_ns, info.st_mtime_ns + 10**9))
+        data = self.invoke(*self.q, "--goal", "20GiB", code=1)
+        self.assertEqual(self.kinds(data), expected)
+        self.assertEqual([e["path"] for e in data["errors"]], ["twin.mp4", "broken.mp4"])
+        self.assertEqual(data["verified_bytes"], 0)
+
+    @unittest.skipUnless(
+        shutil.which("ffmpeg") and shutil.which("ffprobe") and importlib.util.find_spec("numpy"),
+        "requires ffmpeg and the quality extra",
+    )
+    def test_spent_budget_ends_later_stages(self):
+        self.damaged_inventory()
+        self.invoke("scan", self.root, "--volume", "Demo", "--profile", "light")
+        failed = {"path": "broken.mp4", "error": "Frame decode failed or timed out"}
+        stopped = {"error": TIME_REACHED}
+        report = {"pairs": [], "errors": [failed, stopped], "warnings": []}
+        with (
+            patch.object(priority.visual, "similar", return_value=report),
+            patch("pyvidsort.quality.quality", side_effect=AssertionError),
+        ):
+            data = self.invoke(*self.q, "--goal", "20GiB", "--evidence", "all", code=1)
+        self.assertEqual(data["errors"], [failed, stopped])
+        self.assertEqual(data["queue"], [])
+        exact = {"groups": [], "errors": [stopped], "excluded": {}}
+        with (
+            patch.object(priority, "duplicates", return_value=exact),
+            patch.object(priority.visual, "similar", side_effect=AssertionError),
+        ):
+            data = self.invoke(*self.q, "--goal", "20GiB", "--evidence", "all", code=1)
+        self.assertEqual(data["errors"], [stopped])
+
+    @unittest.skipUnless(
+        shutil.which("ffmpeg") and shutil.which("ffprobe") and importlib.util.find_spec("numpy"),
+        "requires ffmpeg and the quality extra",
+    )
+    def test_damaged_clip_keeps_other_version_rows(self):
+        self.damaged_inventory()
+        # The same pictures again, so the pair is a possible version.
+        self.render("dark small.mp4", 4, "scale=80:48")
+        self.invoke("scan", self.root, "--volume", "Demo", "--profile", "light")
+        for evidence in ("auto", "visual", "all"):
+            data = self.invoke(*self.q, "--goal", "20GiB", "--evidence", evidence, code=1)
+            (pair,) = [r for r in data["queue"] if r["kind"] == "version"]
+            names = {pair["clip"]["path"], pair["survivor"]["path"]}
+            self.assertEqual(names, {"dark.mp4", "dark small.mp4"})
+            self.assertEqual([e["path"] for e in data["errors"]], ["broken.mp4"])
+            self.assertEqual(data["verified_bytes"], 0)
+
+    def test_lost_volume_or_pause_ends_the_report(self):
+        self.inventory()
+        with closing(catalog.connect(self.home)) as db, db:
+            db.execute("UPDATE clips SET metadata=?", (json.dumps({"duration": 4}),))
+        away = self.base / "away"
+        copies = {"groups": [], "errors": [], "excluded": {}}
+        pictures = {"pairs": [], "errors": [], "warnings": []}
+
+        def disconnect(report):
+            def stage(*args, **kwargs):
+                self.root.rename(away)
+                return report
+
+            return stage
+
+        q = [*self.q, "--evidence", "all"]
+        with (
+            patch.object(priority, "duplicates", disconnect(copies)),
+            patch.object(priority.visual, "similar", side_effect=AssertionError),
+        ):
+            self.invoke(*q, code=2)
+        away.rename(self.root)
+        with (
+            patch.object(priority, "duplicates", return_value=copies),
+            patch.object(priority.visual, "similar", disconnect(pictures)),
+        ):
+            self.invoke(*q, code=2)
+        away.rename(self.root)
+        (self.home / "pause").touch()
+        with patch.object(priority.visual, "similar", side_effect=AssertionError):
+            data = self.invoke(*q, code=1)
+        self.assertIn("Paused", data["errors"][0]["error"])
+        self.assertEqual(data["queue"], [])
+
+    def test_interactive_review_names_what_was_not_checked(self):
+        self.inventory()
+        failed = {"path": "y.mov", "error": "Short read"}
+        warning = "No eligible clip durations. Scan with --profile light for visual evidence."
+        for errors, answers, expected in (
+            ([failed], [""] * 20, "Not checked 'y.mov' Short read\n"),
+            ([failed], ["q"], "Not checked 'y.mov' Short read\n"),
+            ([{"error": TIME_REACHED}], [], "Checks incomplete. Time budget reached\n"),
+            ([], [], warning + "\n"),
+        ):
+            err = io.StringIO()
+            report = {"groups": [], "errors": errors, "excluded": {}}
+            with (
+                self.subTest(errors=errors, answers=answers),
+                patch.object(priority, "duplicates", return_value=report),
+                patch("sys.stdin.isatty", return_value=True),
+                patch("builtins.input", side_effect=answers),
+                redirect_stdout(io.StringIO()),
+                redirect_stderr(err),
+            ):
+                rc = main([*self.q, "--interactive", "--work-dir", str(self.home)])
+                self.assertEqual(rc, 1)
+                self.assertIn(expected, err.getvalue())
 
     def test_nonoverlapping_changes_are_weak(self):
         from pyvidsort.visual import match_pairs

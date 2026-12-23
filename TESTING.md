@@ -2155,8 +2155,10 @@ audio extra. The generated eight-second fixture has four black seconds
 followed by moving content and a continuous tone. Only the opening
 window should trigger near blank. Both sound windows should be audible.
 A separate silent fixture checks dismissal, restoration and unchanged
-technical scores. Damaged input should receive no score. Chrome checks
-on-demand evidence from the library. The original media checks cover
+technical scores. Damaged input should receive no score. In the storage
+queue one damaged clip should be named in `errors` while the dark clips
+beside it keep their technical rows. A spent budget should still stop the
+later checks. Chrome checks on-demand evidence from the library. The original media checks cover
 synthetic patterns, without measuring independent creator preferences.
 
 ## Offline references and relinking

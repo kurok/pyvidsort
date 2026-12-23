@@ -74,7 +74,7 @@ def shared_groups(groups, budget):
             continue
         target = bucket[0].volume
         for group in duplicates.candidates(bucket, budget, errors, target=target):
-            for matched in duplicates.partition(group, budget, target=target):
+            for matched in duplicates.partition(group, budget, errors, target=target):
                 shared += any(c.volume != target for c in matched)
     require(not errors)
     return shared

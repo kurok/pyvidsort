@@ -64,6 +64,15 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 23 December 2026 · For [#120](https://github.com/kurok/pyvidsort/issues/120)
+  the [storage queue](0017-storage-review.md) leaves out only the clips
+  named in an error and keeps checking the others. A spent budget, a pause
+  or a drive that stays disconnected still ends the later stages. An
+  [exact comparison](0002-comparison.md) names the copy that could
+  not be read and compares the remaining ones again in full. A copy that
+  changes after its comparison still removes its whole group. Only exact
+  copies count toward the goal, and [technical flags](0022-technical-flags.md)
+  remain review evidence.
 - 23 December 2026 · One file without read access no longer ends a metadata
   scan, for [#119](https://github.com/kurok/pyvidsort/issues/119). The
   [catalog](0001-local-catalog.md) now records it as a protected

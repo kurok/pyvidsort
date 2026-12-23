@@ -10,7 +10,7 @@ from pathlib import Path
 from types import ModuleType
 from unittest.mock import patch
 
-from pyvidsort import catalog, exchange
+from pyvidsort import catalog, duplicates, exchange
 from pyvidsort.cli import parser, run
 from pyvidsort.resources import BudgetReached
 from tools import evaluate_review, observe_review, prepare_review
@@ -410,6 +410,17 @@ class ReviewSetsTests(unittest.TestCase):
             path = self.base / mode / "moment.mp4"
             path.write_bytes(b"a" * 40000 + bytes([i]) + b"z" * 40000)
         self.scan()
+        read = duplicates.read
+
+        def damaged(f, length, budget):
+            if length > duplicates.EDGE:
+                raise OSError("Input/output error")
+            return read(f, length, budget)
+
+        # An unread recording could be shared, so the sets are refused.
+        with patch.object(duplicates, "read", damaged), self.assertRaises(ValueError):
+            self.prepare()
+        self.assertFalse(self.path.exists())
         summary = self.prepare()
         self.assertEqual(summary["shared_groups"], 0)
         self.assertGreater(summary["cross_read_bytes"], 160002)

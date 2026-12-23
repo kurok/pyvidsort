@@ -218,6 +218,11 @@ def arrange(assets, eligible, exact, pairs, technical, excluded):
     return sorted(verified, key=key) + sorted(versions, key=key) + sorted(issues, key=key)
 
 
+def failures(errors):
+    """Paths named in clip errors. None marks an error that ends the whole analysis."""
+    return {error.get("path") for error in errors}
+
+
 def run(index, db, home, args, filters):
     if (
         not args.volume
@@ -273,9 +278,15 @@ def run(index, db, home, args, filters):
         and n not in reserved
         and assets[n]["duration"]
     )
-    if not errors and paths and (mode in {"visual", "all"} or mode == "auto" and target_missing):
+    failed = failures(errors)
+    usable = [n for n in paths if n not in failed]
+    if (
+        usable
+        and None not in failed
+        and (mode in {"visual", "all"} or mode == "auto" and target_missing)
+    ):
         try:
-            report = visual.similar(index, args.volume, budget, clips=paths)
+            report = visual.similar(index, args.volume, budget, clips=usable)
             pairs = report["pairs"]
             errors.extend(report["errors"])
             warnings.extend(report["warnings"])
@@ -283,8 +294,9 @@ def run(index, db, home, args, filters):
             warnings.append(str(exc))
         matched = arrange(assets, eligible, groups, pairs, [], excluded)
         paired = {s["path"] for r in matched for s in (r["clip"], r["survivor"]) if s}
-        remaining = [n for n in paths if n in eligible and n not in paired]
-        if remaining and not errors and mode != "visual":
+        failed = failures(errors)
+        remaining = [n for n in usable if n in eligible and n not in (paired | failed)]
+        if remaining and None not in failed and mode != "visual":
             try:
                 from .quality import quality
 
