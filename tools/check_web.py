@@ -686,6 +686,62 @@ def check_library(browser, args):
             thread.join()
 
 
+def check_reconnect(browser, original):
+    """Restore the selected range without opening an unrelated result."""
+    with tempfile.TemporaryDirectory() as folder:
+        base = Path(folder).resolve()
+        root = base / "clips"
+        root.mkdir()
+        for name in ("first.mp4", "selected.mp4"):
+            shutil.copyfile(original, root / name)
+
+        def invoke(*cmd):
+            return run(
+                parser().parse_args([*cmd, "--volume", "Trial", "--work-dir", str(base / "db")])
+            )
+
+        invoke("scan", str(root), "--profile", "light")
+        for clip in invoke("find")["items"]:
+            invoke("tag", "add", clip["id"], "--tag", "sun", "--in", "1", "--out", "2")
+            invoke("tag", "add", clip["id"], "--tag", "sea", "--in", "4", "--out", "6")
+        with Server(invoke("web", "--library"), library_only=True) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            page = browser.new_page()
+            opened = []
+            page.on("request", lambda req: opened.append(req.url) if "/media/" in req.url else None)
+            try:
+                away = root.rename(base / "away")
+                page.goto(f"{server.origin}/#{server.token}")
+                expect(page.locator(".clip button")).to_have_count(2)
+                page.fill("#filterTags", "sea")
+                page.click("#options summary")
+                page.locator("#offlineOnly").check()
+                page.click("#searchForm .primary")
+                page.wait_for_function("() => active?.seek === 4")
+                page.locator(".clip button").last.click()
+                expect(page.locator("#title")).to_have_text("selected.mp4")
+                reconnect = page.locator("#reconnect")
+                expect(reconnect).to_be_visible(timeout=2000)
+                reconnect.click()
+                expect(page.locator("#status")).to_be_visible()
+                expect(reconnect).to_be_enabled()
+                assert not opened
+                away.rename(root)
+                page.fill("#filterTags", "an unsubmitted edit")
+                reconnect.click()
+                expect(page.locator("video")).to_have_js_property("currentTime", 4)
+                expect(page.locator("#title")).to_have_text("selected.mp4")
+                expect(page.locator("#offlineOnly")).not_to_be_checked()
+                expect(reconnect).to_be_hidden()
+                expect(page.locator("#selects button")).to_have_count(2)
+                assert opened
+            finally:
+                page.close()
+                server.shutdown()
+                thread.join()
+
+
 def check_incomplete_scan(browser, original):
     """An unfinished scan leaves text and saved moments available without playback."""
     with tempfile.TemporaryDirectory() as folder:
@@ -729,6 +785,7 @@ def check_incomplete_scan(browser, original):
                     expect(page.locator(".clip small")).to_contain_text("Scan incomplete")
                     expect(page.locator(".clip input")).to_be_disabled()
                     expect(page.locator("#offline")).to_contain_text("finish a scan")
+                    expect(page.locator("#reconnect")).to_be_hidden()
                     expect(page.locator("#selects button")).to_contain_text("coast")
                     expect(page.locator("#selects button")).to_be_disabled()
                     expect(page.locator("#editor")).to_be_hidden()
@@ -924,6 +981,7 @@ def main():
                 check_batch(browser, root / "master.mp4", refresh=True)
                 check_takes(browser, root / "master.mp4")
                 check_incomplete_scan(browser, root / "master.mp4")
+                check_reconnect(browser, root / "master.mp4")
                 check_library(browser, args)
                 check(browser.new_page(), server)
             finally:

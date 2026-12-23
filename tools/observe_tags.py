@@ -98,23 +98,33 @@ def initialize(root, home, count):
     return invoke(home, "web", "--library")
 
 
-def inference(home, model, count):
-    # Give the two serial workers a shared deadline in the observed auto pass.
-    deadline = ("--max-seconds", 240) if model == routing.AUTO else ()
+def inference(home, model, count, *, auto_policy=None):
+    auto = model == routing.AUTO
+    require(auto or auto_policy is None)
+    options = []
+    if auto:
+        policy = routing.resolve_policy(auto_policy)
+        # The combined policy can recheck frames under a second prompt.
+        options.extend(("--max-seconds", 420 if policy == routing.COMBINED_POLICY else 240))
+        if auto_policy is not None:
+            options.extend(("--auto-policy", policy))
     report = invoke(
         home,
         "suggest-tags",
         "--model",
         model,
         "--frames",
-        2 if model == routing.AUTO else 1,
+        2 if auto else 1,
         "--limit",
         count,
         "--max-mib",
         8192 if model == routing.FAST else 24576,
-        *deadline,
+        *options,
         "--apply",
     )
+    require(report.get("model") == model)
+    if auto:
+        require(report.get("policy") == policy)
     require(inference_cost(report)["clips"] == count)
     return report
 
@@ -170,7 +180,7 @@ def rehearse(page, count):
         page.click("#reviewed")
 
 
-def review(browser, root, home, stage, model, count, scripted):
+def review(browser, root, home, stage, model, count, scripted, *, auto_policy=None):
     session = initialize(root, home, count)
     with Server(session, library_only=True) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -198,7 +208,11 @@ def review(browser, root, home, stage, model, count, scripted):
             page.route("**/*", local)
             begin(page, stage, model, scripted)
             timer = Budget(home)
-            job = inference(home, model, count) if stage == "assisted" else None
+            job = (
+                inference(home, model, count, auto_policy=auto_policy)
+                if stage == "assisted"
+                else None
+            )
             page.goto(f"{server.origin}/#{server.token}")
             page.wait_for_function("n => items.length === n && video.readyState >= 2", arg=count)
             page.evaluate(Path(__file__).with_name("tag_trial.js").read_text(), STAGES[stage])
@@ -237,13 +251,18 @@ def retrievals(home, gold, export):
     return hits
 
 
-def compare(browser, root, truth, before, model, first, scripted):
+def compare(browser, root, truth, before, model, first, scripted, *, auto_policy=None):
     gold = validate_reference(truth, before)
     order = ("manual", "assisted") if first == "manual" else ("assisted", "manual")
     exports, costs = {}, {}
     for stage in order:
         home = root.parent / stage
-        export, measured, job = review(browser, root, home, stage, model, len(gold), scripted)
+        options = (
+            {"auto_policy": auto_policy} if stage == "assisted" and auto_policy is not None else {}
+        )
+        export, measured, job = review(
+            browser, root, home, stage, model, len(gold), scripted, **options
+        )
         exports[stage] = export
         costs[stage] = measured
         if stage == "assisted":
@@ -271,6 +290,8 @@ def compare(browser, root, truth, before, model, first, scripted):
     if scripted:
         # Generated interactions cannot measure human review or semantic accuracy.
         result = {**inference_cost(report), "checked_passes": 2, "offline_search_verified": True}
+    if model == routing.AUTO:
+        result["policy"] = report["policy"]
     return {"scripted": scripted, "model": model, "first": first, **result}
 
 
@@ -289,7 +310,16 @@ def trial(base, browser, sources, args):
     if args.label:
         result = {"labeled_clips": len(sources)}
     else:
-        result = compare(browser, root, truth, before, args.model, args.first, args.check)
+        result = compare(
+            browser,
+            root,
+            truth,
+            before,
+            args.model,
+            args.first,
+            args.check,
+            auto_policy=getattr(args, "auto_policy", None),
+        )
     require(before == fingerprints(root) and sources == inputs(list(sources)))
     if args.label:
         save_reference(args.label, truth)
@@ -315,14 +345,21 @@ def main():
         help="exercise all three passes headlessly with generated media",
     )
     p.add_argument("--model", choices=(*MODELS, routing.AUTO))
+    p.add_argument(
+        "--auto-policy",
+        choices=routing.POLICIES,
+        help=f"routing policy for gemma4-auto (default {routing.POLICY})",
+    )
     p.add_argument("--first", choices=("manual", "assisted"))
     p.add_argument("files", nargs="*", type=Path)
     args = p.parse_args()
     if not __debug__ or bool(args.files) == args.check:
         p.usage_error("Provide 3–8 short MP4 or LRF files, or use --check alone with a model.")
     if args.label:
-        if args.model or args.first:
-            p.usage_error("Label independently, without a model or review order.")
+        if args.model or args.first or args.auto_policy:
+            p.usage_error("Label independently, without a model, routing policy or review order.")
+    elif args.auto_policy and args.model != routing.AUTO:
+        p.usage_error("--auto-policy requires --model gemma4-auto.")
     elif not args.model or not args.first:
         p.usage_error("Choose an installed local model and the first timed method.")
     try:

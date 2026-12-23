@@ -31,18 +31,21 @@ With `--apfs` it unmounts only its own temporary APFS image, leaving
 the virtual device attached. Without the flag, it simulates absence by
 moving its temporary folder. Neither mode unmounts the source drive.
 
-1. Click **Start lookup**. The picture at the top is the shot to find.
+1. Click **Start lookup**. The picture labeled **Frame to find** is the target.
    The timer starts now. Leave your drives connected.
 2. Click a clip's **name**. The checkboxes are disabled while offline.
-   Click **View saved frame** and compare the picture with the one at
-   the top. Repeat for other clips. To narrow the list, enter the
+   Click **View saved frame** and compare the pictures side by side.
+   Repeat for other clips. To narrow the list, enter the
    displayed keyword in **Keywords, comma separated** and click **Find**.
-3. When the selected clip matches, click **Choose this clip**. If you
+3. **Choose this clip** becomes available after a successful preview
+   of the selected clip. A new search or failed refresh clears the
+   preview. When the pictures match, click **Choose this clip**. If you
    cannot tell, click **Can't find it**. Both choices stop the timer.
 4. Tick only the aids that helped. Leave them blank if none helped.
    Click **Reconnect and check** or **Finish lookup**. The tool brings
    the copies online and checks the selected clip against the target range.
-5. On the result screen, click **Close trial** once and let the window
+5. A successful replay shows the player with the result. Click
+   **Close trial** once to record the result and let the window
    close itself. Closing Chrome early cancels the run. The lookup and
    survey together have a ten-minute timeout.
 
@@ -350,6 +353,29 @@ saved. The report identifies the run as `scripted`. Use
 `scripted_seconds` for elapsed time. Suggestions stay unrated.
 Zero scripted mistakes or rescues cannot establish creator accuracy.
 Time to a human decision and paired savings stay null.
+
+### Compare both assignments and orders
+
+Use the same prepared folders to measure the cost of loading extra
+evidence. Choose tolerances for your own recordings in advance.
+
+```sh
+python -m tools.rehearse_review "$set_a" "$set_b" \
+  --goal-bytes 1500000 --max-byte-difference 4096 \
+  --max-duration-difference-ms 0 --counterbalance
+```
+
+This runs eight pairs in fresh work folders. Each folder takes a turn
+as the manual set, each method goes first, and assisted review uses
+both `auto` and `all`. Omit `--first` and `--evidence`. Add `--usb-reads`
+for the [USB procedure](walkthrough.md#whole-disk-reads). Changed
+source rosters or inconsistent duplicate credit stop the run.
+
+Compare playback medians in `summary`. Preparation is reported separately
+in `preflight`. The rates divide the totals over repeated passes.
+Count each set only once in `reviewed_logical_bytes_by_set` when estimating
+duplicate space. Unavailable read counters produce null totals. See the
+[measured example](walkthrough.md#eight-pairs-on-usb).
 
 ## Simulated editorial choices
 

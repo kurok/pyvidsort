@@ -1,0 +1,201 @@
+"""Reconnect the exact offline selection through the Library request boundary."""
+
+from unittest.mock import patch
+
+from pyvidsort import catalog, library, suggestions
+from pyvidsort.library_web import Library
+from pyvidsort.review import Stale
+from test_web import ReviewFixture
+
+
+class ReconnectSelectionTests(ReviewFixture):
+    def setUp(self):
+        super().setUp()
+        self.browser = Library(self.session)
+
+    def find(self, **fields):
+        return self.browser.request({"action": "find", **fields})
+
+    def reconnect(self, resume, **fields):
+        return self.find(**{"offline": False, "resume": resume, **fields})
+
+    def offline_selection(self, path, **filters):
+        moved = self.root.rename(self.root.with_name("unplugged"))
+        try:
+            item = next(i for i in self.find(offline=True, **filters)["items"] if i["path"] == path)
+            self.assertFalse(item["editable"])
+            return {k: item[k] for k in ("id", "revision", "seek")}
+        finally:
+            moved.rename(self.root)
+
+    def save_ranges(self):
+        with library.connect(self.home) as db:
+            (item,) = library.records(self.db, db, {"path": self.target.name})
+            data = library.edit(item, {}, start=1.25, end=2, name="landmark")
+            library.save(self.db, self.home, db, [(item, data)], "manual", apply=True)
+            (item,) = library.records(self.db, db, {"path": self.target.name})
+            data = library.edit(item, {}, start=3.25, end=4, name="alternate")
+            library.save(self.db, self.home, db, [(item, data)], "manual", apply=True)
+
+    def test_reconnect_finds_the_exact_item_after_search_and_pending_filters(self):
+        with self.db, library.connect(self.home) as db, db:
+            db.executescript(suggestions.SCHEMA)
+            for n in range(103):
+                path = self.root / f"subject-{n:03d}.mp4"
+                path.write_bytes(b"test")
+                stamp = catalog.stamp(path.stat())
+                self.db.execute(
+                    """INSERT INTO clips(root,path,generation,size,stamp,protections,companions)
+                    VALUES ('Test',?,1,4,?,'[]','[]')""",
+                    (path.name, stamp),
+                )
+                if n:
+                    uid = library.clip_id(self.session.root, path.name, stamp)
+                    db.execute(
+                        "INSERT INTO suggestions(id,clip,label,category,evidence) VALUES(?,?,?,?,?)",
+                        (str(n), uid, "subject", "scene", "{}"),
+                    )
+        path = "subject-101.mp4"
+        filters = {"search": "subject", "pending": True, "offset": 100}
+        resume = self.offline_selection(path, **filters)
+        sources = self.session.sources.copy()
+        result = self.reconnect(resume, **{**filters, "offset": 0})
+        self.assertEqual(result["offset"], 100)
+        self.assertEqual(result["files"], 102)
+        self.assertEqual([i["path"] for i in result["items"]], [path, "subject-102.mp4"])
+        self.assertEqual(result["items"][0]["id"], resume["id"])
+        self.assertTrue(result["items"][0]["editable"])
+        self.assertEqual(self.session.sources, sources)
+
+    def test_reconnect_rejects_stale_revision_or_changed_matching_seek(self):
+        self.save_ranges()
+        resume = self.offline_selection(self.target.name, search="alternate")
+        self.assertEqual(resume["seek"], 3.25)
+        self.assertEqual(self.reconnect(resume, search="alternate")["items"][0]["seek"], 3.25)
+        with self.assertRaises(Stale):
+            self.reconnect(resume, search="landmark")
+        with library.connect(self.home) as db, db:
+            db.execute("UPDATE library SET revision=revision+1 WHERE id=?", (resume["id"],))
+        with self.assertRaises(Stale):
+            self.reconnect(resume, search="alternate")
+
+    def test_reconnect_requires_exact_typed_fields_and_cannot_save(self):
+        resume = self.offline_selection(self.target.name)
+        bad = [
+            None,
+            [],
+            {},
+            {**resume, "extra": 0},
+            {**resume, "id": 1},
+            {**resume, "id": " " + resume["id"]},
+            {**resume, "revision": True},
+            {**resume, "revision": -1},
+            {**resume, "seek": "0"},
+            {**resume, "seek": False},
+            {**resume, "seek": -1},
+            {**resume, "seek": float("inf")},
+        ]
+        bad.extend({k: v for k, v in resume.items() if k != missing} for missing in resume)
+        for malformed in bad:
+            with self.subTest(malformed=malformed), self.assertRaises(ValueError):
+                self.reconnect(malformed)
+        with self.assertRaises(ValueError):
+            self.reconnect(resume, save="never save")
+        self.assertEqual(self.find()["collections"], [])
+
+    def test_reconnect_explains_offline_only_saved_collections(self):
+        resume = self.offline_selection(self.target.name)
+        self.find(offline=True, save="offline selects")
+        with self.assertRaisesRegex(Stale, "offline-only collection"):
+            self.reconnect(resume, collection="offline selects")
+        with self.assertRaises(Stale):
+            self.reconnect(resume, offline=True)
+
+    def test_reconnect_rejects_a_clip_missing_from_filtered_results(self):
+        resume = self.offline_selection(self.target.name)
+        self.assertEqual(
+            [i["path"] for i in self.find(search=self.reference.name)["items"]],
+            [self.reference.name],
+        )
+        with self.assertRaises(Stale):
+            self.reconnect(resume, search=self.reference.name)
+        with self.assertRaises(Stale):
+            self.reconnect(resume, pending=True)
+        with self.db:
+            self.db.execute("DELETE FROM clips WHERE path=?", (self.target.name,))
+        with self.assertRaises(Stale):
+            self.reconnect(resume)
+
+    def test_reconnect_rejects_a_different_volume_in_an_all_volume_search(self):
+        other = self.root.with_name("other")
+        other.mkdir()
+        path = other / self.target.name
+        path.write_bytes(self.target.read_bytes())
+        catalog.begin(self.db, "Other", other, False)
+        with self.db:
+            self.db.execute("UPDATE roots SET complete=1 WHERE name='Other'")
+            self.db.execute(
+                """INSERT INTO clips(root,path,generation,size,stamp,protections,companions)
+                VALUES ('Other',?,1,10,?,'[]','[]')""",
+                (path.name, catalog.stamp(path.stat())),
+            )
+        moved = other.rename(other.with_name("unplugged-other"))
+        (item,) = self.find(all=True, offline=True)["items"]
+        moved.rename(other)
+        self.assertEqual(item["volume"], "Other")
+        resume = {k: item[k] for k in ("id", "revision", "seek")}
+        with self.assertRaises(Stale):
+            self.reconnect(resume, all=True)
+
+    def test_reconnect_rejects_offline_and_wrong_disk_at_the_same_path(self):
+        resume = self.offline_selection(self.target.name)
+        self.root.rename(self.root.with_name("unplugged"))
+        with self.assertRaises(Stale):
+            self.reconnect(resume)
+        self.root.mkdir()
+        self.target.write_bytes(b"0123456789")
+        with self.assertRaises(Stale):
+            self.reconnect(resume)
+
+    def test_reconnect_rejects_a_clip_from_an_incomplete_generation(self):
+        resume = self.offline_selection(self.target.name)
+        with self.db:
+            self.db.execute("UPDATE clips SET generation=0 WHERE path=?", (self.target.name,))
+        with self.assertRaises(Stale):
+            self.reconnect(resume)
+        with self.db:
+            self.db.execute("UPDATE roots SET complete=0 WHERE name='Test'")
+        with self.assertRaises(Stale):
+            self.reconnect(resume)
+
+    def test_reconnect_rejects_a_browser_session_from_before_a_rescan(self):
+        resume = self.offline_selection(self.target.name)
+        with self.db:
+            self.db.execute("UPDATE roots SET generation=2 WHERE name='Test'")
+            self.db.execute("UPDATE clips SET generation=2 WHERE root='Test'")
+        self.assertTrue(self.find()["items"][0]["editable"])
+        with self.assertRaisesRegex(Stale, "catalog was rescanned"):
+            self.reconnect(resume)
+
+    def test_reconnect_checks_file_identity_while_ordinary_find_stays_metadata_only(self):
+        resume = self.offline_selection(self.target.name)
+        self.target.unlink()
+        self.target.write_bytes(b"abcdefghij")
+        with patch("pyvidsort.media.open_checked", side_effect=AssertionError("opened media")):
+            self.assertTrue(self.find()["items"][0]["editable"])
+        with self.assertRaises(OSError):
+            self.reconnect(resume)
+
+    def test_open_can_refuse_a_revision_changed_since_reconnect(self):
+        self.save_ranges()
+        resume = self.offline_selection(self.target.name)
+        self.reconnect(resume)
+        with library.connect(self.home) as db, db:
+            db.execute("UPDATE library SET revision=revision+1 WHERE id=?", (resume["id"],))
+        body = {"action": "open", "id": resume["id"]}
+        with self.assertRaises(Stale):
+            self.browser.request({**body, "revision": resume["revision"]})
+        with self.assertRaises(ValueError):
+            self.browser.request({**body, "revision": False})
+        self.assertIn("media", self.browser.request({**body, "revision": resume["revision"] + 1}))
+        self.assertIn("media", self.browser.request(body))

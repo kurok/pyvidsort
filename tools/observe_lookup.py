@@ -147,12 +147,15 @@ def outcome(trials, target, answer, at):
 
 
 def playback(page, uid):
-    # Use the original library search after remount, retaining the selected clip.
-    page.evaluate("""async () => {
-        document.getElementById("offlineOnly").checked = false;
-        await search();
-    }""")
-    require(page.evaluate("() => active?.editable ? active.id : null") == uid)
+    # Reopen the recorded choice after remount. Fields may contain an unsubmitted filter.
+    opened = page.evaluate(
+        """async uid => {
+        return active?.id === uid && await reconnectSelected() && active?.id === uid;
+    }""",
+        uid,
+    )
+    if not opened:
+        return None
     return page.locator("video").evaluate("""async v => {
         v.muted = true;
         return new Promise((resolve) => {

@@ -6,11 +6,12 @@ import os
 import shutil
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
+from test_auto_scores import PAIR, routed_reports
 from tools import observe_tags as trial
 
 
@@ -123,6 +124,16 @@ class ReferenceTests(unittest.TestCase):
             ["--label", "key", "--model", "gemma4", "secret.mp4"],
             ["--compare", "key", "--first", "manual", "secret.mp4"],
             ["--check", "--model", "gemma4"],
+            ["--auto-policy", "clip-evidence-v3"],
+            [
+                "--check",
+                "--model",
+                "gemma4-auto",
+                "--first",
+                "manual",
+                "--auto-policy",
+                "secret-policy",
+            ],
             ["--label", "key", "--model", "secret-model", "secret.mp4"],
             ["--secret-option"],
         ]:
@@ -137,6 +148,127 @@ class ReferenceTests(unittest.TestCase):
             started.assert_not_called()
             self.assertEqual(out.getvalue(), "")
             self.assertNotIn("secret", err.getvalue())
+
+    def test_cli_rejects_auto_policy_without_an_auto_model(self):
+        for options, diagnostic in (
+            (["--label", "key", "secret.mp4"], "Label independently"),
+            (["--check", "--model", "gemma4", "--first", "manual"], "requires --model"),
+            (
+                ["--compare", "key", "--model", "gemma4-fast", "--first", "manual", "secret.mp4"],
+                "requires --model",
+            ),
+        ):
+            with (
+                self.subTest(options=options),
+                patch("sys.argv", ["observe_tags", *options, "--auto-policy", "clip-terrain-v4"]),
+                patch.object(trial, "trial") as started,
+                redirect_stderr(io.StringIO()) as err,
+                self.assertRaises(SystemExit) as failure,
+            ):
+                trial.main()
+            started.assert_not_called()
+            self.assertEqual(failure.exception.code, 2)
+            self.assertIn(diagnostic, err.getvalue())
+            self.assertNotIn("secret", err.getvalue())
+
+    def test_cli_passes_explicit_auto_policy_to_check_and_compare(self):
+        for options, files in ((["--check"], []), (["--compare", "key"], self.files)):
+            args = [
+                "observe_tags",
+                *options,
+                "--model",
+                "gemma4-auto",
+                "--first",
+                "manual",
+                "--auto-policy",
+                "clip-combined-v5",
+                *map(str, files),
+            ]
+            playwright = SimpleNamespace(sync_playwright=MagicMock())
+            with (
+                self.subTest(options=options[0]),
+                patch("sys.argv", args),
+                patch.dict("sys.modules", {"playwright.sync_api": playwright}),
+                patch.object(trial, "generate"),
+                patch.object(trial, "inputs", return_value=tuple(self.files)),
+                patch.object(trial, "trial", return_value={}) as started,
+                redirect_stdout(io.StringIO()),
+            ):
+                trial.main()
+            self.assertEqual(started.call_args.args[-1].auto_policy, "clip-combined-v5")
+
+    def test_selected_policy_reaches_only_assisted_review_and_is_reported(self):
+        combined = "clip-combined-v5"
+        measured = {"elapsed_seconds": 2, "cpu_seconds": 1, "work_bytes": 1, "peak_rss_bytes": 1}
+        score = {"manual": {"exact_retrievals": 1}, "assisted": {"exact_retrievals": 1}}
+        worksheet = self.base / "key.json"
+        trial.save_reference(worksheet, self.truth)
+
+        def simulated_review(
+            _browser, _root, _home, stage, _model, _count, _scripted, *, auto_policy=None
+        ):
+            self.assertEqual(auto_policy, selected if stage == "assisted" else None)
+            return self.export, measured, report if stage == "assisted" else None
+
+        for check, selected in ((True, combined), (False, combined), (True, None)):
+            destination = self.base / f"{check}-{selected}"
+            report, decisions = routed_reports(
+                *PAIR, PAIR[0], policy=selected or trial.routing.POLICY
+            )
+            report.update(reply="private-model-reply")
+            if selected:
+                report["terrain_frames"] = 1
+            destination.mkdir()
+            args = SimpleNamespace(
+                check=check,
+                label=None,
+                compare=worksheet,
+                model="gemma4-auto",
+                first="manual",
+                auto_policy=selected,
+            )
+            with (
+                self.subTest(check=check),
+                patch.object(trial, "review", simulated_review),
+                patch.object(trial, "invoke", return_value=decisions),
+                patch.object(trial, "score", return_value=score),
+                patch.object(trial, "missing", return_value=nullcontext()),
+                patch.object(trial, "retrievals", return_value=1),
+            ):
+                result = trial.trial(destination, None, trial.inputs(self.files), args)
+                self.assertEqual(result["policy"], report["policy"])
+                self.assertNotIn("private-", json.dumps(result))
+                self.assertNotIn("Shot-", json.dumps(result))
+                if check and selected:
+                    self.assertEqual(result["terrain_frames"], 1)
+
+
+class InferenceTests(unittest.TestCase):
+    def test_explicit_policy_reaches_suggest_tags_with_appropriate_deadline(self):
+        for policy, seconds in (("clip-terrain-v4", 240), ("clip-combined-v5", 420)):
+            report, _ = routed_reports(*PAIR, policy=policy)
+            with (
+                self.subTest(policy=policy),
+                patch.object(trial, "run", return_value=report) as run,
+            ):
+                self.assertEqual(
+                    trial.inference(Path("synthetic-home"), "gemma4-auto", 2, auto_policy=policy),
+                    report,
+                )
+                args = run.call_args.args[0]
+                self.assertEqual(args.model, "gemma4-auto")
+                self.assertEqual(args.auto_policy, policy)
+                self.assertEqual(args.max_seconds, seconds)
+                self.assertEqual(args.max_mib, 24576)
+                self.assertEqual(args.frames, 2)
+
+    def test_inference_rejects_a_completed_run_for_the_wrong_policy(self):
+        report, _ = routed_reports(*PAIR, policy="clip-evidence-v3")
+        with (
+            patch.object(trial, "run", return_value=report),
+            self.assertRaisesRegex(ValueError, "Incomplete or inconsistent tagging trial"),
+        ):
+            trial.inference(Path("synthetic-home"), "gemma4-auto", 2, auto_policy="clip-terrain-v4")
 
 
 @unittest.skipUnless(

@@ -1,0 +1,50 @@
+# 0049 · Reopen the chosen shot and measure repeated reviews
+
+Status — Accepted
+
+## Context
+
+Issues [#2](https://github.com/kurok/pyvidsort/issues/2) and
+[#31](https://github.com/kurok/pyvidsort/issues/31) need a reproducible
+way to find a shot offline, verify playback and measure review costs.
+The first search result can change when a drive returns. In
+[#30](https://github.com/kurok/pyvidsort/issues/30), two trials using
+the same model name can run different routing policies.
+
+## Decision
+
+Keep ordinary search independent of media playback. On explicit reconnect,
+repeat the submitted filters with the temporary offline restriction removed.
+Check the same session, volume, scan, clip, source stamp, metadata revision
+and matching time. Locate the page containing that clip. Check the revision
+again when opening media. Stop on any mismatch. Keep saved searches intact.
+
+The guided lookup requires a clip-name click and a successful saved-frame
+read for that selection. A failed refresh invalidates the preview.
+Allow an unsuccessful lookup to finish. Use the library reconnect action
+to verify the selected shot.
+
+Record the effective auto policy returned by a validated inference pass.
+Keep labels independent. For scripted storage reviews, rotate both sets
+through both roles, both playback orders and both evidence modes in
+separate work folders. Check the source roster throughout. Count each
+set's verified duplicate bytes once and report preparation separately.
+
+## Alternatives and consequences
+
+Opening the first online hit risks playing a different shot. Saving an
+extra collection for each attempt would change the library. An in-memory
+selection expires with the session and requires another search if stale.
+
+Eight pairs cost more than a single rehearsal. Cache reuse affects disk
+reads and process high-water marks persist across passes. Report memory
+once for the series. Keep human savings, judgment and corrections open
+until a creator completes the comparison.
+
+## Verification
+
+Run the [guided lookup checks](../../TESTING.md#timed-offline-lookup),
+[tagging checks](../../TESTING.md#guided-tagging-checks) and
+[matched rehearsal](../creator-trial.md#compare-both-assignments-and-orders).
+The [USB example](../walkthrough.md#eight-pairs-on-usb) uses generated
+recordings. No trial authorizes cleanup.
