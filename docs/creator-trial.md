@@ -115,18 +115,23 @@ formats, durations, clip and group counts, and whether enough duplicate
 bytes exist. It compares candidate copies byte for byte and rejects
 recordings shared between sets. Once both sets are labeled, it checks
 which copies remain eligible in each group, compares their byte totals
-and checks for equal counts of important moments. If these checks fail, the tool
-withholds the worksheet.
+and checks for equal counts of important moments. If the labels of set 2
+differ from set 1, the page stays open with every label, shows both counts
+and lets you correct set 2.
 
 1. Watch every recording with audio. Pin a reference if needed.
-   Numbered groups are exact matches. Choose **Preferred keeper** on
-   one member of each group. Choose **Protect** for other must-keep
-   recordings or **Reviewed** for clips that need no special hold.
+   The copies in a numbered group are identical. Choose **Preferred
+   keeper** on the one whose name or folder you would keep, or on either
+   one if you don't mind, and **Reviewed** on the others. The tool leaves
+   this choice to you because the study counts how often a suggestion
+   disagrees with it. For clips outside the groups choose **Protect** if
+   they must be kept or **Reviewed** if they need no special hold.
 2. Mark important moments with **Mark In** and **Mark Out**. A completed
    interval protects its recording. **Undo mark** can remove a mark.
    Check the clip's hold separately. Finish or undo pending In points.
 3. Choose **Save labels** for each set. Allow at least one important
-   interval per set. The two sets must have equal numbers of marked
+   interval per set. Before set 2 the page shows how many intervals
+   set 1 has. The two sets must have equal numbers of marked
    intervals, sufficient eligible bytes and comparable workloads.
    If the material is unsuitable, cancel and replace the sets.
 
@@ -135,9 +140,11 @@ label one set. The tool writes one private [schema 2 worksheet](#check-labels-ag
 after both passes validate. Use a new filename each time in a private
 folder on a local filesystem that supports hard links, such as APFS.
 Keep the worksheet off a FAT32 or exFAT source drive. Existing files
-remain untouched. Closing the browser cancels the study. If the tool
-reports an error, inspect the private folder before retrying. A cleanup
-failure can leave a complete worksheet and a private temporary file.
+remain untouched. Closing the browser cancels the study and discards
+both sets. **Cancel** does the same after a second click. The tool then
+gives the reason and says that nothing was saved. If it reports another
+error, inspect the private folder before retrying. A cleanup failure can
+leave a complete worksheet and a private temporary file.
 Use the same folders and worksheet for the [reviewer](#use-the-timed-player).
 The labeler does not measure creator performance or change catalog holds.
 

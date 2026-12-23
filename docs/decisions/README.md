@@ -64,6 +64,13 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 23 December 2026 · If the labels of the second study set differ from the
+  first, the organizer can now correct them, for
+  [#139](https://github.com/kurok/pyvidsort/issues/139). The page kept no
+  labels before. The matching rules of
+  [0053](0053-review-comparisons.md) are unchanged. The organizer still
+  chooses the preferred copy, because its label conflicts need an
+  independent choice.
 - 23 December 2026 · Ctrl-C during an archive now prints the manifest path
   and records the unfinished file with the status `interrupted`, for
   [#125](https://github.com/kurok/pyvidsort/issues/125). The

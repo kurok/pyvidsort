@@ -586,6 +586,66 @@ class TimedReviewTests(unittest.TestCase):
         sync_playwright and os.environ.get("CHROME_PATH") and shutil.which("ffmpeg"),
         "Chrome, Playwright and FFmpeg required",
     )
+    def test_browser_organizer_corrects_different_marks(self):
+        waits, statuses = [], []
+
+        def distinct(page):
+            count = page.locator("#list button").count()
+            texts = [page.locator(f"#info{i}").inner_text() for i in range(count)]
+            return [{"group": None if "Distinct" in text else 1} for text in texts]
+
+        def organizer(page, expression, timeout, late):
+            if "started" in expression:
+                page.click("#start")
+                return
+            waits.append(expression)
+            clips = distinct(page)
+            i = next(i for i, clip in enumerate(clips) if clip["group"] is None)
+            if len(waits) == 1:
+                label_review.exercise(page, clips)
+                return
+            page.click(f"#clip{i}")
+            page.wait_for_function("() => player.readyState >= 2")
+            if len(waits) == 2:
+                for t, button in ((0.1, "markIn"), (0.4, "markOut")):
+                    page.evaluate("t => { player.currentTime = t; }", t)
+                    page.wait_for_function("() => !player.seeking")
+                    page.click("#" + button)
+                label_review.exercise(page, clips)
+                return
+            statuses.append(page.locator("#labelStatus").inner_text())
+            page.click("#undo")
+            page.click("#claim")
+
+        with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
+            base = Path(folder).resolve()
+            labels, roots = study.example(base)
+            browser = pw.chromium.launch(headless=True, executable_path=os.environ["CHROME_PATH"])
+            try:
+                with patch.object(label_review, "wait", organizer):
+                    result = label_review.trial(
+                        base / "reference",
+                        browser,
+                        roots,
+                        labels["goal_bytes"],
+                        labels["max_byte_difference"],
+                        0,
+                    )
+            finally:
+                browser.close()
+        self.assertEqual(len(waits), 3)
+        self.assertIn("Set 1: marked moments 1", statuses[0])
+        self.assertIn("This set: marked moments 2", statuses[0])
+        marks = [
+            sum(len(clip["good_seconds"]) for clip in result[mode]["clips"].values())
+            for mode in study.MODES
+        ]
+        self.assertEqual(marks, [1, 1])
+
+    @unittest.skipUnless(
+        sync_playwright and os.environ.get("CHROME_PATH") and shutil.which("ffmpeg"),
+        "Chrome, Playwright and FFmpeg required",
+    )
     def test_browser_synthetic_passes_and_early_stop(self):
         with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
             base = Path(folder).resolve()

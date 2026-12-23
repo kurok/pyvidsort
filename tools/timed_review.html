@@ -51,10 +51,12 @@ footer span { margin-right:auto; color:#bed0d7 }
   Protect unique moments with In and Out marks. You can revise your choices until you finish.</p>
   <p>The goal uses logical file sizes. Your choices stay in this study. No footage is changed or removed.</p>
   </div>
-  <p id="labelInstructions" hidden>Review and label every recording. Choose one preferred keeper per exact duplicate group.
+  <p id="labelInstructions" hidden>Review and label every recording. The copies in a numbered group are identical.
+  Choose the one whose name or folder you would keep as Preferred keeper, or either one if you don't mind, and Reviewed for the others.
   Use Protect for other recordings you want held, and Reviewed for recordings without a hold.
   Mark at least one important interval with In and Out. Match the total interval counts and the counts on distinct recordings across sets.
-  If the material doesn't match, cancel and choose new sets. Labels stay private and are saved only after both sets pass validation.</p>
+  If the counts differ after set 2, you can correct set 2. If the material doesn't match, cancel and choose new sets. Labels stay private and are saved only after both sets pass validation.</p>
+  <p id="note" hidden></p>
   <button class="primary" id="start">Start timed review</button>
 </section>
 <main hidden id="study">
@@ -90,6 +92,8 @@ function intro(data) {
   $("labelSet").hidden = $("labelInstructions").hidden = !labeling;
   $("labelSet").textContent = labeling ? "Set " + data.set : "";
   $("clock").hidden = $("timedInstructions").hidden = labeling;
+  $("note").hidden = !data.note;
+  $("note").textContent = data.note || "";
   $("step").textContent = labeling ? "Organizer" : data.mode === "manual" ? "Manual scrubbing" : "Assisted review";
   $("title").textContent = labeling ? "Label recordings independently" : "Find " + bytes(data.goal) + " in duplicate footage";
   $("summary").textContent = data.count + " recordings" + (labeling ? " · Up to " + Math.floor(data.limit / 60) + " minutes per set" : " · " + data.limit + " second limit. " +
@@ -128,7 +132,7 @@ function begin({clips,cues,elapsed}) {
   const choices = Array.from(document.querySelectorAll("[data-choice]"));
   const groupIds = labeling ? [...new Set(clips.map(c => c.group))].filter(g => g !== null) : [];
   const pending = new Map();
-  let cue = -1, ready = false, failed = false, pinned = -1;
+  let cue = -1, ready = false, failed = false, pinned = -1, canceling = false, correction = "";
   $("welcome").hidden = true;
   $("study").hidden = false;
   $("amount").hidden = labeling;
@@ -154,6 +158,14 @@ function begin({clips,cues,elapsed}) {
       ? (end === "claimed" ? "Validating labels…" : "Labeling canceled.")
       : "Pass finished. Validating the recordings…";
   }
+  window.revise = message => {
+    window.answer = null;
+    correction = message;
+    $("welcome").hidden = true;
+    $("study").hidden = false;
+    pin(-1);
+    select(current);
+  };
   function updateLabels() {
     const missing = [], keepers = new Map(groupIds.map(group => [group, 0]));
     let unclassified = 0, hasRange = false, eligible = 0;
@@ -173,8 +185,10 @@ function begin({clips,cues,elapsed}) {
       (groups.length === 1 ? "group " : "groups ") + groups.join(", ") + ".");
     if (!unclassified && !groups.length && eligible < config.goal)
       missing.push("These holds leave too few copies to meet the goal. Cancel if this set is unsuitable.");
-    $("labelStatus").textContent = missing.length ? missing.join(" ") :
-      "All recordings labeled. Check your choices before continuing.";
+    $("labelStatus").textContent = [correction, missing.length ? missing.join(" ") :
+      "All recordings labeled. Check your choices before continuing."].filter(Boolean).join(" ");
+    canceling = false;
+    $("stop").textContent = "Cancel";
     $("claim").disabled = failed || missing.length > 0;
   }
   function update() {
@@ -302,7 +316,14 @@ function begin({clips,cues,elapsed}) {
     update();
   };
   $("claim").onclick = () => finish("claimed");
-  $("stop").onclick = () => finish("stopped");
+  $("stop").onclick = () => {
+    if (labeling && !canceling) {
+      canceling = true;
+      $("stop").textContent = "Discard all labels";
+      return;
+    }
+    finish("stopped");
+  };
   function tick() {
     const s = Math.ceil((deadline-performance.now())/1000);
     $("clock").textContent = Math.max(s,0) + " s left";

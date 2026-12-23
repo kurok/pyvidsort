@@ -10,6 +10,10 @@ except ImportError:
     sync_playwright = None
 
 
+def page_hidden(page, selector):
+    return page.eval_on_selector(selector, "node => node.hidden")
+
+
 @unittest.skipUnless(
     sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required"
 )
@@ -135,8 +139,58 @@ class LabelPlayerTests(unittest.TestCase):
 
     def test_unfinished_labels_can_be_cancelled(self):
         self.start()
+        stop = self.page.locator("#stop")
+        stop.click()
+        self.assertIsNone(self.page.evaluate("window.answer ?? null"))
+        self.assertEqual(stop.inner_text(), "Discard all labels")
+        # Any other action keeps the labels.
+        self.select(1)
+        self.assertEqual(stop.inner_text(), "Cancel")
+        stop.click()
+        stop.click()
+        self.assertEqual(self.page.evaluate("window.answer.end"), "stopped")
+
+    def test_timed_review_stops_with_one_click(self):
+        self.start(mode="manual", elapsed=0)
         self.page.click("#stop")
         self.assertEqual(self.page.evaluate("window.answer.end"), "stopped")
+
+    def test_saved_labels_can_be_corrected(self):
+        self.start()
+        page = self.page
+        for index, name in enumerate(("keep", "later", "later", "protected")):
+            self.select(index)
+            self.choice(name).click()
+        self.mark(1, 3)
+        page.click("#pin")
+        page.click("#claim")
+        self.assertFalse(page.locator("#study").is_visible())
+        page.evaluate("revise('Set 1 has 2 marked moments.')")
+        self.assertIsNone(page.evaluate("window.answer"))
+        self.assertTrue(page.locator("#study").is_visible())
+        self.assertFalse(page.locator("#welcome").is_visible())
+        self.assertFalse(page.locator("#side").is_visible())
+        self.assertIn("Set 1 has 2 marked", page.locator("#labelStatus").inner_text())
+        self.assertIn("1.00–3.00", page.locator("#range").inner_text())
+        page.evaluate("player.onloadeddata()")
+        self.mark(4, 5)
+        self.assertIn("Set 1 has 2 marked", page.locator("#labelStatus").inner_text())
+        page.click("#claim")
+        answer = page.evaluate("window.answer")
+        self.assertEqual(answer["end"], "claimed")
+        self.assertEqual(answer["picks"][3]["ranges"], [[1, 3], [4, 5]])
+        self.assertEqual(
+            [p["choice"] for p in answer["picks"]], ["keep", "later", "later", "protected"]
+        )
+
+    def test_note_is_shown_only_when_given(self):
+        self.start()
+        self.assertTrue(page_hidden(self.page, "#note"))
+        self.page.evaluate(
+            "intro({mode:'reference', set:2, count:4, goal:20, limit:1800, note:'Set 1 has 3.'})"
+        )
+        self.assertFalse(page_hidden(self.page, "#note"))
+        self.assertEqual(self.page.locator("#note").text_content(), "Set 1 has 3.")
 
     def test_pending_timed_mark_blocks_finish_across_navigation(self):
         self.start(mode="manual", elapsed=0)

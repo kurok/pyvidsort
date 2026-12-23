@@ -108,7 +108,15 @@ class OrganizerTests(unittest.TestCase):
             organizer.collect(None, None, "manual", 1, source, 10)
         intro, playlist, answer = page.evaluate.call_args_list
         self.assertEqual(
-            intro.args[1], {"mode": "reference", "set": 1, "limit": 1800, "count": 3, "goal": 10}
+            intro.args[1],
+            {
+                "mode": "reference",
+                "set": 1,
+                "limit": 1800,
+                "count": 3,
+                "goal": 10,
+                "note": None,
+            },
         )
         self.assertEqual(
             playlist.args[1],
@@ -120,6 +128,87 @@ class OrganizerTests(unittest.TestCase):
         )
         self.assertEqual(answer.args, ("() => window.answer",))
 
+    def play(self, page, **kwargs):
+        source = comparison("assisted", 4)
+        items = [{"path": path, **clip} for path, clip in source["clips"].items()]
+        clips = [{"name": path, "url": "/media", "bytes": 10} for path in source["clips"]]
+        with patch.object(
+            organizer.observe_review, "player", return_value=nullcontext((page, items, clips))
+        ):
+            return organizer.collect(None, None, "assisted", 2, source, 10, **kwargs)
+
+    def test_different_marks_keep_the_page_open_for_a_correction(self):
+        first = organizer.freeze("manual", comparison(), list(comparison()["clips"]), finished())
+        sets = {
+            "schema": 1,
+            "command": "review-sets",
+            "shared_groups": 0,
+            "manual": comparison(),
+            "assisted": comparison("assisted", 4),
+        }
+        labels = {"schema": 2, "goal_bytes": 10, "manual": first}
+
+        def check(second):
+            return organizer.correction(organizer.score({**labels, "assisted": second}, sets=sets))
+
+        extra = finished()
+        extra["picks"][2]["ranges"] = [[0, 1], [1, 3]]
+        page = Mock()
+        page.evaluate.side_effect = [None, None, extra, None, finished()]
+        saved = self.play(page, note="Set 1: marked moments 1.", check=check)
+        self.assertEqual(sum(len(c["good_seconds"]) for c in saved["clips"].values()), 1)
+        self.assertEqual(page.evaluate.call_args_list[0].args[1]["note"][:6], "Set 1:")
+        revise = page.evaluate.call_args_list[3].args
+        self.assertIn("revise", revise[0])
+        self.assertIn("Set 1: marked moments 1, outside the numbered groups 1", revise[1])
+        self.assertIn("This set: marked moments 2, outside the numbered groups 2", revise[1])
+        self.assertNotIn(".mp4", revise[1])
+
+        # A generated check has nobody to correct it.
+        page.evaluate.side_effect = [None, None, extra]
+        with patch.object(organizer, "exercise"), self.assertRaises(ValueError):
+            self.play(page, check=check, scripted=True)
+
+    def test_media_differences_cannot_be_corrected_with_labels(self):
+        self.assertIsNone(organizer.correction({"mismatches": []}))
+        for name in ("formats", "duration", "shared_recordings"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                organizer.correction({"mismatches": ["labeled_moments", name]})
+
+    def test_every_early_end_gives_its_reason(self):
+        for change, reason in (
+            ({"end": "stopped"}, "canceled"),
+            ({"end": "stopped", "failed": True}, "could not be played"),
+        ):
+            page = Mock()
+            page.evaluate.side_effect = [None, None, {**finished(), **change}]
+            with self.subTest(reason=reason), self.assertRaises(organizer.Unfinished) as error:
+                self.play(page)
+            self.assertIn(reason, str(error.exception))
+            self.assertIn("Nothing was saved", str(error.exception))
+
+        class TimeoutError(Exception):
+            pass
+
+        for closed, failure, calls, reason in (
+            (False, TimeoutError(), 1, "did not start within 10 minutes"),
+            (False, TimeoutError(), 2, "30 minutes for set 2 ended"),
+            (True, RuntimeError("private.mp4"), 2, "window was closed"),
+        ):
+            page = Mock()
+            page.is_closed.return_value = closed
+            page.wait_for_function.side_effect = [None] * (calls - 1) + [failure]
+            with self.subTest(reason=reason), self.assertRaises(organizer.Unfinished) as error:
+                self.play(page)
+            self.assertIn(reason, str(error.exception))
+            self.assertNotIn("private", str(error.exception))
+
+        page = Mock()
+        page.is_closed.return_value = False
+        page.wait_for_function.side_effect = RuntimeError("unexpected")
+        with self.assertRaises(RuntimeError):
+            self.play(page)
+
     def test_trial_validates_goal_formats_and_final_rosters(self):
         sets = {
             "schema": 1,
@@ -129,8 +218,10 @@ class OrganizerTests(unittest.TestCase):
             "assisted": comparison("assisted", 4),
         }
 
-        def collect(browser, home, mode, number, source, goal, scripted):
-            return organizer.freeze(mode, source, list(source["clips"]), finished())
+        def collect(browser, home, mode, number, source, goal, scripted, note, check):
+            answer = finished()
+            answer["picks"][1]["ranges"] = [[1, 2]]
+            return organizer.freeze(mode, source, list(source["clips"]), answer)
 
         with TemporaryDirectory() as folder:
             base = Path(folder).resolve()
@@ -145,6 +236,10 @@ class OrganizerTests(unittest.TestCase):
                 labels = organizer.trial(base, None, roots, 10, 0, 0)
                 self.assertEqual(labels["schema"], 2)
                 self.assertEqual([call.args[3] for call in played.call_args_list], [1, 2])
+                one, two = (call.kwargs for call in played.call_args_list)
+                self.assertEqual((one["note"], one["check"]), (None, None))
+                self.assertIn("marked moments 2, outside the numbered groups 1", two["note"])
+                self.assertIsNone(two["check"](labels["assisted"]))
                 recheck.assert_called_once_with(base / "preflight", roots, sets)
                 played.reset_mock()
                 with self.assertRaises(ValueError):
@@ -347,6 +442,18 @@ class OrganizerTests(unittest.TestCase):
                 self.assertEqual(trial.call_args.args[-3:], (10, 0, 0))
                 self.assertEqual(stdout.getvalue(), "Private worksheet saved.\n")
                 self.assertEqual(json.loads(target.read_text()), {"schema": 2})
+                target.unlink()
+                for failure, shown in (
+                    (organizer.Unfinished("Labeling was canceled."), "Labeling was canceled."),
+                    (ValueError("private.mp4"), "did not finish cleanly"),
+                ):
+                    trial.side_effect = failure
+                    with self.subTest(shown=shown), self.assertRaises(SystemExit) as error:
+                        organizer.main()
+                    self.assertIn(shown, str(error.exception))
+                    self.assertNotIn("private.mp4", str(error.exception))
+                    self.assertFalse(target.exists())
+                trial.side_effect = None
                 with (
                     patch("sys.argv", ["label_review", "--check"]),
                     patch.object(

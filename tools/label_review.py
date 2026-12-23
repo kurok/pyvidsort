@@ -17,6 +17,10 @@ MODES = observe_review.MODES
 LIMIT = 1800
 
 
+class Unfinished(ValueError):
+    """A reason that is safe to print. It never names a recording."""
+
+
 def group_paths(comparison):
     return [[g["keeper"], *g["copies"]] for g in comparison["exact"]["groups"]]
 
@@ -89,7 +93,42 @@ def exercise(page, clips):
     page.click("#claim")
 
 
-def collect(browser, home, mode, number, comparison, goal, *, scripted=False):
+def wait(page, expression, timeout, late):
+    try:
+        page.wait_for_function(expression, timeout=timeout * 1000, polling=50)
+    except Exception as exc:
+        if page.is_closed():
+            raise Unfinished("The labeling window was closed. Nothing was saved.") from None
+        if type(exc).__name__ == "TimeoutError":
+            raise Unfinished(late + " Nothing was saved.") from None
+        raise
+
+
+def counts(result):
+    """Describe the marks and removable copies of one set without its recordings."""
+    return (
+        f"marked moments {result['labeled_moments']}, outside the numbered groups "
+        f"{result['labeled_unique_moments']}, copies that can go {result['eligible_copies']} "
+        f"({result['eligible_logical_bytes']:,} bytes)"
+    )
+
+
+def correction(result):
+    """Explain which labels differ, or return None if both sets match."""
+    if not result["mismatches"]:
+        return None
+    # Labels cannot change these. The media check before labeling already compares them.
+    require(not {"shared_recordings", "formats", "duration"} & set(result["mismatches"]))
+    first, second = (counts(result[mode]) for mode in MODES)
+    return (
+        f"The sets do not match yet. Set 1: {first}. This set: {second}. "
+        "Correct this set and save again. Your labels are still here."
+    )
+
+
+def collect(
+    browser, home, mode, number, comparison, goal, *, scripted=False, note=None, check=None
+):
     expected = {path: clip["id"] for path, clip in comparison["clips"].items()}
     groups = {path: i for i, members in enumerate(group_paths(comparison), 1) for path in members}
     with observe_review.player(browser, home, mode) as (page, items, clips):
@@ -98,17 +137,35 @@ def collect(browser, home, mode, number, comparison, goal, *, scripted=False):
         playlist = [{**clip, "group": groups.get(path)} for path, clip in zip(paths, clips)]
         page.evaluate(
             "data => intro(data)",
-            {"mode": "reference", "set": number, "limit": LIMIT, "count": len(paths), "goal": goal},
+            {
+                "mode": "reference",
+                "set": number,
+                "limit": LIMIT,
+                "count": len(paths),
+                "goal": goal,
+                "note": note,
+            },
         )
         if scripted:
             page.click("#start")
-        page.wait_for_function("() => started", timeout=600000, polling=50)
+        wait(page, "() => started", 600, "Labeling did not start within 10 minutes.")
         page.evaluate("data => begin(data)", {"clips": playlist, "cues": [], "elapsed": 0})
         if scripted:
             exercise(page, playlist)
-        page.wait_for_function("() => !!window.answer", timeout=(LIMIT + 10) * 1000, polling=25)
-        answer = page.evaluate("() => window.answer")
-        return freeze(mode, comparison, paths, answer)
+        while True:
+            late = f"The {LIMIT // 60} minutes for set {number} ended."
+            wait(page, "() => !!window.answer", LIMIT + 10, late)
+            answer = page.evaluate("() => window.answer")
+            if answer["failed"]:
+                raise Unfinished("A recording could not be played. Nothing was saved.")
+            if answer["end"] == "stopped":
+                raise Unfinished("Labeling was canceled. Nothing was saved.")
+            labels = freeze(mode, comparison, paths, answer)
+            problem = check(labels) if check else None
+            if problem is None:
+                return labels
+            require(not scripted)
+            page.evaluate("message => revise(message)", problem)
 
 
 def recheck(home, roots, sets):
@@ -162,9 +219,32 @@ def trial(
         "max_byte_difference": max_byte_difference,
         "max_duration_difference_ms": max_duration_difference_ms,
     }
+    note = check = None
     for number, mode in enumerate(MODES, 1):
         require(roster(roots[mode]) == before[mode])
-        labels[mode] = collect(browser, home, mode, number, sets[mode], goal, scripted=scripted)
+        labels[mode] = collect(
+            browser,
+            home,
+            mode,
+            number,
+            sets[mode],
+            goal,
+            scripted=scripted,
+            note=note,
+            check=check,
+        )
+        if number == 1:
+            marks = {uid: len(c["good_seconds"]) for uid, c in labels[mode]["clips"].items()}
+            grouped = {uid for g in labels[mode]["expected_exact"] for uid in g["members"]}
+            unique = sum(n for uid, n in marks.items() if uid not in grouped)
+            note = (
+                f"Set 1: marked moments {sum(marks.values())}, outside the numbered groups "
+                f"{unique}. Mark the same numbers here."
+            )
+
+            def check(second):
+                return correction(score({**labels, MODES[1]: second}, sets=sets))
+
     result = score(labels, sets=sets)
     require(not result["mismatches"] and result["labels_version_checked"] is True)
     recheck(home, roots, sets)
@@ -303,6 +383,8 @@ def main():
                     browser.close()
             if publish is not None:
                 publish(labels)
+    except Unfinished as exc:
+        raise SystemExit(str(exc)) from None
     except Exception:  # noqa: BLE001 - keep study clips and session URLs private
         raise SystemExit(
             "Labeling did not finish cleanly. Check the private folder for a saved worksheet "
