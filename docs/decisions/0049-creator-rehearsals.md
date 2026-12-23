@@ -13,6 +13,9 @@ the same model name can run different routing policies.
 
 ## Decision
 
+Use the same ranking pass for the playback offset and the matching
+range shown in browser results. Only a text or keyword hit earns a
+match label. A default playback offset alone provides no such evidence.
 Keep ordinary search independent of media playback. On explicit reconnect,
 repeat the submitted filters with the temporary offline restriction removed.
 Check the same session, volume, scan, clip, source stamp, metadata revision

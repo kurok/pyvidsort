@@ -67,6 +67,14 @@ class ReconnectSelectionTests(ReviewFixture):
         self.assertTrue(result["items"][0]["editable"])
         self.assertEqual(self.session.sources, sources)
 
+    def test_results_distinguish_a_matching_select_from_default_playback(self):
+        self.save_ranges()
+        item = self.find(search="alternate")["items"][0]
+        self.assertEqual(item["data"]["ranges"][item["matched_range"]]["name"], "alternate")
+        by_name = self.find(search=self.target.name)["items"][0]
+        self.assertEqual(by_name["seek"], 1.25)
+        self.assertNotIn("matched_range", by_name)
+
     def test_reconnect_rejects_stale_revision_or_changed_matching_seek(self):
         self.save_ranges()
         resume = self.offline_selection(self.target.name, search="alternate")

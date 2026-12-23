@@ -719,6 +719,7 @@ def check_reconnect(browser, original):
                 page.locator("#offlineOnly").check()
                 page.click("#searchForm .primary")
                 page.wait_for_function("() => active?.seek === 4")
+                expect(page.locator(".clip button").last).to_contain_text("Match · 4–6 s · sea")
                 page.locator(".clip button").last.click()
                 expect(page.locator("#title")).to_have_text("selected.mp4")
                 reconnect = page.locator("#reconnect")

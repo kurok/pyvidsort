@@ -22,7 +22,8 @@ Power loss during an active write remains untested.
 
 The [guided lookup](creator-trial.md#try-an-offline-lookup-by-itself)
 now compares saved frames and uses the same [reconnect action](library.md#reconnect-a-selected-clip)
-as the library. Six camera previews replayed inside the selected ranges.
+as the library. Library search results show the matching time range
+and its keywords offline. Six camera previews replayed inside the selected ranges.
 The [USB rehearsal](walkthrough.md#eight-pairs-on-usb) covers both
 assignments and playback orders. The [guided tagging check](../TESTING.md#guided-tagging-checks)
 can run the combined Gemma policy. These automated checks leave the

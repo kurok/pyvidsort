@@ -114,6 +114,12 @@ function list() {
           .join(" · "),
       ),
     );
+    const hit = item.data.ranges[item.matched_range];
+    if (hit) {
+      const span = hit.start + "–" + hit.end + " s";
+      const label = ["Match", span, hit.name, ...hit.keywords].filter(Boolean).join(" · ");
+      b.append(node("small", label));
+    }
     b.onclick = () => choose(item);
     card.append(check, b);
     entries.append(card);

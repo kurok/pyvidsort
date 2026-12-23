@@ -806,7 +806,7 @@ Each pass reached the 1,500,000-byte goal. Values below are medians
 per scripted pass. The observer includes waited child CPU and excludes
 the separately launched browser.
 
-| Playback | Passes | First frame, s | Time to goal, s | CPU, s |
+| Playback | Passes | First frame, s | Scripted pass, s | CPU, s |
 | --- | ---: | ---: | ---: | ---: |
 | Manual controls | 8 | 0.01260 | 0.57845 | 0.0327 |
 | Assisted, auto | 4 | 0.01985 | 0.55845 | 0.0502 |

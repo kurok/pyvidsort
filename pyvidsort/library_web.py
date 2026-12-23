@@ -244,7 +244,7 @@ class Library:
             raise ValueError("Invalid offset")
         if resume:
             self.session.check_volume()
-        items = library.records(index, db, q)
+        items = library.records(index, db, q, include_match=True)
         # Keep pending labels out of ordinary search, saved collections and exports.
         pending = set()
         if db.execute(

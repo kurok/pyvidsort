@@ -116,6 +116,11 @@ The count shows how many checked clips share it. Inspect the proposed
 changes before saving. Clear the filter to save an ordinary search.
 Only approved words appear in keyword searches.
 
+When your search matches a saved range, the result shows its start and
+end, name and keywords before you open the clip. For example, **Match ·
+4–6 s · sea** points to the two seconds you can revisit after reconnect.
+This works offline using only your catalog.
+
 A match in a range name, note or keyword takes priority over a match
 only on the recording. Among the matching ranges, the one with the most
 requested tags wins. With `--any-tag`, one match is enough. Ties go to
