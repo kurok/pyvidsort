@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import unicodedata
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
@@ -314,6 +315,19 @@ class PurgeTests(ReviewFixture):
         record.pop("decisions")
         self.purge.journal.save(record, "applied")
         self.assertTrue(self.preview()["blocked"])
+
+    def test_late_hold_blocks_purge_in_either_unicode_form(self):
+        composed, decomposed = (unicodedata.normalize(f, "é") for f in ("NFC", "NFD"))
+        (record,) = self.purge.journal.records()
+        for clip, marker in ((composed, decomposed), (decomposed, composed)):
+            with self.subTest(clip=ascii(clip)):
+                accented = {**record, "path": clip + ".mp4"}
+                purge.check_holds(self.session, accented, "applied", self.db)
+                hold = self.root / (marker + ".keep")
+                hold.touch()
+                with self.assertRaisesRegex(Stale, "former path"):
+                    purge.check_holds(self.session, accented, "applied", self.db)
+                hold.unlink()
 
     def test_unavailable_moves_leave_purge_and_restore_recoverable(self):
         body = confirmation(self.preview())

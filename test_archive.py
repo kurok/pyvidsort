@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import unicodedata
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
@@ -43,6 +44,25 @@ class ArchiveTests(ReviewFixture):
         self.target.with_suffix(".lock").touch()
         self.invoke(*self.args, "--apply", code=1)
         self.assertFalse(self.output.exists())
+
+    def test_new_companion_is_noticed_in_either_unicode_form(self):
+        composed, decomposed = (unicodedata.normalize(f, "é") for f in ("NFC", "NFD"))
+        self.proxy.unlink()
+        self.target = self.target.rename(self.root / (composed + ".mp4"))
+        with self.db:
+            self.db.execute(
+                "UPDATE clips SET path=?, stamp=?, lrf=NULL WHERE path='edit.mp4'",
+                (self.target.name, catalog.stamp(self.target.stat())),
+            )
+        (found,) = self.invoke("find", "--path", self.target.name)["items"]
+        self.uid = found["id"]
+        self.keep()
+        with library.connect(self.home) as db:
+            (item,) = library.records(self.db, db, ids=[self.uid])
+        self.assertEqual(len(archive.members(self.db, item)), 1)
+        (self.root / (decomposed + ".xmp")).touch()
+        with self.assertRaisesRegex(Stale, "Companion set changed"):
+            archive.members(self.db, item)
 
     def test_copy_keep_companion_and_reverify(self):
         self.keep()

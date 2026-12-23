@@ -140,11 +140,12 @@ def held_paths(home, volume, target=None):
         ).fetchone():
             return set()
         sql = "SELECT path FROM library WHERE volume=? AND held=1"
-        args = (volume,)
-        if target is not None:
-            sql += " AND path=?"
-            args += (str(target),)
-        return {row[0] for row in db.execute(sql, args)}
+        paths = {row[0] for row in db.execute(sql, (volume,))}
+    if target is None:
+        return paths
+    # A drive reformatted since the decision can return accents in another form.
+    target = catalog.name_key(str(target))
+    return {path for path in paths if catalog.name_key(path) == target}
 
 
 def check_hold(home, volume, path):
@@ -286,10 +287,11 @@ def records(catalog_db, db, filters=None, ids=None, *, include_match=False):
             )
         else:
             rows = catalog_db.execute("SELECT * FROM clips WHERE root=? ORDER BY path", (volume,))
+        wanted = q.get("path") and catalog.resolve_paths(catalog_db, volume, [q["path"]])[0]
         for row in rows:
             if row is None:
                 continue
-            if q.get("path") and q["path"] != row["path"]:
+            if wanted and wanted != row["path"]:
                 continue
             uid = clip_id(root, row["path"], row["stamp"])
             if (include is not None and uid not in include) or uid in exclude:

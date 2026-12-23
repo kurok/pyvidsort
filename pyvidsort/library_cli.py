@@ -150,20 +150,26 @@ def by_paths(catalog, db, args):
     items = lib.records(catalog, db, {"volume": args.volume})
     if not args.paths_from.is_file() or args.paths_from.stat().st_size > 4 * 1024 * 1024:
         raise ValueError("Expected a small text file with one editor path per line.")
+    names = [(i, lib.catalog.name_key(i["path"])) for i in items]
     selected = {}
     errors = []
     for raw in args.paths_from.read_text(encoding="utf-8-sig").splitlines():
         if not raw.strip():
             continue
-        path = Path(raw)
-        if path.is_absolute() and path.is_relative_to(root[0]):
-            path = path.relative_to(root[0])
+        # Editors and drives can spell the same accent in different Unicode forms.
+        path = Path(lib.catalog.name_key(raw))
+        base = lib.catalog.name_key(root[0])
+        if path.is_absolute() and path.is_relative_to(base):
+            path = path.relative_to(base)
         matches = [
             i
-            for i in items
-            if i["path"] == str(path)
-            or (len(path.parts) == 1 and Path(i["path"]).name == str(path))
+            for i, name in names
+            if name == str(path) or (len(path.parts) == 1 and Path(name).name == str(path))
         ]
+        # A bare name used by several recordings stays ambiguous.
+        if len(matches) > 1 and len({lib.catalog.name_key(i["path"]) for i in matches}) == 1:
+            exact = [i for i in matches if raw in (i["path"], str(Path(root[0], i["path"])))]
+            matches = exact if len(exact) == 1 else matches
         if len(matches) != 1:
             errors.append({"path": raw, "error": "ambiguous" if matches else "unmatched"})
         else:

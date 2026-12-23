@@ -5,7 +5,6 @@ import json
 import time
 from collections import defaultdict
 from dataclasses import dataclass
-from fnmatch import fnmatchcase
 from pathlib import Path
 
 from . import catalog, media
@@ -111,11 +110,11 @@ def report_group(group, preferred, *, target=None, keeper_volumes=()):
             if clip.volume in keeper_volumes
             else len(keeper_volumes)
         )
-        return (rank, not any(fnmatchcase(clip.path, pattern) for pattern in preferred), clip.path)
+        return (rank, catalog.match_rank(clip.path, preferred), clip.path)
 
     keeper, *others = sorted(group, key=priority)
     copies = [c.path for c in others if target is None or c.volume == target]
-    reason = "first path alphabetically" if priority(keeper)[1] else "preferred path"
+    reason = "first path alphabetically" if priority(keeper)[1] == 2 else "preferred path"
     extra = {}
     if target is None:
         membership = [keeper.path, *copies]
@@ -162,16 +161,16 @@ def checked_roots(db, names):
 def collect(db, root, budget, backups, excluded, sizes, identities, *, peer):
     name = root["name"]
     directory = Path(root["path"])
-    holds = held_paths(budget.home, name)
+    holds = {catalog.name_key(path) for path in held_paths(budget.home, name)}
     for row in db.execute(
         "SELECT * FROM clips WHERE root=? AND generation=? ORDER BY path",
         (name, root["generation"]),
     ):
         path = row["path"]
         reasons = json.loads(row["protections"])
-        if path in holds:
+        if catalog.name_key(path) in holds:
             reasons.append("creator hold")
-        if any(fnmatchcase(path, pattern) for pattern in backups):
+        if catalog.matches(path, backups):
             reasons.append("retained backup")
         if reasons:
             excluded[path] = reasons

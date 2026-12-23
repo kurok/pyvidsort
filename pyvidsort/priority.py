@@ -4,7 +4,6 @@ import csv
 import json
 import os
 import shutil
-from fnmatch import fnmatchcase
 from pathlib import Path
 
 from . import catalog, evidence, library, media, plans, visual
@@ -44,10 +43,6 @@ def requested(args):
     )
 
 
-def matches(path, patterns):
-    return any(fnmatchcase(path, p) for p in patterns)
-
-
 def detail(item, data, args):
     audio = [s for s in data.get("streams", []) if s.get("codec_type") == "audio"]
     path = item["path"]
@@ -68,9 +63,9 @@ def detail(item, data, args):
         "audio_channels": [s.get("channels") for s in audio],
         "audio_languages": [s.get("tags", {}).get("language") for s in audio],
         "audio_codecs": [s.get("codec_name") for s in audio],
-        "camera_original": matches(path, args.camera_original),
-        "preferred": matches(path, args.prefer),
-        "valuable_audio": matches(path, args.valuable_audio),
+        "camera_original": catalog.matches(path, args.camera_original),
+        "preferred": catalog.matches(path, args.prefer),
+        "valuable_audio": catalog.matches(path, args.valuable_audio),
     }
 
 

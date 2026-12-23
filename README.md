@@ -219,6 +219,8 @@ pyvidsort duplicates --volume Travel --prefer 'Originals/*' --backup 'Backup/*'
   Exact matches say nothing about whether a video is playable. Select a
   preferred keeper with `--prefer` and exclude backup paths with `--backup`.
   Both accept repeatable globs. Otherwise the first path alphabetically wins.
+  Accented names match in either Unicode form. macOS returns a different
+  form from exFAT, FAT32 and HFS+ drives than the keyboard produces.
   Logical potential excludes the keeper. Clones and compression may yield
   less physical space. No space is freed by running these commands.
 - Single-volume `duplicates --exact --json` includes a private `member_ids`

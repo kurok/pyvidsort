@@ -50,7 +50,8 @@ def split_exclusions(exclusions):
     """Index exact paths once, including glob.escape output from private trials."""
     literals = set()
     patterns = []
-    for pattern in exclusions:
+    # Keep the typed form too, so a wildcard can match part of a decomposed letter.
+    for pattern in dict.fromkeys(f for e in exclusions for f in (e, catalog.name_key(e))):
         if not any(c in pattern for c in "*?["):
             literals.add(pattern)
             continue
@@ -74,8 +75,10 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
             return True
         if not literals and not patterns:
             return False
-        name = path.as_posix()
-        return name in literals or any(fnmatchcase(name, pattern) for pattern in patterns)
+        names = {path.as_posix(), catalog.name_key(path.as_posix())}
+        return not names.isdisjoint(literals) or any(
+            fnmatchcase(name, pattern) for name in names for pattern in patterns
+        )
 
     # A mount can disappear and return between the two path-based root checks.
     # Bind each descent to the directory we actually selected in its parent.
@@ -113,7 +116,7 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
             if name.startswith("._"):
                 continue
             if p.suffix.lower() in (".mp4", ".mov"):
-                masters[p.stem.casefold()] += 1
+                masters[catalog.side_key(p.stem)] += 1
             if p.suffix.lower() == ".lrf" and not excluded(local / name):
                 try:
                     info = os.stat(name, dir_fd=fd, follow_symlinks=False)
@@ -121,7 +124,7 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
                     failed(exc)
                     continue
                 if stat.S_ISREG(info.st_mode) and info.st_dev == device:
-                    lrfs[p.stem.casefold()].append(
+                    lrfs[catalog.side_key(p.stem)].append(
                         {
                             "path": (local / name).as_posix(),
                             "size": info.st_size,
@@ -131,7 +134,7 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
                     previews["files"] += 1
                     previews["bytes"] += info.st_size
             if p.suffix.lower() in COMPANIONS:
-                sidecars[p.stem.casefold()].append(name)
+                sidecars[catalog.side_key(p.stem)].append(name)
         card = any(p.casefold() in CARD for p in folder.parts)
         for name in sorted(files):
             path = local / name
@@ -148,15 +151,16 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
             if not stat.S_ISREG(info.st_mode) or info.st_dev != device:
                 budget.skipped += 1
                 continue
-            related = set(sidecars[path.stem.casefold()] + sidecars[name.casefold()])
+            stem = catalog.side_key(path.stem)
+            related = set(sidecars[stem] + sidecars[catalog.side_key(name)])
             related.discard(name)
             reasons = []
             lrf = None
-            matches = lrfs.get(path.stem.casefold(), [])
+            matches = lrfs.get(stem, [])
             if ext in (".mp4", ".mov") and matches:
-                if len(matches) == 1 and masters[path.stem.casefold()] == 1:
+                if len(matches) == 1 and masters[stem] == 1:
                     lrf = matches[0]
-                    related.update(sidecars[Path(lrf["path"]).name.casefold()])
+                    related.update(sidecars[catalog.side_key(Path(lrf["path"]).name)])
                 else:
                     reasons.append("ambiguous LRF")
             companions = sorted(related)

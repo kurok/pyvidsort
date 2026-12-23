@@ -97,7 +97,8 @@ def members(index, item, layout="source"):
             s
             for s in os.listdir(folder)
             if s != path.name
-            and Path(s).stem.casefold() in {path.stem.casefold(), path.name.casefold()}
+            and catalog.side_key(Path(s).stem)
+            in {catalog.side_key(path.stem), catalog.side_key(path.name)}
             and Path(s).suffix.casefold() in COMPANIONS | {".lrf"}
         }
         if found != expected or any(Path(s).suffix.casefold() not in SUPPORTED for s in found):

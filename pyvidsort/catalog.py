@@ -5,7 +5,9 @@ import os
 import re
 import sqlite3
 import stat
+import unicodedata
 from collections import OrderedDict
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 SCHEMA = """
@@ -22,6 +24,42 @@ CREATE TABLE clips (
 CREATE INDEX by_size ON clips(root, generation, size);
 PRAGMA user_version=1;
 """
+
+
+def name_key(name):
+    """Compare names by content. macOS returns decomposed accents from exFAT, FAT32 and HFS+."""
+    return unicodedata.normalize("NFC", name)
+
+
+def side_key(name):
+    """Pair a recording with companions, ignoring case and the form of accents."""
+    # Fold the decomposed form. Some composed letters fold differently from their capitals.
+    return name_key(unicodedata.normalize("NFD", name).casefold())
+
+
+def match_rank(path, patterns):
+    """Return 0 for the exact spelling, 1 for the same text in another form, 2 for no match."""
+    if any(fnmatchcase(path, pattern) for pattern in patterns):
+        return 0
+    path = name_key(path)
+    return 1 if any(fnmatchcase(path, name_key(pattern)) for pattern in patterns) else 2
+
+
+def matches(path, patterns):
+    return match_rank(path, patterns) < 2
+
+
+def resolve_paths(db, volume, paths):
+    """Return the exact catalog spelling of typed paths. Leave unknown ones for the caller."""
+    stored = {row[0] for row in db.execute("SELECT path FROM clips WHERE root=?", (volume,))}
+    forms = {}
+    for path in stored:
+        forms.setdefault(name_key(path), []).append(path)
+    result = []
+    for path in paths:
+        found = [path] if path in stored else forms.get(name_key(path), [])
+        result.append(found[0] if len(found) == 1 else path)
+    return result
 
 
 def connect(home):

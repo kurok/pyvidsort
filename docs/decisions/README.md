@@ -64,6 +64,12 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 23 December 2026 · Accented names for
+  [#111](https://github.com/kurok/pyvidsort/issues/111) are compared after
+  NFC normalization. The [catalog](0001-local-catalog.md) keeps the exact name
+  from the drive, so clip IDs and file operations do not change. Every
+  companion name that matched by case still matches in the hold checks of
+  0009 and 0010. Patterns also still match the stored form.
 - 23 December 2026 · Folder copies for
   [#109](https://github.com/kurok/pyvidsort/issues/109) use a hidden staging
   file, as in [verified archives](0014-verified-archives.md), so an

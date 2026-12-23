@@ -16,6 +16,18 @@ from .resources import Budget, BudgetReached, media_job
 from .scan import scan
 from .visual import similar
 
+# These accept relative paths with --clip. Library commands accept clip IDs.
+PATH_COMMANDS = (
+    "analyze",
+    "compare",
+    "duplicates",
+    "plan",
+    "quality",
+    "rank",
+    "redundancy",
+    "web",
+)
+
 
 def number(value):
     n = int(value)
@@ -373,6 +385,10 @@ def run(args):
         with closing(catalog.connect(home)) as db:
             if getattr(args, "bound_session", None) is not None:
                 args.bound_session.check_volume()
+            if args.command in PATH_COMMANDS and getattr(args, "clip", None):
+                args.clip = catalog.resolve_paths(db, args.volume, args.clip)
+                if args.command == "duplicates" and len(set(args.clip)) < 2:
+                    raise ValueError("Compare at least two distinct --clip paths.")
             if args.command == "web" and args.workspace:
                 from .workspace import Workspace
 

@@ -1,5 +1,6 @@
 import io
 import json
+import unicodedata
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
@@ -128,6 +129,32 @@ class LibraryTests(ReviewFixture):
         self.invoke("decide", ids[0], "--reject")
         self.invoke("decide", ids[1], "--reject", "--acknowledge-unique", code=2)
         self.assertEqual(self.target.read_bytes(), self.reference.read_bytes())
+
+    def test_editor_list_matches_accents_in_either_unicode_form(self):
+        composed, decomposed = (unicodedata.normalize(f, "é.mp4") for f in ("NFC", "NFD"))
+        self.reference = self.reference.rename(self.root / decomposed)
+        self.inventory()
+        editor = self.home / "project.txt"
+        for listed in (composed, decomposed, str(self.root / composed)):
+            editor.write_text(listed, encoding="utf-8")
+            result = self.invoke(
+                "decide", "--volume", "Test", "--paths-from", editor, "--protect", "--preview"
+            )
+            self.assertEqual([i["path"] for i in result["items"]], [decomposed])
+
+    def test_editor_list_refuses_a_name_used_twice(self):
+        with self.db:
+            self.db.execute(
+                "UPDATE clips SET path=? WHERE path=?",
+                (f"B/{self.target.name}", self.reference.name),
+            )
+        editor = self.home / "project.txt"
+        editor.write_text(self.target.name)
+        result = self.invoke(
+            *("decide", "--volume", "Test", "--paths-from", editor, "--protect", "--preview"),
+            code=1,
+        )
+        self.assertEqual(result["errors"][0]["error"], "ambiguous")
 
     def test_editor_list_reminder_and_resume(self):
         editor = self.home / "project.txt"

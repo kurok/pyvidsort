@@ -253,7 +253,11 @@ Run `python -m unittest test_inventory test_scan_disconnect test_plans test_purg
 The inventory tests cover mixed case, repeated names in different
 folders, AppleDouble metadata, paired LRF locks and adding or removing
 markers without editing the video. Plan and purge checks still inspect
-the live folder after a scan.
+the live folder after a scan. The tests for accented names store and type
+the composed and decomposed Unicode forms in both directions, for patterns,
+exact paths, exclusions, hold markers and saved decisions. For a native
+check, use a disposable exFAT image and type the name. Tab completion
+inserts the stored form.
 
 On a 32 GB FAT32 USB drive we used three generated, byte-identical
 MP4s of 1,555,694 bytes and one matching `.keep` file. Before the fix

@@ -6,6 +6,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import unicodedata
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from fnmatch import fnmatchcase
@@ -13,9 +14,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from pyvidsort import catalog, duplicates, media, native, references
+from pyvidsort import catalog, duplicates, library, media, native, references
 from pyvidsort.cli import main
 from pyvidsort.duplicates import Clip, report_group
+from pyvidsort.quarantine import check_neighbors, check_pair
+from pyvidsort.review import Stale
 from tools.fixtures import generate, labeled
 
 
@@ -183,6 +186,164 @@ class InventoryTests(unittest.TestCase):
         full.unlink()
         self.assertEqual(self.scan()["protected"], {})
         self.assertEqual(self.duplicates()["logical_potential_bytes"], 12)
+
+    def test_accented_names_match_in_either_unicode_form(self):
+        # exFAT, FAT32 and HFS+ return decomposed names on macOS. Typed text is composed.
+        composed, decomposed = (unicodedata.normalize(f, "Café") for f in ("NFC", "NFD"))
+        self.assertNotEqual(composed, decomposed)
+        for on_disk, typed in ((decomposed, composed), (composed, decomposed)):
+            with self.subTest(typed=ascii(typed)):
+                for entry in self.root.iterdir():
+                    shutil.rmtree(entry) if entry.is_dir() else entry.unlink()
+                self.video("a.mp4")
+                stored = on_disk + "/x.mp4"
+                self.video(stored)
+                self.assertEqual(
+                    {c["path"] for c in self.scan("--details", "--force")["clips"]},
+                    {"a.mp4", stored},
+                )
+                group = self.duplicates("--prefer", typed + "/*")["groups"][0]
+                self.assertEqual(group["keeper"], stored)
+                self.assertEqual(group["reason"], "preferred path")
+                for pattern in (typed + "/*", typed + "/x.mp4"):
+                    report = self.duplicates("--prefer", "a.mp4", "--backup", pattern)
+                    self.assertEqual(report["groups"], [])
+                    self.assertEqual(report["excluded"], {stored: ["retained backup"]})
+                review = self.invoke(
+                    *("review", "--volume", "USB", "--list", "--evidence", "exact"),
+                    *("--prefer", "a.mp4", "--valuable-audio", typed + "/*"),
+                )
+                (row,) = review["queue"]
+                self.assertEqual(row["survivor"]["path"], stored)
+                self.assertIn("Retain the recording flagged for valuable sound.", row["reasons"])
+                for pattern in (typed, typed + "/*.mp4"):
+                    clips = self.scan("--details", "--exclude", pattern)["clips"]
+                    self.assertEqual([c["path"] for c in clips], ["a.mp4"])
+
+    def test_wildcards_still_match_part_of_a_decomposed_letter(self):
+        folder = unicodedata.normalize("NFD", "Café")
+        self.video("a.mp4")
+        self.video(folder + "/x.mp4")
+        for pattern in ("Cafe*/*", "Caf??/*", "Caf?/*"):
+            with self.subTest(pattern=pattern):
+                self.scan("--force")
+                report = self.duplicates("--backup", pattern)
+                self.assertEqual(list(report["excluded"]), [folder + "/x.mp4"])
+                clips = self.scan("--details", "--exclude", pattern)["clips"]
+                self.assertEqual([c["path"] for c in clips], ["a.mp4"])
+
+    def test_preferred_path_keeps_the_exact_unicode_form(self):
+        forms = [unicodedata.normalize(f, "é.mp4") for f in ("NFC", "NFD")]
+        for order in (forms, forms[::-1]):
+            for wanted in forms:
+                group = [Clip(self.root, path, "[]", 1) for path in order]
+                report = report_group(group, [wanted])
+                self.assertEqual((report["keeper"], report["reason"]), (wanted, "preferred path"))
+
+    def test_companion_names_match_like_before_or_better(self):
+        # Every pair that matched by case alone must still match.
+        for code in range(sys.maxunicode + 1):
+            char = chr(code)
+            forms = {char, char.casefold(), char.upper(), char.lower()}
+            forms = {f for f in forms if f.casefold() == char.casefold()}
+            forms |= {unicodedata.normalize(n, f) for n in ("NFC", "NFD") for f in forms}
+            if len({catalog.side_key(f) for f in forms}) != 1:
+                self.fail(ascii(char))
+
+    def test_typed_clip_reaches_the_stored_path(self):
+        composed, decomposed = (unicodedata.normalize(f, "é.mp4") for f in ("NFC", "NFD"))
+        self.video("a.mp4")
+        self.video(decomposed)
+        self.scan()
+        with patch("pyvidsort.cli.similar", return_value={"status": "ok"}) as compare:
+            self.invoke(
+                *("duplicates", "--volume", "USB", "--similar"),
+                *("--clip", "a.mp4", "--clip", composed),
+            )
+        self.assertIn(
+            ["a.mp4", decomposed], compare.call_args.args + tuple(compare.call_args.kwargs.values())
+        )
+        self.invoke(
+            *("duplicates", "--volume", "USB", "--similar"),
+            *("--clip", composed, "--clip", decomposed),
+            code=2,
+        )
+        self.assertEqual(self.invoke("find", "--path", composed)["items"][0]["path"], decomposed)
+
+    def test_typed_clip_prefers_the_exact_unicode_form(self):
+        composed, decomposed = (unicodedata.normalize(f, "é.mp4") for f in ("NFC", "NFD"))
+        with catalog.connect(self.work) as db:
+            db.execute("INSERT INTO roots VALUES ('USB', '/x', 1, '2', 1, 1, 0)")
+
+            def add(path):
+                db.execute(
+                    "INSERT INTO clips (root,path,generation,size,stamp,protections,companions) "
+                    "VALUES ('USB',?,1,1,'[]','[]','[]')",
+                    (path,),
+                )
+
+            add(decomposed)
+            for typed in (composed, decomposed):
+                self.assertEqual(catalog.resolve_paths(db, "USB", [typed]), [decomposed])
+            self.assertEqual(catalog.resolve_paths(db, "USB", ["none.mp4"]), ["none.mp4"])
+            add(composed)
+            for typed in (composed, decomposed):
+                self.assertEqual(catalog.resolve_paths(db, "USB", [typed]), [typed])
+
+    def test_accented_hold_markers_match_in_either_unicode_form(self):
+        composed, decomposed = (unicodedata.normalize(f, "é") for f in ("NFC", "NFD"))
+        for number, (clip, marker) in enumerate(((composed, decomposed), (decomposed, composed))):
+            self.video(f"stem{number}/{clip}.mp4")
+            self.video(f"stem{number}/{marker}.keep", b"")
+            self.video(f"full{number}/{clip}.mp4")
+            self.video(f"full{number}/{marker}.mp4.protect", b"")
+            self.video(f"proxy{number}/{clip}.mp4")
+            self.video(f"proxy{number}/{marker}.LRF", b"low")
+        scan = self.scan("--details")
+        self.assertEqual(scan["lrf"]["paired"], 2)
+        for number in range(2):
+            for folder in ("stem", "full"):
+                (reasons,) = [
+                    reasons
+                    for path, reasons in scan["protected"].items()
+                    if path.startswith(f"{folder}{number}/")
+                ]
+                self.assertIn("hold marker", reasons)
+        self.assertEqual(len(scan["protected"]), 4)
+        for folder in ("stem", "full"):
+            for number, form in enumerate((composed, decomposed)):
+                with self.subTest(folder=folder, number=number), self.assertRaises(Stale):
+                    check_neighbors(self.root / f"{folder}{number}", Path(form + ".mp4"), None)
+
+    def test_accented_previews_pair_in_either_unicode_form(self):
+        composed, decomposed = (unicodedata.normalize(f, "é") for f in ("NFC", "NFD"))
+        check_pair(f"b/{composed}.MP4", f"b/{decomposed}.LRF")
+        check_pair(f"b/{decomposed}.MP4", f"b/{composed}.LRF")
+        with self.assertRaises(Stale):
+            check_pair("b/e.MP4", f"b/{composed}.LRF")
+
+    def test_saved_decision_protects_the_path_in_either_unicode_form(self):
+        composed, decomposed = (unicodedata.normalize(f, "é.mp4") for f in ("NFC", "NFD"))
+        self.work.mkdir()
+        with library.connect(self.work) as db, db:
+            db.execute("INSERT INTO library VALUES ('1','USB',?,1,1,'{}')", (composed,))
+        for path in (composed, decomposed):
+            with self.assertRaises(Stale):
+                library.check_hold(self.work, "USB", path)
+        library.check_hold(self.work, "USB", "e.mp4")
+        folder = [unicodedata.normalize(f, "ü") for f in ("NFC", "NFD")]
+        with library.connect(self.work) as db, db:
+            db.execute(
+                "INSERT INTO library VALUES ('2','USB',?,1,1,'{}')", (f"{folder[1]}/{composed}",)
+            )
+        for parent in folder:
+            for path in (composed, decomposed):
+                with self.assertRaises(Stale):
+                    library.check_hold(self.work, "USB", f"{parent}/{path}")
+        self.video("a.mp4")
+        self.video(decomposed)
+        self.scan()
+        self.assertEqual(self.duplicates()["excluded"], {decomposed: ["creator hold"]})
 
     def test_paired_preview_holds_and_locks(self):
         self.video("A/take.mp4")

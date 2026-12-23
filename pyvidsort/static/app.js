@@ -138,13 +138,13 @@ for (const k of ["agreement", "wholeFilter", "minimum", "projectFilter", "reason
     if (data) filter();
   };
 function list() {
-  const q = $("search").value.trim().toLowerCase(),
+  const q = $("search").value.trim().normalize().toLowerCase(),
     kind = $("kind").value,
     state = $("state").value;
   visible = data.items.filter(
     (x) =>
       includeRow(x) &&
-      (!q || x.cards.some((c) => c.path.toLowerCase().includes(q))) &&
+      (!q || x.cards.some((c) => c.path.normalize().toLowerCase().includes(q))) &&
       (!kind || x.kind === kind || (kind === "speech" && x.audio_seconds.speech)) &&
       (!state || (x.decision.choice || "none") === state),
   );

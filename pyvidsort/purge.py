@@ -205,19 +205,19 @@ def check_holds(session, record, prior, db):
         companion = (
             record.get("companion") if prior == "applied" and not record.get("preview_id") else None
         )
-        names = {path.name.casefold(), path.stem.casefold()}
+        names = {catalog.side_key(path.name), catalog.side_key(path.stem)}
         if companion:
             check_hold(session.home, session.root["name"], companion["path"])
-            names.add(Path(companion["path"]).name.casefold())
+            names.add(catalog.side_key(Path(companion["path"]).name))
             storage.check_proof(session, companion)
             paths.files[live_path(companion["path"])] = companion["stamp"]
         if record.get("master_path"):
-            names.add(Path(record["master_path"]).name.casefold())
+            names.add(catalog.side_key(Path(record["master_path"]).name))
         if record.get("preview_id"):
-            names.add(Path(record["companion"]["path"]).name.casefold())
+            names.add(catalog.side_key(Path(record["companion"]["path"]).name))
         for name in os.listdir(folder):
             side = Path(name)
-            if side.stem.casefold() not in names:
+            if catalog.side_key(side.stem) not in names:
                 continue
             if side.suffix.casefold() in COMPANIONS:
                 raise Stale("Companion or hold present at the former path.")
