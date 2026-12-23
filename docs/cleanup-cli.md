@@ -252,8 +252,12 @@ requires a new preview and confirmation.
 Run `pyvidsort web --volume Trial --allow-cleanup` on a supported
 disposable volume. Use **Cleanup → Review batch and whole-clip rejects**.
 This view includes saved decisions from the terminal and browser for
-the whole volume. All checkboxes start clear. Read-only, recovery and
-permanent purge sessions have no batch quarantine endpoint.
+the whole volume. All checkboxes start clear. In the
+[drive workspace](library.md#drive-workspace), **Preview cleanup**
+also lets you verify a batch without enabling writes. It issues no
+approval ticket. To proceed beyond preview, start a new session with
+`--allow-cleanup` and repeat verification. Recovery-only and permanent
+purge sessions cannot quarantine batches.
 
 1. Select up to 32 reviewed recordings. Protected items and conflicting
    choices may be unavailable. Choose **Verify selected** to check media

@@ -188,6 +188,27 @@ window.inspectPair = function (cards, request, onClose, volume, chunk = 12) {
     verify,
   );
   if (solo) bar.replaceChildren(play, sound);
+  const libraryReview = !!document.getElementById("storageReview");
+  let lastChoice;
+  const undo = button("Undo clip choice", async () => {
+    if (busy || !lastChoice) return;
+    pause();
+    busy = true;
+    try {
+      const result = await request("undo-choice", { batch: lastChoice.batch });
+      lastChoice.restore(result.items[0].revision);
+      lastChoice = null;
+      undo.disabled = true;
+      feedback.textContent = "Previous clip choice restored.";
+    } catch (e) {
+      feedback.textContent = e.message;
+    } finally {
+      busy = false;
+      if (!modal.open && dirty) onClose();
+    }
+  });
+  undo.disabled = true;
+  if (libraryReview) bar.append(undo);
   function view(card, i) {
     const letter = i ? "B" : "A",
       box = make("div", undefined, "pairPane"),
@@ -349,25 +370,60 @@ window.inspectPair = function (cards, request, onClose, volume, chunk = 12) {
         .filter(Boolean)
         .join(" · "),
     );
-    status.textContent = card.choice + (card.held ? " · held" : "");
-    const keeper = button(solo ? "Keep recording" : "Keep " + letter, async () => {
+    const actions = make("div", undefined, "pairBar");
+    const controlsByChoice = new Map();
+    function renderChoice() {
+      status.textContent = card.choice + (card.held ? " · held" : "");
+      for (const [value, control] of controlsByChoice) {
+        control.disabled = card.choice === "protected" || card.choice === value ||
+          (value === "reject" && card.held);
+      }
+    }
+    async function chooseClip(choice) {
       if (busy) return;
       pause();
+      if (choice === "reject" && !confirm(
+        "Reject the whole recording " + card.path +
+        "? It may be the only copy. This flags it for separate cleanup review. No file will move."
+      )) return;
+      if (choice === "protected" && !confirm(
+        "Protect " + card.path + " from cleanup? After this review, releasing protection requires the terminal."
+      )) return;
       busy = true;
       try {
-        await request("choice", { tokens: [card.id], revision: card.revision, choice: "keep" });
+        const result = await request("choice", {
+          tokens: [card.id], revision: card.revision, choice, unique: choice === "reject",
+        });
         dirty = true;
-        status.textContent = "Keep · held";
-        keeper.disabled = true;
-        feedback.textContent = "Whole recording protected. Other recordings unchanged.";
+        const previous = { choice: card.choice, held: card.held };
+        lastChoice = {
+          batch: result.batch,
+          restore(revision) {
+            Object.assign(card, previous, { revision });
+            renderChoice();
+          },
+        };
+        undo.disabled = false;
+        Object.assign(card, { revision: result.items[0].revision, choice, held: choice !== "reject" });
+        renderChoice();
+        feedback.textContent = choice === "reject"
+          ? "Flagged for cleanup review. No files moved."
+          : "Whole recording protected. Other recordings unchanged.";
       } catch (e) {
         feedback.textContent = e.message;
       } finally {
         busy = false;
         if (!modal.open && dirty) onClose();
       }
-    });
-    keeper.disabled = ["keep", "protected"].includes(card.choice);
+    }
+    const options = [["keep", solo ? "Keep recording" : "Keep " + letter]];
+    if (libraryReview) options.push(["later", "Later"], ["protected", "Protect"], ["reject", "Reject"]);
+    for (const [value, label] of options) {
+      const control = button(label, () => chooseClip(value));
+      controlsByChoice.set(value, control);
+      actions.append(control);
+    }
+    renderChoice();
     box.append(
       make("h3", solo ? card.path : letter + " · " + card.path),
       video,
@@ -378,7 +434,7 @@ window.inspectPair = function (cards, request, onClose, volume, chunk = 12) {
       gaps,
       facts,
       status,
-      keeper,
+      actions,
     );
     panes.append(box);
     load();

@@ -212,6 +212,7 @@ def scan(
     threads=1,
     force=False,
     confirm=False,
+    expected_root=None,
     details=False,
     progress=lambda message: None,
 ):
@@ -229,7 +230,7 @@ def scan(
                 )
 
     generation, device, inode, remap = catalog.begin(
-        db, name, root, confirm, force=force, check_remap=check_remap
+        db, name, root, confirm, force=force, check_remap=check_remap, expected_root=expected_root
     )
     edits = set()
     if cleanup.exists():

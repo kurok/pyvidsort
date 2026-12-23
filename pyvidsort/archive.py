@@ -7,6 +7,7 @@ import secrets
 import sqlite3
 import stat
 from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -54,7 +55,27 @@ def destination(index, home, path):
     return dest
 
 
-def members(index, item):
+def archive_prefix(item, path, layout):
+    prefix = Path(storage.component(item["volume"]))
+    if layout == "date":
+        created = item.get("created")
+        if isinstance(created, str):
+            if created.endswith("Z"):
+                created = created[:-1] + "+00:00"
+            try:
+                date = datetime.fromisoformat(created)
+            except ValueError:
+                pass
+            else:
+                return prefix / f"{date.year:04d}" / f"{date.month:02d}" / f"{date.day:02d}"
+        return prefix / "Undated"
+    if layout == "format":
+        ext = path.suffix[1:]
+        return prefix / (ext.lower() if ext.isascii() and ext.isalnum() else "other")
+    return prefix
+
+
+def members(index, item, layout="source"):
     if item["data"]["choice"] != "keep":
         raise Stale("Archive needs an explicit whole-clip Keep decision.")
     if set(item["protections"]) - {"companion"}:
@@ -62,6 +83,7 @@ def members(index, item):
     root = library.checked(index, item)
     source = SimpleNamespace(directory=Path(root["path"]), root=root)
     path = Path(item["path"])
+    prefix = archive_prefix(item, path, layout)
     row = index.execute(
         "SELECT companions,lrf FROM clips WHERE root=? AND path=?", (item["volume"], item["path"])
     ).fetchone()
@@ -99,7 +121,7 @@ def members(index, item):
                 and stamp != proxy["stamp"]
             ):
                 raise Stale("Recording or LRF changed.")
-            target = Path(storage.component(item["volume"])) / relative
+            target = prefix / relative
             files.append(
                 {
                     "id": item["id"],
@@ -170,7 +192,9 @@ def existing(db, dest, entry, resume):
         return "new", 0
 
 
-def prepare(index, home, items, dest, resume):
+def prepare(index, home, items, dest, resume, *, layout="source"):
+    if layout not in ("source", "date", "format"):
+        raise ValueError("Archive layout must be source, date or format.")
     if not items:
         raise ValueError("Select reviewed keepers.")
     files = []
@@ -181,7 +205,7 @@ def prepare(index, home, items, dest, resume):
         free = storage.available(fd)
         for item in items:
             try:
-                for entry in members(index, item):
+                for entry in members(index, item, layout):
                     normalized = library.key(entry["output"])
                     if normalized in seen:
                         raise Stale("Overlapping archive names.")
@@ -194,6 +218,7 @@ def prepare(index, home, items, dest, resume):
     if required and free < required + storage.RESERVE:
         errors.append({"error": "Insufficient destination space including the safety reserve."})
     return {
+        **({"layout": layout} if layout != "source" else {}),
         "destination": str(dest.directory),
         "identity": dest.root,
         "members": files,
@@ -299,7 +324,7 @@ def transfer(db, index, dest, entry, resume):
 
 
 def apply(index, home, items, dest, resume, plan):
-    fresh = prepare(index, home, items, dest, resume)
+    fresh = prepare(index, home, items, dest, resume, layout=plan.get("layout", "source"))
     if fresh["errors"] or fresh["members"] != plan["members"] or plan["errors"]:
         raise Stale("Archive plan changed or blocked. Preview again.")
     report = {**fresh, "applied": True, "verified": 0}

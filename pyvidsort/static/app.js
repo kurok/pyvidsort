@@ -839,7 +839,7 @@ async function init() {
         data.errors +
         " errors and " +
         data.warnings +
-        " warnings. Check the source and rerun rank.",
+        " warnings. " + (data.review_hint || "Check the source and rerun analysis."),
     );
   $("cleanup").disabled = false;
   if (data.restore_only) {
@@ -850,6 +850,11 @@ async function init() {
   }
   $("export").disabled = false;
   list();
+  if (location.pathname === "/cleanup") {
+    $("empty").textContent = "Review saved decisions or restore a quarantined recording.";
+    $("cleanup").click();
+    return;
+  }
   const key = sessionStorage.getItem("cursor");
   choose(visible.find((x) => x.key === key) || visible.find((x) => !x.decision.choice) || visible[0]);
 }
@@ -1043,7 +1048,7 @@ function displayPlan(plan) {
         "Originals stay in quarantine for Undo. Savings assume their eventual removal and are estimated from duration. Edited copies use the first original video and audio tracks, re-encoded as H.264/AAC. Color and metadata may change.",
       ),
     );
-    if (plan.enabled) area.append(batchButton());
+    if (plan.enabled || ["/cleanup", "/review"].includes(location.pathname)) area.append(batchButton());
     if (!plan.enabled)
       area.append(
         el(

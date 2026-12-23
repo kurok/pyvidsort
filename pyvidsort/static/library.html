@@ -6,8 +6,11 @@
     <title>Library · pyvidsort</title>
     <link rel="stylesheet" href="/library.css" />
     <link rel="stylesheet" href="/inspect.css" />
+    <link rel="stylesheet" href="/storage.css" />
     <script defer src="/inspect.js"></script>
     <script src="/library.js" defer></script>
+    <script src="/storage.js" defer></script>
+    <script src="/workspace-nav.js" defer></script>
   </head>
   <body>
     <header>
@@ -28,7 +31,9 @@
         <form id="searchForm">
           <div class="line">
             <h1>Browse clips</h1>
-            <span id="count"></span>
+            <span id="matchSummary" role="status"
+              ><span id="count"></span><span id="matchingBytes"></span
+            ></span>
           </div>
           <input
             id="search"
@@ -61,7 +66,22 @@
           <div class="line">
             <select id="collection" aria-label="Saved collection">
               <option value="">All collections</option></select
-            ><button type="button" id="save">Save search</button><button class="primary">Find</button>
+            ><button type="button" id="save" title="Save filters for this collection">Save search</button
+            ><button class="primary">Find</button>
+          </div>
+          <div class="line browseTools">
+            <select id="sort" aria-label="Sort clips">
+              <option value="path">Path (A–Z)</option>
+              <option value="largest">Largest first</option>
+              <option value="smallest">Smallest first</option>
+              <option value="longest">Longest first</option>
+              <option value="shortest">Shortest first</option>
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+              <option value="top-rated">Top rated</option>
+              <option value="undecided">Undecided first</option>
+            </select>
+            <button type="button" id="storageReview">Storage review</button>
           </div>
           <label id="pendingFilter" hidden>
             <input type="checkbox" id="pendingOnly" /> Pending suggestions
@@ -130,9 +150,16 @@
           </details>
         </form>
         <div id="clips"></div>
-        <footer class="line">
-          <label><input type="checkbox" id="checkPage" /> Select page</label><span class="spacer"></span
-          ><button id="prev">Previous</button><button id="next">Next</button>
+        <footer>
+          <div class="line" id="pageSelection">
+            <label><input type="checkbox" id="checkPage" disabled /> Select page</label>
+            <button type="button" id="clearChecked" disabled>Clear checked</button>
+            <span id="checkedCount" role="status"></span>
+          </div>
+          <div class="line" id="pageNav">
+            <button type="button" id="prev" disabled>Previous</button>
+            <button type="button" id="next" disabled>Next</button>
+          </div>
         </footer>
       </aside>
       <section id="detail">
@@ -253,6 +280,13 @@
         </form>
         <div class="line" id="handoff">
           <button id="exportSelects">Export selects CSV</button>
+          <label id="archiveOrder" hidden>Group keeper copies by
+            <select id="archiveLayout">
+              <option value="source">Source folders</option>
+              <option value="date">Recording date</option>
+              <option value="format">Video format</option>
+            </select>
+          </label>
           <button id="archive" hidden>Preview archive</button>
         </div>
       </section>

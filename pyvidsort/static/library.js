@@ -50,6 +50,21 @@ async function request(action, body = {}) {
   if (!r.ok) throw new Error(data.error);
   return data;
 }
+function formatLibraryBytes(bytes) {
+  const units = [
+    [2 ** 50, "PiB"],
+    [2 ** 40, "TiB"],
+    [2 ** 30, "GiB"],
+    [2 ** 20, "MiB"],
+    [2 ** 10, "KiB"],
+  ];
+  for (const [base, unit] of units) {
+    if (bytes >= base) {
+      return (bytes / base).toLocaleString(undefined, { maximumFractionDigits: 2 }) + " " + unit;
+    }
+  }
+  return bytes.toLocaleString() + " B";
+}
 const words = (id) =>
   $(id)
     .value.split(",")
@@ -74,8 +89,14 @@ function updateSelection() {
     : "Edit this clip";
   $("editor").hidden = !selected.size && !active?.editable;
   $("handoff").hidden = $("editor").hidden;
-  $("checkPage").checked = selected.size > 0 && selected.size === items.filter((i) => i.editable).length;
+  const editable = items.filter((i) => i.editable).length;
+  $("checkPage").disabled = !editable;
+  $("checkPage").checked = !!editable && selected.size === editable;
   $("checkPage").indeterminate = !!selected.size && !$("checkPage").checked;
+  $("clearChecked").disabled = !selected.size;
+  const bytes = items.reduce((sum, i) => sum + (selected.has(i.id) ? (i.bytes || 0) : 0), 0);
+  $("checkedCount").textContent = selected.size + " checked · " + formatLibraryBytes(bytes);
+  $("checkedCount").title = bytes.toLocaleString() + " bytes checked";
   $("range").hidden = !!selected.size;
   if (selected.size) for (const k of ["start", "end", "name"]) $(k).value = "";
 }
@@ -98,6 +119,15 @@ function list() {
       else selected.delete(item.id);
       updateSelection();
     };
+    const sort = lastQuery?.sort;
+    let sortFact = "";
+    if (["largest", "smallest"].includes(sort) && item.bytes != null) {
+      sortFact = formatLibraryBytes(item.bytes);
+    } else if (["longest", "shortest"].includes(sort) && item.duration) {
+      sortFact = item.duration.toLocaleString(undefined, { maximumFractionDigits: 2 }) + " s";
+    } else if (["newest", "oldest"].includes(sort) && item.created) {
+      sortFact = item.created.slice(0, 10);
+    }
     b.append(
       node(
         "small",
@@ -105,6 +135,7 @@ function list() {
           item.volume,
           !item.complete ? "Scan incomplete" : item.online ? "Online" : "Offline",
           item.data.choice,
+          sortFact,
           item.protections.length ? "Protected" : "",
           item.data.rating ? "★ " + item.data.rating : "",
           item.data.ranges.length ? item.data.ranges.length + " selects" : "",
@@ -542,12 +573,11 @@ async function reconnectSelected() {
   }
 }
 $("reconnect").onclick = reconnectSelected;
-async function search(save, resume) {
+async function search(save, resume, page) {
   const id = ++seq;
   notice();
   try {
-    // Reapply submitted filters without saving another collection or using unfinished edits.
-    const query = resume ? { ...lastQuery, offline: false } : {
+    let query = {
       search: $("search").value,
       tags: words("filterTags"),
       exclude: words("omitTags"),
@@ -566,9 +596,13 @@ async function search(save, resume) {
       favorite: $("fav").checked,
       rating: Number($("stars").value),
       all: $("all").checked,
+      sort: $("sort").value,
       offset,
       collection: $("collection").value,
     };
+    // Reconnect and paging reuse the filters and sort of the displayed results.
+    if (resume) query = { ...lastQuery, offline: false };
+    else if (page !== undefined) query = { ...lastQuery, offset: page };
     const body = { ...query, save };
     if (resume) body.resume = { id: resume.id, revision: resume.revision, seek: resume.seek };
     const r = await request("find", body);
@@ -583,7 +617,7 @@ async function search(save, resume) {
     }
     lastQuery = query;
     $("volume").textContent = r.volume;
-    $("archive").hidden = !r.archive;
+    $("archiveOrder").hidden = $("archive").hidden = !r.archive;
     const collection = $("collection").value;
     $("collection").replaceChildren(
       new Option("All collections", ""),
@@ -595,13 +629,16 @@ async function search(save, resume) {
     $("groupHint").hidden = $("pendingOnly").checked || !r.pending_clips;
     $("pendingCount").textContent = r.pending_clips + (r.pending_clips === 1 ? " clip" : " clips");
     $("count").textContent = r.files;
+    $("matchingBytes").textContent =
+      (r.files === 1 ? " clip" : " clips") + " · " + formatLibraryBytes(r.bytes);
+    $("matchSummary").title = r.bytes.toLocaleString() + " matching bytes";
     $("prev").disabled = offset === 0;
     $("next").disabled = offset + 100 >= r.files;
     selected.clear();
     items = r.items;
     const opened = await choose(match || items[0], !!resume);
     if (!opened || seq !== id) return false;
-    if (save) notice("Collection saved.");
+    if (save) notice("Collection filters saved. Sort applies to the current library view.");
     return true;
   } catch (e) {
     if (seq === id && (!resume || active === resume)) notice(e.message);
@@ -613,9 +650,17 @@ $("pendingOnly").onchange = () => {
   $("save").disabled = $("pendingOnly").checked;
   search();
 };
+$("sort").onchange = () => {
+  offset = 0;
+  search();
+};
 $("checkPage").onchange = () => {
   selected.clear();
   if ($("checkPage").checked) for (const i of items) if (i.editable) selected.add(i.id);
+  list();
+};
+$("clearChecked").onclick = () => {
+  selected.clear();
   list();
 };
 $("save").onclick = () => {
@@ -628,12 +673,10 @@ $("searchForm").onsubmit = (e) => {
   search();
 };
 $("prev").onclick = () => {
-  offset = Math.max(0, offset - 100);
-  search();
+  search(undefined, undefined, Math.max(0, offset - 100));
 };
 $("next").onclick = () => {
-  offset += 100;
-  search();
+  search(undefined, undefined, offset + 100);
 };
 $("merge").onclick = async () => {
   const choices = selected.size ? items.filter((i) => selected.has(i.id)) : [active];
@@ -741,7 +784,9 @@ $("exportSelects").onclick = async () => {
 let copyTicket;
 $("archive").onclick = async () => {
   try {
-    const plan = await request("archive", handoffSelection());
+    const plan = await request("archive", {
+      ...handoffSelection(), layout: $("archiveLayout").value,
+    });
     if (plan.errors.length) return notice(plan.errors.map((e) => e.error).join(" · "));
     copyTicket = plan.ticket;
     $("archiveStats").textContent = [

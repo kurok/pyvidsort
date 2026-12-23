@@ -208,8 +208,22 @@ For browser handoff, open a new session with a fixed destination.
 pyvidsort web --volume Trial --library --archive-dest "$archive"
 ```
 
+The [drive workspace](library.md#drive-workspace) also accepts `--archive-dest`.
 Check the desired rows or use the active recording. Export selects as CSV,
-or choose **Preview archive**, inspect the file list and destination and
+or choose **Group keeper copies by** and select a layout.
+
+| Layout | Example output under the archive destination |
+| --- | --- |
+| Source folders (default) | `Travel/DCIM/shot.MP4` |
+| Recording date | `Travel/2026/08/09/DCIM/shot.MP4` |
+| Video format | `Travel/mp4/DCIM/shot.MP4` |
+
+The date is the calendar day in the recording metadata. Missing or invalid
+dates go under `Undated`. Format uses the video extension. Previews and
+supported companions follow the master into the same folder. Original
+relative paths stay intact. Reuse the same layout when resuming a copy.
+
+Choose **Preview archive**, inspect the file list and destination and
 type `COPY`. The web flow recognizes previously tracked transfers.
 The browser cannot select a different output folder. Closing the tab
 does not cancel an active copy.

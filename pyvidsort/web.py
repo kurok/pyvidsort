@@ -25,9 +25,15 @@ from .purge import Purge
 from .resources import MediaBusy, media_job, usage
 from .review import Stale
 from .web_plans import Basket
+from .workspace import Workspace
 
 STATIC = Path(__file__).with_name("static")
 ASSETS = {
+    "/workspace.js": ("workspace.js", "text/javascript"),
+    "/workspace-nav.js": ("workspace-nav.js", "text/javascript"),
+    "/workspace.css": ("workspace.css", "text/css"),
+    "/storage.js": ("storage.js", "text/javascript"),
+    "/storage.css": ("storage.css", "text/css"),
     "/": ("index.html", "text/html; charset=utf-8"),
     "/library.js": ("library.js", "text/javascript"),
     "/basket.js": ("basket.js", "text/javascript"),
@@ -71,16 +77,13 @@ class Server(ThreadingHTTPServer):
     ):
         if not 0 <= port <= 65535:
             raise ValueError("Port must be between 0 and 65535")
-        self.session = session
+        self.workspace = session if isinstance(session, Workspace) else None
         if allow_purge and (allow_cleanup or restore_only):
             raise ValueError("Purge requires its own session.")
         if library_only and (allow_cleanup or restore_only or allow_purge):
             raise ValueError("Library requires its own session.")
-        self.library = Library(session) if library_only else None
-        self.inspector = None if library_only or allow_purge or restore_only else Library(session)
-        self.purge = Purge(session) if allow_purge else None
-        self.cleanup = Cleanup(session, allow_cleanup, restore_only)
-        self.basket = Basket(self.cleanup) if allow_cleanup else None
+        if self.workspace and (library_only or allow_purge or restore_only):
+            raise ValueError("Workspace requires its own session.")
         self.token = secrets.token_urlsafe(32)
         self.expires = time.monotonic() + 8 * 3600
         self.decoder = threading.Lock()
@@ -88,9 +91,36 @@ class Server(ThreadingHTTPServer):
         self.peer = threading.local()
         self.poster = lru_cache(maxsize=64)(self._render)
         self.clip = lru_cache(maxsize=2)(self._render)
+        if self.workspace:
+            self.install_workspace()
+        else:
+            self.session = session
+            self.library = Library(session) if library_only else None
+            self.inspector = (
+                None if library_only or allow_purge or restore_only else Library(session)
+            )
+            self.purge = Purge(session) if allow_purge else None
+            self.cleanup = Cleanup(session, allow_cleanup, restore_only)
+            self.basket = Basket(self.cleanup) if allow_cleanup else None
         super().__init__(("127.0.0.1", port), Handler)
         self.host = "127.0.0.1:" + str(self.server_port)
         self.origin = "http://" + self.host
+
+    def install_workspace(self):
+        self.poster.cache_clear()
+        self.clip.cache_clear()
+        self.session = self.workspace.current
+        self.library = self.inspector = self.purge = self.cleanup = self.basket = None
+        if self.session:
+            self.library = Library(self.workspace.library_session())
+            self.inspector = Library(self.session)
+            self.cleanup = Cleanup(self.session, self.workspace.args.allow_cleanup)
+            self.basket = Basket(self.cleanup, preview_only=not self.cleanup.enabled)
+
+    def media_session(self, token):
+        if self.workspace and token in self.library.session.sources:
+            return self.library.session
+        return self.session
 
     @contextmanager
     def preview_slot(self, connection):
@@ -144,7 +174,8 @@ class Server(ThreadingHTTPServer):
                     child.wait()
 
     def _render(self, token, chunk, context=False, track=None):
-        source = self.session.sources[token]
+        session = self.media_session(token)
+        source = session.sources[token]
         start, end = source["interval"]
         if context:
             start, end = 0, source.get("duration", end)
@@ -161,9 +192,9 @@ class Server(ThreadingHTTPServer):
             # Decode the validated low-resolution picture when possible, but
             # always take compatibility audio from the camera original.
             preview = bool(source["lrf"]) and not context
-            inputs = [stack.enter_context(self.session.opened(token, preview))]
+            inputs = [stack.enter_context(session.opened(token, preview))]
             if preview and not poster:
-                inputs.append(stack.enter_context(self.session.opened(token)))
+                inputs.append(stack.enter_context(session.opened(token)))
             args = ["ffmpeg", "-nostdin", "-v", "error", "-filter_threads", "1"]
             for stream in inputs:
                 args += [
@@ -294,7 +325,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def serve_media(self, token, kind, chunk, track):
         srv = self.server
-        source = srv.session.sources[token]
+        session = srv.media_session(token)
+        source = session.sources[token]
         if track is not None:
             track = int(track)
             if not 1 <= track <= source.get("audio_tracks", 0):
@@ -305,14 +337,14 @@ class Handler(BaseHTTPRequestHandler):
                 if kind == "lrf"
                 else mimetypes.guess_type(source["path"])[0] or "application/octet-stream"
             )
-            with srv.session.opened(token, kind == "lrf") as f:
+            with session.opened(token, kind == "lrf") as f:
                 self.stream(f, os.fstat(f.fileno()).st_size, mime)
             return
         # A cache hit still requires current, checked media.
         context = kind.startswith("context/")
         with (
             srv.preview_slot(self.connection),
-            srv.session.opened(token, bool(source["lrf"]) and not context),
+            session.opened(token, bool(source["lrf"]) and not context),
         ):
             data = (
                 srv.poster(token, None)
@@ -333,6 +365,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(410, {"error": "Session expired. Restart review."})
         if self.command == "GET" and self.path == "/favicon.ico":
             return self.respond(204, b"")
+        if (
+            srv.workspace
+            and self.command != "POST"
+            and self.path in ("/", "/library", "/storage", "/review", "/cleanup")
+        ):
+            page = {
+                "/": "workspace.html",
+                "/library": "library.html",
+                "/storage": "library.html",
+            }.get(self.path, "index.html")
+            return self.respond(200, (STATIC / page).read_bytes(), "text/html; charset=utf-8")
         if self.command != "POST" and self.path in ASSETS:
             filename, kind = ASSETS[self.path]
             if self.path == "/" and srv.library:
@@ -340,6 +383,32 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(200, (STATIC / filename).read_bytes(), kind)
         if self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
             return self.respond(403, {"error": "Cross-origin request refused"})
+        if srv.workspace and self.path == "/api/workspace":
+            if not secrets.compare_digest(
+                self.headers.get("X-Review-Token", "").encode(), srv.token.encode()
+            ):
+                return self.respond(403, {"error": "Open the private workspace link."})
+            if self.command == "GET":
+                return self.respond(200, srv.workspace.request(srv))
+            if (
+                self.command != "POST"
+                or origin != srv.origin
+                or self.headers.get_content_type() != "application/json"
+            ):
+                return self.respond(403, {"error": "Local JSON requests only"})
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 512 or self.headers.get("Transfer-Encoding"):
+                return self.respond(413, {"error": "Invalid request size"})
+            body = json.loads(self.rfile.read(length))
+            if not isinstance(body, dict):
+                raise ValueError("Expected an object.")
+            return self.respond(200, srv.workspace.request(srv, body))
+        if srv.workspace:
+            with srv.workspace.using_session():
+                return self.session_request(srv, origin)
+        return self.session_request(srv, origin)
+
+    def session_request(self, srv, origin):
         route = re.fullmatch(
             r"/media/([A-Za-z0-9_-]{32})/(original|lrf|poster|(?:clip|context)/(\d{1,6})(?:/track/([1-9]\d{0,3}))?)",
             self.path,
@@ -353,7 +422,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "GET" and self.path == "/api/metrics":
             cpu, rss = usage()
             return self.respond(200, {"cpu_seconds": cpu, "peak_rss_bytes": rss})
-        if srv.library:
+        if srv.library and (not srv.workspace or self.path == "/api/library"):
             if self.command != "POST" or self.path != "/api/library":
                 return self.respond(403, {"error": "Library session only."})
             if origin != srv.origin or self.headers.get_content_type() != "application/json":
@@ -373,7 +442,13 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 < length <= 4096 or self.headers.get("Transfer-Encoding"):
                 return self.respond(413, {"error": "Invalid request size"})
-            return self.respond(200, srv.basket.request(json.loads(self.rfile.read(length))))
+            body = json.loads(self.rfile.read(length))
+            if not srv.cleanup.enabled and (
+                not isinstance(body, dict)
+                or body.get("action") not in ("list", "preview", "cancel")
+            ):
+                return self.respond(403, {"error": "Cleanup is in preview mode."})
+            return self.respond(200, srv.basket.request(body))
         if self.command == "GET" and self.path == "/api/queue":
             return self.respond(
                 200,
@@ -469,7 +544,11 @@ def serve(
 ):
     with Server(session, port, allow_cleanup, restore_only, allow_purge, library_only) as server:
         print(
-            "Library session. Changes affect local metadata only."
+            "Workspace. Cleanup requires confirmation."
+            if server.workspace and allow_cleanup
+            else "Workspace. Cleanup preview only."
+            if server.workspace
+            else "Library session. Changes affect local metadata only."
             if library_only
             else "Permanent purge session. Each removal needs fresh confirmation."
             if allow_purge
@@ -481,7 +560,9 @@ def serve(
         )
         print(
             (
-                "Library"
+                "Workspace"
+                if server.workspace
+                else "Library"
                 if library_only
                 else "Purge"
                 if allow_purge

@@ -686,6 +686,72 @@ def check_library(browser, args):
             thread.join()
 
 
+def check_workspace(browser, original):
+    """A new catalog, an exact pair, explicit rejection and a read-only cleanup plan."""
+    with tempfile.TemporaryDirectory() as folder:
+        base = Path(folder).resolve()
+        root = base / "clips"
+        root.mkdir()
+        for name in ("a.mp4", "b.mp4"):
+            shutil.copyfile(original, root / name)
+        args = parser().parse_args(
+            [
+                "web",
+                "--workspace",
+                "--volume",
+                "Trial",
+                "--scan-folder",
+                str(root),
+                "--work-dir",
+                str(base / "db"),
+            ]
+        )
+        with Server(run(args)) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            page = browser.new_page()
+            page.set_default_timeout(8000)
+            try:
+                page.goto(f"{server.origin}/#{server.token}")
+                page.click("#scan")
+                expect(page.locator("#files")).to_have_text("2 clips", timeout=15000)
+                page.click("#library")
+                page.select_option("#sort", "largest")
+                expect(page.locator(".clip button")).to_have_count(2)
+                page.check("#checkPage")
+                expect(page.locator("#checkedCount")).to_contain_text("2 checked")
+                page.click("#clearChecked")
+                page.click(".workspaceHome")
+                page.click("#storage")
+                page.get_by_role("button", name="Build queue").click()
+                expect(page.locator(".storageRow")).to_have_count(1)
+                page.get_by_role("button", name="Compare recordings").click()
+                candidate = page.locator(".pairPane").last
+                page.once("dialog", lambda prompt: prompt.accept())
+                candidate.get_by_role("button", name="Reject").click()
+                expect(page.locator(".pairFeedback")).to_contain_text("Flagged for cleanup")
+                page.locator(".pairReview").get_by_role("button", name="Close").click()
+                expect(page.locator(".storageRow")).to_contain_text("Reject")
+                page.locator(".storageReview").get_by_role("button", name="Close").click()
+                page.click(".workspaceHome")
+                expect(page.locator("#reject")).to_have_text("1")
+                page.click("#cleanup")
+                page.get_by_text("Review batch and whole-clip rejects").click()
+                page.locator(".batchEntry input").first.check()
+                page.get_by_role("button", name="Verify selected").click()
+                expect(page.locator("#basketBody")).to_contain_text("Verified exact survivor")
+                expect(page.locator("#basketBody")).to_contain_text("Preview only")
+                expect(page.get_by_role("button", name="Quarantine selected")).to_have_count(0)
+                assert all(
+                    (root / name).read_bytes() == original.read_bytes()
+                    for name in ("a.mp4", "b.mp4")
+                )
+            finally:
+                page.close()
+                server.shutdown()
+                thread.join()
+
+
 def check_reconnect(browser, original):
     """Restore the selected range without opening an unrelated result."""
     with tempfile.TemporaryDirectory() as folder:
@@ -983,6 +1049,7 @@ def main():
                 check_takes(browser, root / "master.mp4")
                 check_incomplete_scan(browser, root / "master.mp4")
                 check_reconnect(browser, root / "master.mp4")
+                check_workspace(browser, root / "master.mp4")
                 check_library(browser, args)
                 check(browser.new_page(), server)
             finally:

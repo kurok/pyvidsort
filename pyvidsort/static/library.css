@@ -83,9 +83,29 @@ footer {
   padding: 18px;
   border-bottom: 1px solid var(--edge);
 }
+#searchForm {
+  overflow: auto;
+  gap: 10px;
+}
+#searchForm > .line,
+footer .line {
+  flex-wrap: wrap;
+}
+.browseTools select {
+  flex: 1;
+}
 footer {
   border-top: 1px solid var(--edge);
   padding: 12px 18px;
+  display: grid;
+  gap: 8px;
+}
+#pageNav {
+  justify-content: flex-end;
+}
+#checkedCount {
+  color: var(--hint);
+  font-size: 13px;
 }
 h1,
 h2,
@@ -170,6 +190,7 @@ summary:focus-visible {
 }
 #clips {
   flex: 1;
+  min-height: 125px;
   overflow: auto;
 }
 .clip {
@@ -250,7 +271,7 @@ video {
   overflow-wrap: anywhere;
 }
 #tags span,
-#count,
+#matchSummary,
 kbd {
   color: var(--green);
   background: #19342f;
@@ -328,10 +349,10 @@ dialog::backdrop {
     flex-direction: column;
   }
   aside {
-    max-height: 65vh;
+    min-width: 0;
   }
   #clips {
-    min-height: 125px;
+    max-height: 40vh;
   }
   #searchForm,
   footer {
@@ -355,6 +376,7 @@ dialog::backdrop {
 #handoff,
 #archiveDialog .line {
   margin-top: 18px;
+  flex-wrap: wrap;
 }
 #archiveList,
 #archiveStats {

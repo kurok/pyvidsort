@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Workspace · pyvidsort</title>
+    <link rel="stylesheet" href="/workspace.css" />
+    <script defer src="/workspace.js"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="frame topbar-inner">
+        <a class="brand" href="/" aria-label="pyvidsort workspace">
+          <svg viewBox="0 0 36 34" width="30" height="30" aria-hidden="true">
+            <path d="M2 6 19 17 2 28Z" fill="#398975" />
+            <path d="M10 4 30 17 10 30Z" fill="#5ad6ad" />
+            <path d="M18 9 31 17 18 25Z" fill="#c7ffe9" />
+          </svg>
+          pyvidsort
+        </a>
+        <span class="page-label">Workspace</span>
+        <div class="drive-status" id="driveState" data-state="loading">Connecting</div>
+        <button type="button" id="retry" class="refresh" aria-label="Refresh drive status" disabled>Refresh</button>
+      </div>
+    </header>
+    <main class="frame">
+      <section class="overview" aria-labelledby="volume">
+        <div class="volume-heading">
+          <div class="drive-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="25" height="25">
+              <path d="M3 14 6 5h12l3 9M3 14h18v5H3zM16 16.5h1m-10 0h2" />
+            </svg>
+          </div>
+          <div>
+            <p class="label">Media drive</p>
+            <h1 id="volume">Connecting to workspace…</h1>
+          </div>
+        </div>
+        <p id="driveHint" hidden></p>
+        <div class="overview-grid">
+          <div>
+            <p class="label" id="spaceLabel">Drive capacity</p>
+            <p class="key-number" id="free">—</p>
+            <meter id="usage" min="0" max="100" value="0" aria-label="Drive used" hidden></meter>
+            <p class="detail" id="total">Space information unavailable</p>
+          </div>
+          <div>
+            <p class="label">Cataloged footage</p>
+            <p class="key-number" id="footage">—</p>
+            <p class="detail" id="files">—</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="work" aria-labelledby="nextTitle">
+        <div>
+          <h2 id="nextTitle">Getting workspace status</h2>
+          <p id="nextHint"></p>
+        </div>
+        <div class="controls" id="nextActions">
+          <form id="scanForm" hidden>
+            <label for="scanProfile">Scan profile</label>
+            <select id="scanProfile">
+              <option value="light">Light · recommended</option>
+              <option value="inventory">Inventory only</option>
+              <option value="deep">Deep</option>
+            </select>
+            <button type="submit" id="scan" disabled>Scan drive</button>
+          </form>
+          <button type="button" class="primary" id="rank" disabled hidden>Analyze segments</button>
+          <a class="button primary" id="review" data-href="/review" hidden>Open review</a>
+        </div>
+        <div id="activity" class="activity" role="status" aria-live="polite" hidden>
+          <progress id="progress" aria-label="Workspace job in progress" hidden></progress>
+          <span id="message"></span>
+        </div>
+        <p id="error" class="error" role="alert" hidden></p>
+        <p id="scanHelp" class="permission" hidden>
+          Start web with <code>--scan-folder</code> to enable recursive scanning.
+        </p>
+      </section>
+
+      <section class="inventory" aria-labelledby="inventoryTitle">
+        <h2 id="inventoryTitle">Clip decisions</h2>
+        <p class="held-hint">Held clips can also appear under another decision.</p>
+        <dl class="counts">
+          <div><dt>Keep</dt><dd id="keep">—</dd></div>
+          <div><dt>Reject</dt><dd id="reject">—</dd></div>
+          <div><dt>Undecided</dt><dd id="undecided">—</dd></div>
+          <div><dt>Held</dt><dd id="held">—</dd></div>
+          <div><dt>Later</dt><dd id="later">—</dd></div>
+        </dl>
+      </section>
+
+      <nav class="destinations" aria-label="Workspace tools">
+        <section class="destination" aria-labelledby="libraryTitle">
+          <h2 id="libraryTitle">Library</h2>
+          <p id="libraryHint">Browse clips, sort footage, and organize it with tags.</p>
+          <p class="permission" id="archiveHelp" hidden>
+            Start web with <code>--archive-dest</code> to enable keeper copies in Library.
+          </p>
+          <a class="button" id="library" data-href="/library" aria-disabled="true" tabindex="-1">Open library <span aria-hidden="true">→</span></a>
+        </section>
+        <section class="destination" aria-labelledby="storageTitle">
+          <h2 id="storageTitle">Storage comparison</h2>
+          <p>Find verified duplicates and potential versions while reviewing options for a free-space goal.</p>
+          <a class="button" id="storage" data-href="/storage" aria-disabled="true" tabindex="-1">Review storage <span aria-hidden="true">→</span></a>
+        </section>
+        <section class="destination" aria-labelledby="cleanupTitle">
+          <h2 id="cleanupTitle">Cleanup &amp; recovery</h2>
+          <dl class="cleanup-counts">
+            <div><dt>Pending edits</dt><dd id="marks">—</dd></div>
+            <div><dt>In quarantine</dt><dd id="quarantined">—</dd></div>
+          </dl>
+          <p class="permission" id="cleanupHelp" hidden>
+            Start web with <code>--allow-cleanup</code> to apply reviewed edits.
+          </p>
+          <a class="button" id="cleanup" data-href="/cleanup" aria-disabled="true" tabindex="-1">
+            <span id="cleanupLabel">Open cleanup</span><span aria-hidden="true">→</span>
+          </a>
+        </section>
+      </nav>
+    </main>
+  </body>
+</html>

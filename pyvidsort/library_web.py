@@ -7,12 +7,49 @@ import re
 import secrets
 import time
 from contextlib import closing
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
-from . import archive, catalog, exchange, inspection, library, references, suggestions
+from . import (
+    archive,
+    catalog,
+    exchange,
+    inspection,
+    library,
+    plans,
+    priority,
+    references,
+    suggestions,
+)
 from .library_cli import collection
 from .resources import Budget, media_job
 from .review import Stale
+
+
+def created_at(item):
+    value = item["created"]
+    if not isinstance(value, str) or not value:
+        return None
+    if value.endswith("Z"):
+        value = value[:-1] + "+00:00"
+    try:
+        date = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return date if date.tzinfo else date.replace(tzinfo=timezone.utc)
+
+
+SORTS = {
+    "path": (None, False),
+    "largest": (lambda item: item["bytes"], True),
+    "smallest": (lambda item: item["bytes"], False),
+    "longest": (lambda item: item["duration"], True),
+    "shortest": (lambda item: item["duration"], False),
+    "newest": (created_at, True),
+    "oldest": (created_at, False),
+    "top-rated": (lambda item: item["data"]["rating"] or None, True),
+    "undecided": (lambda item: item["data"]["choice"] == "undecided", True),
+}
 
 
 class Library:
@@ -37,6 +74,7 @@ class Library:
             "undo-choice",
             "archive",
             "copy",
+            "storage",
         )
         with media_job(enabled=analysis, wait=1), (self.home / "worker.lock").open("a") as lock:
             try:
@@ -59,6 +97,8 @@ class Library:
                 if action == "find":
                     return self.find(index, db, body)
                 self.session.check_volume()
+                if action == "storage":
+                    return self.storage(index, db, body)
                 if action == "save-reference":
                     item = self.selection(index, db, [library.text(body["id"], 32)])[0]
                     limit = getattr(self.session, "reference_cap", 128 << 20)
@@ -185,6 +225,9 @@ class Library:
                 raise ValueError("Unknown action")
 
     def find(self, index, db, body):
+        sort = body.get("sort", "path")
+        if not isinstance(sort, str) or sort not in SORTS:
+            raise ValueError("Unknown library sort.")
         resume = body.get("resume")
         if "resume" in body:
             if "save" in body:
@@ -261,6 +304,15 @@ class Library:
             items = waiting
             # Reviewing the last item on a page can shorten the result list.
             offset = min(offset, max(0, (len(items) - 1) // 100 * 100))
+        items.sort(key=lambda item: (item["path"], item["volume"]))
+        value, reverse = SORTS[sort]
+        if value:
+
+            def sort_key(item):
+                field = value(item)
+                return (field is not None if reverse else field is None, field)
+
+            items.sort(key=sort_key, reverse=reverse)
         if body.get("save"):
             name = library.key(library.text(body["save"]))
             if not name:
@@ -303,9 +355,45 @@ class Library:
             "pending_clips": len(waiting),
             "archive": bool(self.dest),
             "files": len(items),
+            "bytes": sum(item["bytes"] or 0 for item in items),
             "volume": self.session.root["name"],
             "collections": [r[0] for r in db.execute("SELECT name FROM collections ORDER BY name")],
         }
+
+    def storage(self, index, db, body):
+        from . import cli
+
+        if not self.session.root["complete"]:
+            raise Stale("Finish a scan and restart the library before running Storage review.")
+        if set(body) != {"action", "goal", "evidence"}:
+            raise ValueError("Expected a storage goal and evidence mode.")
+        goal, mode = body["goal"], body["evidence"]
+        if not isinstance(goal, str) or len(goal) > 24 or not 1 <= plans.size(goal) <= 1 << 50:
+            raise ValueError("Storage goal must be between 1 byte and 1 PiB.")
+        if mode not in ("exact", "auto", "visual", "all"):
+            raise ValueError("Unknown storage evidence mode.")
+        volume = self.session.root["name"]
+        args = cli.parser().parse_args(
+            [
+                "review",
+                "--volume=" + volume,
+                "--goal",
+                goal,
+                "--evidence",
+                mode,
+                "--list",
+                "--limit",
+                "500",
+            ]
+        )
+        limits = getattr(self.session, "workspace_limits", {})
+        args.max_bytes = limits.get("max_bytes")
+        seconds = limits.get("max_seconds")
+        args.max_seconds = 120 if seconds is None else seconds
+        args.duty = limits.get("duty")
+        report = priority.run(index, db, self.home, args, {"volume": volume})
+        self.session.check_volume()
+        return {**report, **{key: len(report[key]) for key in ("errors", "warnings", "excluded")}}
 
     def selection(self, index, db, ids):
         items = library.records(index, db, {"volume": self.session.root["name"]}, ids)
@@ -415,7 +503,10 @@ class Library:
         if action == "copy":
             return archive.apply(index, self.home, items, self.dest, True, plan)
         self.copy_ticket = None
-        plan = archive.prepare(index, self.home, items, self.dest, True)
+        layout = body.get("layout", "source")
+        if layout not in ("source", "date", "format"):
+            raise ValueError("Choose a source, date or format layout.")
+        plan = archive.prepare(index, self.home, items, self.dest, True, layout=layout)
         if plan["errors"]:
             return plan
         ticket = secrets.token_urlsafe(24)

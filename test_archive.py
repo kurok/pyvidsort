@@ -5,8 +5,9 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from pyvidsort import archive
+from pyvidsort import archive, catalog, library
 from pyvidsort.cli import main
+from pyvidsort.review import Stale
 from test_inventory import snapshot
 from test_web import ReviewFixture
 
@@ -60,6 +61,60 @@ class ArchiveTests(ReviewFixture):
         result = self.invoke(*self.args, "--resume", "--apply")
         self.assertEqual(result["required_bytes"], 0)
         self.assertEqual(result["verified"], 2)
+        self.assertEqual(before, snapshot(self.root))
+
+    def test_sorted_copy_preserves_source_paths_and_companions(self):
+        nested = self.root / "card" / "camera"
+        nested.mkdir(parents=True)
+        target = self.target.rename(nested / "edit.MP4")
+        proxy = self.proxy.rename(nested / self.proxy.name)
+        relative = target.relative_to(self.root)
+        with self.db:
+            self.db.execute(
+                "UPDATE clips SET path=?, stamp=?, metadata=?, lrf=? WHERE path=?",
+                (
+                    str(relative),
+                    catalog.stamp(target.stat()),
+                    json.dumps({"created": "2024-02-29T23:45:00-03:00"}),
+                    json.dumps(
+                        {
+                            "path": str(proxy.relative_to(self.root)),
+                            "stamp": catalog.stamp(proxy.stat()),
+                        }
+                    ),
+                    self.target.name,
+                ),
+            )
+        self.uid = next(i["id"] for i in self.invoke("find")["items"] if i["path"] == str(relative))
+        self.keep()
+        before = snapshot(self.root)
+        dest = archive.destination(self.db, self.home, self.dest)
+        with library.connect(self.home) as db:
+            items = library.records(self.db, db, ids=[self.uid])
+        for layout, bucket in [("date", Path("2024/02/29")), ("format", Path("mp4"))]:
+            with self.subTest(layout=layout):
+                output = Path("Test") / bucket / relative
+                companion = output.with_name(proxy.name)
+                plan = archive.prepare(self.db, self.home, items, dest, False, layout=layout)
+                self.assertEqual(plan["layout"], layout)
+                self.assertEqual(
+                    [m["output"] for m in plan["members"]], [str(output), str(companion)]
+                )
+                self.assertFalse((self.dest / output).exists())
+                with self.assertRaises(Stale):
+                    archive.apply(
+                        self.db, self.home, items, dest, False, {**plan, "layout": "source"}
+                    )
+                result = archive.apply(self.db, self.home, items, dest, False, plan)
+                self.assertEqual(result["verified"], 2)
+                self.assertEqual((self.dest / output).read_bytes(), target.read_bytes())
+                self.assertEqual((self.dest / companion).read_bytes(), proxy.read_bytes())
+                resumed = archive.prepare(self.db, self.home, items, dest, True, layout=layout)
+                self.assertEqual(resumed["required_bytes"], 0)
+                self.assertEqual([m["action"] for m in resumed["members"]], ["verify", "verify"])
+        items[0]["created"] = "../../2024-02-30"
+        undated = archive.prepare(self.db, self.home, items, dest, False, layout="date")
+        self.assertEqual(undated["members"][0]["output"], str(Path("Test/Undated") / relative))
         self.assertEqual(before, snapshot(self.root))
 
     def test_interruption_resume_and_tamper(self):

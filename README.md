@@ -14,14 +14,15 @@ The catalog stays on your computer.
 
 | What you want to do | Start here |
 | --- | --- |
+| Scan, sort and preview cleanup in one browser tab | [Drive workspace](#open-the-drive-workspace) |
 | Find exact copies without decoding video | [Scan a USB drive](#scan-a-usb-drive) |
 | Compare short edits and check for unique endings | [Visual comparison with DJI previews](#dji-previews-and-visual-comparison) |
 | Decide which segments are worth keeping | [Review the ranked queue](#review-the-ranked-queue-in-a-browser) |
 | Find a shot while the drive is away | [Local library](docs/library.md) and [optional Gemma tagging](docs/local-tags.md) |
 
 **Development status** · Python 3.9+ on macOS and Linux. Scanning is
-read-only. Cleanup is experimental and requires a separate write-enabled
-session. Start with disposable copies and keep a backup.
+read-only. Applying cleanup is experimental and requires explicit permission
+at launch. Start with disposable copies and keep a backup.
 
 ## Quick start
 
@@ -39,6 +40,23 @@ pyvidsort doctor --redact
 
 For a first scan, [point pyvidsort at a few copies](#try-your-own-footage).
 Inventory and exact comparisons work without FFmpeg or an AI model.
+
+## Open the drive workspace
+
+```sh
+pyvidsort web --workspace --volume Trial --scan-folder "/path/to/video-copies"
+```
+
+Open the private link printed in the terminal and click **Scan drive**.
+Use **Light** for durations and playback. Choose **Open library** to
+sort and tag clips or **Review storage** to find verified copies for a
+space goal. Use **Analyze segments** when you want to review individual
+passages. That step requires FFmpeg and the audio extra.
+
+**Preview cleanup** shows the plan without moving anything. Follow the
+[workspace guide](docs/library.md#drive-workspace) for verified keeper
+copies, recovery and the permissions required to apply a plan. If you
+already have a catalog, omit `--scan-folder` to keep scanning disabled.
 
 ## Review and organize your library
 
