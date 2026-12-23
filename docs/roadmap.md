@@ -20,6 +20,15 @@ After the [physical USB tests](macos-validation.md#recovery-across-a-physical-us
 119 acceptance items. Five checks remain across the three issues below.
 Power loss during an active write remains untested.
 
+The [guided lookup](creator-trial.md#try-an-offline-lookup-by-itself)
+now compares saved frames and uses the same [reconnect action](library.md#reconnect-a-selected-clip)
+as the library. Library search results show the matching time range
+and its keywords offline. Six camera previews replayed inside the selected ranges.
+The [USB rehearsal](walkthrough.md#eight-pairs-on-usb) covers both
+assignments and playback orders. The [guided tagging check](../TESTING.md#guided-tagging-checks)
+can run the combined Gemma policy. These automated checks leave the
+five creator observations open. See [ADR 0049](decisions/0049-creator-rehearsals.md).
+
 At the [earlier verification](#verification-snapshot), 23 of 30
 implementation issues had all acceptance items checked. The follow-up
 [MLX run for #29](https://github.com/kurok/pyvidsort/blob/51ed18c290eedd370d958b45b82d001846440a32/TESTING.md#live-mlx-check)
@@ -356,8 +365,8 @@ had none by majority vote.
 
 ## Latest merge verification
 
-On 22 December 2026 we verified the merge parents and file trees through
-[`dbe198c`](https://github.com/kurok/pyvidsort/commit/dbe198c923db63173005cf7b37198f2b3f41e83e).
+On 23 December 2026 we verified the merge parents and file trees through
+[`ed677b9`](https://github.com/kurok/pyvidsort/commit/ed677b98c1e0b4a5cb143816ca85195a9dad1be8).
 The [roadmap check](../TESTING.md#verify-the-github-roadmap) counted
 27 of 30 implementation issues complete and 114 of 119 criteria checked.
 Two criteria remain on #2, one on #30 and two on #31. Scripted reviews
@@ -391,6 +400,8 @@ cannot establish how much time a creator saves or which moments matter.
 | [#97](https://github.com/kurok/pyvidsort/pull/97) · Evidence prompt | [Matched v2 and v3 searches](local-tags.md#evidence-prompt-comparison) gained one exact query on 16 clips but lost the only correct water result. |
 | [#98](https://github.com/kurok/pyvidsort/pull/98) · Terrain prompt | [V4 improved the three focus terms](local-tags.md#water-trail-and-landscape) on 20 clips but missed other subjects, so v3 remained the default. |
 | [#99](https://github.com/kurok/pyvidsort/pull/99) · Combined tagging | [V5 preserved unrelated tags](local-tags.md#combined-terrain-review) on 32 clips and reduced extra landscape matches from 11 to two. |
+| [#100](https://github.com/kurok/pyvidsort/pull/100) · Community setup | [Contributor checks](../CONTRIBUTING.md#your-first-contribution) cover Python 3.9 and 3.14, the installed wheel and its license. |
+| [#101](https://github.com/kurok/pyvidsort/pull/101) · Native build | The merged tree matches the reviewed maturin requirement update. |
 
 For #82 with the [Rust extension](decisions/0040-native-visual.md), macOS
 Python 3.14 discovered 558 tests, passed 553 and skipped five optional

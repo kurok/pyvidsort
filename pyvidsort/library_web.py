@@ -3,6 +3,7 @@
 import copy
 import fcntl
 import json
+import re
 import secrets
 import time
 from contextlib import closing
@@ -122,7 +123,10 @@ class Library:
                 if action in ("archive", "copy", "selects"):
                     return self.handoff(index, db, body)
                 if action == "open":
-                    return self.open(index, db, library.text(body["id"], 32))
+                    revision = body.get("revision")
+                    if "revision" in body and (type(revision) is not int or revision < 0):
+                        raise ValueError("Invalid clip revision.")
+                    return self.open(index, db, library.text(body["id"], 32), revision=revision)
                 if action == "suggest":
                     self.pending = None
                     return self.suggest(index, db, body)
@@ -181,9 +185,26 @@ class Library:
                 raise ValueError("Unknown action")
 
     def find(self, index, db, body):
+        resume = body.get("resume")
+        if "resume" in body:
+            if "save" in body:
+                raise ValueError("Reconnect cannot save a collection.")
+            if (
+                not isinstance(resume, dict)
+                or set(resume) != {"id", "revision", "seek"}
+                or not isinstance(resume["id"], str)
+                or not re.fullmatch(r"[0-9a-f]{32}", resume["id"])
+                or type(resume["revision"]) is not int
+                or resume["revision"] < 0
+                or type(resume["seek"]) not in (float, int)
+                or not 0 <= resume["seek"] < float("inf")
+            ):
+                raise ValueError("Invalid reconnect selection.")
         q = {}
         if body.get("collection"):
             q = collection(db, library.text(body["collection"]))
+            if resume and q.get("offline_only"):
+                raise Stale("This is an offline-only collection. Clear it to reconnect the clip.")
         if body.get("search"):
             q["search"] = library.text(body["search"])
         if body.get("tags"):
@@ -205,6 +226,8 @@ class Library:
             if body.get(key):
                 q[key] = library.text(body[key])
         if body.get("offline") is True:
+            if resume:
+                raise Stale("Turn off Offline only to reconnect this clip.")
             q["offline_only"] = True
         if body.get("favorite"):
             q["favorite"] = True
@@ -216,10 +239,12 @@ class Library:
         if body.get("all") is not True:
             q["volume"] = self.session.root["name"]
         q["include_offline"] = True
-        offset = body.get("offset", 0)
+        offset = 0 if resume else body.get("offset", 0)
         if type(offset) is not int or offset < 0:
             raise ValueError("Invalid offset")
-        items = library.records(index, db, q)
+        if resume:
+            self.session.check_volume()
+        items = library.records(index, db, q, include_match=True)
         # Keep pending labels out of ordinary search, saved collections and exports.
         pending = set()
         if db.execute(
@@ -242,6 +267,19 @@ class Library:
                 raise ValueError("Enter a collection name")
             with db:
                 db.execute("INSERT INTO collections VALUES(?,?)", (name, json.dumps(q)))
+        if resume:
+            position = next((i for i, item in enumerate(items) if item["id"] == resume["id"]), None)
+            if position is None:
+                raise Stale("The selected clip is missing from this search. Refresh the library.")
+            item = items[position]
+            if item["volume"] != self.session.root["name"]:
+                raise Stale("Open a library session for the selected clip's volume.")
+            if item["revision"] != resume["revision"] or item["seek"] != resume["seek"]:
+                raise Stale("Clip metadata or matching range changed. Refresh the library.")
+            if not item["online"]:
+                raise Stale("Reconnect the same volume and finish a scan first.")
+            library.checked(index, item)
+            offset = position // 100 * 100
         page = items[offset : offset + 100]
         if page and body.get("pending") is True:
             grouped = {item["id"]: [] for item in page}
@@ -275,8 +313,10 @@ class Library:
             raise Stale("Missing or changed clip. Refresh the library.")
         return items
 
-    def open(self, index, db, uid):
+    def open(self, index, db, uid, *, revision=None):
         item = self.selection(index, db, [uid])[0]
+        if revision is not None and item["revision"] != revision:
+            raise Stale("The selected clip's metadata changed. Refresh the library.")
         library.checked(index, item)
         token = secrets.token_urlsafe(24)
         card = inspection.card(index, item, token)

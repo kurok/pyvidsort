@@ -22,6 +22,30 @@ except ImportError:
 
 
 class RehearsalCLITests(unittest.TestCase):
+    def test_counterbalance_rejects_selecting_one_order_or_evidence_mode(self):
+        for option in (["--first", "manual"], ["--evidence", "auto"]):
+            argv = [
+                "test",
+                "private-a",
+                "private-b",
+                "--goal-bytes",
+                "1",
+                "--max-byte-difference",
+                "0",
+                "--max-duration-difference-ms",
+                "0",
+                "--counterbalance",
+                *option,
+            ]
+            with (
+                patch("sys.argv", argv),
+                redirect_stderr(io.StringIO()) as output,
+                self.assertRaises(SystemExit) as error,
+            ):
+                rehearse_review.main()
+            self.assertEqual(error.exception.code, 2)
+            self.assertNotIn("private-", output.getvalue())
+
     def test_argument_errors_hide_private_arguments(self):
         out = io.StringIO()
         with (
@@ -41,6 +65,108 @@ class RehearsalCLITests(unittest.TestCase):
             rehearse_review.main()
         self.assertEqual(error.exception.code, 2)
         self.assertNotIn("private-", out.getvalue())
+
+
+class CounterbalanceTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="private-series-")
+        self.addCleanup(temp.cleanup)
+        self.base = Path(temp.name)
+        self.roots = {m: self.base / m for m in MODES}
+        for root in self.roots.values():
+            root.mkdir()
+        self.calls = []
+
+    def pair(self, folder, browser, roots, *, first, evidence, usb_reads):
+        a = roots["manual"] == self.roots["manual"]
+        self.calls.append((folder, a, first, evidence))
+        self.assertEqual(set(roots.values()), set(self.roots.values()))
+        result = {
+            "scripted": True,
+            "first": first,
+            "evidence": evidence,
+            "preflight_totals": {"cpu_seconds": 1, "elapsed_seconds": 2},
+            "preflight_usb": {"usb_read_bytes": 20} if usb_reads else None,
+        }
+        for mode in MODES:
+            small = (mode == "manual") == a
+            result[mode] = {
+                "clips": 3,
+                "reviewed_logical_bytes": 100 if small else 300,
+                "scripted_seconds": 2,
+                "first_preview_seconds": 0.1,
+                "analysis_warnings": 0,
+                "process_high_water_bytes": 12345,
+                "storage": {"peak_bytes": {"total": 400, "cache": 15, "temporary": 35}},
+                "resources": {
+                    "cpu_seconds": 0 if small else 2,
+                    "catalog_bytes": 300,
+                    "usb_read_bytes": (0 if small else 120) if usb_reads else None,
+                },
+            }
+        return result
+
+    def series(self, usb_reads=True, pair=None):
+        with patch.object(rehearse_review, "rehearse", side_effect=pair or self.pair):
+            return rehearse_review.counterbalance(self.base, None, self.roots, usb_reads=usb_reads)
+
+    def test_crosses_all_factors_and_separates_costs_from_unique_credit(self):
+        report = self.series()
+        self.assertEqual(len({c[0] for c in self.calls}), 8)
+        self.assertEqual(
+            {c[1:] for c in self.calls},
+            {
+                (a, first, evidence)
+                for a in (True, False)
+                for first in MODES
+                for evidence in ("auto", "all")
+            },
+        )
+        self.assertTrue(report["scripted"])
+        self.assertEqual(len(report["runs"]), 8)
+        self.assertEqual(report["reviewed_logical_bytes_by_set"], {"A": 100, "B": 300})
+        self.assertEqual(report["preflight"]["usb_read_bytes"], 160)
+        self.assertEqual(report["total_usb_read_bytes"], 1120)
+        self.assertEqual(report["series_process_high_water_bytes"], 12345)
+        for mode in ("manual", "auto", "all"):
+            arm = report["summary"][mode]
+            self.assertNotIn("process_high_water_bytes", arm)
+            self.assertEqual(arm["passes"], 8 if mode == "manual" else 4)
+            self.assertEqual(arm["median_catalog_bytes_per_clip"], 50)
+            self.assertEqual(arm["median_cpu_seconds"], 1)
+            self.assertEqual(arm["usb_bytes_per_reviewed_byte"], 0.3)
+            self.assertEqual(arm["reviewed_bytes_per_cpu_second"], 200)
+        self.assertNotIn("private-", json.dumps(report))
+
+    def test_missing_counters_and_zero_cpu_stay_undefined(self):
+        def pair(*args, **kwargs):
+            result = self.pair(*args, **kwargs)
+            result["manual"]["resources"]["cpu_seconds"] = 0
+            return result
+
+        report = self.series(False, pair)
+        self.assertIsNone(report["total_usb_read_bytes"])
+        self.assertIsNone(report["summary"]["manual"]["usb_bytes_per_reviewed_byte"])
+        self.assertIsNone(report["summary"]["manual"]["reviewed_bytes_per_cpu_second"])
+
+    def test_rejects_source_drift_changes_in_credit_and_partial_runs(self):
+        for problem in ("drift", "credit", "interrupted"):
+            self.calls.clear()
+
+            def change(*args, problem=problem, **kwargs):
+                result = self.pair(*args, **kwargs)
+                if len(self.calls) == 2:
+                    if problem == "drift":
+                        (self.roots["manual"] / "added.mp4").touch()
+                    elif problem == "credit":
+                        result["manual"]["reviewed_logical_bytes"] += 1
+                    else:
+                        raise OSError("interrupted")
+                return result
+
+            with self.subTest(problem=problem), self.assertRaises((ValueError, OSError)):
+                self.series(pair=change)
+            self.assertEqual(len(self.calls), 2)
 
 
 class RehearsalPrerequisiteTests(unittest.TestCase):

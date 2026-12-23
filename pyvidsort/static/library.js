@@ -7,6 +7,7 @@ if (location.hash) {
   history.replaceState(null, "", location.pathname);
 }
 let active,
+  lastQuery,
   items = [],
   offset = 0,
   lastBatch,
@@ -66,6 +67,7 @@ $("pair").onclick = async () => {
 };
 function updateSelection() {
   groupReview();
+  $("reconnect").disabled = !!selected.size;
   $("pair").disabled = selected.size !== 2;
   $("editHeading").textContent = selected.size
     ? "Edit " + selected.size + " checked clips"
@@ -112,6 +114,12 @@ function list() {
           .join(" · "),
       ),
     );
+    const hit = item.data.ranges[item.matched_range];
+    if (hit) {
+      const span = hit.start + "–" + hit.end + " s";
+      const label = ["Match", span, hit.name, ...hit.keywords].filter(Boolean).join(" · ");
+      b.append(node("small", label));
+    }
     b.onclick = () => choose(item);
     card.append(check, b);
     entries.append(card);
@@ -413,7 +421,7 @@ $("keywordSources").ontoggle = async () => {
     if (id === opening) target.replaceChildren(node("li", error.message));
   }
 };
-async function choose(item) {
+async function choose(item, reconnecting = false) {
   ++evidenceRequest;
   $("findings").replaceChildren();
   $("technical").hidden = !item?.editable;
@@ -446,11 +454,15 @@ async function choose(item) {
   $("drive").textContent = item?.volume || "";
   $("state").textContent = item?.data.choice || "";
   $("offline").hidden = !!item?.editable;
+  const canReconnect = item?.complete && !item.online && item.volume === $("volume").textContent;
+  $("reconnect").hidden = !canReconnect;
   $("offline").textContent = !item
     ? "Change your search to see more clips."
     : !item.complete
       ? "Reconnect " + item.volume + ", finish a scan and restart its library session to play or edit."
-      : "Connect " + item.volume + " and start its library session to play or edit this recording.";
+      : canReconnect
+        ? "Connect " + item.volume + ", then use Reconnect selected clip to return to this shot."
+        : "Connect " + item.volume + " and start its library session to play or edit this recording.";
   if (!item) return true;
   const d = item.data;
   $("facts").textContent = [
@@ -486,7 +498,10 @@ async function choose(item) {
   }
   if (!item.editable) return true;
   try {
-    const r = await request("open", { id: item.id });
+    const r = await request("open", {
+      id: item.id,
+      ...(reconnecting ? { revision: item.revision } : {}),
+    });
     if (id !== opening) return false;
     if (r.card.duration) {
       $("openPlayer").hidden = false;
@@ -516,11 +531,23 @@ async function choose(item) {
     return false;
   }
 }
-async function search(save) {
+async function reconnectSelected() {
+  const item = active;
+  if (!item || item.online || !item.complete || selected.size || !lastQuery) return false;
+  $("reconnect").disabled = true;
+  try {
+    return await search(undefined, item);
+  } finally {
+    if (active === item) $("reconnect").disabled = !!selected.size;
+  }
+}
+$("reconnect").onclick = reconnectSelected;
+async function search(save, resume) {
   const id = ++seq;
   notice();
   try {
-    const r = await request("find", {
+    // Reapply submitted filters without saving another collection or using unfinished edits.
+    const query = resume ? { ...lastQuery, offline: false } : {
       search: $("search").value,
       tags: words("filterTags"),
       exclude: words("omitTags"),
@@ -541,9 +568,20 @@ async function search(save) {
       all: $("all").checked,
       offset,
       collection: $("collection").value,
-      save,
-    });
-    if (seq !== id) return false;
+    };
+    const body = { ...query, save };
+    if (resume) body.resume = { id: resume.id, revision: resume.revision, seek: resume.seek };
+    const r = await request("find", body);
+    if (seq !== id || (resume && (active !== resume || selected.size))) return false;
+    const match = r.items.find((i) => i.id === active?.id);
+    if (resume) {
+      if (!match?.editable || match.revision !== resume.revision || match.seek !== resume.seek) {
+        notice("This recording or range changed. Search again.");
+        return false;
+      }
+      $("offlineOnly").checked = false;
+    }
+    lastQuery = query;
     $("volume").textContent = r.volume;
     $("archive").hidden = !r.archive;
     const collection = $("collection").value;
@@ -561,12 +599,12 @@ async function search(save) {
     $("next").disabled = offset + 100 >= r.files;
     selected.clear();
     items = r.items;
-    const opened = await choose(items.find((i) => i.id === active?.id) || items[0]);
+    const opened = await choose(match || items[0], !!resume);
     if (!opened || seq !== id) return false;
     if (save) notice("Collection saved.");
     return true;
   } catch (e) {
-    notice(e.message);
+    if (seq === id && (!resume || active === resume)) notice(e.message);
     return false;
   }
 }

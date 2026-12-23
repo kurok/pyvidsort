@@ -225,14 +225,14 @@ def selection_query(item, query):
     return True
 
 
-def matching_start(ranges, query):
-    """Choose a playback offset without changing which recordings match."""
+def playback_target(ranges, query):
+    """Return the offset and, only for a text or keyword hit, the select index."""
     if not ranges:
-        return 0
+        return 0, None
     tags = {key(tag) for tag in query.get("tag", [])}
     search = key(query.get("search") or "")
     candidates = []
-    for saved in ranges:
+    for index, saved in enumerate(ranges):
         words = [saved["name"], saved["notes"], *saved["keywords"]]
         text_match = bool(search and search in key(" ".join(words)))
         hits = len(tags.intersection(map(key, saved["keywords"])))
@@ -240,11 +240,14 @@ def matching_start(ranges, query):
             continue
         if query.get("any_tag"):
             hits = min(1, hits)
-        candidates.append((not text_match, -hits, saved["start"]))
-    return min(candidates)[2] if candidates else 0
+        candidates.append((not text_match, -hits, saved["start"], index))
+    if not candidates:
+        return 0, None
+    no_text, neg_hits, start, index = min(candidates)
+    return start, None if no_text and neg_hits == 0 else index
 
 
-def records(catalog_db, db, filters=None, ids=None):
+def records(catalog_db, db, filters=None, ids=None, *, include_match=False):
     """Check each root once. Text queries never open a recording."""
     q = filters or {}
     for date in ("since", "until"):
@@ -296,7 +299,9 @@ def records(catalog_db, db, filters=None, ids=None):
                 item["revision"] = state[uid]["revision"]
                 item["data"] = json.loads(state[uid]["data"])
             if selection_query(item, q):
-                item["seek"] = matching_start(item["data"]["ranges"], q)
+                item["seek"], matched = playback_target(item["data"]["ranges"], q)
+                if include_match and matched is not None:
+                    item["matched_range"] = matched
                 result.append(item)
     return result
 

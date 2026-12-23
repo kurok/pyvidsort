@@ -106,7 +106,7 @@ pyvidsort web --volume Trial --library
 Search, filter by rating and keywords, and save dynamic collections.
 Choose **All drives** to include other cataloged volumes. Playback and
 edits require a complete scan and the named online drive. Reconnect it at
-the original path and start a fresh session. Stale media fail identity
+the original path. Stale media fail identity
 checks. Select a matching recording to jump to the relevant range.
 
 When [local proposals](local-tags.md#review-before-adding-keywords) are
@@ -115,6 +115,11 @@ awaiting review. Check clips on this page and choose a suggested word.
 The count shows how many checked clips share it. Inspect the proposed
 changes before saving. Clear the filter to save an ordinary search.
 Only approved words appear in keyword searches.
+
+When your search matches a saved range, the result shows its start and
+end, name and keywords before you open the clip. For example, **Match ·
+4–6 s · sea** points to the two seconds you can revisit after reconnect.
+This works offline using only your catalog.
 
 A match in a range name, note or keyword takes priority over a match
 only on the recording. Among the matching ranges, the one with the most
@@ -142,6 +147,25 @@ Results have a volume and relative path. Search uses the saved catalog
 and checks drive availability without opening videos. The library creates
 no reference thumbnails during a search. Keep JSON reports private. Use `--redact` for
 aggregate counts.
+
+## Reconnect a selected clip
+
+1. While the drive is away, choose a clip name in the library for that
+   drive. Use **View saved frame** if you saved a picture earlier.
+2. Reconnect the drive at its original path. Clear any batch checkboxes
+   and click **Reconnect selected clip**. The library repeats the last
+   submitted search, turns off **Offline only** and locates the selected
+   clip even if it moved to another page. Unsubmitted filter edits wait
+   until you click **Find**.
+3. Check the paused picture at the matching range start before playing.
+   If the drive, scan, file, metadata or range changed, the library stops.
+   Run a fresh search or restart the session after a new scan.
+
+The button applies to complete scans on the session's drive. Open a
+separate library for another drive. If a saved collection itself requires
+offline clips, clear the collection and search again. Reconnecting never
+changes a saved collection. See [changed mount points](#reconnect-at-a-changed-mount-point)
+if the path changed.
 
 ## Interrupted scans
 

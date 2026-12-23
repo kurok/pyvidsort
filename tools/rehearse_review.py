@@ -4,8 +4,10 @@ import json
 import os
 from functools import partial
 from pathlib import Path
+from statistics import median
+from tempfile import TemporaryDirectory
 
-from tools.benchmark_readonly import PrivateArgumentParser, trial_directory
+from tools.benchmark_readonly import PrivateArgumentParser, roster, trial_directory
 from tools.evaluate_review import count, require
 from tools.observe_review import EVIDENCE, MODES, trial
 
@@ -156,6 +158,111 @@ def rehearse(
     return report
 
 
+# Fixed crossover from the physical USB walkthrough. The first column is the
+# folder assigned to manual review. Each folder plays each role in both orders.
+SCHEDULE = (
+    ("A", "manual", "auto"),
+    ("B", "assisted", "all"),
+    ("A", "manual", "all"),
+    ("B", "assisted", "auto"),
+    ("A", "assisted", "all"),
+    ("B", "manual", "auto"),
+    ("A", "assisted", "auto"),
+    ("B", "manual", "all"),
+)
+
+
+def measured_sum(values):
+    values = list(values)
+    return None if None in values else sum(count(v) for v in values)
+
+
+def playback_cost(passes, catalog_clips):
+    """Pool costs over repeated playback, never count repeated credit as new footage."""
+    resources = [arm["resources"] for arm in passes]
+    peaks = [arm["storage"]["peak_bytes"] for arm in passes]
+    credit = sum(arm["reviewed_logical_bytes"] for arm in passes)
+    cpu = sum(r["cpu_seconds"] for r in resources)
+    wall = sum(arm["scripted_seconds"] for arm in passes)
+    reads = measured_sum(r["usb_read_bytes"] for r in resources)
+    return {
+        "passes": len(passes),
+        "median_scripted_seconds": round(median(arm["scripted_seconds"] for arm in passes), 6),
+        "median_cpu_seconds": round(median(r["cpu_seconds"] for r in resources), 6),
+        "median_first_preview_seconds": round(
+            median(arm["first_preview_seconds"] for arm in passes), 6
+        ),
+        "median_catalog_bytes_per_clip": median(r["catalog_bytes"] for r in resources)
+        / catalog_clips,
+        "peak_bytes": {k: max(p[k] for p in peaks) for k in ("total", "cache", "temporary")},
+        "analysis_warnings": sum(arm["analysis_warnings"] for arm in passes),
+        "usb_read_bytes": reads,
+        "usb_bytes_per_reviewed_byte": round(reads / credit, 6) if reads is not None else None,
+        "reviewed_bytes_per_cpu_second": round(credit / cpu) if cpu else None,
+        "reviewed_bytes_per_scripted_second": round(credit / wall) if wall else None,
+    }
+
+
+def counterbalance(base, browser, roots, **options):
+    """Compare both assignments, orders and evidence modes in isolated catalogs."""
+    sources = dict(zip(("A", "B"), (roots[mode] for mode in MODES)))
+
+    def snapshot():
+        return {name: roster(root) for name, root in sources.items()}
+
+    before = snapshot()
+    credit, sizes = {}, {}
+    runs = []
+    groups = {name: [] for name in ("manual", *EVIDENCE)}
+    for manual, first, evidence in SCHEDULE:
+        require(snapshot() == before)
+        assignments = {"manual": manual, "assisted": "B" if manual == "A" else "A"}
+        folders = {mode: sources[name] for mode, name in assignments.items()}
+        with TemporaryDirectory(dir=base) as scratch:
+            pair = rehearse(
+                Path(scratch), browser, folders, first=first, evidence=evidence, **options
+            )
+        require(snapshot() == before)
+        for mode, name in assignments.items():
+            arm = pair[mode]
+            size = arm["clips"]
+            reviewed = arm["reviewed_logical_bytes"]
+            require(credit.setdefault(name, reviewed) == reviewed > 0)
+            require(sizes.setdefault(name, size) == size > 0)
+            groups["manual" if mode == "manual" else evidence].append(arm)
+        runs.append({"manual_set": manual, **pair})
+
+    # Both catalogs start as a backup of the same two-volume preflight.
+    clips = sum(sizes.values())
+    summary = {name: playback_cost(arms, clips) for name, arms in groups.items()}
+    preparation = {
+        key: round(sum(run["preflight_totals"][key] for run in runs), 4)
+        for key in ("cpu_seconds", "elapsed_seconds")
+    }
+    preparation["usb_read_bytes"] = measured_sum(
+        run["preflight_usb"]["usb_read_bytes"] if run["preflight_usb"] is not None else None
+        for run in runs
+    )
+    return {
+        "scripted": True,
+        "reviewed_logical_bytes_by_set": credit,
+        "catalog_clips": clips,
+        # Process high-water marks persist between passes in this interpreter.
+        "series_process_high_water_bytes": max(
+            arm["process_high_water_bytes"] for arms in groups.values() for arm in arms
+        ),
+        "preflight": preparation,
+        "total_usb_read_bytes": measured_sum(
+            [
+                preparation["usb_read_bytes"],
+                *(entry["usb_read_bytes"] for entry in summary.values()),
+            ]
+        ),
+        "summary": summary,
+        "runs": runs,
+    }
+
+
 def main():
     parser = PrivateArgumentParser(description=__doc__, allow_abbrev=False)
     for mode in MODES:
@@ -163,11 +270,18 @@ def main():
     parser.add_argument("--goal-bytes", type=int, required=True)
     parser.add_argument("--max-byte-difference", type=int, required=True)
     parser.add_argument("--max-duration-difference-ms", type=int, required=True)
-    parser.add_argument("--first", choices=MODES, default="manual")
+    parser.add_argument("--first", choices=MODES)
     parser.add_argument("--seconds", type=int, default=600)
     parser.add_argument("--usb-reads", action="store_true")
-    parser.add_argument("--evidence", choices=EVIDENCE, default="auto")
+    parser.add_argument("--evidence", choices=EVIDENCE)
+    parser.add_argument(
+        "--counterbalance",
+        action="store_true",
+        help="run eight matched pairs across both folder assignments, starting orders and evidence modes",
+    )
     args = parser.parse_args()
+    if args.counterbalance and (args.first or args.evidence):
+        parser.error("Counterbalanced runs choose both --first and --evidence automatically.")
     if args.goal_bytes <= 0 or min(args.max_byte_difference, args.max_duration_difference_ms) < 0:
         parser.error("Use a positive byte goal and nonnegative matching tolerances.")
     if not 10 <= args.seconds <= 3600:
@@ -181,17 +295,22 @@ def main():
         with trial_directory(*roots.values()) as folder, sync_playwright() as pw:
             browser = pw.chromium.launch(headless=True, executable_path=os.getenv("CHROME_PATH"))
             try:
-                report = rehearse(
+                run = counterbalance if args.counterbalance else rehearse
+                settings = (
+                    {}
+                    if args.counterbalance
+                    else {"first": args.first or "manual", "evidence": args.evidence or "auto"}
+                )
+                report = run(
                     Path(folder),
                     browser,
                     roots,
                     goal_bytes=args.goal_bytes,
                     max_byte_difference=args.max_byte_difference,
                     max_duration_difference_ms=args.max_duration_difference_ms,
-                    first=args.first,
                     limit=args.seconds,
                     usb_reads=args.usb_reads,
-                    evidence=args.evidence,
+                    **settings,
                 )
             finally:
                 browser.close()

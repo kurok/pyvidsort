@@ -797,6 +797,41 @@ after physical device loss. The tested exFAT driver remains
 [review only](macos-validation.md). No camera media is needed for the
 [generated reproduction](../TESTING.md#offline-replay-in-a-browser).
 
+## Eight pairs on USB
+
+On 23 December 2026 we ran the [eight-pair command](creator-trial.md#compare-both-assignments-and-orders)
+with `--seconds 90 --usb-reads` on the M5 Max in Chrome using the
+[six generated H.264/AAC clips](#first-frame-and-usb-reads) on FAT32.
+Each pass reached the 1,500,000-byte goal. Values below are medians
+per scripted pass. The observer includes waited child CPU and excludes
+the separately launched browser.
+
+| Playback | Passes | First frame, s | Scripted pass, s | CPU, s |
+| --- | ---: | ---: | ---: | ---: |
+| Manual controls | 8 | 0.01260 | 0.57845 | 0.0327 |
+| Assisted, auto | 4 | 0.01985 | 0.55845 | 0.0502 |
+| Assisted, all evidence | 4 | 0.35885 | 0.89330 | 0.3884 |
+
+Preparation across the eight pairs took 2.0973 s and 1.9773 CPU s.
+It accounted for 7,418,880 of 9,729,024 whole-device read bytes.
+Cache reuse and unrelated traffic limit comparisons between passes.
+The catalog used 4,096 bytes per clip across six clips. Sampled work
+files peaked at 77,824 bytes with no cache or temporary bytes observed.
+The series process high-water mark was 96,468,992 bytes. It carries
+over between passes.
+
+Sets A and B credited 1,555,694 and 1,555,106 logical bytes respectively.
+That gives 3,110,800 bytes of potential exact-copy savings across the
+two sets. Replaying the same clips adds no extra space. No files were
+deleted. Source stamps matched and the script did not rate suggestions.
+
+Separately, we used six disposable camera LRF copies totaling 95,182,014
+bytes. We rotated the target through all six in the [guided lookup](creator-trial.md#try-an-offline-lookup-by-itself)
+and simulated disconnection by renaming the temporary folder. All six
+scripted selections replayed inside the intended ranges through the
+[library reconnect action](library.md#reconnect-a-selected-clip). There
+were zero offline media requests and the original file stamps matched.
+
 ## Remaining validation
 
 The scripted decision time excludes human review. Use the

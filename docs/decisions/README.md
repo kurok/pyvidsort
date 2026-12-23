@@ -50,6 +50,7 @@
 | [0046](0046-gemma-terrain.md) | Accepted | Distinguish visible water, trails and landscape composition in Gemma auto suggestions |
 | [0047](0047-gemma-combined.md) | Accepted | Recheck selected v3 pictures with v4 while preserving unrelated suggestions and their timestamps |
 | [0048](0048-community-triage.md) | Accepted | Keep community reports outside release counts until they enter a milestone or tracker |
+| [0049](0049-creator-rehearsals.md) | Accepted | Reopen a verified offline selection and separate scripted costs from creator decisions |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -58,6 +59,13 @@ or record the applicable decisions and validation impact here for changes
 that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
+
+- 23 December 2026 · [Creator rehearsals](0049-creator-rehearsals.md)
+  extend [library search](0012-creator-library.md) and
+  [saved frames](0023-offline-reference.md) with an explicit reconnect.
+  The [tag trial](0030-tag-trials.md) records the effective policy,
+  including [combined review](0047-gemma-combined.md). No catalog
+  migration, cleanup permission or default model change is needed.
 
 - 22 December 2026 · [Community triage](0048-community-triage.md)
   separates new reports from accepted roadmap work. The

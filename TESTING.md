@@ -1453,6 +1453,7 @@ models. The following commands accept generated inputs only.
 python -m tools.observe_tags --check --model gemma4-fast --first manual
 python -m tools.observe_tags --check --model gemma4 --first assisted
 python -m tools.observe_tags --check --model gemma4-auto --first manual
+python -m tools.observe_tags --check --model gemma4-auto --first manual --auto-policy clip-combined-v5
 ```
 
 Each check creates four H.264 LRF test patterns, copies them to numbered
@@ -1483,6 +1484,15 @@ store grew by 20 KiB. Both model workers exited and both catalogs
 per model passed the offline lookup check with zero source changes.
 These scripted runs measure inference and exercise the empty and
 nonempty suggestion paths. The independent tagging trial remains open.
+
+On 23 December the combined policy ran on the four generated clips
+in 30.9869 s of inference with 16.1566 CPU s. Sampled group RSS
+peaked at 13,668,958,208 bytes. MLX reported 20,701,699,090 bytes.
+These readings overlap. Review storage grew 20,480 bytes. Both offline
+searches passed, the worker exited and source stamps matched. Zero
+proposals and zero terrain frames mean this run checks the guided
+workflow only. See the [camera comparison](docs/local-tags.md#combined-terrain-review)
+for results on real scenes.
 
 The [browser regression](test_observe_tags.py) uses a test model to
 dismiss a suggestion on the first clip, confirm it and undo that dismissal
@@ -1746,9 +1756,17 @@ propagation using only generated fixtures.
 ## Timed offline lookup
 
 Follow the [private lookup guide](docs/creator-trial.md#try-an-offline-lookup-by-itself).
-Run `python -m unittest test_lookup` for limits, source changes, cancellation,
+Run `python -m unittest test_lookup test_observe_lookup test_reconnect_selection`
+for limits, source changes, cancellation,
 privacy and exclusive range endpoints. The full Docker target also runs
 `python -m tools.observe_lookup --check` with generated clips and Chromium.
+
+With the [browser environment](#local-browser-review), check that an
+unselected clip, a failed repeat preview and a new search all disable
+confirmation on a narrow screen. Run `python -m tools.check_web` to
+exercise the library reconnect button with two matching clips. The
+second clip must reopen at four seconds. Check that an unavailable
+drive permits retry and an interrupted scan hides the button.
 
 The generated Chrome test passed with both a renamed disposable folder
 and a temporary APFS image. A separate scripted rehearsal used six
@@ -1805,7 +1823,10 @@ contain a nonadjacent exact pair and two distinct recordings each.
 Check that playback advances in the displayed order and both test
 intervals are marked. The tests also cover shared recordings, an
 unreachable goal, incomplete playback and simulated USB counters.
-For a hardware run, use the [prepared folder instructions](docs/creator-trial.md#rehearse-on-two-prepared-folders).
+The [eight-pair check](docs/creator-trial.md#compare-both-assignments-and-orders)
+covers both folder assignments and orders, inconsistent credit,
+changed inputs, missing counters and zero CPU. For a hardware run,
+use the [prepared folder instructions](docs/creator-trial.md#rehearse-on-two-prepared-folders).
 
 The [matched-set regressions](test_review_sets.py) use two sets with
 1,000 eligible bytes each. At a 700-byte goal both need two rejections,

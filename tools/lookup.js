@@ -16,8 +16,10 @@ async ({ picture, duration, group }) => {
     "The timer stops when you choose a clip or give up. Only the result, time and the aids you select are reported. Close this window to cancel.",
   );
   const intro = make("form");
+  const introHeading = make("h2", "Find a B-roll shot offline", "lookupDialogHeading");
+  dialog.setAttribute("aria-labelledby", introHeading.id);
   intro.append(
-    make("h2", "Find a B-roll shot offline"),
+    introHeading,
     make(
       "p",
       "Match a reference frame to one of the library clips while the test volume is offline. The test will reconnect the copies for playback.",
@@ -43,32 +45,134 @@ async ({ picture, duration, group }) => {
 
   const finish = make("button", "Choose this clip", "confirmLookup");
   const giveUp = make("button", "Can't find it", "missLookup");
+  finish.disabled = true;
   finish.className = "primary";
   const prompt = make("div");
+  prompt.tabIndex = -1;
   prompt.append(
-    make("h3", "Find this frame"),
     make("p", "Keyword “" + group + "” · about " + duration + " s"),
-    make("small", "Try a filter or View saved frame."),
+    make(
+      "div",
+      "Click a clip name, then View saved frame. Compare both pictures and choose the matching clip.",
+    ),
+    make("small", "To narrow the list, enter the keyword in “Keywords, comma separated” and click Find."),
   );
   const spacer = make("span");
   spacer.className = "spacer";
   const bar = make("header", "", "lookupBar");
   bar.hidden = true;
-  bar.append(target, prompt, spacer, giveUp, finish);
+  bar.style.flexWrap = "wrap";
+  bar.append(prompt, spacer, giveUp);
   document.querySelector("header").after(bar);
   document.getElementById("save").hidden = true;
+  const reconnect = document.getElementById("reconnect");
+  if (reconnect) reconnect.style.display = "none";
+  const aside = document.querySelector("main aside");
+  aside.style.maxHeight = "none";
+  aside.querySelector("footer").hidden = true;
   const player = document.getElementById("player");
   player.hidden = true;
+  const readStill = $("readStill");
+  const saved = $("still");
+  const comparison = make("div");
+  Object.assign(comparison.style, {
+    display: "grid",
+    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+    gap: "12px",
+    marginBlock: "12px",
+  });
+  function framedFrame(title, canvas) {
+    const figure = make("figure");
+    figure.style.margin = "0";
+    canvas.style.display = "block";
+    canvas.style.maxWidth = "100%";
+    figure.append(make("figcaption", title), canvas);
+    return figure;
+  }
+  const savedFrame = framedFrame("Saved frame", saved);
+  comparison.append(framedFrame("Frame to find", target), savedFrame);
+  $("referenceControls").after(comparison);
+  const instruction = make("p", "", "lookupChoice");
+  instruction.setAttribute("role", "status");
+  const actions = make("div");
+  actions.append(instruction, finish);
+  comparison.after(actions);
   const main = document.querySelector("main");
   start.disabled = false;
   let started;
+  let previewed;
+  let lookupSearch = 0;
+  const canChoose = () =>
+    started != null && previewed === opening && active?.complete && !active.online;
+  const chooseClip = choose;
+  const renderList = list;
+  const searchClips = search;
+  // The library normally opens the first result. Only a clip-name click opens one in the trial.
+  choose = (item, explicit = false) => {
+    if (started == null) return chooseClip(item, explicit);
+    previewed = null;
+    finish.disabled = true;
+    savedFrame.hidden = true;
+    const chosen = explicit ? item : undefined;
+    const result = chooseClip(chosen);
+    readStill.disabled = false;
+    if (!chosen) $("title").textContent = "Select a clip";
+    instruction.textContent = chosen
+      ? "View the saved frame to compare this clip."
+      : "Click a clip name to inspect it.";
+    return result;
+  };
+  list = () => {
+    renderList();
+    if (started == null) return;
+    $("clips").querySelectorAll(".clip button").forEach((button, index) => {
+      const item = items[index];
+      button.setAttribute("aria-pressed", String(item === active));
+      button.onclick = () => {
+        choose(item, true);
+        readStill.focus();
+      };
+    });
+  };
+  search = async (save, resume) => {
+    if (started == null) return searchClips(save, resume);
+    const current = ++lookupSearch;
+    $("clips").inert = true;
+    choose();
+    try {
+      return await searchClips(save);
+    } finally {
+      if (current === lookupSearch) $("clips").inert = false;
+    }
+  };
+  readStill.onclick = async () => {
+    if (!active || started == null) return;
+    const version = opening;
+    previewed = null;
+    finish.disabled = true;
+    readStill.disabled = true;
+    saved.hidden = savedFrame.hidden = true;
+    instruction.textContent = "View the saved frame to compare this clip.";
+    await showReference();
+    if (version !== opening || started == null) return;
+    readStill.disabled = false;
+    if (!saved.hidden) {
+      previewed = version;
+      savedFrame.hidden = false;
+      instruction.textContent = "If both pictures show the same shot, choose this clip.";
+      finish.disabled = !canChoose();
+      actions.scrollIntoView({ block: "nearest" });
+    }
+  };
   start.onclick = () => {
     dialog.close();
     bar.hidden = main.hidden = false;
     started = performance.now();
+    choose();
+    prompt.focus();
   };
   const stop = (choice) => {
-    if (!started || (choice && (!active || active.online || !active.complete))) return;
+    if (started == null || (choice && !canChoose())) return;
     const elapsed = (performance.now() - started) / 1000;
     started = null;
     const selected = choice ? active.id : null;
@@ -81,7 +185,7 @@ async ({ picture, duration, group }) => {
       ["other", "Other"],
     ];
     form.append(
-      make("h2", "What helped you?"),
+      make("h2", "What helped you?", introHeading.id),
       make("p", "Choose any that helped. Leave all blank if none did."),
     );
     for (const [value, title] of options) {
@@ -103,6 +207,7 @@ async ({ picture, duration, group }) => {
       bar.hidden = true;
       player.hidden = false;
       main.inert = true;
+      comparison.hidden = actions.hidden = true;
       window.lookupAnswer = { selected, elapsed, helped };
     };
     dialog.replaceChildren(form);
@@ -110,6 +215,8 @@ async ({ picture, duration, group }) => {
   };
   window.showLookupResult = ({ correct_clip, replayed_in_range, selected, offline_seconds }) => {
     const done = make("button", "Close trial", "endLookup");
+    done.type = "button";
+    done.className = "primary";
     const text = !selected
       ? "No clip selected"
       : !correct_clip
@@ -117,19 +224,22 @@ async ({ picture, duration, group }) => {
         : replayed_in_range
           ? "Matching shot replayed"
           : "Clip found, replay unverified";
-    const group = make("form");
+    const heading = make("h2", text, introHeading.id);
+    heading.tabIndex = -1;
+    const group = make("div");
     group.append(
-      make("h2", text),
+      heading,
       make("p", "Lookup time • " + offline_seconds + " seconds"),
-      make("p", "No changes were made to your library."),
-      done,
     );
-    group.onsubmit = (e) => {
-      e.preventDefault();
+    if (replayed_in_range) group.append(player);
+    group.append(make("p", "Click Close trial to record the result and close the window."), done);
+    main.hidden = true;
+    done.onclick = () => {
       window.lookupDone = true;
     };
     dialog.replaceChildren(group);
     dialog.showModal();
+    heading.focus();
   };
   finish.onclick = () => stop(true);
   giveUp.onclick = () => stop(false);

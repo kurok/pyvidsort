@@ -54,6 +54,9 @@ In the library, filter by **Pending suggestions** to
 [Save an optional offline frame](docs/library.md#save-a-private-reference-frame)
 with `pyvidsort reference CLIP --at 12 --cache-mib 32`. The frame stays
 in the private work cache and can be evicted.
+After reconnecting the same drive, choose
+[Reconnect selected clip](docs/library.md#reconnect-a-selected-clip)
+to open the matching range without repeating the search.
 [Optional local Gemma suggestions](docs/local-tags.md) require an existing
 model and human review. On Apple silicon, [try an installed MLX model](docs/local-tags.md#gemma-4-with-mlx)
 in a short-lived offline worker. With both models installed,

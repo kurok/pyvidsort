@@ -417,7 +417,12 @@ Use `--model gemma4 --first assisted` for the larger model with the
 assisted pass first. The worker takes one midpoint sample per copy,
 with a 120-second inference budget and an 8,192 MiB E4B or 24,576 MiB
 31B limit. For `--model gemma4-auto` the guided trial requests two
-pictures per clip, a shared 240 seconds and 24,576 MiB. The tool
+pictures per clip, a shared 240 seconds and 24,576 MiB. To test
+[combined terrain review](#combined-terrain-review) add
+`--auto-policy clip-combined-v5` to the auto comparison. It allows
+420 seconds for the extra checks. Both `--compare` and `--check` record
+the effective auto policy, including the default `clip-evidence-v3`.
+Keep the independent labeling pass free of model options. The tool
 gives only the temporary copies Keep decisions so
 they qualify for inference. It never marks the source library.
 
