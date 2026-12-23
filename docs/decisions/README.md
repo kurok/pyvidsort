@@ -64,6 +64,13 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 23 December 2026 · The [inventory](0001-local-catalog.md) now recognizes
+  four more card layouts for
+  [#116](https://github.com/kurok/pyvidsort/issues/116). These are `M4ROOT` and
+  `MP_ROOT` from Sony, `PANA_GRP` from Panasonic and `XFVC` from Canon.
+  Their clips get the same protection as other cards, so
+  [archives](0014-verified-archives.md) refuse them. Rescan a volume to
+  apply this to an existing catalog.
 - 23 December 2026 · Reconnected drives for
   [#115](https://github.com/kurok/pyvidsort/issues/115): the guard in 0009
   and 0010 no longer skips a volume whose saved device number differs. It

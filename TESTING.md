@@ -250,6 +250,10 @@ for measured free-space changes.
 ## Recording holds on USB
 
 Run `python -m unittest test_inventory test_scan_disconnect test_plans test_purge`.
+The card test builds empty Sony, Panasonic and Canon folder layouts with
+placeholder clips. Every clip in them must be protected, and a clip in a
+plain `CLIP` folder must not be. `test_archive` checks that an archive
+refuses a Sony card clip and copies nothing. No camera wrote these folders.
 The inventory tests cover mixed case, repeated names in different
 folders, AppleDouble metadata, paired LRF locks and adding or removing
 markers without editing the video. Plan and purge checks still inspect

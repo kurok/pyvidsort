@@ -33,7 +33,20 @@ COMPANIONS = HOLD_MARKERS | {
     ".tmp",
     ".part",
 }
-CARD = {"avchd", "bdmv", "dcim", "pana_private", "xdroot", "bpav", "clipinf"}
+# Folder names that only cameras create. Do not add generic names such as CONTENTS or CLIP.
+CARD = {
+    "avchd",
+    "bdmv",
+    "dcim",
+    "pana_private",
+    "pana_grp",
+    "xdroot",
+    "bpav",
+    "clipinf",
+    "m4root",
+    "mp_root",
+    "xfvc",
+}
 IGNORE = {
     ".pyvidsort",
     ".pyvidsort-quarantine",

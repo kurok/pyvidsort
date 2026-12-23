@@ -256,6 +256,26 @@ class InventoryTests(unittest.TestCase):
         self.assertIn("possible active recording", data["protected"]["taking.mp4"])
         self.assertEqual(self.duplicates("--backup", "backup/*")["groups"], [])
 
+    def test_card_layouts_with_ordinary_video_files_are_protected(self):
+        cards = [
+            "sony/PRIVATE/M4ROOT/CLIP/C0001.MP4",
+            "sony/PRIVATE/M4ROOT/SUB/C0001S03.MP4",
+            "sony/MP_ROOT/100ANV01/MAH00001.MP4",
+            "lower/private/m4root/clip/c0002.mp4",
+            "panasonic/PRIVATE/PANA_GRP/001RAQAM/A001C001.MOV",
+            "canon/XFVC/REEL_0001/A_0001C001.MP4",
+        ]
+        for path in [*cards, "edit/CLIP/C0001.MP4", "copy.mp4"]:
+            self.video(path)
+        self.video("sony/PRIVATE/M4ROOT/CLIP/C0001M01.XML")
+        self.video("sony/PRIVATE/M4ROOT/MEDIAPRO.XML")
+        data = self.scan()
+        self.assertEqual(
+            data["protected"], {p: ["camera structure or possible span"] for p in cards}
+        )
+        (group,) = self.duplicates("--prefer", "copy.mp4")["groups"]
+        self.assertEqual(group["copies"], ["edit/CLIP/C0001.MP4"])
+
     def test_recording_holds_reduce_savings_on_rescan(self):
         for name in ("a/take.mp4", "b/take.mp4", "copy.mp4", "original.mov"):
             self.video(name)

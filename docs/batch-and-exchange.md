@@ -199,8 +199,9 @@ ineligible member blocks the initial batch. Names are relative to
 `DEST/VOLUME`. Known LRF, XMP, XML, SRT, JSON, WAV, AAC and THM companions
 are included. Check those companions for private data. New locks,
 unsupported companions, structured cards, conflicting names and linked
-files require separate investigation. The destination needs room for
-pending bytes plus a 64 MiB reserve.
+files require separate investigation. A structured card such as `DCIM` or
+Sony `M4ROOT` keeps metadata outside the clip, so copy the whole card. The
+destination needs room for pending bytes plus a 64 MiB reserve.
 
 For browser handoff, open a new session with a fixed destination.
 

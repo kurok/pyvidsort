@@ -189,10 +189,11 @@ pyvidsort duplicates --volume Travel --prefer 'Originals/*' --backup 'Backup/*'
   scan skips symbolic links, nested mount points, common trash folders,
   quarantine and [known pyvidsort edits](#scan-after-a-trim). Exclude
   other output folders explicitly with `--exclude`.
-- Structured camera folders, raw formats such as BRAW and R3D, possible
-  spans, matching sidecars, recording lock files, empty clips, hard links
-  and failed probes are conservatively excluded from savings. These are
-  heuristics. Finish recording or transferring clips before scanning.
+- Structured camera folders such as DCIM, AVCHD and the Sony `M4ROOT`
+  folder, raw formats such as BRAW and R3D, possible spans, matching
+  sidecars, recording lock files, empty clips, hard links and failed
+  probes are conservatively excluded from savings. These are heuristics.
+  Finish recording or transferring clips before scanning.
 - To hold a recording, place an empty `take.keep` or `take.mp4.protect`
   beside `take.mp4` and rescan. Either suffix also works on a paired
   preview such as `take.LRF.keep`. The scanner only reads the names.

@@ -45,6 +45,21 @@ class ArchiveTests(ReviewFixture):
         self.invoke(*self.args, "--apply", code=1)
         self.assertFalse(self.output.exists())
 
+    def test_sony_card_clip_is_refused_with_its_metadata(self):
+        card = self.home.parent / "Card"
+        clip = card / "PRIVATE" / "M4ROOT" / "CLIP" / "C0001.MP4"
+        clip.parent.mkdir(parents=True)
+        clip.write_bytes(b"recording")
+        clip.with_name("C0001M01.XML").write_text("<NonRealTimeMeta/>")
+        (clip.parents[1] / "MEDIAPRO.XML").write_text("<MediaProfile/>")
+        self.invoke("scan", card, "-r", "--volume", "Card")
+        (item,) = self.invoke("find", "--volume", "Card")["items"]
+        self.invoke("decide", item["id"], "--keep")
+        args = ("archive", "--clip", item["id"], "--dest", self.dest, "--apply")
+        (error,) = self.invoke(*args, code=1)["errors"]
+        self.assertIn("Unsupported camera structure", error["error"])
+        self.assertEqual(list(self.dest.iterdir()), [])
+
     def test_new_companion_is_noticed_in_either_unicode_form(self):
         composed, decomposed = (unicodedata.normalize(f, "é") for f in ("NFC", "NFD"))
         self.proxy.unlink()
