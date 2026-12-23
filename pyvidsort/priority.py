@@ -344,7 +344,7 @@ def run(index, db, home, args, filters):
 def export(index, target, result):
     target = target.expanduser()
     parent = target.parent.resolve(strict=True)
-    if any(parent.is_relative_to(Path(r[0])) for r in index.execute("SELECT path FROM roots")):
+    if any(catalog.inside(parent, Path(r[0])) for r in index.execute("SELECT path FROM roots")):
         raise Stale("Save review reports outside source roots.")
     extension = target.suffix.lower()
     if extension not in {".json", ".csv"}:

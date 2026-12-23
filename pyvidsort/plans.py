@@ -89,7 +89,7 @@ def database(home):
 def write(index, db, output, plan):
     target = output.expanduser()
     parent = target.parent.resolve(strict=True)
-    if any(parent.is_relative_to(Path(row[0])) for row in index.execute("SELECT path FROM roots")):
+    if any(catalog.inside(parent, Path(row[0])) for row in index.execute("SELECT path FROM roots")):
         raise Stale("Save the private plan outside source folders.")
     data = (json.dumps(plan, sort_keys=True, allow_nan=False, indent=2) + "\n").encode()
     if len(data) > MAX_FILE:
@@ -575,7 +575,7 @@ def restore(index, home, args):
     if args.at_root is not None:
         session = RemountedRecovery.recovery(index, home, args.volume)
         session.directory = args.at_root.expanduser().absolute()
-        if session.directory.is_relative_to(home) or home.is_relative_to(session.directory):
+        if catalog.inside(session.directory, home) or catalog.inside(home, session.directory):
             raise Stale("Recovery and private work directories must be separate.")
     else:
         session = Session.recovery(index, home, args.volume)

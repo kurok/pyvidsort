@@ -150,7 +150,7 @@ def checked_roots(db, names):
         for root in roots:
             other = Path(root["path"])
             same = (row["device"], row["inode"]) == (root["device"], root["inode"])
-            if same or path.is_relative_to(other) or other.is_relative_to(path):
+            if same or catalog.inside(path, other) or catalog.inside(other, path):
                 raise ValueError(
                     "Choose distinct, non-overlapping scan roots for exact comparison."
                 )

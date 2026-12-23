@@ -370,7 +370,7 @@ def run(args):
         if folder.is_symlink():
             raise ValueError("Choose a real folder, not a symlink")
         root = folder.resolve(strict=True)
-        if home == root or root in home.parents or home in root.parents:
+        if catalog.inside(home, root) or catalog.inside(root, home):
             raise ValueError("Choose separate, non-overlapping work and source folders")
     if args.command == "doctor":
         return media.doctor(home)

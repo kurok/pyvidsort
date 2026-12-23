@@ -12,8 +12,8 @@ import subprocess
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+from . import catalog, media
 from . import library as lib
-from . import media
 from .library_cli import collection
 from .review import Stale
 
@@ -426,11 +426,13 @@ def execute(index, home, args):
             raise ValueError("Specify --output FILE.")
         target = args.output.expanduser()
         for volume in index.execute("SELECT name,path FROM roots"):
-            if target.resolve().is_relative_to(Path(volume["path"])) and not (
+            if catalog.inside(target.resolve(), Path(volume["path"])) and not (
                 getattr(args, "adjacent", False)
                 and len(items) == 1
                 and items[0]["volume"] == volume["name"]
-                and target.resolve().parent == (Path(volume["path"]) / items[0]["path"]).parent
+                and catalog.same_folder(
+                    target.resolve().parent, (Path(volume["path"]) / items[0]["path"]).parent
+                )
                 and target.name == Path(items[0]["path"]).name + ".pyvidsort." + fmt
             ):
                 raise ValueError(

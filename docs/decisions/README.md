@@ -64,6 +64,11 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 23 December 2026 · The overlapping-root check for
+  [#113](https://github.com/kurok/pyvidsort/issues/113) compares device and
+  inode numbers of the parent folders as well as path text. The guard in
+  0009 and 0010 and the separation of private files keep their meaning.
+  A different spelling of a folder no longer gets past them.
 - 23 December 2026 · Accented names for
   [#111](https://github.com/kurok/pyvidsort/issues/111) are compared after
   NFC normalization. The [catalog](0001-local-catalog.md) keeps the exact name

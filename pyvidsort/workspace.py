@@ -41,7 +41,7 @@ class Workspace:
             if self.folder.parent == self.folder:
                 raise ValueError("Choose a video folder or mounted volume.")
             for other in [home] + ([self.dest.directory] if self.dest else []):
-                if other.is_relative_to(self.folder) or self.folder.is_relative_to(other):
+                if catalog.inside(other, self.folder) or catalog.inside(self.folder, other):
                     raise ValueError("Keep work, archive and source folders separate.")
             self.identity = catalog.identity(self.folder)
         self.lock = threading.Lock()

@@ -105,6 +105,47 @@ def identity(path):
     return info.st_dev, info.st_ino
 
 
+DATA_VOLUME = Path("/System/Volumes/Data")
+
+
+def folder_chain(path):
+    """Identify a path and its parents. Text can differ by case, accents or a firmlink."""
+    found = set()
+    for folder in (path, *path.parents):
+        # A file that exists has reachable parents. Skip only missing folders below them.
+        try:
+            info = folder.stat()
+        except OSError:
+            continue
+        found.add((info.st_dev, info.st_ino))
+    # On macOS, /Users and /private belong to the data volume, but their parent is /.
+    try:
+        info = DATA_VOLUME.stat()
+    except OSError:
+        return found
+    if any(device == info.st_dev for device, _ in found):
+        found.add((info.st_dev, info.st_ino))
+    return found
+
+
+def inside(path, folder, chain=None):
+    """Check whether a path is a folder or lies below it, under any spelling."""
+    if path.is_relative_to(folder):
+        return True
+    try:
+        info = folder.stat()
+    except OSError:
+        return False
+    return (info.st_dev, info.st_ino) in (folder_chain(path) if chain is None else chain)
+
+
+def same_folder(first, second):
+    try:
+        return identity(first) == identity(second)
+    except OSError:
+        return False
+
+
 def stamp(info):
     # Inode values on removable or mounted filesystems can exceed signed int64.
     return json.dumps(

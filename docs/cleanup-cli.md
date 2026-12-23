@@ -44,8 +44,9 @@ clear a hold.
 
 Use distinct source trees. Another name for the same folder, or an
 overlapping registered folder covering the selected file on the same
-device, blocks quarantine and purge. A sibling folder outside the target
-path is fine. Restore stays available under the original operation ID.
+device, blocks quarantine and purge. This also applies when the path is
+spelled differently. A sibling folder outside the target path is fine.
+Restore stays available under the original operation ID.
 
 The private JSON file contains relative paths, root location and identity,
 generation, revision, decisions, reasons, source and reference checks,

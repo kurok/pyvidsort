@@ -38,6 +38,7 @@ class CleanupGuards:
 
     def __init__(self, session):
         self.session = session
+        self.recordings = {}
 
     @cached_property
     def other_roots(self):
@@ -45,9 +46,26 @@ class CleanupGuards:
         path = self.session.home / "catalog.sqlite"
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
             return db.execute(
-                "SELECT path,inode FROM roots WHERE device=? AND name<>?",
+                "SELECT name,path,inode FROM roots WHERE device=? AND name<>?",
                 (root["device"], root["name"]),
             ).fetchall()
+
+    def lists(self, volume, path, identity):
+        """Check whether another volume recorded this file, also after an edit in place."""
+        if volume not in self.recordings:
+            files = self.recordings[volume] = defaultdict(list)
+            database = self.session.home / "catalog.sqlite"
+            with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+                for name, stamp in db.execute(
+                    "SELECT path,stamp FROM clips WHERE root=?", (volume,)
+                ):
+                    saved = json.loads(stamp)
+                    files[tuple(saved[:2])].append((catalog.side_key(Path(name).name), saved[2:4]))
+        name = catalog.side_key(Path(path).name)
+        return any(
+            name == other or list(identity[2:4]) == state
+            for other, state in self.recordings[volume].get(tuple(identity[:2]), ())
+        )
 
     @cached_property
     def intervals(self):
@@ -73,8 +91,17 @@ class CleanupGuards:
     def check(self, path, identity, cuts, *, purge=False):
         """Whole removals have no retained interval. A Keep also vetoes original purge."""
         target = self.session.directory / path
-        for other, inode in self.other_roots:
-            if inode == self.session.root["inode"] or target.is_relative_to(other):
+        # Check the live folder and the saved identity. A replaced folder keeps its path, and
+        # a renamed one keeps its identity. The next drive can reuse a device and folder
+        # number, so a saved identity also needs a record of this file.
+        chain = catalog.folder_chain(target) if self.other_roots else ()
+        for name, other, inode in self.other_roots:
+            if (
+                inode == self.session.root["inode"]
+                or catalog.inside(target, Path(other), chain)
+                or (self.session.root["device"], int(inode)) in chain
+                and self.lists(name, path, identity)
+            ):
                 raise Stale("Recording belongs to ambiguous volume roots. Check the named folders.")
         for role, start, end in self.intervals.get((str(path), *identity[:4]), ()):
             if (

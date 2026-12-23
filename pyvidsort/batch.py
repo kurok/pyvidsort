@@ -272,9 +272,9 @@ def execute(args, home, parser, run):
         raise ValueError("Use --resume with batch run.")
     for e in spec["roots"]:
         root = Path(e["path"]).resolve()
-        if home.is_relative_to(root) or root.is_relative_to(home):
+        if catalog.inside(home, root) or catalog.inside(root, home):
             raise ValueError("Keep the work directory separate from every root.")
-        if args.report and args.report.resolve().is_relative_to(root):
+        if args.report and catalog.inside(args.report.resolve(), root):
             raise ValueError("Keep reports outside the media tree.")
     if args.report and (args.report.exists() or args.report.is_symlink()):
         raise ValueError("Choose a new report path.")

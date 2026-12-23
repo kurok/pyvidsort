@@ -44,7 +44,7 @@ def destination(index, home, path):
         raise Stale("Choose a real archive directory.")
     path = path.expanduser().resolve(strict=True)
     for root in [home, *(Path(r[0]) for r in index.execute("SELECT path FROM roots"))]:
-        if path.is_relative_to(root) or root.is_relative_to(path):
+        if catalog.inside(path, root) or catalog.inside(root, path):
             raise Stale("Archive and source or work folders must be separate.")
     device, inode = catalog.identity(path)
     dest = SimpleNamespace(directory=path, root={"device": device, "inode": str(inode)})

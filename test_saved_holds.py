@@ -1,5 +1,6 @@
 """Saved intervals must survive a change of queue and a restart."""
 
+import json
 import os
 from unittest.mock import patch
 
@@ -127,6 +128,96 @@ class SavedHoldTests(ReviewFixture):
         catalog.begin(self.db, "Nested", nested, False)
         self.assertTrue(service.preview()["blocked"])
         self.assertTrue((nested / self.target.name).exists())
+
+    def test_another_spelling_of_an_overlapping_folder_blocks_cleanup(self):
+        # A link gives the same folder a second path, like another case or a firmlink on macOS.
+        parent = self.home.parent
+        (parent / "again").symlink_to(parent, target_is_directory=True)
+        sibling = parent / "media2"
+        sibling.mkdir()
+        service = self.deletion()
+        ticket = service.preview()["files"][0]["ticket"]
+        catalog.begin(self.db, "Sibling", parent / "again" / sibling.name, False)
+        self.assertTrue(service.preview()["files"])
+        gone = parent / "gone"
+        gone.mkdir()
+        catalog.begin(self.db, "Gone", gone, False)
+        gone.rmdir()
+        self.assertTrue(service.preview()["files"])
+        catalog.begin(self.db, "Parent", parent / "again", False)
+        self.assertTrue(service.preview()["blocked"])
+        with self.assertRaisesRegex(Stale, "ambiguous"):
+            service.commit({"ticket": ticket, "confirm": "APPLY"})
+        with self.assertRaisesRegex(Stale, "ambiguous"):
+            plans.freeze(self.db, self.home, "Test", 0)
+        self.assertTrue(self.target.exists())
+
+    def test_replaced_or_renamed_folder_still_blocks_cleanup(self):
+        nested = self.root / "card"
+        nested.mkdir()
+        self.target.rename(nested / self.target.name)
+        self.row.update(path="card/edit.mp4", source="original")
+        with self.db:
+            self.db.execute(
+                "UPDATE clips SET path=?,stamp=?,lrf=NULL WHERE path=?",
+                (
+                    self.row["path"],
+                    catalog.stamp((nested / self.target.name).stat()),
+                    self.target.name,
+                ),
+            )
+        service = self.deletion()
+        self.assertTrue(service.preview()["files"])
+        parent = self.home.parent
+        (parent / "again").symlink_to(parent, target_is_directory=True)
+        elsewhere = parent / "elsewhere"
+        elsewhere.mkdir()
+        spelled = parent / "again" / self.root.name / "card"
+        for path, inode in (
+            (spelled, elsewhere.stat().st_ino),
+            (elsewhere, nested.stat().st_ino),
+        ):
+            with self.subTest(path=path.name):
+                with self.db:
+                    self.db.execute("DELETE FROM roots WHERE name='Nested'")
+                catalog.begin(self.db, "Nested", path, False)
+                with self.db:
+                    self.db.execute("UPDATE roots SET inode=? WHERE name='Nested'", (str(inode),))
+                    self.db.execute(
+                        """INSERT OR REPLACE INTO clips
+                        (root,path,generation,size,stamp,protections,companions)
+                        SELECT 'Nested','edit.mp4',1,size,stamp,'[]','[]' FROM clips
+                        WHERE root='Test' AND path='card/edit.mp4'"""
+                    )
+                self.assertTrue(service.preview()["blocked"])
+                if path != elsewhere:
+                    continue
+                # Another drive can reuse both numbers. Its own recordings do not match.
+                stamp = json.loads(catalog.stamp((nested / self.target.name).stat()))
+                for name, changed, blocked in (
+                    ("edit.mp4", [*stamp[:2], 1, 1, 1, 1], True),
+                    ("other.mp4", stamp, True),
+                    ("other.mp4", [*stamp[:2], 1, 1, 1, 1], False),
+                    ("edit.mp4", [stamp[0], stamp[1] + 1, *stamp[2:]], False),
+                ):
+                    with self.db:
+                        self.db.execute(
+                            "UPDATE clips SET path=?,stamp=? WHERE root='Nested'",
+                            (name, json.dumps(changed)),
+                        )
+                    self.assertEqual(bool(service.preview()["blocked"]), blocked, name)
+        self.assertTrue((nested / self.target.name).exists())
+
+    def test_another_spelling_of_a_parent_folder_blocks_purge(self):
+        recovery, selection, _ = self.archived()
+        purge = Purge(recovery)
+        permit = confirmation(purge.preview(selection))
+        parent = self.home.parent
+        (parent / "again").symlink_to(parent, target_is_directory=True)
+        catalog.begin(self.db, "Parent", parent / "again", False)
+        self.assertTrue(purge.commit(permit)["errors"])
+        self.assertNotIn("ticket", purge.preview(selection))
+        self.restore(recovery)
 
     def archived(self):
         self.reference.write_bytes(self.target.read_bytes())

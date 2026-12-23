@@ -8,17 +8,19 @@ import subprocess
 import sys
 import unicodedata
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import closing, redirect_stderr, redirect_stdout
 from fnmatch import fnmatchcase
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 
-from pyvidsort import catalog, duplicates, library, media, native, references
+from pyvidsort import catalog, duplicates, library, media, native, plans, references
 from pyvidsort.cli import main
 from pyvidsort.duplicates import Clip, report_group
 from pyvidsort.quarantine import check_neighbors, check_pair
 from pyvidsort.review import Stale
+from pyvidsort.workspace import Workspace
 from tools.fixtures import generate, labeled
 
 
@@ -128,6 +130,95 @@ class InventoryTests(unittest.TestCase):
                     {clip["path"] for clip in result["clips"]},
                     {name for name in names if not any(fnmatchcase(name, p) for p in rules)},
                 )
+
+    def test_folders_are_compared_by_identity(self):
+        child = self.root / "a" / "b"
+        child.mkdir(parents=True)
+        (self.home / "again").symlink_to(self.root, target_is_directory=True)
+        similar = self.home / (self.root.name + "2")
+        similar.mkdir()
+        for path in (child, child / "missing" / "file.json", self.root):
+            self.assertTrue(catalog.inside(path, self.root))
+            self.assertTrue(catalog.inside(path, self.home / "again"))
+        self.assertFalse(catalog.inside(similar, self.root))
+        self.assertFalse(catalog.inside(self.root, child))
+        self.assertFalse(catalog.inside(self.root, self.home / "missing"))
+
+    @unittest.skipUnless(Path("/System/Volumes/Data").is_dir(), "Requires a macOS data volume")
+    def test_data_volume_contains_folders_reached_through_a_firmlink(self):
+        if self.root.stat().st_dev != catalog.DATA_VOLUME.stat().st_dev:
+            self.skipTest("Requires a temporary folder on the data volume")
+        self.assertTrue(catalog.inside(self.root, catalog.DATA_VOLUME))
+        self.assertTrue(catalog.inside(self.home / "missing", catalog.DATA_VOLUME))
+        self.assertFalse(catalog.inside(catalog.DATA_VOLUME, self.root))
+        self.refused("non-overlapping work and source", "scan", catalog.DATA_VOLUME)
+
+    def other_case(self):
+        path = self.root.with_name(self.root.name.upper())
+        if path == self.root or not path.exists():
+            self.skipTest("Requires a file system that ignores case")
+        return path
+
+    def refused(self, message, *args):
+        result = self.invoke(*args, code=2)
+        self.assertIn(message, result["errors"][0]["error"])
+
+    def test_case_variant_cannot_place_private_files_among_sources(self):
+        self.video("a/one.mov")
+        self.video("b/one.mov")
+        other = self.other_case()
+        self.work = other / "work"
+        self.refused("non-overlapping work and source", "scan", self.root)
+        self.assertFalse(self.work.exists())
+        self.work = self.home / "work"
+        self.scan()
+        volume = ("--volume", "USB")
+        inside = other / "a"
+        self.refused(
+            "outside source roots",
+            *("review", *volume, "--list", "--evidence", "exact", "--output", inside / "out.csv"),
+        )
+        self.refused(
+            "separate output directory",
+            *("export", "selects", *volume, "--output", inside / "out.csv"),
+        )
+        self.refused("must be separate", "archive", "--collection", "favorites", "--dest", inside)
+        with closing(catalog.connect(self.work)) as db:
+            with self.assertRaisesRegex(Stale, "outside source folders"):
+                plans.write(db, None, inside / "plan.json", {})
+            args = SimpleNamespace(volume="New", archive_dest=None, scan_folder=other)
+            with self.assertRaisesRegex(ValueError, "Keep work, archive and source"):
+                Workspace(db, self.root / "work", args)
+        self.assertEqual(sorted(p.name for p in (self.root / "a").iterdir()), ["one.mov"])
+
+    def test_case_variant_cannot_place_batch_files_among_sources(self):
+        self.video("a/one.mov")
+        other = self.other_case()
+        job = self.home / "job.json"
+        job.write_text(
+            json.dumps(
+                {
+                    "schema": 1,
+                    "roots": [{"name": "USB", "path": self.root.name}],
+                    "stages": ["scan"],
+                }
+            )
+        )
+        report = other / "a/report.json"
+        self.refused("reports outside", "batch", "run", job, "--report", report)
+        self.assertFalse(report.exists())
+        self.work = other / "a"
+        self.refused("work directory separate", "batch", "run", job)
+
+    def test_case_variant_of_a_nested_root_is_not_a_keeper(self):
+        self.video("a/same.mov")
+        other = self.other_case()
+        self.scan()
+        self.invoke("scan", other / "a", "--volume", "Nested")
+        self.refused(
+            "non-overlapping scan roots",
+            *("duplicates", "--volume", "USB", "--exact", "--keeper-volume", "Nested"),
+        )
 
     def test_legacy_launcher_and_scan_flags(self):
         self.video("a.mp4")
