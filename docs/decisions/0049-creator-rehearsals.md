@@ -51,3 +51,7 @@ Run the [guided lookup checks](../../TESTING.md#timed-offline-lookup),
 [matched rehearsal](../creator-trial.md#compare-both-assignments-and-orders).
 The [USB example](../walkthrough.md#eight-pairs-on-usb) uses generated
 recordings. No trial authorizes cleanup.
+
+## Handover
+
+The [P0 handover](../../HANDOVER.md) lists open measurement and review problems. The distinction between scripted checks and creator evidence still applies. The handover grants no new media permissions.

@@ -15,6 +15,8 @@ for the distinction between reports and tracked work.
 
 ## Remaining release checks
 
+Start with the [P0 handover](../HANDOVER.md) for trial blockers, reproduction steps and the evidence needed for each open issue.
+
 After the [physical USB tests](macos-validation.md#recovery-across-a-physical-usb-reconnect),
 27 of 30 implementation issues are complete. We have verified 114 of
 119 acceptance items. Five checks remain across the three issues below.
