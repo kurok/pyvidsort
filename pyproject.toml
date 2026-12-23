@@ -10,21 +10,27 @@ readme = "README.md"
 requires-python = ">=3.9"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
+authors = [{ name = "kurok" }]
 keywords = ["video", "duplicates", "offline", "catalog", "ffmpeg"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
     "Environment :: Web Environment",
+    "Intended Audience :: End Users/Desktop",
     "Operating System :: MacOS :: MacOS X",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3 :: Only",
     "Topic :: Multimedia :: Video",
+    # PyPI refuses an upload with this line. Remove it for the first release there.
+    "Private :: Do Not Upload",
 ]
 
 [project.urls]
 Repository = "https://github.com/kurok/pyvidsort"
-Documentation = "https://github.com/kurok/pyvidsort#quick-start"
+Documentation = "https://github.com/kurok/pyvidsort/tree/main/docs"
+Changelog = "https://github.com/kurok/pyvidsort/blob/main/CHANGELOG.md"
 Issues = "https://github.com/kurok/pyvidsort/issues"
+Security = "https://github.com/kurok/pyvidsort/blob/main/.github/SECURITY.md"
 Roadmap = "https://github.com/kurok/pyvidsort/blob/main/docs/development/roadmap.md"
 Contributing = "https://github.com/kurok/pyvidsort/blob/main/CONTRIBUTING.md"
 

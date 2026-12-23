@@ -24,10 +24,13 @@
 ## Protect media and document changes
 
 - Include documentation and architecture decision maintenance with every update.
-  Follow CONTRIBUTING.md and docs/decisions/README.md. Record the effect on
-  current decisions even when no replacement ADR is needed.
+  Follow [CONTRIBUTING.md](CONTRIBUTING.md#keep-changes-and-decisions-together)
+  and [the decision index](docs/decisions/README.md). Record the effect on
+  current decisions even when no replacement ADR is needed. Add a
+  [changelog](CHANGELOG.md) entry when a user can notice the change.
 - Keep footage, private test manifests, catalog files, personal paths and
   extracted media outside the repository. Use synthetic inputs for automated tests.
 - Keep analysis read-only with respect to source media. Scoring and similarity
   results are evidence for review and never authorize a file operation.
-- Run the relevant tests and describe untested environments in the handoff.
+- Run [the checks for a pull request](CONTRIBUTING.md#before-opening-a-pull-request)
+  and the relevant tests. Describe untested environments in the handoff.

@@ -1,5 +1,6 @@
 name: Bug report
 description: Report unexpected behavior in pyvidsort.
+labels: [bug]
 body:
   - type: markdown
     attributes:
@@ -16,6 +17,17 @@ body:
       description: Describe what you saw and what you expected. Paraphrase any error message that contains private details.
     validations:
       required: true
+  - type: dropdown
+    id: files
+    attributes:
+      label: Did a video file move, change or disappear unexpectedly?
+      description: If yes or not sure, stop cleanup and other writes to that drive first. Keep the quarantine folder and its recovery journal together, and follow the [cleanup and recovery guide](https://github.com/kurok/pyvidsort/blob/main/docs/guide/cleanup.md). If pyvidsort changed a file that you did not ask it to change, do not use this form. Follow the [security policy](https://github.com/kurok/pyvidsort/blob/main/.github/SECURITY.md) instead.
+      options:
+        - "No"
+        - "Yes"
+        - Not sure
+    validations:
+      required: true
   - type: textarea
     id: steps
     attributes:
@@ -27,5 +39,11 @@ body:
     id: environment
     attributes:
       label: Version and environment
-      description: If known, include the pyvidsort version or commit, Python version and operating system.
-      placeholder: main at abc1234, Python 3.12, macOS 15
+      description: If known, include the pyvidsort commit from `git rev-parse --short HEAD`, the Python version, the operating system and the filesystem of the drive.
+      placeholder: main at abc1234, Python 3.14, macOS 27, exFAT
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Diagnostic report
+      description: Paste the output of `pyvidsort doctor --redact`. It contains counts and yes or no values, without paths or file names. Check it before you send it.
+      render: json

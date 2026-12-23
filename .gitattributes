@@ -1,0 +1,5 @@
+# CI compares installed web files byte for byte, so keep one line ending.
+* text=auto eol=lf
+*.gif binary
+*.jpg binary
+*.png binary

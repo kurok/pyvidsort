@@ -1,5 +1,10 @@
+# Blank issues stay on. The security policy and the code of conduct use them
+# to ask for a private contact without details.
 blank_issues_enabled: true
 contact_links:
+  - name: Help and troubleshooting
+    url: https://github.com/kurok/pyvidsort/blob/main/.github/SUPPORT.md
+    about: Find the right guide and learn what is safe to share.
   - name: Security reporting
     url: https://github.com/kurok/pyvidsort/blob/main/.github/SECURITY.md
     about: Read the security policy before sharing details of a suspected vulnerability.

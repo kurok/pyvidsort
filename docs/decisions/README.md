@@ -65,6 +65,10 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 23 December 2026 · Issue forms set labels and ask whether a video file
+  moved or disappeared. CI cancels outdated pull request runs, never runs on
+  `main`. `CHANGELOG.md` records what a user can notice. ADR 0048 still
+  applies.
 - 23 December 2026 · Tests moved to `tests/`, guides to `docs/guide/`,
   contributor pages to `docs/development/` and measurements to
   `docs/results/`. The package, its commands and the `tools` module names are

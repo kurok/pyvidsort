@@ -1,41 +1,137 @@
 # Contributing to pyvidsort
 
-Start with the [roadmap](https://github.com/kurok/pyvidsort/issues/1) and the
-[architecture overview](docs/development/architecture.md). Pick one issue or describe a
-reproducible problem, the expected behavior and how to verify the change.
-Use a short-lived branch. Target `main` for independent changes. For a
-stacked change, target its parent branch and explain the dependency.
-When updating issue status or moving a milestone, run the
-[roadmap check](docs/development/testing.md#verify-the-github-roadmap). Keep the
-criteria of a creator check unchecked until an independent reviewer
-supplies the observations. Close an issue whose check will not be run as
-not planned.
+You can help without writing code. Good first contributions are a clear
+[bug report](https://github.com/kurok/pyvidsort/issues/new/choose), a
+documentation fix, a clearer error message or a test that uses generated
+clips.
+
+Please read the [code of conduct](.github/CODE_OF_CONDUCT.md). Report a
+security problem as the [security policy](.github/SECURITY.md) describes, not
+in an issue or a pull request.
 
 ## Your first contribution
 
-The project uses the [Apache License 2.0](LICENSE). Submit only work
-you can share under that license. Keep third-party notices intact.
+1. Pick one [open issue](https://github.com/kurok/pyvidsort/issues), or
+   [describe a problem or an idea](https://github.com/kurok/pyvidsort/issues/new/choose).
+   Say what you expect and how to verify the change.
+2. [Set up a checkout](#set-up-a-checkout) and create a branch from `main`. If
+   you cannot push to this repository, fork it first where that is permitted,
+   and use your fork's clone URL in the setup. If you cannot fork, a text report
+   is still useful.
+3. Make one change. Add a test that fails without it. Use
+   [generated clips only](#work-with-safe-inputs).
+4. [Update the documents](#keep-changes-and-decisions-together) that describe
+   the behavior.
+5. [Run the checks](#before-opening-a-pull-request), push your branch, then open
+   a pull request into `main` of `kurok/pyvidsort`. Describe what a creator can do after your change and how you
+   checked it.
 
-Read the [code of conduct](.github/CODE_OF_CONDUCT.md) and
-[security policy](.github/SECURITY.md). [Report a bug or propose a feature](https://github.com/kurok/pyvidsort/issues/new/choose)
-with a small, reproducible example. Documentation fixes, clearer errors
-and tests using generated clips are good first contributions. Describe
-what a creator can do after your change and how you checked it.
+The project uses the [Apache License 2.0](LICENSE). Submit only work you can
+share under that license, and keep third-party notices intact.
 
-If you lack write access, fork the project where permitted and use
-your fork's clone URL in the setup below. Push your branch and open a
-pull request into `kurok/pyvidsort` on `main`. Keep unrelated changes
-separate. If you cannot fork, a text report is still useful.
+New to the code? Start with [how pyvidsort works](docs/development/architecture.md).
 
-New reports can stay outside the roadmap until triage. When accepting
-work into a milestone, add its acceptance checklist and tracker entry
-together. See the [audit procedure](docs/development/testing.md#verify-the-github-roadmap).
+## Set up a checkout
 
-CI runs the standard library test suite with the quality extra on
-Linux with Python 3.14, checks Ruff and installs a wheel in an isolated environment.
-Python 3.9 is supported but [checked locally](docs/development/testing.md#verify-the-python-distribution).
-For local tests use one media job at a time per account. Run the
-browser and optional dependency checks separately when relevant.
+You need Python 3.9 or newer on macOS or Linux. Install FFmpeg and ffprobe with
+the `fd` input protocol for the media tests. `pyvidsort doctor` shows whether
+your build has it.
+
+```sh
+git clone https://github.com/kurok/pyvidsort.git
+cd pyvidsort
+git switch -c feature/short-description
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e '.[audio]' ruff
+pyvidsort doctor
+```
+
+The `audio` extra needs standard CPython 3.10–3.14 and a supported Silero VAD
+Lite wheel. Without one, install `.[quality]` instead. The audio tests are then
+skipped.
+
+## Work with safe inputs
+
+These rules apply to every change:
+
+- Generate your own fixtures with [the testing guide](docs/development/testing.md#reproducible-check).
+  Keep originals, private labels, excerpts, SQLite files and reports outside the
+  checkout. Never upload footage without permission.
+- Keep analysis read-only. Use disposable copies for write tests. Compare file
+  contents before and after, and exercise a changed file or disconnected root.
+- Use `--redact` for aggregate reports. Inspect stdout before sharing and omit
+  stderr, private paths, serial numbers, titles, faces and location metadata.
+- Prefer a failing test before a fix. Cover CLI and JSON behavior, cache
+  invalidation, budgets and failure modes when relevant.
+
+Some areas have [extra checks](#extra-checks-by-area).
+
+## Before opening a pull request
+
+Run these checks from the repository root:
+
+```sh
+python -m unittest -v
+ruff check pyvidsort tools tests
+ruff format --check pyvidsort tools tests
+git diff --check
+```
+
+To run one test module, name it: `python -m unittest -v tests.test_library`.
+
+- Run one media job at a time per account.
+- Check the skipped tests. A skipped decoder test gives no evidence about media
+  behavior.
+- The core must import without NumPy. When you touch imports, also run the suite
+  in a clean environment without the extras.
+- Run the browser and optional dependency checks when your change affects them.
+
+CI runs the test suite with the `quality` extra on Linux with Python 3.14, checks
+Ruff and installs the wheel in an isolated environment. Python 3.9 is supported
+but [checked locally](docs/development/testing.md#verify-the-python-distribution).
+
+Then inspect what you are about to share with `git diff --cached --stat` and
+`git diff --cached`. In the pull request:
+
+- link the issue and summarize the changes that a user can observe
+- list the commands you ran and state any untested cases
+- include migration or rollback instructions for schema changes
+- keep unrelated changes separate
+
+A reviewer should be able to reproduce the results without access to personal
+media. Use a short-lived branch. Target `main` for independent changes. For a
+stacked change, target its parent branch and explain the dependency.
+
+## Keep changes and decisions together
+
+Every update includes a documentation change:
+
+| What changed | What to update |
+| --- | --- |
+| Something a user can notice | The [README](README.md) or the guide in [`docs/guide`](docs/guide) that describes it, and an entry under **Unreleased** in the [changelog](CHANGELOG.md) |
+| How something is tested | The [testing notes](docs/development/testing.md) |
+| Which part is responsible for what | The [component map](docs/development/architecture.md) |
+| The design, or nothing in the design | The [decision index](docs/decisions/README.md) |
+
+If an existing decision still applies, add a short dated applicability note or
+update its validation notes. For a new trade-off, copy
+[the ADR template](docs/decisions/template.md) and use the next four-digit
+number. An ADR is a short record of one design decision. Preserve the rationale
+of accepted decisions. Link a replacement when a decision is superseded.
+
+## Issues on the roadmap
+
+This part is for people who manage issues. The [roadmap](https://github.com/kurok/pyvidsort/issues/1)
+tracks milestone work. New reports can stay outside it until triage.
+
+- When you accept work into a milestone, add its acceptance checklist and tracker
+  entry together.
+- When you update issue status or move a milestone, run the
+  [roadmap check](docs/development/testing.md#verify-the-github-roadmap).
+- Keep the criteria of a creator check unchecked until an independent reviewer
+  supplies the observations. Close an issue whose check will not be run as not
+  planned.
 
 ## Working with coding agents
 
@@ -46,88 +142,60 @@ a subagent to monitor pull requests. Only one agent performs each
 user-authorized merge. A separate agent checks the result on the target
 branch and follows stacked changes through to `main`.
 
-## Set up a checkout
+## Extra checks by area
 
-The core uses Python 3.9 or newer on macOS or Linux. For the full test suite
-use standard CPython 3.10–3.14 with a supported Silero VAD Lite wheel.
-For a visual-only setup substitute `.[quality]` for `.[audio]` below. Install FFmpeg and ffprobe with
-the `fd` protocol for media integration tests. Check local support with
-`ffmpeg -protocols` and `ffprobe -protocols`.
+Read the part that matches your change.
 
-```sh
-git clone https://github.com/kurok/pyvidsort.git
-cd pyvidsort
-git switch -c feature/short-description
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e '.[audio]' ruff
-pyvidsort doctor
-python -m unittest -v
-ruff check pyvidsort tools tests
-ruff format --check pyvidsort tools tests
-```
+### Scoring, audio and ranking
 
-The core should import without NumPy. Run the suite in a clean, minimal
-environment when touching imports. Check test skips explicitly. A skipped
-decoder test gives no evidence about media behavior.
+- For scoring, include an intentional counterexample such as a static shot or
+  bright surf.
+- For audio, cover low-level sounds, stereo cancellation and unknown tracks. Keep
+  recorded voices and private listening examples off GitHub.
+- For ranking, test a picture and soundtrack that disagree, include a tie and
+  check that overlapping evidence cannot increase byte totals twice.
 
-## Work with safe inputs
+### Browser pages
 
-- Generate your own fixtures with [the testing guide](docs/development/testing.md). Keep originals,
-  private labels, excerpts, SQLite files and reports outside the checkout.
-- Keep analysis read-only. Use disposable copies for write tests. Verify
-  pre/post file contents and exercise a changed file or disconnected root.
-- Use `--redact` for aggregate reports. Inspect stdout before sharing and omit
-  stderr, private paths, serial numbers, titles, faces and location metadata.
-  Never upload footage without permission.
-- Prefer a failing test before a fix. Cover CLI and JSON behavior, cache
-  invalidation, budgets and failure modes when relevant. For scoring changes,
-  include an intentional counterexample such as a static shot or bright surf.
-  For audio changes cover low-level sounds, stereo cancellation and unknown
-  tracks. Keep recorded voices and private listening examples off GitHub.
-  For ranking changes, test a picture and soundtrack that disagree, include
-  a tie and check that overlapping evidence cannot increase byte totals twice.
-- For browser changes run the [isolated browser check](docs/development/testing.md#local-browser-review)
-  with synthetic media. Keep the loopback boundary, check stale marks and
-  verify that neither the comparison reference nor the review file changes.
-  Never post session links, exported decisions, browser logs or private
-  screenshots. Keep static assets local and runnable without a build step.
-- For cleanup or recovery changes, run [the Docker Desktop checks](docs/development/testing.md#docker-desktop)
-  and `python -m unittest -v tests.test_cleanup`. Use only generated or explicitly
-  disposable inputs for writes. Keep the default preview free of source
-  writes. Test stale decisions, changed sources, movement interruption,
-  recovery after restart and refusal to overwrite. Verify restored bytes,
-  unchanged references and the actual effect on free space. Keep recovery
-  manifests and journals private.
-- For purge changes, run `tests.test_purge`, the Chromium workflow and the
-  [Docker benchmark](docs/development/testing.md#measuring-recovery-and-purge) with generated
-  files only. Never mount a personal media folder for these tests. Cover
-  missing or changed survivors, protection changes, cancellation, replay,
-  interrupted staging and untouched neighbors. Report logical bytes, actual
-  free space and CPU separately. Include the edit cost in net savings.
-- When changing move semantics or volume checks, run the [macOS image
-  checks](docs/results/macos-validation.md) on a Mac. Preserve review on unsupported
-  filesystems. Check that a block occurs before encoding or writing a
-  journal intent. Record image and physical device coverage separately.
-- For performance changes compare the same inputs, flags and hardware. Report
-  elapsed and CPU seconds, peak RSS, catalog growth and both fresh and cached
-  runs. Separate user-generated reports from catalog size.
+- Run the [isolated browser check](docs/development/testing.md#local-browser-review)
+  with synthetic media.
+- Keep the loopback boundary, check stale marks and verify that neither the
+  comparison reference nor the review file changes.
+- Keep static assets local and runnable without a build step.
+- Never post session links, exported decisions, browser logs or private
+  screenshots.
 
-## Keep changes and decisions together
+### Cleanup and recovery
 
-Every update includes a documentation change. Update the user-facing example
-or testing notes and record the architectural impact in
-[the decision index](docs/decisions/README.md). If an existing decision still
-applies, add a short dated applicability note or update its validation notes.
-For a new trade-off, copy [the ADR template](docs/decisions/template.md) and
-use the next four-digit number. Preserve the rationale of accepted decisions.
-Link a replacement when a decision is superseded. Update the component map
-when responsibilities change.
+- Run `python -m unittest -v tests.test_cleanup` and [the Docker Desktop checks](docs/development/testing.md#docker-desktop).
+- Use only generated or explicitly disposable inputs for writes. Keep the default
+  preview free of source writes.
+- Test stale decisions, changed sources, movement interruption, recovery after
+  restart and refusal to overwrite.
+- Verify restored bytes, unchanged references and the actual effect on free
+  space. Keep recovery manifests and journals private.
 
-## Before opening a pull request
+### Purge
 
-Run the checks above and `git diff --check`. Inspect staged files with
-`git diff --cached --stat` and `git diff --cached`. Link the issue, summarize
-observable changes, list the commands you ran and state any untested cases.
-Include migration or rollback instructions for schema changes. A reviewer
-should be able to reproduce results without access to personal media.
+- Run `python -m unittest -v tests.test_purge`, the [browser check](docs/development/testing.md#local-browser-review)
+  in Chromium and the
+  [Docker benchmark](docs/development/testing.md#measuring-recovery-and-purge) with
+  generated files only. Never mount a personal media folder for these tests.
+- Cover missing or changed survivors, protection changes, cancellation, replay,
+  interrupted staging and untouched neighbors.
+- Report logical bytes, actual free space and CPU separately. Include the edit
+  cost in net savings.
+
+### Moves and volume checks
+
+- Run the [macOS image checks](docs/results/macos-validation.md#repeat-the-native-checks)
+  on a Mac.
+- Preserve review on unsupported filesystems. Check that a block occurs before
+  encoding or writing a journal intent.
+- Record image and physical device coverage separately.
+
+### Performance
+
+- Compare the same inputs, flags and hardware.
+- Report elapsed and CPU seconds, peak RSS, catalog growth and both fresh and
+  cached runs. Separate user-generated reports from catalog size.

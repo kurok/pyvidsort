@@ -1,6 +1,7 @@
 __pycache__/
 *.py[cod]
 .venv/
+venv/
 native/target/
 .DS_Store
 build/
@@ -26,6 +27,13 @@ pyvidsort-test/
 *.[Ll][Rr][Ff]
 *.[Mm][Kk][Vv]
 *.[Mm][Tt][Ss]
+*.[Mm]2[Tt][Ss]
 *.[Aa][Vv][Ii]
+*.[Mm]4[Vv]
+*.[Mm][Xx][Ff]
+*.[Ii][Nn][Ss][Vv]
+*.[Ll][Rr][Vv]
+*.[Bb][Rr][Aa][Ww]
+*.[Rr]3[Dd]
 *.[Ss][Rr][Tt]
 *.preview

@@ -1,10 +1,10 @@
 include .dockerignore
-include AGENTS.md CONTRIBUTING.md
+include AGENTS.md CHANGELOG.md CONTRIBUTING.md
 include .github/CODE_OF_CONDUCT.md .github/SECURITY.md .github/SUPPORT.md
 include .github/workflows/ci.yml .github/requirements-*.txt
 include pyvidsort.py
 recursive-include tests *.py Dockerfile
-recursive-include docs *.md
-recursive-include tools *.py *.html *.js
+recursive-include docs *.md *.gif *.png *.svg
+recursive-include tools *.md *.py *.html *.js
 include tools/manifest.example.json
 include native/LICENSE native/Cargo.toml native/Cargo.lock native/pyproject.toml native/src/lib.rs

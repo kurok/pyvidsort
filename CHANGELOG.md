@@ -1,0 +1,109 @@
+# Changelog
+
+This file lists the changes that a user can notice. The newest version comes
+first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and version numbers follow [Semantic Versioning](https://semver.org/). Before
+version 1.0.0, any version can change commands, reports or the catalog.
+
+## [Unreleased]
+
+No version has been released yet. The package on `main` has version 0.1.0.
+Cleanup is experimental, and power loss during a write is untested. Keep a
+separate backup.
+
+### Added
+
+- **Scanning.** `scan` indexes a folder or a drive without changing it, with an
+  `inventory`, `light` or `deep` profile. The catalog stays on your computer and
+  stays searchable when the drive is away. `doctor` shows what your computer
+  supports.
+- **Duplicates and similar takes.** `duplicates` compares every byte to find
+  exact copies. With `--similar` it lists clips that look alike, and `--aligned`,
+  `--check-edits` and `--adaptive` look closer for re-encodes, short edits and
+  different endings. `compare` shows which parts two recordings share.
+- **Ranking for review.** `quality`, `redundancy` and `rank` score sampled
+  pictures and explain each result. `rank` also uses the original sound, and
+  `redundancy` does with `--audio`. `review --list` orders clips against a
+  storage goal. These results are experimental and never move or remove a file.
+- **Browser review.** `web` opens a private page on your own computer to play,
+  compare and mark clips. `web --workspace` puts scan, library, storage review,
+  segments and a cleanup preview in one tab.
+- **Library.** Rate and tag clips, save time ranges, and search with `find` while
+  a drive is offline. Save a small offline picture with `reference`.
+- **Reversible cleanup.** Preview a plan, move files to a quarantine folder on the
+  same drive and restore them. Every write needs a separate option and your
+  confirmation. `purge` removes quarantined files for good after a separate check
+  and confirmation. For a whole clip, another exact copy must stay on the drive.
+  For a trimmed clip, only the shorter, re-encoded edit stays, so `purge` asks you
+  to accept that loss for each original.
+- **Copies and exchange.** `archive` copies reviewed clips, checks them and can
+  resume. `batch` runs analysis jobs that can resume. Tags, decisions and time
+  ranges can be exported, and tags and decisions can be imported again.
+  `tags embed` writes keywords to a new copy of a video.
+- **Optional local tag suggestions.** `suggest-tags` asks a model that is already
+  installed on your computer. You review each suggestion before it becomes a
+  keyword.
+- **Optional speed-ups.** A Rust extension makes visual matching faster, and
+  `PYVIDSORT_VIDEOTOOLBOX=1` uses the video hardware of a Mac for `--adaptive`.
+- **License.** The project uses the Apache License 2.0
+  ([#100](https://github.com/kurok/pyvidsort/pull/100)).
+
+### Changed
+
+- Opening an older catalog upgrades it to schema 3. Stop running jobs and back up
+  the private work directory first.
+- The guides are in `docs/guide/`, the contributor pages in `docs/development/`
+  and the measurements in `docs/results/`. Old links to documents on `main` no
+  longer work ([#145](https://github.com/kurok/pyvidsort/pull/145)).
+
+### Fixed
+
+Cleanup and protection:
+
+- `quarantine` and `purge` stop when the same folder is also registered through
+  another volume, so protections there are not missed. This now includes a path
+  that is spelled differently and most drives that return with a new device number
+  ([#114](https://github.com/kurok/pyvidsort/pull/114),
+  [#126](https://github.com/kurok/pyvidsort/pull/126)). It is not complete: if you
+  changed or removed every recording in a nested folder, or connected an image
+  clone at the old path, protections can still be missed. Scan every registered
+  folder of the drive again before cleanup. See
+  [Select and inspect](docs/guide/cleanup.md#select-and-inspect).
+- Clips in Sony, Panasonic and Canon card folders are protected like clips in
+  `DCIM` and AVCHD folders. Scan an existing volume again to get this protection.
+  A card clip that is already in quarantine can still be purged, so restore it
+  first ([#127](https://github.com/kurok/pyvidsort/pull/127)).
+- Accented file names match on exFAT, FAT32 and HFS+ drives. Before, a backup
+  excluded by such a name could count as reclaimable space
+  ([#112](https://github.com/kurok/pyvidsort/pull/112)).
+- Quarantined files can be restored after a drive gets a new device number
+  ([#130](https://github.com/kurok/pyvidsort/pull/130)).
+- `purge --close-missing` closes a purge that stopped after the file was removed.
+  Before, it blocked every later cleanup on that volume
+  ([#128](https://github.com/kurok/pyvidsort/pull/128)).
+
+Copies and imports:
+
+- `organize` gives a copy its final name only when the copy is complete
+  ([#110](https://github.com/kurok/pyvidsort/pull/110)).
+- `archive --resume` works after you edit tags or notes, and an interrupted
+  archive names its manifest and the unfinished file
+  ([#131](https://github.com/kurok/pyvidsort/pull/131),
+  [#138](https://github.com/kurok/pyvidsort/pull/138)).
+- A private tag import no longer drops notes on time ranges without a message
+  ([#136](https://github.com/kurok/pyvidsort/pull/136)).
+
+Scans and comparisons:
+
+- One file without read access no longer stops a scan, and one damaged clip no
+  longer empties the storage review
+  ([#132](https://github.com/kurok/pyvidsort/pull/132),
+  [#133](https://github.com/kurok/pyvidsort/pull/133)).
+- `compare --overlap --audio` keeps the picture match when one soundtrack ends
+  early ([#134](https://github.com/kurok/pyvidsort/pull/134)).
+- A file that records no duration gets advice that can help, instead of another
+  scan ([#137](https://github.com/kurok/pyvidsort/pull/137)).
+- An end mark in the browser stays inside the clip, so the range can be saved
+  ([#135](https://github.com/kurok/pyvidsort/pull/135)).
+
+[Unreleased]: https://github.com/kurok/pyvidsort/commits/main
