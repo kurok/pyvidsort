@@ -1,0 +1,325 @@
+"use strict";
+
+(() => {
+  const pageSize = 12;
+  const modes = {
+    exact: ["Exact copies", "Compare bytes to verify identical files."],
+    auto: ["Automatic", "Check exact copies first. If they fall short, sample picture matches and technical concerns."],
+    visual: ["Exact + visual", "Check exact copies and sample picture matches between versions."],
+    all: ["All evidence", "Check exact copies, sample picture matches, and look for technical concerns in the remaining recordings."],
+  };
+  const kinds = {
+    exact: "Exact copy",
+    version: "Possible version",
+    technical: "Technical concern",
+  };
+  const sizeFormat = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 4 });
+  let report, page = 0, building = false, openingRow = false;
+
+  function element(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  }
+
+  function button(text, onClick) {
+    const control = element("button", text);
+    control.type = "button";
+    control.addEventListener("click", onClick);
+    return control;
+  }
+
+  function bytes(value) {
+    const units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
+    let unit = 0;
+    while (value >= 1024 && unit < units.length - 1) {
+      value /= 1024;
+      unit++;
+    }
+    return sizeFormat.format(value) + " " + units[unit];
+  }
+
+  const modal = element("dialog", undefined, "storageReview");
+  const title = element("h2", "Storage review");
+  title.id = "storageReviewTitle";
+  modal.setAttribute("aria-labelledby", title.id);
+  const heading = element("div", undefined, "storageHeading");
+  const volume = element("p", "", "storageVolume");
+  const headerText = element("div");
+  headerText.append(title, volume);
+  heading.append(headerText, button("Close", () => modal.close()));
+
+  const form = element("form");
+  const controls = element("div", undefined, "storageControls");
+  const amountLabel = element("label", "Storage goal");
+  const amount = element("input");
+  amount.type = "number";
+  amount.min = "1";
+  amount.step = "1";
+  amount.value = "1";
+  amount.required = true;
+  amount.inputMode = "numeric";
+  amount.autofocus = true;
+  amountLabel.append(amount);
+  const unitLabel = element("label", "Unit");
+  const units = element("select");
+  const goalLimits = { MiB: 2 ** 30, GiB: 2 ** 20, TiB: 2 ** 10 };
+  for (const unit of Object.keys(goalLimits)) units.add(new Option(unit));
+  units.value = "GiB";
+  amount.max = goalLimits[units.value];
+  units.addEventListener("change", () => {
+    amount.max = goalLimits[units.value];
+  });
+  unitLabel.append(units);
+  const evidenceLabel = element("label", "Evidence");
+  const evidence = element("select");
+  for (const [mode, [name]] of Object.entries(modes)) evidence.add(new Option(name, mode));
+  evidence.value = "exact";
+  evidenceLabel.append(evidence);
+  const start = element("button", "Build queue", "primary");
+  start.type = "submit";
+  controls.append(amountLabel, unitLabel, evidenceLabel, start);
+  const help = element("p", modes.exact[1], "storageHelp");
+  help.id = "storageEvidenceHelp";
+  evidence.setAttribute("aria-describedby", help.id);
+  evidence.addEventListener("change", () => {
+    help.textContent = modes[evidence.value][1];
+  });
+  amount.addEventListener("input", () => amount.setCustomValidity(""));
+  form.append(controls, help);
+  form.addEventListener("submit", buildQueue);
+
+  const feedback = element("p", "", "storageFeedback");
+  feedback.setAttribute("role", "status");
+  feedback.hidden = true;
+
+  const results = element("section", undefined, "storageResults");
+  results.hidden = true;
+  const figures = element("dl", undefined, "storageFigures");
+  const totals = ["Verified copy bytes", "Review-only bytes", "Remaining to goal"].map((label) => {
+    const tile = element("div");
+    const value = element("dd");
+    tile.append(element("dt", label), value);
+    figures.append(tile);
+    return value;
+  });
+  const meter = element("progress");
+  meter.setAttribute("aria-label", "Verified copy bytes toward the storage goal");
+  const progressCopy = element("p", "", "storageProgress");
+  const updated = element("p", "Choices updated. Rebuild the queue to update its ranking and totals.", "storageProgress");
+  updated.hidden = true;
+  const limits = element("p", "", "storageLimits");
+  const queueTitle = element("h3", "Review queue");
+  queueTitle.id = "storageQueueTitle";
+  queueTitle.tabIndex = -1;
+  const rows = element("ol", undefined, "storageRows");
+  rows.setAttribute("aria-labelledby", queueTitle.id);
+  const empty = element("p", "No candidates found with this evidence.");
+  const pager = element("div", undefined, "storagePager");
+  const pageLabel = element("p");
+  pageLabel.setAttribute("role", "status");
+  const previous = button("Previous", () => movePage(-1));
+  const next = button("Next", () => movePage(1));
+  pager.append(pageLabel, previous, next);
+  results.append(figures, meter, progressCopy, limits, updated, queueTitle, empty, rows, pager);
+  modal.append(heading, form, feedback, results);
+  document.body.append(modal);
+
+  function status(message = "", error = false) {
+    feedback.textContent = message;
+    feedback.hidden = !message;
+    feedback.classList.toggle("storageError", error);
+  }
+
+  function lockForm() {
+    for (const control of [amount, units, evidence, start]) control.disabled = building || openingRow;
+    previous.disabled = openingRow || page === 0;
+    next.disabled = openingRow || !report || (page + 1) * pageSize >= report.queue.length;
+    for (const control of rows.querySelectorAll("button")) {
+      control.disabled = openingRow || control.dataset.unavailable === "true";
+    }
+  }
+
+  async function buildQueue(event) {
+    event.preventDefault();
+    if (building || openingRow) return;
+    if (!/^[0-9]+$/.test(amount.value) || !Number.isSafeInteger(amount.valueAsNumber)) {
+      amount.setCustomValidity("Enter a positive whole number.");
+      amount.reportValidity();
+      return;
+    }
+    const goal = amount.valueAsNumber + units.value;
+    building = true;
+    report = null;
+    updated.hidden = true;
+    results.hidden = true;
+    start.textContent = "Building queue…";
+    status("Checking recordings on the active volume. Sampling may take longer.");
+    lockForm();
+    try {
+      report = await request("storage", { goal, evidence: evidence.value });
+      page = 0;
+      renderReport();
+      status();
+      start.textContent = "Rebuild queue";
+    } catch (error) {
+      status(error.message || "Unable to build the storage queue. Try again.", true);
+      start.textContent = "Retry";
+    } finally {
+      building = false;
+      lockForm();
+    }
+  }
+
+  function renderReport() {
+    results.hidden = false;
+    volume.textContent = "Active volume · " + report.volume;
+    [report.verified_bytes, report.review_bytes, report.remaining_bytes].forEach((value, index) => {
+      totals[index].textContent = bytes(value);
+      totals[index].title = value.toLocaleString() + " bytes";
+    });
+    meter.max = report.goal_bytes;
+    meter.value = Math.min(report.verified_bytes, report.goal_bytes);
+    progressCopy.textContent =
+      "Goal " + bytes(report.goal_bytes) + " · Only verified copies count toward the goal. Actual disk savings may differ.";
+    const counts = [
+      report.available_rows > report.files ? report.files + " of " + report.available_rows + " candidates shown" : "",
+      ...[
+        [report.excluded, "recording excluded", "recordings excluded"],
+        [report.errors, "scan error", "scan errors"],
+        [report.warnings, "warning", "warnings"],
+      ].filter(([count]) => count).map(([count, singular, plural]) =>
+        count.toLocaleString() + " " + (count === 1 ? singular : plural)),
+    ].filter(Boolean);
+    limits.hidden = !counts.length;
+    limits.textContent = counts.join(" · ");
+    renderPage();
+  }
+
+  function movePage(delta) {
+    page += delta;
+    renderPage();
+    queueTitle.focus();
+  }
+
+  function hasDuration(item) {
+    return Number.isFinite(item.duration) && item.duration > 0;
+  }
+
+  function choiceText(item) {
+    const choice = item.choice || "undecided";
+    return choice[0].toUpperCase() + choice.slice(1);
+  }
+
+  function renderPage() {
+    const count = report.queue.length;
+    rows.replaceChildren();
+    empty.hidden = count > 0;
+    pager.hidden = count <= pageSize;
+    const first = page * pageSize;
+    const end = Math.min(first + pageSize, count);
+    rows.start = first + 1;
+    pageLabel.textContent = "Showing " + (first + 1) + "–" + end + " of " + count;
+    for (const row of report.queue.slice(first, end)) {
+      const entry = element("li", undefined, "storageRow");
+      const top = element("div", undefined, "storageRowHeading");
+      const label = element("h4", kinds[row.kind]);
+      const choices = new Map();
+      const inspect = button(row.survivor ? "Compare recordings" : "Inspect recording", () =>
+        openRow(row, choices, inspect),
+      );
+      const unavailable = !hasDuration(row.clip) || (row.survivor && !hasDuration(row.survivor));
+      inspect.dataset.unavailable = String(Boolean(unavailable));
+      inspect.disabled = Boolean(unavailable);
+      top.append(label, inspect);
+      entry.append(top);
+      for (const [item, role] of [
+        [row.survivor, "A · Reference"],
+        [row.clip, row.survivor ? "B · Candidate" : "Candidate"],
+      ]) {
+        if (!item) continue;
+        const recording = element("div", undefined, "storageRecording");
+        const choice = element("span", choiceText(item));
+        choices.set(item, choice);
+        const fileSize = element("span", bytes(item.bytes));
+        fileSize.title = item.bytes.toLocaleString() + " bytes";
+        recording.append(element("span", role), element("strong", item.path), fileSize, choice);
+        entry.append(recording);
+      }
+      const reasons = element("ul", undefined, "storageReasons");
+      for (const reason of row.reasons) reasons.append(element("li", reason));
+      entry.append(reasons);
+      if (unavailable) {
+        entry.append(element("p", "Playback needs a recording duration. Run a light scan to refresh the catalog.", "storageUnavailable"));
+      }
+      rows.append(entry);
+    }
+    lockForm();
+  }
+
+  async function refreshAfterInspection(choices, inspect) {
+    const activeReport = report;
+    const refreshed = await search();
+    for (const [item, choice] of choices) {
+      const { card } = await request("open", { id: item.id });
+      if (report !== activeReport) return;
+      if (item.choice !== card.choice) updated.hidden = false;
+      for (const row of report.queue) {
+        for (const side of [row.clip, row.survivor]) {
+          if (side?.id === item.id) side.choice = card.choice;
+        }
+      }
+      choice.textContent = choiceText(item);
+    }
+    if (report === activeReport && !refreshed) {
+      status("Could not refresh every current choice. Rebuild the queue to try again.", true);
+    }
+    if (modal.open && inspect.isConnected && (document.activeElement === modal || document.activeElement === document.body)) {
+      inspect.focus();
+    }
+  }
+
+  async function openRow(row, choices, inspect) {
+    if (openingRow) return;
+    openingRow = true;
+    lockForm();
+    status("Opening " + (row.survivor ? "recordings…" : "recording…"));
+    try {
+      let cards;
+      if (row.survivor) {
+        ({ cards } = await request("pair", { ids: [row.survivor.id, row.clip.id] }));
+        if (row.kind === "version" && row.evidence.length) {
+          cards[0].startAt = row.evidence[0].reference_at;
+          cards[1].startAt = row.seek;
+        }
+      } else {
+        const { card } = await request("open", { id: row.clip.id });
+        cards = [{ ...card, startAt: row.seek }];
+      }
+      if (!modal.open) return;
+      if (!cards.every(hasDuration)) {
+        throw new Error("Playback needs a recording duration. Run a light scan to refresh the catalog.");
+      }
+      const refresh = () => refreshAfterInspection(choices, inspect).catch((error) => status(error.message, true));
+      video.pause();
+      window.inspectPair(cards, request, refresh, report.volume);
+      status();
+    } catch (error) {
+      status(error.message || "Unable to open the recordings. Try again.", true);
+    } finally {
+      openingRow = false;
+      lockForm();
+      if (modal.open && !document.querySelector("dialog.pairReview[open]")) inspect.focus();
+    }
+  }
+
+  window.showStorageReview = () => {
+    if (modal.open) return;
+    video.pause();
+    const name = $("volume").textContent;
+    volume.textContent = name ? "Active volume · " + name : "Active volume";
+    modal.showModal();
+  };
+  $("storageReview")?.addEventListener("click", window.showStorageReview);
+})();

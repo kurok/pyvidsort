@@ -173,9 +173,15 @@ async function browseBatch(payload) {
               "Possible last copy. It will leave the source folder. Restore remains available. Purge is blocked.",
             ),
           );
-          requirePhrase(card, row.id, "ISOLATE " + row.id.slice(0, 8));
+          if (!data.preview_only) requirePhrase(card, row.id, "ISOLATE " + row.id.slice(0, 8));
         }
         form.append(card);
+      }
+      if (data.preview_only) {
+        form.append(el("p", "modeNote", "Preview only. No files moved. Start a workspace with --allow-cleanup to apply a reviewed plan."));
+        area.append(form, cancel);
+        area.scrollTop = 0;
+        return;
       }
       form.append(
         el(

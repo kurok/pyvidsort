@@ -4,6 +4,70 @@ Run a light scan with a named volume before saving time ranges. Keep
 `review.sqlite` in the private work directory alongside the catalog.
 Store backups of both. Marks, tags and ratings stay on this computer.
 
+## Drive workspace
+
+Start with one folder of disposable copies and a separate local work
+directory. Replace the example paths with existing folders.
+
+```sh
+pyvidsort web --workspace --volume Travel --scan-folder "/Volumes/Travel/Clips"
+```
+
+Use the private link in the same browser tab. **Workspace** at the top
+of each view takes you back to the drive summary. **Refresh** checks the
+connection and current decisions. Held clips can overlap Keep and Later.
+The catalog describes the last scan. Rescan after moving files.
+
+1. **Scan drive** runs only on request, recursively, using the folder
+   specified at launch. Light collects duration and track details for
+   playback. Inventory only is cheaper for exact comparison. Choose Deep
+   for additional media checks. A workspace rescan uses all subfolders
+   and the standard exclusions. Use the original CLI scan instead if
+   you need custom exclusions or a nonrecursive inventory.
+2. **Open library** and sort by size, duration, date, rating, path or
+   undecided first. Sorting covers all results before pagination.
+   Missing dates, durations and ratings appear last. Saved searches store
+   filters. Sort order belongs to the current view. **Select page** checks
+   up to 100 editable recordings on the current drive. Check the selected
+   size before previewing a batch edit. Selection clears on a new search.
+3. **Review storage** takes a whole-number goal in MiB, GiB or TiB.
+   Start with **Exact copies**. Automatic adds sampled evidence when
+   exact copies fall short. Only verified copies count toward the goal.
+   Other findings are for review. The queue covers this volume, independent
+   of library filters. It shows up to 500 candidates and defaults to a
+   120-second analysis budget. Use `--max-seconds`, `--max-bytes` and
+   `--duty` at launch to adjust limits.
+4. **Compare recordings** opens the reference on the left and the review
+   candidate on the right. Listen to both. **Inspect recording** opens
+   one clip. Keep, Later and Protect place holds. Reject requires explicit
+   acknowledgment and flags a whole recording for planning. **Undo clip
+   choice** reverses the last eligible choice in that inspector. Rebuild
+   the storage queue after changing choices to refresh the estimates.
+5. **Analyze segments** starts the [ranked review](../README.md#review-the-ranked-queue-in-a-browser)
+   on demand. The dashboard reports partial results and lets you retry.
+   For a recording with multiple soundtracks, audition the tracks manually.
+   Browse and compare remain available without the audio extra.
+6. **Preview cleanup** shows cuts and recovery history. Choose **Review
+   batch and whole-clip rejects**, check up to 32 recordings and select
+   **Verify selected** for the survivor and space checks. A preview cannot
+   move files. Conflicting marks, holds and changed sources can block a plan.
+
+### Enable only the operations you need
+
+For an existing catalog, launch with either or both optional flags.
+
+```sh
+pyvidsort web --workspace --volume Travel --archive-dest "/Volumes/Vault/Keepers"
+pyvidsort web --workspace --volume Travel --allow-cleanup
+```
+
+The first enables [verified keeper copies](batch-and-exchange.md#verified-keeper-archives).
+The second enables [confirmed cleanup and recovery](cleanup-cli.md#review-a-batch-in-the-browser).
+Use **Open cleanup** and review the new plan. Quarantine retains originals
+on the drive for Undo. Leave room for edited copies. Actual space recovery
+requires a [separate purge session](../README.md#permanently-remove-selected-quarantine-files).
+Run `pyvidsort web --volume Travel --restore-only` for recovery alone.
+
 ## Terminal review
 
 ```sh

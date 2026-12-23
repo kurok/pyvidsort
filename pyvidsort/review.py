@@ -154,6 +154,17 @@ class Session:
             errors=len(result["errors"]),
             warnings=len(result["warnings"]),
         )
+        if any(
+            error.get("error") == "Audio review requires one mono or stereo track"
+            for error in result["errors"]
+            if isinstance(error, dict)
+        ):
+            self.summary["review_hint"] = (
+                "Automatic audio review needs one mono or stereo track. "
+                "Use Inspect recording in the library to listen to other soundtracks."
+            )
+        elif "Missing metadata or duration for some files" in result["warnings"]:
+            self.summary["review_hint"] = "Use a light scan to collect missing clip durations."
         for row in result["queue"]:
             sides = [row]
             if "reference" in row:

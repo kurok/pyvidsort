@@ -80,8 +80,10 @@ def coarse_stamp(stamp):
     return mtime % 10_000_000 == ctime % 10_000_000 == 0
 
 
-def begin(db, name, path, confirm, *, force=False, check_remap=None):
+def begin(db, name, path, confirm, *, force=False, check_remap=None, expected_root=None):
     device, inode = identity(path)
+    if expected_root is not None and (path, device, inode) != expected_root:
+        raise ValueError("The authorized scan folder changed. Reconnect and restart the workspace.")
     old = db.execute("SELECT * FROM roots WHERE name=?", (name,)).fetchone()
     remap = old is not None and (old["path"], old["device"], int(old["inode"])) != (
         str(path),

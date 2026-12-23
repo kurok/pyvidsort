@@ -174,6 +174,15 @@ also check duplicate originals selected for multiple trims.
 
 ## M4 · Local browser
 
+The [drive workspace](library.md#drive-workspace) connects inventory
+(#5), storage goals (#13), sorting and group edits (#24), comparison
+and decisions (#14, #22), ranked segments (#21) and cleanup (#23).
+Whole-recording rejects now have a batch preview before enabling writes.
+The library can group [verified keeper copies](batch-and-exchange.md#verified-keeper-archives)
+by recording date or format (#28). [ADR 0050](decisions/0050-drive-workspace.md)
+keeps purge separate and limits scans and copies to launch-time folders.
+The remaining creator observations stay open.
+
 | Issue | Implemented | Evidence or remaining check |
 | --- | --- | --- |
 | [#20](https://github.com/kurok/pyvidsort/issues/20) | [Loopback playback](decisions/0008-web-review.md), checked media ranges and short fallback chunks | Large seeks, HEVC fallback, cancellation, cross-origin refusal and cached playback after disconnect tested. |
@@ -366,7 +375,7 @@ had none by majority vote.
 ## Latest merge verification
 
 On 23 December 2026 we verified the merge parents and file trees through
-[`ed677b9`](https://github.com/kurok/pyvidsort/commit/ed677b98c1e0b4a5cb143816ca85195a9dad1be8).
+[`7b5d67e`](https://github.com/kurok/pyvidsort/commit/7b5d67e31030c1d3f82f51cba7d82bc8b1000033).
 The [roadmap check](../TESTING.md#verify-the-github-roadmap) counted
 27 of 30 implementation issues complete and 114 of 119 criteria checked.
 Two criteria remain on #2, one on #30 and two on #31. Scripted reviews
@@ -402,6 +411,7 @@ cannot establish how much time a creator saves or which moments matter.
 | [#99](https://github.com/kurok/pyvidsort/pull/99) · Combined tagging | [V5 preserved unrelated tags](local-tags.md#combined-terrain-review) on 32 clips and reduced extra landscape matches from 11 to two. |
 | [#100](https://github.com/kurok/pyvidsort/pull/100) · Community setup | [Contributor checks](../CONTRIBUTING.md#your-first-contribution) cover Python 3.9 and 3.14, the installed wheel and its license. |
 | [#101](https://github.com/kurok/pyvidsort/pull/101) · Native build | The merged tree matches the reviewed maturin requirement update. |
+| [#102](https://github.com/kurok/pyvidsort/pull/102) · Offline selections | [Library reconnect](library.md#reconnect-a-selected-clip) reopened six scripted LRF selections inside their tagged ranges. |
 
 For #82 with the [Rust extension](decisions/0040-native-visual.md), macOS
 Python 3.14 discovered 558 tests, passed 553 and skipped five optional

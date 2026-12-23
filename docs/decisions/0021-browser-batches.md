@@ -1,6 +1,8 @@
 # 0021 · Confirm a frozen batch in one browser session
 
-Status — Accepted
+Status — Accepted. [ADR 0050](0050-drive-workspace.md) adds a workspace
+preview without an approval ticket. Applying a batch still requires
+a write-enabled session.
 
 ## Context
 

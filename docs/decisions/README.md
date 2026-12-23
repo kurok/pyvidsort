@@ -51,6 +51,7 @@
 | [0047](0047-gemma-combined.md) | Accepted | Recheck selected v3 pictures with v4 while preserving unrelated suggestions and their timestamps |
 | [0048](0048-community-triage.md) | Accepted | Keep community reports outside release counts until they enter a milestone or tracker |
 | [0049](0049-creator-rehearsals.md) | Accepted | Reopen a verified offline selection and separate scripted costs from creator decisions |
+| [0050](0050-drive-workspace.md) | Accepted | Connect scan, library, storage goals and cleanup in a drive-scoped browser session |
 
 The first three entries document the existing M1 and M2 implementation
 retrospectively. Record 0004 accompanies the segment feature. Keep this index
@@ -59,6 +60,13 @@ or record the applicable decisions and validation impact here for changes
 that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
+
+- 23 December 2026 · [Drive workspace](0050-drive-workspace.md) extends
+  [local review](0008-web-review.md) with on-demand analysis and
+  [storage goals](0017-storage-review.md). It adds a preview-only route
+  to [browser batches](0021-browser-batches.md) and optional date and
+  format layouts to [verified archives](0014-verified-archives.md).
+  [Separate purge approval](0010-permanent-purge.md) remains unchanged.
 
 - 23 December 2026 · [Creator rehearsals](0049-creator-rehearsals.md)
   extend [library search](0012-creator-library.md) and

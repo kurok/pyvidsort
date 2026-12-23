@@ -1314,3 +1314,10 @@ dialog .line {
 #basketBody > button {
   margin: 6px 10px 6px 0;
 }
+.workspaceHome {
+  color: inherit;
+  text-decoration: none;
+}
+.workspaceHome:hover {
+  text-decoration: underline;
+}

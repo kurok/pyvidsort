@@ -11,17 +11,23 @@ from .review import Session, Stale
 
 
 class Basket:
-    def __init__(self, service):
+    def __init__(self, service, *, preview_only=False):
         self.service = service
+        self.preview_only = preview_only
         self.session = service.session
         self.offer = None
         self.ticket = None
         self.running = None
 
     def request(self, body):
-        if not self.service.enabled or self.service.restore_only or not isinstance(body, dict):
+        if self.service.restore_only or not isinstance(body, dict):
             raise Stale("A write-enabled cleanup session is required.")
         action = body.get("action")
+        if self.preview_only:
+            if action not in ("list", "preview", "cancel"):
+                raise Stale("This session can only preview a batch.")
+        elif not self.service.enabled:
+            raise Stale("A write-enabled cleanup session is required.")
         if action == "pause":
             current = self.running
             if not current or current[0] != body.get("revision"):
@@ -114,7 +120,8 @@ class Basket:
         )
         if plan["snapshot"] != offer[2]:
             raise Stale("Catalog or decisions changed. Select again.")
-        self.ticket = (time.monotonic() + plans.TTL, plan)
+        if not self.preview_only:
+            self.ticket = (time.monotonic() + plans.TTL, plan)
         fields = (
             "id",
             "path",
@@ -155,6 +162,9 @@ class Basket:
                 "immediate_bytes",
             )
         }
+        if self.preview_only:
+            totals.pop("revision")
+            totals["preview_only"] = True
         return {**totals, "recordings": rows}
 
     def apply(self, index, body, ticket):

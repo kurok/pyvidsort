@@ -508,6 +508,15 @@ equality because timing and cache counters vary.
 
 ## Local browser review
 
+For the [drive workspace](docs/library.md#drive-workspace), run
+`python -m unittest test_workspace test_web_sort test_archive`.
+The focused checks cover fixed folder identity, changed volume mappings,
+sorting across pages, scoped limits, preview-only rejection of writes
+and verified archive layouts. The optional `check_workspace` step in
+[`tools.check_web`](tools/check_web.py) scans two generated copies, opens
+a pair, records a reject and reaches a verified cleanup preview. Both
+originals must remain unchanged and there must be no approval control.
+
 Run `python -m unittest -v test_web` with permission to listen on loopback.
 The tests create a disposable catalog and an isolated decision store. The
 FFmpeg test requires the `fd` input protocol, libx264 and AAC encoding.

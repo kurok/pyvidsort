@@ -1,0 +1,241 @@
+dialog.storageReview {
+  width: min(880px, calc(100% - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: clamp(16px, 3vw, 28px);
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  overflow-y: auto;
+}
+
+.storageReview .storageHeading,
+.storageReview .storageRowHeading,
+.storageReview .storagePager {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.storageReview .storageHeading h2 {
+  margin: 0;
+}
+
+.storageReview .storageVolume {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+.storageReview .storageVolume:empty {
+  display: none;
+}
+
+.storageReview form {
+  margin-top: 22px;
+  gap: 8px;
+}
+
+.storageReview .storageControls {
+  display: grid;
+  grid-template-columns: minmax(90px, .75fr) minmax(65px, .6fr) minmax(145px, 1.5fr) auto;
+  align-items: end;
+  gap: 10px;
+}
+
+.storageReview .storageHelp,
+.storageReview .storageProgress,
+.storageReview .storageLimits {
+  font-size: 13px;
+}
+
+.storageReview .storageFeedback {
+  background: #17332e;
+  border: 1px solid #285449;
+  color: #c7f9e8;
+  padding: 10px 12px;
+  border-radius: 8px;
+  margin-top: 14px;
+}
+
+.storageReview .storageError {
+  background: #362b22;
+  border-color: #654b32;
+  color: #ffe2ac;
+}
+
+.storageReview .storageResults {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--edge);
+}
+
+.storageReview .storageFigures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.storageReview .storageFigures > div {
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  background: var(--bg);
+  padding: 12px;
+}
+
+.storageReview .storageFigures dt {
+  color: var(--hint);
+  font-size: 12px;
+}
+
+.storageReview .storageFigures dd {
+  margin: 3px 0 0;
+  color: var(--ink);
+  font-size: clamp(18px, 3vw, 26px);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.storageReview .storageFigures > div:first-child dd {
+  color: var(--green);
+}
+
+.storageReview progress {
+  display: block;
+  width: 100%;
+  height: 7px;
+  margin: 14px 0 6px;
+  appearance: none;
+  border: 0;
+  border-radius: 8px;
+  background: var(--edge);
+  accent-color: var(--green);
+  overflow: hidden;
+}
+
+.storageReview progress::-webkit-progress-bar {
+  background: var(--edge);
+}
+
+.storageReview progress::-webkit-progress-value {
+  background: var(--green);
+}
+
+.storageReview progress::-moz-progress-bar {
+  background: var(--green);
+}
+
+.storageReview .storageLimits {
+  margin-top: 6px;
+  color: #eac587;
+}
+
+.storageReview h3 {
+  margin: 20px 0 9px;
+}
+
+.storageReview .storageRows {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.storageReview .storageRow {
+  padding: 12px;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  background: var(--bg);
+}
+
+.storageReview .storageRow h4 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.storageReview .storageRow button,
+.storageReview .storagePager button {
+  font-size: 13px;
+  padding: 7px 9px;
+  white-space: normal;
+}
+
+.storageReview .storageRecording {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr) minmax(64px, auto) minmax(68px, auto);
+  align-items: baseline;
+  gap: 6px 10px;
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--hint);
+}
+
+.storageReview .storageRecording strong {
+  color: var(--ink);
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.storageReview .storageReasons {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  color: var(--hint);
+  font-size: 13px;
+}
+
+.storageReview .storageUnavailable {
+  color: #eac587;
+  font-size: 13px;
+  margin-top: 8px;
+}
+
+.storageReview .storagePager {
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+
+.storageReview .storagePager p {
+  margin-right: auto;
+}
+
+@media (max-width: 560px) {
+  .storageReview .storageControls {
+    grid-template-columns: minmax(85px, 1fr) minmax(65px, 1fr);
+  }
+
+  .storageReview .storageRecording {
+    grid-template-columns: max-content 1fr;
+  }
+
+  .storageReview .storageRecording strong {
+    grid-column: 2;
+  }
+
+  .storageReview .storageRecording span:nth-child(3) {
+    grid-column: 2;
+  }
+
+  .storageReview .storageRecording span:last-child {
+    grid-column: 2;
+    margin-top: -4px;
+  }
+
+  .storageReview .storageFigures {
+    gap: 6px;
+  }
+
+  .storageReview .storageFigures > div {
+    padding: 8px;
+  }
+}
+.workspaceHome {
+  color: inherit;
+  text-decoration: none;
+}
+.workspaceHome:hover {
+  text-decoration: underline;
+}

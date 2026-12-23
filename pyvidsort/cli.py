@@ -231,9 +231,19 @@ def parser():
         "--port", type=number, default=0, help="loopback port, default selects a free port"
     )
     web.add_argument(
+        "--workspace",
+        action="store_true",
+        help="open a drive dashboard with library, storage review, segments and cleanup",
+    )
+    web.add_argument(
+        "--scan-folder",
+        type=Path,
+        help="allow recursive workspace scans of this fixed folder",
+    )
+    web.add_argument(
         "--archive-dest",
         type=Path,
-        help="allow reviewed Keep copies to this directory in library mode",
+        help="allow reviewed Keep copies to this directory in library or workspace mode",
     )
     access = web.add_mutually_exclusive_group()
     access.add_argument(
@@ -277,7 +287,7 @@ def parser():
 def needs_media(args):
     # Interactive sessions take the slot for each operation, never while idle.
     if args.command == "web":
-        return not (args.library or args.restore_only or args.allow_purge)
+        return not (args.workspace or args.library or args.restore_only or args.allow_purge)
     if args.command == "review":
         from .priority import requested
 
@@ -314,8 +324,16 @@ def run(args):
         return batch.execute(args, home, parser, run)
     if args.command == "web" and (args.json or args.redact or args.port > 65535):
         raise ValueError("Use web with a valid port and without report flags. Use rank for JSON.")
-    if args.command == "web" and args.archive_dest and not args.library:
-        raise ValueError("Use --archive-dest with --library only.")
+    if args.command == "web" and args.scan_folder and not args.workspace:
+        raise ValueError("Use --scan-folder with --workspace.")
+    if (
+        args.command == "web"
+        and args.workspace
+        and (args.library or args.restore_only or args.allow_purge or args.clip)
+    ):
+        raise ValueError("Use --workspace on a full volume, separately from other session modes.")
+    if args.command == "web" and args.archive_dest and not (args.library or args.workspace):
+        raise ValueError("Use --archive-dest with --library or --workspace.")
     if args.command == "web" and args.library and args.clip:
         raise ValueError("Library sessions use a named volume, without --clip.")
     if args.command == "web" and args.allow_cleanup and args.clip:
@@ -335,10 +353,11 @@ def run(args):
             )
         if args.clip and len(set(args.clip)) < 2:
             raise ValueError("Compare at least two distinct --clip paths.")
-    if args.command == "scan":
-        if args.root.is_symlink():
+    if args.command == "scan" or (args.command == "web" and args.scan_folder):
+        folder = args.root if args.command == "scan" else args.scan_folder.expanduser()
+        if folder.is_symlink():
             raise ValueError("Choose a real folder, not a symlink")
-        root = args.root.resolve(strict=True)
+        root = folder.resolve(strict=True)
         if home == root or root in home.parents or home in root.parents:
             raise ValueError("Choose separate, non-overlapping work and source folders")
     if args.command == "doctor":
@@ -352,6 +371,12 @@ def run(args):
         if args.command == "cache":
             return catalog.cache(home, args.max_mib << 20)
         with closing(catalog.connect(home)) as db:
+            if getattr(args, "bound_session", None) is not None:
+                args.bound_session.check_volume()
+            if args.command == "web" and args.workspace:
+                from .workspace import Workspace
+
+                return Workspace(db, home, args)
             if (
                 args.command in ("quarantine", "restore")
                 or args.command == "plan"
@@ -373,7 +398,9 @@ def run(args):
 
                 session = Session.recovery(db, home, args.volume)
                 if args.command == "web" and args.library:
-                    session.reference_cap = args.cache_mib << 20
+                    from .workspace import configure_library
+
+                    configure_library(session, args)
                 if args.command == "web" and args.archive_dest:
                     session.archive_dest = archive.destination(db, home, args.archive_dest)
                 return session
@@ -428,6 +455,7 @@ def run(args):
                     threads=args.threads,
                     force=args.force,
                     confirm=args.confirm_root,
+                    expected_root=getattr(args, "expected_root", None),
                     details=args.details,
                     progress=progress,
                 )
