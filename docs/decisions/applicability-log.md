@@ -5,6 +5,10 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · `docs/wiki/` holds how-to pages with worked examples for
+  people who are new to pyvidsort. They link to the guides for the details. The
+  pages use wiki names, and `docs/wiki/README.md` says how to copy them to a
+  GitHub wiki. No program code and no decision changes.
 - 24 December 2026 · Second mounts for
   [#147](https://github.com/kurok/pyvidsort/issues/147): the guard in
   [0009](0009-reversible-cleanup.md) and [0010](0010-permanent-purge.md) looked

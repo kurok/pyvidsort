@@ -6,7 +6,9 @@ generated clips. For a short overview, see the [front page](../README.md).
 
 ## Guides
 
-For everyone who uses pyvidsort. No programming is needed.
+For everyone who uses pyvidsort. No programming is needed. Do you want to follow one task
+from start to finish, such as freeing space on a drive or copying a camera card? See the
+[how-to pages with worked examples](wiki/Home.md).
 
 | Page | What you can do with it |
 | --- | --- |
