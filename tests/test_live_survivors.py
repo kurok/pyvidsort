@@ -1,6 +1,7 @@
 """Two cleanups must never strand every exact copy in quarantine."""
 
 import json
+import os
 import shutil
 from unittest.mock import patch
 
@@ -344,6 +345,47 @@ class SurvivorTests(ReviewFixture):
         self.restore(uid)
         self.assertEqual(self.reference.read_bytes(), self.original)
         self.assertEqual(third.read_bytes(), b"replacement")
+
+    def test_trim_purge_syncs_the_edit_and_the_exact_original(self):
+        third = self.third()
+        self.move(self.queue(self.target))
+
+        def render(src, dest, *args):
+            dest.write(b"edit")
+            dest.flush()
+
+        with patch.object(quarantine, "render", render):
+            uid = self.move(self.queue(self.reference, (1, 3)))
+        service = Purge(Session.recovery(self.db, self.home, "Test"))
+        preview = service.preview({"ids": [uid], "goal_bytes": 0})
+        kept = [self.root / preview["items"][0]["survivor"], third, self.root]
+        real, synced = os.fsync, set()
+
+        def fsync(fd):
+            synced.add(os.fstat(fd).st_ino)
+            real(fd)
+
+        unlink, checked = os.unlink, []
+
+        def removed(name, *args, **kw):
+            if str(name).startswith(".purge-"):
+                checked.append({path.stat().st_ino for path in kept} - synced)
+            unlink(name, *args, **kw)
+
+        move = quarantine.move
+
+        def moved(*args):
+            result = move(*args)
+            synced.clear()
+            return result
+
+        with (
+            patch.object(os, "fsync", fsync),
+            patch.object(os, "unlink", removed),
+            patch.object(quarantine, "move", moved),
+        ):
+            self.assertFalse(service.commit(confirmation(preview))["errors"])
+        self.assertEqual(checked, [set()])
 
     def test_release_after_confirmed_duplicate_purge(self):
         entry = self.frozen_move()

@@ -11,7 +11,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from . import catalog, library, media
+from . import catalog, flush, library, media
 from . import quarantine as storage
 from .cleanup import exclusive
 from .library import check_hold
@@ -333,6 +333,8 @@ def recover_pending(session, record, journal, *, keep_both=False):
             storage.check_folder(session, record["archive"], vault)
             storage.require_moves(vault)
             storage.move(vault, found, vault, name)
+        else:
+            storage.store_names(vault)
     record.pop("purge")
     journal.save(record, prior)
 
@@ -456,6 +458,9 @@ def remove(session, journal, record, item):
         # A crash here leaves a journaled name, never an untracked deletion.
         stamp = storage.verify(vault, staged, target)
         live = live_path(item["survivor"])
+        for path in filter(None, (item["survivor"], item["exact_original"])):
+            storage.sync_file(session, live_path(path))
+        flush.store(vault)
         with (
             storage.directory(session, live.parent) as parent,
             storage.directory(session, record["archive"]) as current,
@@ -475,7 +480,7 @@ def remove(session, journal, record, item):
             check_stamp(parent, live.name, item["keeper_stamp"])
             check_stamp(current, staged, stamp)
             os.unlink(staged, dir_fd=current)
-            os.fsync(current)
+            storage.store_names(current)
         after = storage.available(vault)
         record["purge"].update(after_bytes=after, delta_bytes=after - before)
         journal.save(record, "purged")
@@ -570,6 +575,8 @@ def inspect_missing(session, record):
             sqlite3.connect((session.home / "catalog.sqlite").as_uri() + "?mode=ro", uri=True)
         ) as db:
             survivors = remaining(session, record, prior, db)
+        for path in survivors:
+            storage.sync_file(session, live_path(path))
     except OSError as exc:
         raise Stale("The surviving file is unavailable. Return it to its recorded path.") from exc
     try:
@@ -586,7 +593,7 @@ def inspect_missing(session, record):
             searched, unread = check_gone(session, vault, target)
             storage.check_folder(session, record["archive"], vault)
             # A later power loss must not bring back a file recorded as missing.
-            os.fsync(vault)
+            storage.store_names(vault)
     except FileNotFoundError as exc:
         raise Stale("The quarantine folder is missing or changing. Inspect the drive.") from exc
     session.check_volume()

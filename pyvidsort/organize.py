@@ -6,8 +6,10 @@ import secrets
 import shutil
 import stat
 import sys
-from contextlib import closing, suppress
+from contextlib import closing, contextmanager, suppress
 from datetime import datetime
+
+from .flush import UNCONFIRMED, store, sync, whole_volume
 
 FORMATS = {
     ".mp4",
@@ -41,6 +43,11 @@ UNSUPPORTED = {
     errno.EPERM,
 }
 
+NOT_STORED = (
+    "The last copied clips can be missing, because the destination drive did not confirm that it "
+    "stored them. Run the same command again. It copies what is missing."
+)
+
 # Opens a folder that can be written but not read. Linux and macOS name it differently.
 SEARCH = getattr(os, "O_PATH", None) or getattr(os, "O_SEARCH", os.O_RDONLY)
 
@@ -50,6 +57,17 @@ def open_folder(path, dir_fd=None):
         return os.open(path, os.O_RDONLY | os.O_DIRECTORY, dir_fd=dir_fd)
     except PermissionError:
         return os.open(path, SEARCH | os.O_DIRECTORY, dir_fd=dir_fd)
+
+
+@contextmanager
+def opened(path):
+    fd = open_folder(path)
+    try:
+        yield fd
+    finally:
+        # On exFAT and FAT32 this fails for a lost drive, and would hide the message about it.
+        with suppress(OSError):
+            os.close(fd)
 
 
 class HeldFolder:
@@ -71,6 +89,9 @@ class HeldFolder:
             except OSError:
                 break
             self.base = folder
+        self.top = self.base
+        self.changed = set()
+        self.synced = True
         self.fd = open_folder(self.base)
         try:
             self.check(found)
@@ -116,6 +137,57 @@ class HeldFolder:
                 if not os.path.isdir(self.base / part):
                     exc.filename = str(self.base / part)
                     raise
+
+    def reported(self, folder, synced=True):
+        """Remember a folder with a reported clip, and the new folders that lead to it."""
+        self.synced = self.synced and synced
+        for path in (folder, *folder.parents):
+            if path == self.top or self.top in path.parents:
+                self.changed.add(path)
+
+    def outer(self):
+        """List the folders above that an earlier run can have created and never synced.
+
+        It created them only if this account can write to the folder that holds the first one.
+        """
+        device = os.fstat(self.fd).st_dev
+        for folder in self.top.parents:
+            if os.stat(folder).st_dev != device or not os.access(folder, os.W_OK):
+                break
+            yield folder
+
+    def store(self):
+        """Ask the drive to store the reported clips. Return if it confirmed this."""
+        folders, self.changed = self.changed, set()
+        if not folders:
+            return True
+        try:
+            return self._store(folders)
+        except KeyboardInterrupt:
+            # Not asked to the end, so the next call has to ask again.
+            self.changed = folders
+            raise
+
+    def _store(self, folders):
+        """A linked folder can be on another drive, so ask once for each volume."""
+        self.check()
+        if not whole_volume():
+            folders = folders.union(self.outer())
+        volumes = {}
+        confirmed = [self.synced]
+        try:
+            for path in sorted(folders):
+                with opened(path) as fd:
+                    confirmed.append(sync(fd))
+                    volumes[os.fstat(fd).st_dev] = path
+            for path in volumes.values():
+                with opened(path) as fd:
+                    confirmed.append(store(fd))
+        except OSError:
+            self.check()
+            raise
+        self.check()
+        return all(confirmed)
 
 
 def is_helper(path, folder=None):
@@ -195,6 +267,7 @@ def copy_file(video, target, destination, check):
                 raise OSError(f"{video} changed during the copy. Rerun to try again.")
         check()
         publish(partial, target)
+        destination.reported(target.parent)
     finally:
         partial.unlink(missing_ok=True)
     # The path of a lost drive can lead to a file of another one.
@@ -332,6 +405,11 @@ def copy_clips(clips, helpers, destination, by, apply, check):
                             file=sys.stderr,
                         )
                     reason = difference(video, info, target, found, check)
+                    if not reason:
+                        # Another program can have copied it a moment ago.
+                        with open(target, "rb") as copy:
+                            synced = sync(copy.fileno())
+                        destination.reported(target.parent, synced)
                 if reason:
                     failed += 1
                     print(f"Not copied. {target} exists {reason}. {advice}", file=sys.stderr)
@@ -379,6 +457,16 @@ def copy_clips(clips, helpers, destination, by, apply, check):
             )
             check()
             raise
+    try:
+        confirmed = destination.store()
+    except OSError:
+        print(
+            "The copy is not complete. The destination drive did not store all clips, so the "
+            "last copied clips can be missing. Solve the problem below and connect the drive "
+            "again. Then run the same command again. It copies what is missing.",
+            file=sys.stderr,
+        )
+        raise
     if helpers:
         print(helper_note(helpers), file=sys.stderr)
     if failed:
@@ -396,6 +484,8 @@ def copy_clips(clips, helpers, destination, by, apply, check):
             + (f" With another file date: {dates}." if dates else ""),
             file=sys.stderr,
         )
+    if not confirmed:
+        print(UNCONFIRMED, file=sys.stderr)
     return failed
 
 
@@ -429,4 +519,15 @@ def organize(source, destination, by="date", apply=False):
             if helpers:
                 print(helper_note(helpers), file=sys.stderr)
             return 0
-        return copy_clips(clips, helpers, drive, by, apply, check)
+        try:
+            return copy_clips(clips, helpers, drive, by, apply, check)
+        except BaseException as problem:
+            # The clips before the stop are reported as copied. The first problem matters more.
+            try:
+                if not drive.store():
+                    print(UNCONFIRMED, file=sys.stderr)
+            except (OSError, KeyboardInterrupt) as exc:
+                # The message about a lost destination drive says this already.
+                if isinstance(exc, KeyboardInterrupt) or str(exc) != str(problem):
+                    print(NOT_STORED, file=sys.stderr)
+            raise

@@ -14,7 +14,7 @@ import sys
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-from . import catalog, media
+from . import catalog, flush, media
 from .resources import Budget
 from .review import Stale
 
@@ -49,10 +49,11 @@ def directory(session, relative=".", create=False):
             if create:
                 try:
                     os.mkdir(part, 0o700, dir_fd=fd)
-                    os.fsync(fd)
                 except FileExistsError:
                     if part != VAULT:
                         raise Stale("Quarantine destination already exists.") from None
+                # Also for a folder that exists. The run that made it can have been killed.
+                os.fsync(fd)
             opened.append(os.open(part, flags, dir_fd=fd))
             fd = opened[-1]
             os.close(opened.pop(0))
@@ -135,8 +136,32 @@ def move(src, name, dst, target):
         raise Stale("Exclusive rename unavailable. No fallback is permitted.")
     if rename(src, os.fsencode(component(name)), dst, os.fsencode(component(target)), flag):
         raise Stale("Exclusive move failed. Check the drive and destination, then review Undo.")
-    os.fsync(dst)
-    os.fsync(src)
+    return store_names(dst, src)
+
+
+def store_names(*folders):
+    """Store the names in these folders. Return if the drive confirmed it.
+
+    The journal must not be ahead of the drive. So call this before each state that says where
+    a file is. That includes a file that an earlier run moved, because it can have been killed
+    before this step.
+    """
+    for folder in folders:
+        os.fsync(folder)
+    return flush.store(folders[0])
+
+
+def sync_file(session, path):
+    """Sync a file and its name. Another program can have written it a moment ago."""
+    with directory(session, path.parent) as folder:
+        fd = os.open(
+            component(path.name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder
+        )
+        try:
+            flush.sync(fd)
+        finally:
+            os.close(fd)
+        flush.sync(folder)
 
 
 def fingerprint(stream):
@@ -257,11 +282,23 @@ def journal_volume(root):
     return json.dumps([root[k] for k in ("name", "path", "device", "inode")])
 
 
+def read_journal(path):
+    """Open the journal for reading only.
+
+    A process that was killed, or a power loss, during a write leaves the rollback journal of
+    SQLite behind. SQLite then refuses to read until a writable connection has undone the write.
+    """
+    if path.with_name(path.name + "-journal").exists():
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("SELECT count(*) FROM sqlite_master").fetchone()
+    return sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
+
+
 def saved_entries(path, volume):
     """Yield the key and the saved fields of each entry. Unreadable parts are None or empty."""
     if not path.exists():
         return
-    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+    with closing(read_journal(path)) as db:
         # Decode here, so that one broken text cannot end the whole query.
         db.text_factory = bytes
         for run, data in db.execute(
@@ -515,7 +552,7 @@ class Journal:
         if not self.path.exists():
             return {}
         history = {}
-        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db:
+        with closing(read_journal(self.path)) as db:
             # A broken text in the log must not hide the entries.
             db.text_factory = lambda raw: raw.decode(errors="replace")
             for run, state, created in db.execute(
@@ -526,10 +563,19 @@ class Journal:
                 history.setdefault(run, []).append({"state": state, "created_utc": created})
         return history
 
+    def connect(self):
+        """Open the journal for a write that keeps its order, even in the memory of a drive."""
+        db = sqlite3.connect(self.path)
+        db.execute("PRAGMA synchronous=FULL")
+        # Without this, a power loss can damage the only record of every quarantined file. On
+        # disk images that were copied after some writes, 9 of 12 databases were damaged.
+        db.execute("PRAGMA fullfsync=ON")
+        return db
+
     def failure(self, run, reason, action="purge"):
         if not self.path.exists():
             return
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with closing(self.connect()) as db, db:
             db.execute(
                 """INSERT INTO events(id,state) SELECT id,? FROM operations
                    WHERE id=? AND volume=?""",
@@ -557,9 +603,11 @@ class Journal:
         self.save_all([record], state)
 
     def save_all(self, records, state):
-        """Persist both sides of a paired operation in a single local transaction."""
-        with closing(sqlite3.connect(self.path)) as db, db:
-            db.execute("PRAGMA synchronous=FULL")
+        """Persist both sides of a paired operation in a single local transaction.
+
+        The next file step may start only after the computer's own drive has stored this.
+        """
+        with closing(self.connect()) as db, db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS operations (id TEXT PRIMARY KEY,volume TEXT,data TEXT)"
             )
@@ -573,6 +621,9 @@ class Journal:
                     (record["id"], self.volume, json.dumps(record)),
                 )
                 db.execute("INSERT INTO events(id,state) VALUES(?,?)", (record["id"], state))
+        # SQLite commits by deleting its rollback journal, and does not store that step. After
+        # a power loss, the file can be back and undo the commit.
+        flush.store_folder(self.path.parent)
 
 
 def check_neighbors(parent, path, lrf):
@@ -617,6 +668,8 @@ def manifest(vault, entry):
         f.flush()
         os.fsync(f.fileno())
     os.fsync(vault)
+    # A journal entry follows. A drive lost after it must still have this folder.
+    flush.store(vault)
 
 
 def proof_id(proof):
@@ -869,6 +922,8 @@ def reconcile(session, record, journal, progress, preview, keep_both):
                 raise Stale("Quarantined original changed.")
             move(vault, name, parent, path.name)
         verify(parent, path.name, expected)
+        if not (original or published):
+            store_names(parent, vault)
         if published:
             check_locations(session, path, parent, record, vault)
             if catalog.stamp(os.stat(output, dir_fd=parent, follow_symlinks=False)) != edit_stamp:

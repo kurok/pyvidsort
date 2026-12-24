@@ -5,6 +5,39 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · `organize`, `archive`, quarantine, restore and purge ask the drive
+  to store the files, for [#222](https://github.com/kurok/pyvidsort/issues/222).
+  Before, an APFS or Mac OS Extended image that was copied directly after the success
+  message held none of the reported files. After an archive or a quarantine, the journal
+  was then ahead of the drive, and `--resume` and `restore` refused with a missing
+  folder.
+  - One `F_FULLFSYNC` on any file or folder of the volume covered all earlier files and
+    names. `organize` makes one per volume at the end. [Archives](0014-verified-archives.md),
+    [cleanup](0009-reversible-cleanup.md) and [purge](0010-permanent-purge.md) need more,
+    because each journal state must follow the file step that it describes. The states and
+    their order are unchanged.
+  - Measured on macOS 27.2.1 with new disk images and the internal drive: the flush took
+    5 to 90 ms for each `organize` run, with 500 clips of 200 KB or 4 clips of 400 MB. An
+    archive makes two for each file and also stores its transfer log. 100 clips of 200 KB
+    took 5 to 7 instead of 0.2 seconds on the internal drive and 14 instead of 0.3 on an APFS
+    image. 3 clips of 400 MB took about 2.6 instead of 1.9 seconds.
+  - Linux has no such call. A file or folder counts as stored there if its own `os.fsync`
+    succeeded, because the manual page says that this includes the cache of the drive. A
+    message after every normal run would teach people to ignore it. The tests ran in a
+    Linux container, without a lost drive.
+  - A file that an earlier run moved gets the same flush before its journal state. Before, a
+    second `restore` after an interrupted one said `restored` while the image still had the
+    file in quarantine.
+  - With the clips and the work folder on two images, both copied at the same moment, the
+    file was in quarantine without a journal entry. So each cleanup state, and the record
+    of `archive` that a file is verified, is stored before the next file step. One flush of
+    the work folder is needed after each commit, because `PRAGMA fullfsync` alone lost the
+    last state. Without `fullfsync`, 9 of 12 test databases were damaged after a few writes,
+    and with it none.
+  - 100 clips of 200 KB on the internal drive: quarantine took 4.5 instead of 2.3 seconds,
+    restore 3.6 instead of 1.9 and purge 5.4 instead of 2.5. On a busy Mac, all of these
+    can take twice as long.
+  - No physical external drive or network drive was tested, and no real power loss.
 - 24 December 2026 · A damaged catalog entry affects one clip, for
   [#226](https://github.com/kurok/pyvidsort/issues/226), and Ctrl-C while a folder is
   opened stays Ctrl-C, for [#168](https://github.com/kurok/pyvidsort/issues/168). The

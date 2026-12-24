@@ -1,5 +1,6 @@
 """Copy reviewed keepers and their known companions. Never open source media for writing."""
 
+import errno
 import hashlib
 import json
 import os
@@ -11,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import catalog, library, media
+from . import catalog, flush, library, media
 from . import quarantine as storage
 from .library_cli import collection
 from .review import Stale
@@ -173,6 +174,8 @@ def members(index, item, layout="source", folders=None):
 
 def journal(home):
     db = sqlite3.connect(home / "archive.sqlite")
+    # A power loss can damage a database that is written without this. No archive could resume.
+    db.execute("PRAGMA fullfsync=ON")
     db.execute("CREATE TABLE IF NOT EXISTS transfers (target TEXT PRIMARY KEY, data TEXT)")
     return db
 
@@ -280,6 +283,8 @@ def prepare(index, home, items, dest, resume, *, layout="source"):
 
 
 def parents(dest, target):
+    """Create the folders above a file. Return False if a refusal leaves one unconfirmed."""
+    synced = True
     rel = Path(".")
     for part in target.parent.parts:
         with storage.directory(dest, rel) as fd:
@@ -289,7 +294,11 @@ def parents(dest, target):
                 os.fsync(fd)
             elif not stat.S_ISDIR(info.st_mode):
                 raise Stale("Destination component is not a directory.")
+            else:
+                # The run that created it can have been killed before this step.
+                synced = flush.sync(fd) and synced
         rel /= part
+    return synced
 
 
 def copy_stream(src, out, already):
@@ -316,12 +325,13 @@ def copy_stream(src, out, already):
     return proof
 
 
-def transfer(db, index, dest, entry, resume):
+def transfer(db, index, home, dest, entry, resume):
+    """Copy or verify one file. Return its status and if the drive confirmed that it is stored."""
     target = Path(entry["output"])
     root = index.execute("SELECT * FROM roots WHERE name=?", (entry["volume"],)).fetchone()
     if not catalog.online(root):
         raise Stale("Source disconnected.")
-    parents(dest, target)
+    synced = parents(dest, target)
     state, done = existing(db, dest, entry, resume)
     with storage.directory(dest, target.parent) as fd:
         storage.require_moves(fd)
@@ -340,8 +350,11 @@ def transfer(db, index, dest, entry, resume):
                     storage.verify(fd, target.name, record["verified"])
                     if storage.fingerprint(src)[-1] != record["verified"][-1]:
                         raise Stale("Archive no longer matches the source.")
+                    # The run that copied it can have stopped before the drive stored it.
+                    synced = flush.sync(fd) and synced
+                    stored = flush.store(fd) and synced
                     save(db, dest, entry, {**record, "published": True})
-                    return "reverified"
+                    return "reverified", stored
                 outfd = os.open(
                     storage.component(temp), os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd
                 )
@@ -353,8 +366,10 @@ def transfer(db, index, dest, entry, resume):
                     or info.st_nlink != 1
                 ):
                     raise Stale("Staging identity changed.")
-                save(db, dest, entry, record)
+                # A record without its file blocks every later run, so store the file first.
                 os.fsync(fd)
+                flush.store(fd)
+                save(db, dest, entry, record)
                 proof = copy_stream(src, out, done)
                 if proof[2] != entry["size"]:
                     raise Stale("Unexpected archive length.")
@@ -362,20 +377,44 @@ def transfer(db, index, dest, entry, resume):
             raise Stale("Source disconnected during transfer.")
         record["verified"] = proof
         save(db, dest, entry, record)
+        # A file under its final name without this record blocks every later run. The other two
+        # records can get lost without harm, so they do not wait for the computer's drive.
+        flush.store_folder(home)
         with storage.directory(dest, target.parent) as current:
             if not os.path.samestat(os.fstat(current), os.fstat(fd)):
                 raise Stale("Destination directory changed.")
             storage.verify(fd, temp, proof)
-            storage.move(fd, temp, fd, target.name)
+            stored = storage.move(fd, temp, fd, target.name) and synced
             storage.verify(fd, target.name, proof)
         save(db, dest, entry, {**record, "published": True})
-        return "verified"
+        return "verified", stored
 
 
 def note(out, dest, member, errors):
     out.write(json.dumps({**member, "destination": str(dest.directory), "errors": errors}) + "\n")
     out.flush()
     os.fsync(out.fileno())
+
+
+def problem(dest, exc):
+    """Name a lost drive. macOS reports only "Bad file descriptor" for it."""
+    advice = "again, then repeat the archive, in the terminal with --resume."
+    try:
+        with storage.directory(dest):
+            pass
+    except PermissionError:
+        return str(exc)
+    except (OSError, Stale):
+        return (
+            f"The destination drive at {str(dest.directory)!r} was disconnected or replaced. "
+            f"Connect it {advice}"
+        )
+    if isinstance(exc, OSError) and exc.errno == errno.EBADF:
+        return (
+            f"The source drive or the destination drive at {str(dest.directory)!r} was "
+            f"disconnected. Connect both {advice}"
+        )
+    return str(exc)
 
 
 def apply(index, home, items, dest, resume, plan):
@@ -391,11 +430,14 @@ def apply(index, home, items, dest, resume, plan):
             for member in report["members"]:
                 entry = {k: v for k, v in member.items() if k not in ("action", "copied_bytes")}
                 try:
-                    member["status"] = transfer(db, index, dest, entry, resume)
+                    status, stored = transfer(db, index, home, dest, entry, resume)
+                    member.update(status=status, drive_confirmed=stored)
+                    if not stored:
+                        report["unconfirmed"] = flush.UNCONFIRMED
                     report["verified"] += 1
                 except (OSError, Stale, sqlite3.Error) as exc:
                     member["status"] = "failed"
-                    report["errors"].append({"path": entry["output"], "error": str(exc)})
+                    report["errors"].append({"path": entry["output"], "error": problem(dest, exc)})
                 except KeyboardInterrupt:
                     stopped = True
                     note(out, dest, {**member, "status": "interrupted"}, report["errors"])

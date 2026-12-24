@@ -901,6 +901,8 @@ def display(args, data, status):
             print(entry.get("status", entry["action"]), repr(entry["output"]))
         if data.get("manifest"):
             print("Private manifest", repr(data["manifest"]))
+        if data.get("unconfirmed"):
+            print(data["unconfirmed"])
     elif args.command == "tags" and args.operation == "embed":
         print("Verified copy" if data["applied"] else "Preview only", repr(data["output"]))
         print("Required free bytes", data["required_bytes"], "Streams", ", ".join(data["streams"]))

@@ -217,6 +217,7 @@ operation and release it while idle.
 | [exchange.py](../../pyvidsort/exchange.py) | Validate metadata interchange, merge attributed labels and export selects without transferring cleanup permissions. |
 | [embed.py](../../pyvidsort/embed.py) | Stage derivative copies, verify tags in two readers and compare encoded packets before publication. |
 | [organize.py](../../pyvidsort/organize.py) | Preview or explicitly copy by date or format without overwriting. Recognize the helper files of macOS, also for scans. The launcher `pyvidsort.py` in the repository root keeps the original two-path command. |
+| [flush.py](../../pyvidsort/flush.py) | Ask a drive to store copies and moves, and say if it confirmed this. |
 
 ### Optional local models
 
@@ -475,6 +476,49 @@ required for cleanup plans, purge and recovery moves. The check is repeated
 during confirmation. A recovery entry already in its final location can be
 reconciled without moving a file. Offline approval attempts consume the ticket
 even if volume validation fails.
+
+### Storing files on the drive
+
+On macOS, `os.fsync` hands a file to the drive, but the drive can keep it in its own
+memory. The name of a new file is not covered either. `F_FULLFSYNC` asks the drive to
+store everything that was synced before on the volume. `flush.py` makes this call:
+
+- `organize` syncs every file and folder and then makes one full flush per volume, before
+  it prints the counts. A stopped run does this for the clips that it already reported.
+- `archive` makes two for each file: before the transfer log names the part file, and
+  after the final name, before the log and the manifest say that the file is in place.
+- Quarantine, restore and purge make one before each journal state that says where a file
+  is. This is also done if the file was found in place, because the run that moved it can
+  have been killed before its flush. Purge also makes one for the files that stay, before
+  it removes the other copy.
+
+The journal is often on another drive, usually the one in the computer. If both drives lose
+power, a file must not be in quarantine without a journal entry. So each journal state is
+stored on its own drive before the next file step starts. SQLite commits by deleting its
+rollback journal, and does not store that step, even with `PRAGMA fullfsync`. A full flush
+of the work folder does. `fullfsync` is set too, because without it the drive can reorder
+the writes of a commit, and a power loss can then damage the whole database. If a write was
+interrupted, the next command undoes it before it reads.
+
+The transfer log of `archive` also uses `fullfsync`. A full flush follows only for the record
+that the part file is verified, before the final name. Without this record, a file with the
+final name blocks every later run. The other records can get lost without harm. The plans,
+the catalog, the labels and the batch queue do not have this protection. No database uses
+the WAL mode of SQLite. One that does would also need `checkpoint_fullfsync`.
+
+If a drive refuses `F_FULLFSYNC`, the copy commands say that they could not confirm the
+result. Any other error stops the command. For a lost drive, macOS reports an error only
+for `F_FULLFSYNC`, not for `os.fsync`.
+
+Linux has no such call. There, `os.fsync` runs on each file, on its folder and on each new
+folder above it. The [manual page](https://man7.org/linux/man-pages/man2/fsync.2.html)
+says that this includes the cache of the drive, except on old kernels and some filesystems.
+So a file or folder counts as stored if its own `os.fsync` succeeded. `organize` also syncs
+the folders above the destination, because an interrupted run can have created them. It
+stops at another drive and at the first folder that is read-only for your account. One
+refusal is enough
+for the message. `EROFS` is not a refusal there, because ext4 reports it only after a
+failure of the drive. No drive was disconnected on Linux to test this.
 
 ### The journal states
 

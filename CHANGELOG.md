@@ -195,6 +195,18 @@ Copies and imports:
   A drive that cannot store dates or access rights no longer stops the copy. See
   [When a file already exists](docs/guide/organize-copies.md#when-a-file-already-exists)
   ([#214](https://github.com/kurok/pyvidsort/issues/214)).
+- `organize` and `archive` ask the drive to store all clips before they report success.
+  Before, the last clips could be missing on an APFS or Mac OS Extended drive that was
+  unplugged up to 40 seconds after a run without errors. If a drive or system refuses
+  the request, a message says so and the exit status stays the same. In JSON, look for
+  `drive_confirmed` and `unconfirmed`. An error of the drive at this moment ends
+  `organize` with status 2. On Linux, `organize` now also syncs the folders of the copies.
+  Still eject a drive before you unplug it. Some drives ignore the request.
+  Quarantine, restore and purge ask the drive too, before the journal says that a step
+  is done, also if an earlier run was interrupted after that step. The journal itself is
+  stored on its own drive before the next file is moved or removed. On the internal drive
+  of a Mac, this takes about 20 to 30 ms more for each clip, and 50 ms in `archive`
+  ([#222](https://github.com/kurok/pyvidsort/issues/222)).
 - `archive --resume` works after you edit tags or notes, and an interrupted
   archive names its manifest and the unfinished file
   ([#131](https://github.com/kurok/pyvidsort/pull/131),

@@ -319,6 +319,12 @@ verified 'SHOOT/Camera/clip.mp4'
 A preview prints `new`, `resume` or `verify` and has not checked any copy. Only `verified` or
 `reverified` after `--apply` means that pyvidsort read the copy back and compared it.
 
+Before it reports a file, pyvidsort asks the drive to store it. On Linux, the system waits
+for the drive to store each file and its folder. Some drives ignore such a request, on macOS
+and on Linux. If the drive or your system refuses it, the message is `pyvidsort could not
+confirm that the destination drive has stored every file.` The status does not change.
+**Eject the drive normally before you unplug it, also without this message.**
+
 - `favorites` stands for all clips that you marked as favorite. Only `archive` knows this
   name. In a search, use `--favorite`. To copy single clips, use `--clip CLIP_ID` and
   repeat it.
@@ -357,7 +363,9 @@ Such a file can also be a subtitle such as `clip.en.srt`. Not every file is foun
 that a copy failed.** After `--apply`, all files were copied and checked if `errors` is empty
 and `verified` equals `files`. `unmatched` lists the named files. A clip with a
 [damaged catalog entry](troubleshooting.md#scanning) is not in `files`. Only `warnings` names
-it.
+it. In `members`, `drive_confirmed` is `true` for a file that the drive has stored, as far as
+it says so. If it is `false` for one file or more, `unconfirmed` has the message about it.
+Without such a file, `unconfirmed` is missing.
 
 To get status 0, do one of these for each named file. Then repeat the command with
 `--resume`:
@@ -409,14 +417,19 @@ pyvidsort archive --collection favorites --dest /Volumes/ARCHIVE/Keepers --resum
 pyvidsort archive --collection favorites --dest /Volumes/ARCHIVE/Keepers --resume --apply
 ```
 
-Connect both drives first. A resume checks the finished copies again and completes the
-rest. You can change tags, ratings and notes before you resume. The clip must still be
-marked Keep, and the clip and its sidecar files must be unchanged. If your edit removes a
-clip from the collection, resume with `--clip`. A clip outside the selection is not
-resumed and not reported.
+Connect both drives first. If the destination was lost during the copy, the message names it.
+If the source was lost, the message can also be `[Errno 5] Input/output error`. A resume works
+in both cases. It checks the finished copies again and completes the rest.
+
+You can change tags, ratings and notes before you resume. The clip must still be marked Keep,
+and the clip and its sidecar files must be unchanged. If your edit removes a clip from the
+collection, resume with `--clip`. A clip outside the selection is not resumed and not
+reported.
 
 An interrupted copy can leave a hidden part file at the destination. Look yourself at any
-copy that is missing, changed or unknown. pyvidsort does not replace it.
+copy that is missing, changed or unknown. pyvidsort does not replace it. After a power loss,
+a part file can stay without a message. Its name starts with `.pyvidsort-` and ends with
+`.part`. You can delete it when every archive to this destination is complete.
 
 Keep `archive.sqlite` and the private `archive-*.jsonl` files in the work directory. After
 Ctrl-C, the path of the `.jsonl` file is printed. Its last line usually names the

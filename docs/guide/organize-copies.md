@@ -122,8 +122,14 @@ folder and their names differ only in case, give one of them another name.
 `organize` checks that each copy has the full length. It does not read the copy again.
 
 **Eject an external drive normally before you unplug it, also after a run without
-errors.** After the line `Copied`, your computer can still be writing the last clips to
-the drive.
+errors.** After a line `Copied`, your computer can still be writing this clip to the
+drive. Only at the end, `organize` asks the drive to store all clips, and then prints the
+line that starts with `Clips:`. On Linux, the system waits for the drive to store each clip
+and each folder. Some drives ignore such a request, on macOS and on Linux.
+
+`pyvidsort could not confirm that the destination drive has stored every file.` means that
+the drive or your system refused this request. The clips are copied, and the exit status
+does not change.
 
 **Do not erase a card or delete the source folder before you have compared everything.**
 If the copies are on an external drive, eject it and connect it again first. Then your
@@ -172,6 +178,11 @@ it stopped. Clips are copied in the order of their names.
 too.** Your computer had not yet written them to the drive. Connect the drive and run the
 same command again. It compares the clips that are there and copies what is missing.
 
+- `The destination drive did not store all clips ...` The drive reported an error at the end
+  of the run, or it was disconnected. Do the same as for a lost drive.
+- `The last copied clips can be missing ...` The run had already stopped for another reason,
+  which the next line names. The drive then did not confirm the clips that were copied
+  before. Do the same as for a lost drive.
 - `The source folder ... was disconnected, moved or replaced during the run.` The same
   message exists for the destination folder. Connect the right drive and run the command
   again. The run also stops if the same card comes back, because pyvidsort cannot tell it

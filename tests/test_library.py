@@ -441,9 +441,11 @@ class LibraryTests(ReviewFixture):
         page.locator("#archiveList p").filter(has_text="'Test/editM01 2.XML'").wait_for()
         self.assertNotIn(".pyvidsort.", page.locator("#archiveList").inner_text())
         page.fill("#archiveText", "COPY")
-        page.click("#doCopy")
-        status = page.locator("#status").filter(has_text="2 of 2 files verified")
-        status.filter(has_text="'Test/editM01 2.XML'").wait_for()
+        with patch("pyvidsort.flush.store", return_value=False):
+            page.click("#doCopy")
+            status = page.locator("#status").filter(has_text="2 of 2 files verified")
+            status.filter(has_text="'Test/editM01 2.XML'").wait_for()
+        status.filter(has_text="could not confirm that the destination drive").wait_for()
         self.assertEqual({p.name for p in dest.rglob("*") if p.is_file()}, {name, self.proxy.name})
 
     @skipUnless(sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required")

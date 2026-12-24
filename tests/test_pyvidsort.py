@@ -917,11 +917,11 @@ class LostFolderTests(CopyCase):
     def test_reconnected_drive_with_the_same_numbers(self):
         # Two cards at one path had equal device and folder numbers on exFAT, FAT32 and
         # APFS images. Only the folder that was open before failed, with this error.
-        real = os.fstat
+        real, card = os.fstat, self.card.stat()
 
         def disconnected(fd):
             info = real(fd)
-            if stat.S_ISDIR(info.st_mode):
+            if os.path.samestat(info, card):
                 raise OSError(errno.EBADF, "Bad file descriptor")
             return info
 

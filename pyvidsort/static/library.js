@@ -842,6 +842,7 @@ $("doCopy").onclick = async () => {
         " files verified · " +
         (r.errors.length ? r.errors[0].error + " · " : "") +
         r.warnings.map((text) => text + " · ").join("") +
+        (r.unconfirmed ? r.unconfirmed + " · " : "") +
         "Manifest " +
         r.manifest,
     );
