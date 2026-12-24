@@ -67,7 +67,7 @@ An unconditional pause would slow every handoff and still give no
 evidence of release. The bounded check adds time only when needed.
 It does not repair a missing installation or a sandbox denial at launch.
 Increasing the Metal threshold can retain more temporary allocations.
-The [field comparison](../guide/local-tags.md#worker-cpu-and-shutdown)
+The [field comparison](../results/tagging.md#worker-cpu-and-shutdown)
 includes this cost. Scheduling changes leave the model, inputs and
 decoding contract unchanged. Prior completions are still eligible.
 [Memory monitoring](0034-runtime-memory.md), [routing](0043-gemma-coverage.md),
@@ -76,10 +76,10 @@ apply. No catalog migration or new reuse key is required.
 
 ## Verification
 
-Run the [worker tests](../development/testing.md#mlx-worker-regression-checks)
+Run the [worker tests](../results/test-history.md#mlx-worker-regression-checks)
 with generated inputs. Check transient and persistent denial, an
 unreaped leader, live descendants, cancellation, inventory changes
-and fresh grammar state. Compare [matched field runs](../guide/local-tags.md#worker-cpu-and-shutdown)
+and fresh grammar state. Compare [matched field runs](../results/tagging.md#worker-cpu-and-shutdown)
 on identical cached frames. Keep interrupted jobs separate from
 completed timings and report offline retrieval separately from human
 review.

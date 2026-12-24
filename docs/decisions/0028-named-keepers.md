@@ -46,6 +46,6 @@ report is a point-in-time observation, with no lock on external writers.
 
 [Inventory tests](../../tests/test_inventory.py) exercise scope, priority,
 stale files, protections, alias rejection and budget limits. Repeat
-the [sparse trial](../development/testing.md#inventory-and-comparison-at-scale)
+the [sparse trial](../results/test-history.md#inventory-and-comparison-at-scale)
 and the [read-only image checks](../results/macos-validation.md#read-only-keeper-images)
 to exercise a disconnected preferred root and restoration of visibility.

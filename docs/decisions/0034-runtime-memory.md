@@ -49,8 +49,8 @@ manual tagging remains available. Preview only measures the idle server.
 unreadable counters, membership changes and interruption during a blocked
 request. [CLI checks](../../tests/test_shared_samples.py) verify a refusal before
 the first image. [Transaction tests](../../tests/test_suggestions.py) check rollback,
-retry and malformed trial reports. The [generated benchmark](../development/testing.md#model-memory-guard)
-uses two disposable Python processes. The [roadmap](../development/roadmap.md#verification-snapshot)
-tracks trial reporting separately from model evaluation. The
+retry and malformed trial reports. The [generated benchmark](../results/test-history.md#model-memory-guard)
+uses two disposable Python processes. The [release checks](../results/release-checks.md#verification-snapshot)
+track trial reporting separately from model evaluation. The
 [MLX trial](0036-offline-mlx.md) reports peak MLX allocations separately
 from process group RSS. Human review time remains unmeasured.

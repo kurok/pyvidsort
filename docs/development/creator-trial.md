@@ -1,15 +1,47 @@
 # Compare two reviews privately
 
-No creator has completed this comparison. The issues below are closed
-[without that evidence](../decisions/0054-unverified-closure.md). Reopen them
-if you run it.
+Use this protocol to find out whether assisted review helps a person: does it
+save time, and does the reviewer keep the moments that matter? You compare
+manual scrubbing on one set of clips with assisted review on a second, matched
+set.
 
-Use [issue #2](https://github.com/kurok/pyvidsort/issues/2) and
+**No creator has completed this comparison.** Nobody has shown that assisted
+review saves time. The issues below are closed
+[without that evidence](../decisions/0054-unverified-closure.md). Reopen them
+if you run it. Use [issue #2](https://github.com/kurok/pyvidsort/issues/2) and
 [issue #31](https://github.com/kurok/pyvidsort/issues/31) to record aggregate
-outcomes. The [scorer](../../tools/evaluate_review.py) compares the study
-worksheet and local exports. It can check exact members against their
-reviewed clip IDs. It never opens footage or the catalog and cannot
-authenticate a report, measure free space or authorize a file operation.
+outcomes only.
+
+The trial tools never move, change or delete your footage, and no cleanup
+operation is available in them. Use disposable copies all the same, and keep a
+separate backup.
+
+## Choose what to run
+
+| You want to | Section | People |
+| --- | --- | --- |
+| Check only whether someone can find a clip offline | [Offline lookup](#try-an-offline-lookup-by-itself) | One |
+| Check the software on your folders, with scripted choices | [Rehearsal](#rehearse-on-two-prepared-folders) | One |
+| Run the full comparison in the browser | [Label both sets](#label-both-sets-in-the-browser), then the [timed player](#use-the-timed-player) | An organizer and a different reviewer |
+| Run it with your own player, a stopwatch and exports | [Before either review](#before-either-review), [check both sets](#check-both-sets-before-timing), [run the two methods](#run-the-two-methods), then [interpret the comparison](#interpret-the-comparison) | An organizer and a different reviewer |
+
+Run every command from a checkout with the
+[browser test environment](testing.md#local-browser-review) active. The examples
+use these variables. Keep the private directory outside the checkout and the
+footage.
+
+```sh
+trial="$HOME/pyvidsort-private"
+manual_folder="$HOME/Videos/SetA"
+assisted_folder="$HOME/Videos/SetB"
+mkdir -p "$trial"
+```
+
+The [scorer](../../tools/evaluate_review.py) compares the study worksheet and
+local exports. It can check exact members against their reviewed clip IDs. It
+never opens footage or the catalog. It cannot authenticate a report, measure free
+space or authorize a file operation. The [tools index](../../tools/README.md)
+lists every script on this page.
 
 ## Try an offline lookup by itself
 
@@ -49,8 +81,8 @@ moving its temporary folder. Neither mode unmounts the source drive.
    Click **Reconnect and check** or **Finish lookup**. The tool brings
    the copies online and checks the selected clip against the target range.
 5. A successful replay shows the player with the result. Click
-   **Close trial** once to record the result and let the window
-   close itself. Closing Chrome early cancels the run. The lookup and
+   **Close trial** once within two minutes to record the result and let the
+   window close itself. Closing Chrome early cancels the run. The lookup and
    survey together have a ten-minute timeout.
 
 Only aggregate JSON goes to stdout. To keep a result, redirect it to a
@@ -87,7 +119,7 @@ of the requested range unverified. This observation answers the
 [lookup question in #2](https://github.com/kurok/pyvidsort/issues/2).
 It gives no estimate of typical creator performance.
 
-A separate [automated check](testing.md#timed-offline-lookup)
+A separate [automated check](../results/test-history.md#timed-offline-lookup)
 found and replayed all six ranges. Keep these scripted results out of
 creator timings and usability assessments.
 
@@ -557,7 +589,7 @@ A distinct recording can still show content seen elsewhere.
 
 ## Run the two methods
 
-Use identical [light scans](../../README.md#scan-a-usb-drive) and the same
+Use identical [light scans](../guide/scanning.md#scan-a-usb-drive) and the same
 timer boundaries. For each set start the timer before opening the player
 or generating the review queue. Include time to inspect sound, compare
 versions and record decisions. Use a stopwatch. Stop on the first claimed
@@ -674,7 +706,7 @@ Use the same `sets.json` file you
 checked before timing. This binds **every** exported clip ID to the
 preparation, including unique shots, and checks that labeled and saved
 ranges fit the recording. Keep preparation CPU and reads outside both
-timers. The [rehearsal](testing.md#matching-the-two-media-sets)
+timers. The [rehearsal](../results/test-history.md#matching-the-two-media-sets)
 illustrates the distinction between file reads and USB traffic.
 
 For the older workflow, replace `--sets "$trial/sets.json"` with

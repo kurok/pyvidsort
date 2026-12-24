@@ -60,7 +60,7 @@ See [reference tests](../../tests/test_references.py) and
 Tests cover no-read offline retrieval, stale IDs, linked entries, cache
 pressure, identical destinations and protected range recovery.
 
-The [reconnect check](../development/testing.md#offline-replay-in-a-browser)
+The [reconnect check](../results/test-history.md#offline-replay-in-a-browser)
 opens the library while the volume is absent. A tag search must make
 zero media requests. After remount, the same search must select the
 matching range and present a video frame inside it. The

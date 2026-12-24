@@ -1,5 +1,43 @@
 # macOS drive validation and recovery
 
+If you need to recover files now, go to the [recovery runbook](#recovery-runbook).
+
+## Summary
+
+| Question | Answer |
+| --- | --- |
+| What was measured | Whether scan, quarantine, restore and permanent removal keep files intact after interruptions, low space, a changed mount and a pulled USB cable, and what each step costs. |
+| On what | Generated clips on macOS 27.2.1 and Apple silicon: a local APFS folder, disposable 256 MiB APFS and exFAT images, a 32 GB FAT32 USB drive and an APFS image stored on that drive. |
+| What it means | On APFS every tested recovery returned the original bytes, and a purge freed about the size of the removed files. On the tested exFAT and FAT32 drivers cleanup is blocked before anything is written. A cable pulled during a read-only scan lost no catalog record. |
+| What it does not show | Power loss during a write, faults in the drive itself, other drivers or real footage. |
+
+Cleanup is experimental. Keep a separate backup before you move or remove
+anything.
+
+## On this page
+
+- Get help: [recovery runbook](#recovery-runbook) and
+  [a missing private catalog](#when-the-private-catalog-is-missing)
+- USB drive: [nearly full drive](#nearly-full-physical-usb-volume),
+  [reconnect during recovery](#recovery-across-a-physical-usb-reconnect),
+  [unplugged during a scan](#physical-usb-disconnect-during-inventory) and
+  [recovery on an image](#usb-backed-recovery)
+- Interruptions: [inventory](#interrupted-inventory),
+  [late collision](#late-recovery-collision),
+  [low space](#low-space-after-the-journal-commit) and
+  [late hold](#late-hold-after-purge-staging)
+- Costs: [scan and storage](#scan-and-storage-results),
+  [profiles](#read-only-profile-comparison) and
+  [paired previews](#paired-lrf-recovery)
+- Later versions: [catalog upgrade](#catalog-upgrade-and-recovery),
+  [read-only images](#read-only-keeper-images),
+  [journal reader](#journal-reader-recheck),
+  [saved marks](#saved-marks-across-queues) and
+  [two previews](#two-previews-for-the-last-live-copy)
+- [Repeat the checks](#repeat-the-native-checks)
+
+## Scope and safety
+
 The [#19 validation checklist](https://github.com/kurok/pyvidsort/issues/19)
 passed for the scenarios documented here. **Cleanup remains experimental.**
 The tested macOS exFAT and FAT32 drivers rejected exclusive rename. Use
@@ -127,7 +165,7 @@ The disk images provide no physical USB traffic or power-loss evidence.
 
 ## Repeat the native checks
 
-Follow the [installation guide](../../README.md#quick-start). Use a Mac with
+Follow the [installation guide](../guide/getting-started.md). Use a Mac with
 Python 3.9+, FFmpeg and ffprobe with the fd protocol, H.264 and AAC, the
 standard disk utilities and at least 1 GiB of temporary space. Run from the
 checkout with the virtual environment active.
@@ -147,7 +185,8 @@ logs private. On failure inspect the uniquely named temporary directory
 and check mount status before removing any test data.
 
 The initial runs used macOS 27.2.1 on ARM64 with Python 3.14.10.
-The first tables report the second run. Later trials cover
+The tables under [Scan and storage results](#scan-and-storage-results)
+report the second run. Later trials cover
 [catalog upgrades](#catalog-upgrade-and-recovery) and
 [paired LRF recovery at a new mount point](#paired-lrf-recovery). Generated clips were 16 seconds of 720p
 H.264/AAC. Only the test driver creates synthetic review decisions.
@@ -207,7 +246,7 @@ The test reclaimed **0 bytes** and performed no cleanup.
 
 These single-run scanner measurements exclude setup, mounting, exact
 comparison and independent content checks. Inventory measured zero video
-bytes, probes and decoded frames. See the [larger timing comparison](../development/testing.md#interrupted-inventory).
+bytes, probes and decoded frames. See the [larger timing comparison](test-history.md#interrupted-inventory).
 The driver controls traversal and the first probe and uses normal unmounts.
 See the [physical disconnect trial](#physical-usb-disconnect-during-inventory)
 for a separate cable pull. Controller faults and power loss during writes
@@ -219,7 +258,7 @@ For [#5](https://github.com/kurok/pyvidsort/issues/5), we tested a
 physical 32 GB FAT32 USB drive on macOS 27.2.1 arm64. Two disposable
 folders each held a generated recording with the same name. We tagged
 one recording in a local catalog. The permissions check in the
-[earlier trial](../development/testing.md#recording-holds-on-usb) used an injected
+[earlier trial](test-history.md#recording-holds-on-usb) used an injected
 error. This run tested physical removal.
 
 Before the pull we released the space reservations, detached the test
@@ -330,7 +369,9 @@ one changed middle byte and a locked copy. Each run found exactly the
 expected pair and zero wrong matches. The lock excluded one file.
 Inspection left input names, modification times and bytes unchanged.
 Three cold probes charged 27,492,087 bytes. All three were reused on the
-warm run in this earlier build. See the final section for the new exFAT behavior. The exact comparison read 39,496,186 bytes through the application.
+warm run in this earlier build. See
+[Catalog upgrade and recovery](#catalog-upgrade-and-recovery) for the new
+exFAT behavior. The exact comparison read 39,496,186 bytes through the application.
 Physical USB reads were unavailable. Each catalog grew from absent to
 24,576 bytes and stayed there on repeat. The preview cache used zero
 bytes under its default 128 MiB cap.
@@ -380,7 +421,7 @@ The two probing profiles examined three files each on the first pass.
 Coarse timestamps triggered fresh checks on exFAT. APFS reused all
 three probes. Each catalog stayed at 24,576 bytes. There were no
 sampled frames, preview cache bytes or changes to source stamps.
-The [disk counter](../development/testing.md#whole-disk-read-measurements) correctly
+The [disk counter](test-history.md#whole-disk-read-measurements) correctly
 refused both images. Their host storage cannot measure USB activity.
 
 In the same disposable rehearsal the APFS reserve rejected a trim at
@@ -436,7 +477,7 @@ and a separately approved job. The browser procedure follows below.
 
 Set `trial` to a disposable recording folder. Keep the private work
 directory outside it. Use the same volume name, folder and work directory
-throughout. Install the [optional analysis dependencies](../../README.md#quick-start)
+throughout. Install the [optional analysis dependencies](../guide/getting-started.md)
 for ranking. Inspect the exact report and play each proposed range and
 its reference. Save Keep, Trim or Delete only after reviewing the sound.
 Stop each web session before starting the next one.
@@ -555,7 +596,7 @@ logical bytes. A separate, newly approved purge then succeeded.
 | Disposable APFS image | 0.02094 / 0.02086 | 0.01748 / 0.01735 |
 
 The exFAT image still refused staging in preview. These are intentional
-software interruptions on local storage. See the [fault matrix](../development/testing.md#changes-during-final-purge-checks)
+software interruptions on local storage. See the [fault matrix](test-history.md#changes-during-final-purge-checks)
 and the separate [USB-backed run](#usb-backed-recovery).
 
 ## Recovery runbook
@@ -716,7 +757,7 @@ device number and a real power fault remain outside this rehearsal.
 
 ## Read-only keeper images
 
-The [named keeper check](../../README.md#prefer-a-keeper-on-another-volume)
+The [named keeper check](../guide/duplicates.md#prefer-a-keeper-on-another-volume)
 uses the local generated folder as the target. The driver attaches each
 image read-only, scans it as a second volume and compares all eligible
 files. Each side has two identical videos, one changed middle and one
@@ -781,7 +822,7 @@ fixture. Do not add their results together.
 At 12,226,560 free bytes the exFAT capability check still blocked
 cleanup. At 12,079,104 free bytes APFS denied a new edit. The simulated
 ENOSPC during encoding left the original intact and removed the partial
-output. A [separate rescan test](../development/testing.md#scan-after-a-generated-trim)
+output. A [separate rescan test](test-history.md#scan-after-a-generated-trim)
 checks restoration after a catalog refresh. That run did not test
 physical USB removal, controller faults or power loss.
 
@@ -814,11 +855,11 @@ confirmations, against 9,388,294 logical bytes. APFS refused staging at
 exclusive rename support. It refused the move at normal space and with
 12,226,560 bytes available. Both read-only image checks preserved the
 protected clip and survivor. This run covered software interruptions
-only. See [reproduction steps](../development/testing.md#saved-marks-across-queues).
+only. See [reproduction steps](test-history.md#saved-marks-across-queues).
 
 ## Two previews for the last live copy
 
-The [generated rehearsal](../development/testing.md#two-previews-for-the-last-live-copy)
+The [generated rehearsal](test-history.md#two-previews-for-the-last-live-copy)
 issued independent approvals for both 16-second H.264/AAC copies.
 The first quarantine succeeded. Applying the second preview and
 requesting a fresh one both failed safely. The remaining file matched

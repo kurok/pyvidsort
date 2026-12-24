@@ -4,7 +4,7 @@ Status — Accepted
 
 ## Context
 
-In the [terrain comparison](../guide/local-tags.md#water-trail-and-landscape)
+In the [terrain comparison](../results/tagging.md#water-trail-and-landscape)
 for [#30](https://github.com/kurok/pyvidsort/issues/30), replacing v3
 with v4 changed the choice of 31B reviews and displaced useful words.
 The three-subject limit meant that adding water could cost a vehicle
@@ -16,7 +16,7 @@ Offer `clip-combined-v5` for `gemma4-auto`. Keep v3 as the general
 default. Use v3 for E4B and for any 31B review selected by the
 [existing checks](0043-gemma-coverage.md). Only the final producer
 can recheck its own pictures. Reuse the same JPEG and timestamp.
-The [frame selection rules](../guide/local-tags.md#combined-terrain-review)
+The [frame selection rules](../results/tagging.md#combined-terrain-review)
 depend only on the v3 terms for that picture.
 
 Keep all v3 suggestions except unconfirmed landscape moments. V4 can
@@ -63,7 +63,7 @@ trail match.
 
 ## Verification
 
-Run the [combined checks](../development/testing.md#combined-gemma-checks)
-and compare the [three policies](../guide/local-tags.md#combined-terrain-review)
+Run the [combined checks](../results/test-history.md#combined-gemma-checks)
+and compare the [three policies](../results/tagging.md#combined-terrain-review)
 on identical previews. Check producer, timestamps and complete offline
 result sets separately from agreement with independent reviewers.

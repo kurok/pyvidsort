@@ -1,5 +1,48 @@
 # Measuring detection accuracy privately
 
+## Summary
+
+| Question | Answer |
+| --- | --- |
+| What was measured | How often the exact, visual and technical checks agree with known answers, and what they cost in time, CPU, memory and catalog size. |
+| On what | Generated clips, edited copies of camera previews with known changes, and private camera recordings that were only read. Most runs used one Apple M5 Max with 128 GiB and internal storage. |
+| What it does not show | Accuracy on your footage, sound differences, human judgment, time saved or USB traffic. The controlled pairs share source clips, so their counts are not independent. |
+
+What the results mean:
+
+- **Exact copies.** The full byte comparison found every known copy and reported
+  no false match, including eight files built to look alike at both edges.
+- **Default visual comparison.** It is fast and can miss re-encodes with other
+  keyframe spacing. It found 8 of 20 labeled pairs on each of two camera sets
+  and none of eight on a third.
+- **`--aligned`.** It found all of these pairs. It also proposed all 16 pairs
+  with a changed ending, so check both endings before you decide.
+- **`--check-edits`.** It located the edit in all 32 changed pairs of two new
+  controlled trials, inside its fixed windows.
+- **`--adaptive`.** It located all 28 occurrences of an insert in pairs of long
+  clips, where the fixed windows located four. It costs much more CPU time on the
+  first pass.
+- **These counts are comparisons, not files.** Each edited clip counts twice, once
+  against its reference and once against the re-encode of that reference. The 28
+  occurrences, for example, come from 14 inserts.
+- **LRF previews.** They used about 96% less CPU time than originals for the
+  quality check on twelve recordings.
+
+A match is a reason to look at both recordings. It never approves a cleanup.
+
+## On this page
+
+- Measurements: [long recordings](#adaptive-checks-on-long-recordings),
+  [Rust](#rust-comparison-costs), [VideoToolbox](#videotoolbox-on-macos),
+  [short edits](#bounded-edit-checks),
+  [changed endings](#changed-endings-on-camera-previews),
+  [camera previews](#camera-preview-trials) and
+  [similar backgrounds](#similar-backgrounds)
+- Your own check: [make a private worksheet](#make-a-private-worksheet), then
+  [run and interpret it](#run-and-interpret-the-check)
+
+## When to use this procedure
+
 Use this procedure from [#31](https://github.com/kurok/pyvidsort/issues/31)
 when you have recordings with independently known relationships. It
 measures detection. The [creator comparison](../development/creator-trial.md) covers
@@ -186,7 +229,7 @@ not establish a consistent speedup for video decoding.
 ## VideoToolbox on macOS
 
 On the same M5 Max, we compared software decoding with an explicit
-[VideoToolbox request](../../README.md#faster-adaptive-decoding-on-macos)
+[VideoToolbox request](../guide/duplicates.md#faster-adaptive-decoding-on-macos)
 for the adaptive slices. Both paths used Rust for signature processing.
 FFmpeg 9.0.2 received the same checked file descriptors, seeks, filters
 and limits. Reported CPU covers the command and its children. It does
@@ -458,14 +501,15 @@ these measurements.
 
 ## Make a private worksheet
 
-Install the [quality extra and FFmpeg](../../README.md#quick-start). Choose a
+Install the [quality extra and FFmpeg](../guide/getting-started.md). Choose a
 stable local input folder. Put the worksheet and temporary work space
 outside that folder and the checkout. Use a private directory on the
 computer. From the checkout, with the virtual environment active, run
 
 ```sh
-root="$HOME/Movies/pyvidsort-test/input"
-sheet="$HOME/Movies/pyvidsort-test/work/accuracy.json"
+root="$HOME/Videos"
+sheet="$HOME/pyvidsort-private/accuracy.json"
+mkdir -p "$HOME/pyvidsort-private"
 python -m tools.evaluate_accuracy "$root" "$sheet" --prepare --limit 16
 ```
 
@@ -518,6 +562,9 @@ python -m tools.evaluate_accuracy "$root" "$sheet" --aligned
 python -m tools.evaluate_accuracy "$root" "$sheet" --originals --max-seconds 240
 ```
 
+If the output starts with `No score`, first check that every label in the
+worksheet is filled in. The message does not name a missing label.
+
 Each run uses a fresh temporary catalog, rescans the folder, compares
 the selected recordings and checks source versions again at the end.
 Use `--aligned` to decode to matching sample positions during visual
@@ -540,7 +587,8 @@ byte reads are separate. Neither measures physical USB traffic.
 `source_stat_changes` is zero when the catalog versions, file names and
 file stamps agree before and after the run. The extra check covers
 sidecars, unpaired previews, unselected clips and unrelated files. It
-skips dot-prefixed subdirectories and other mounts and does not follow
+covers hidden folders such as `.takes/`, as the scan does. It skips system
+folders such as `.Trashes` and other mounts, and does not follow
 symbolic links. A new, removed or changed entry stops the report. These
 checks use metadata only. They cannot prove byte equality or detect
 every change between observations.
@@ -683,7 +731,7 @@ the same position. Watch both intervals and listen for different sound.
 
 ### Trials on generated backgrounds
 
-Each [trial](../development/testing.md#different-takes-on-the-same-background)
+Each [trial](test-history.md#different-takes-on-the-same-background)
 produced 16 clips and four previews. Each of the four backgrounds has
 two takes and two smaller exports. Among 120 pairs, eight are true
 re-encodes and 16 are different takes against the same backdrop.

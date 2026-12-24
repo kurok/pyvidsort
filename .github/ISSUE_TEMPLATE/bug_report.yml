@@ -21,7 +21,7 @@ body:
     id: files
     attributes:
       label: Did a video file move, change or disappear unexpectedly?
-      description: If yes or not sure, stop cleanup and other writes to that drive first. Keep the quarantine folder and its recovery journal together, and follow the [cleanup and recovery guide](https://github.com/kurok/pyvidsort/blob/main/docs/guide/cleanup.md). If pyvidsort changed a file that you did not ask it to change, do not use this form. Follow the [security policy](https://github.com/kurok/pyvidsort/blob/main/.github/SECURITY.md) instead.
+      description: If yes or not sure, stop cleanup and other writes to that drive first. Keep the quarantine folder and its recovery journal together, and follow the [cleanup and recovery guide](https://github.com/kurok/pyvidsort/blob/main/docs/guide/cleanup.md). If pyvidsort changed, moved or removed a file that you did not ask it to change, do not use this form. Follow the [security policy](https://github.com/kurok/pyvidsort/blob/main/.github/SECURITY.md) instead.
       options:
         - "No"
         - "Yes"
@@ -39,7 +39,7 @@ body:
     id: environment
     attributes:
       label: Version and environment
-      description: If known, include the pyvidsort commit from `git rev-parse --short HEAD`, the Python version, the operating system and the filesystem of the drive.
+      description: If known, include the pyvidsort commit from `git rev-parse --short HEAD`, the Python version, the operating system and the filesystem of the drive. For a problem on a web page, add the browser and its version.
       placeholder: main at abc1234, Python 3.14, macOS 27, exFAT
   - type: textarea
     id: doctor

@@ -1,49 +1,94 @@
-# Handover · Resume the creator checks
+# Handover: resume the creator checks
 
-[Roadmap #1](https://github.com/kurok/pyvidsort/issues/1) · [Creator trial issue #104](https://github.com/kurok/pyvidsort/issues/104) · [Release checks](roadmap.md#remaining-release-checks)
+The software work is complete. Five checks are open, and all five need a person
+who reviews or tags real footage. Use this page if you want to run one of them.
 
-**Status** — The software work is complete. The five unchecked items below need independent creator observations. No labeled review or tagging session was completed, and on 23 December 2026 the maintainer decided to close #1, #2, #30, #31 and #104 as not planned. See [ADR 0054](../decisions/0054-unverified-closure.md). The roadmap counts 27 of 30 milestone issues as complete and 114 of 119 acceptance items as checked.
+| Item | State |
+| --- | --- |
+| Labeled review or tagging session | None completed |
+| Maintainer decision, 23 December 2026 | Close [#1](https://github.com/kurok/pyvidsort/issues/1), [#2](https://github.com/kurok/pyvidsort/issues/2), [#30](https://github.com/kurok/pyvidsort/issues/30), [#31](https://github.com/kurok/pyvidsort/issues/31) and [#104](https://github.com/kurok/pyvidsort/issues/104) as not planned, see [ADR 0054](../decisions/0054-unverified-closure.md) |
+| Roadmap count | 27 of 30 milestone issues complete, 114 of 119 acceptance items checked |
+| Known software defects in the trial tools | Fixed, see [what is already fixed](#what-is-already-fixed) |
 
-**To resume** — Reopen #1 and the issue whose check you want to run, then follow its section below. The earlier software failures are fixed, see [ADR 0051](../decisions/0051-trial-coverage.md), [ADR 0052](../decisions/0052-tag-corrections.md) and [ADR 0053](../decisions/0053-review-comparisons.md).
+To resume, reopen #1 and the issue whose check you want to run. Then follow its
+section below. The [roadmap](roadmap.md#remaining-release-checks) explains why
+the checks are still missing.
 
 ## Resume safely
 
-From a clean checkout, use the [contributor setup](../../CONTRIBUTING.md#set-up-a-checkout) and [browser dependencies](testing.md#local-browser-review). Check for changes since this handover before branching.
+1. Set up a clean checkout with the
+   [contributor setup](../../CONTRIBUTING.md#set-up-a-checkout) and the
+   [browser dependencies](testing.md#local-browser-review).
+2. Look for changes since this handover before you create a branch.
 
-```sh
-git status --short --branch
-git fetch origin main
-gh pr list --state open
-gh issue list --state open
-gh issue list --state all --limit 1000 --json number,state,stateReason,body,milestone |
-  python -m tools.check_roadmap
-```
+   ```sh
+   git status --short --branch
+   git fetch origin main
+   gh pr list --state open
+   gh issue list --state open
+   gh issue list --state all --limit 1000 --json number,state,stateReason,body,milestone |
+     python -m tools.check_roadmap
+   ```
 
-Use generated fixtures for regressions. For real trials use disposable copies, an isolated work directory and a separate backup. Keep file names, labels, catalogs, raw reports, screenshots and private session links off GitHub. Publish aggregates only. Leave cleanup and purge disabled.
+3. Prepare disposable copies of the footage, an isolated work directory and a
+   separate backup. Use generated clips for regression tests.
+
+Keep file names, labels, catalogs, raw reports, screenshots and private session
+links off GitHub. Publish aggregates only. Do not run cleanup or purge during a
+trial.
 
 ## 1. Measure the walkthrough · [#31](https://github.com/kurok/pyvidsort/issues/31)
 
-- [x] In [the read-only benchmark](../../tools/benchmark_readonly.py), two identical 512 MiB recordings require the full 1 GiB comparison plus 128 KiB of edge reads. The fixed allowance stops the run. Test the boundary with simulated reads. Keep the inexpensive default, allow an explicit bounded increase, and report the limit, incomplete coverage and retry instructions. Never count an incomplete comparison as zero duplicates.
-- [x] Align the benchmark roster and [accuracy snapshot](../../tools/evaluate_accuracy.py) with [scanner exclusions](../../pyvidsort/scan.py). A recording under `.takes/` can be scanned but missing from the first-preview roster. A changed sidecar there can escape the label check. Test both cases and keep excluded system folders out.
-- [ ] Follow the [measurement protocol](../results/walkthrough.md#remaining-validation). Report hardware, formats, counts, cold and warm scans, CPU including children, peak RAM, reads when available, catalog bytes per clip, peak temporary and cache use, first preview and time to a reviewed storage target.
-- [ ] Report exact-match errors, near-match precision and recall, and technical false alarms separately. Include the creator comparison from #2 and an offline tagged-range lookup with playback after reconnect. The [previous guided attempt](creator-trial.md#creator-lookup-result) chose another clip. Six scripted successes do not establish creator success.
+- [ ] Follow the
+  [measurement protocol](../results/walkthrough.md#remaining-validation).
+  Report hardware, formats, counts, cold and warm scans, CPU including children,
+  peak RAM, reads when available, catalog bytes per clip, peak temporary and
+  cache use, first preview and time to a reviewed storage target.
+- [ ] Report exact-match errors, near-match precision and recall, and technical
+  false alarms separately. Include the creator comparison from #2 and an offline
+  lookup of a tagged range with playback after reconnect.
 
-## 2. Make tagging corrections reliable · [#30](https://github.com/kurok/pyvidsort/issues/30)
+In the [previous guided attempt](creator-trial.md#creator-lookup-result) the
+creator chose another clip. Six scripted successes do not establish creator
+success.
 
-- [x] In the [guided trial](../../tools/tag_trial.js), add a wrong keyword to A, save a change on B, then return to A. The editor adds words and Undo remembers only the latest batch. Provide a scoped correction with preview, preserving B, other labels and pending decisions. Verify the saved export and offline search.
-- [x] Reject an entirely empty reference vocabulary in [the shared scorer](../../tools/evaluate_tags.py) for both manual and paired reports. It can currently report a timing difference with zero retrieval queries. Allow individual clips with no relevant words when the set has other labels.
-- [ ] Use the [guided tagging protocol](../guide/local-tags.md#guided-browser-trial). Collect independent labels before revealing suggestions. Compare manual and assisted tagging on the same set. Publish accepted, edited, wrong and missed terms, retrieval success, elapsed time, CPU, GPU where measurable, peak memory and disk cost. Identify the model and effective policy.
+## 2. Measure assisted tagging · [#30](https://github.com/kurok/pyvidsort/issues/30)
+
+- [ ] Use the
+  [guided tagging protocol](../results/tagging.md#guided-browser-trial).
+  Collect independent labels before revealing suggestions. Compare manual and
+  assisted tagging on the same set. Publish accepted, edited, wrong and missed
+  terms, retrieval success, elapsed time, CPU, GPU where measurable, peak memory
+  and disk cost. Identify the model and effective policy.
 
 ## 3. Compare like-for-like reviews · [#2](https://github.com/kurok/pyvidsort/issues/2)
 
-- [x] In [the timed review](../../tools/observe_review.py), a cue can propose the organizer’s preferred copy for review and receive a Useful rating. Preserve that rating. Separately count exact candidates conflicting with independent keeper or protection labels. Keep identities private.
-- [x] In [the comparison scorer](../../tools/evaluate_review.py), group sizes `[2, 4]` and `[3, 3]` can pass aggregate checks with different opportunities per keeper. Compare eligible copies per group before reporting a speedup. Preserve individual observations when withholding a comparison.
-- [ ] Have an organizer [label both sets](creator-trial.md#label-both-sets-in-the-browser). Have a different person [run the timed player](creator-trial.md#use-the-timed-player). Record manual and assisted time, wrong suggestions, missed unique moments and rescues.
-- [ ] Ask whether the reviewed storage benefit justified USB reads, CPU and catalog size. Record surprises and the resulting default decision. Separate projected savings from measured free space. Quarantine alone frees zero bytes.
+- [ ] Have an organizer
+  [label both sets](creator-trial.md#label-both-sets-in-the-browser). Have a
+  different person [run the timed player](creator-trial.md#use-the-timed-player).
+  Record manual and assisted time, wrong suggestions, missed unique moments and
+  rescues. A rescue is a rejected clip that the reviewer finally keeps.
+- [ ] Ask whether the reviewed storage benefit justified USB reads, CPU and
+  catalog size. Record surprises and the resulting default decision. Separate
+  projected savings from measured free space. Quarantine alone frees zero bytes.
+
+## What is already fixed
+
+These six defects could have spoiled a trial. Each one has a regression test.
+
+| Issue | Defect | Now | Decision |
+| --- | --- | --- | --- |
+| #31 | Two identical 512 MiB recordings exceeded the fixed 1 GiB read allowance of the [read-only benchmark](../../tools/benchmark_readonly.py). | You can raise the limits. A stopped comparison reports its limits and a retry step, and never counts as zero duplicates. | [ADR 0051](../decisions/0051-trial-coverage.md) |
+| #31 | A recording under `.takes/` was scanned but missing from the benchmark roster and the [accuracy snapshot](../../tools/evaluate_accuracy.py). | Both use the [scanner's exclusions](../../pyvidsort/scan.py). | [ADR 0051](../decisions/0051-trial-coverage.md) |
+| #30 | A wrong keyword on an earlier clip could not be removed in the [guided trial](../../tools/tag_trial.js) once another change was saved. | A correction applies to one clip, with a preview. | [ADR 0052](../decisions/0052-tag-corrections.md) |
+| #30 | The [tag scorer](../../tools/evaluate_tags.py) accepted a reference with no words at all. | It refuses such a set. Single clips without relevant words are allowed. | [ADR 0052](../decisions/0052-tag-corrections.md) |
+| #2 | The [timed review](../../tools/observe_review.py) could propose the organizer's preferred copy and record a Useful rating without a warning. | The rating stays, and conflicts with the labels are counted separately. | [ADR 0053](../decisions/0053-review-comparisons.md) |
+| #2 | The [review scorer](../../tools/evaluate_review.py) treated group sizes `[2, 4]` and `[3, 3]` as equal work. | It compares the eligible copies in each group before it reports a time difference. | [ADR 0053](../decisions/0053-review-comparisons.md) |
 
 ## Verify and hand back
 
-Run the relevant line for each PR and add a regression for each defect. Exercise changed browser interactions in Chrome.
+Run the line that matches your change, and add a regression test for each new
+defect. Exercise changed browser interactions in Chrome.
 
 ```sh
 python -m unittest tests.test_benchmark_readonly tests.test_benchmark_coverage
@@ -51,4 +96,11 @@ python -m unittest tests.test_observe_tags tests.test_tag_workflow tests.test_ta
 python -m unittest tests.test_observe_review tests.test_review_sets tests.test_review_trial
 ```
 
-Link the PRs and aggregate evidence in [#104](https://github.com/kurok/pyvidsort/issues/104). Update the guide, roadmap and applicable decision records in each PR. Recheck CI and the live roadmap after integration. Keep the five field checks unchecked until supported by independent observations. Automated runs and agent labels are useful rehearsals. They cannot supply a creator’s judgments or timing.
+1. Link the pull requests and the aggregate evidence in
+   [#104](https://github.com/kurok/pyvidsort/issues/104).
+2. Update the guide, the roadmap and the decision records that apply in each
+   pull request.
+3. Check CI and the live roadmap again after the merge.
+4. Keep the five checks unchecked until independent observations support them.
+   Automated runs and agent labels are rehearsals. They cannot supply a creator's
+   judgment or timing.

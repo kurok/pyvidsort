@@ -110,7 +110,7 @@ unexpected folder. These checks narrow the interval for another writer.
 They cannot prevent every change between verification and unlink.
 Keep the drive idle and a separate backup.
 
-See [fault and recovery tests](../development/testing.md#changes-during-final-purge-checks)
+See [fault and recovery tests](../results/test-history.md#changes-during-final-purge-checks)
 and [native results](../results/macos-validation.md#late-hold-after-purge-staging).
 
 ### A file that is missing after an interruption
@@ -187,7 +187,7 @@ exclusive rename capability before issuing or acting on purge approval.
 survivors, holds, links, interrupted staging, replay, unrelated files and
 the post-unlink gap. The [Chromium check](../../tools/check_web.py)
 exercises cancellation, both trim outcomes and explicit acknowledgment.
-Repeat the [Docker benchmark](../development/testing.md#measuring-recovery-and-purge)
+Repeat the [Docker benchmark](../results/test-history.md#measuring-recovery-and-purge)
 to measure interrupted recovery, space and CPU on disposable media.
 
 [Cross-queue checks](../../tests/test_saved_holds.py) supplement the journal

@@ -7,7 +7,7 @@ selected pictures from v3. The v4 policy remains available independently.
 
 ## Context
 
-In the [v3 comparison](../guide/local-tags.md#evidence-prompt-comparison) for
+In the [v3 comparison](../results/tagging.md#evidence-prompt-comparison) for
 [#30](https://github.com/kurok/pyvidsort/issues/30), a coastal boardwalk
 lost its only `water` match and neither policy suggested `trail`. The
 small worker agreed with itself across both pictures. It used all three
@@ -55,9 +55,9 @@ roads and lost matches on scenic shots separately.
 
 ## Verification
 
-Run the [terrain checks](../development/testing.md#terrain-tag-checks). Verify
+Run the [terrain checks](../results/test-history.md#terrain-tag-checks). Verify
 the prompt checksums, both producers, archived evidence, standalone
 requests, policy switches and warm reuse. Compare [tag errors, resource
-use and offline searches](../guide/local-tags.md#water-trail-and-landscape)
+use and offline searches](../results/tagging.md#water-trail-and-landscape)
 on the same pictures, keeping development examples separate. The
 agent reference cannot establish human review time or creator intent.

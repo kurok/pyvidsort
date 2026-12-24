@@ -1,0 +1,420 @@
+# Scan a drive or folder
+
+A scan makes a list of your recordings in a private catalog on your computer.
+Every other command works from that list. Scanning only reads. It never
+changes, moves or renames a recording.
+
+New to pyvidsort? Follow [getting started](getting-started.md) first. The
+[glossary](glossary.md) explains words such as volume, catalog and probe.
+
+## Check your tools
+
+```sh
+pyvidsort doctor --redact
+```
+
+The report contains no paths or version numbers, so you can share it when you
+ask for help.
+
+| Field | What it tells you |
+| --- | --- |
+| `ffmpeg_available`, `ffprobe_available` | The program is installed and starts. |
+| `ffprobe_fd_input` | Must be `true` before a scan can collect durations and codecs. |
+| `ffmpeg_fd_input` | Must be `true` before any command can look at pictures or sound. |
+| `video_decoders_count` | How many video formats your FFmpeg build lists. |
+| `free_bytes` | Free space on the disk that holds the private work directory. |
+| `native_visual` | The [optional Rust extension](duplicates.md#optional-rust-acceleration) is active. |
+
+You can list files and find exact copies without FFmpeg. For everything else,
+install it. On macOS run `brew install ffmpeg`.
+
+If a program is available but its `fd_input` field is `false`, your build cannot
+read a file that is already open. pyvidsort needs this to be sure that it reads
+the same file it listed. Install a different or newer FFmpeg build.
+
+`pyvidsort doctor --json` adds local paths, versions and decoder names. Keep
+that version private.
+
+pyvidsort runs on macOS and Linux with Python 3.9 or later. Native Windows is not
+supported.
+
+## Try your own footage
+
+Practice on a few copies before you scan a real drive. Make a folder for them:
+
+```sh
+mkdir -p ~/pyvidsort-try
+```
+
+Put copies of a few clips there. Then scan it with a separate work directory:
+
+```sh
+export PYVIDSORT_HOME="$HOME/pyvidsort-try-catalog"
+pyvidsort scan ~/pyvidsort-try -r --volume TRY
+pyvidsort duplicates --volume TRY --exact
+pyvidsort catalog stats
+```
+
+`PYVIDSORT_HOME` applies to this terminal window only. In a new window pyvidsort
+uses its normal work directory again.
+
+## Scan a USB drive
+
+```sh
+pyvidsort scan /Volumes/SHOOT -r --volume SHOOT --profile light
+```
+
+- `-r` includes the folders inside the drive. Without it the scan reads only the
+  top folder.
+- `--volume SHOOT` is the name you use for this drive in all later commands. If
+  you leave it out, pyvidsort takes the folder name.
+- `--profile light` also reads the duration, size, codec and audio tracks of
+  each recording. It needs FFmpeg.
+
+This is the result for a small folder of generated clips:
+
+```text
+SHOOT: 11 videos, 6,821,862 bytes, 3 protected, 0 reused probes
+Free space: 967,234,584,576 bytes
+LRF previews: 1/1 paired, 460,301 paired bytes (separate from duplicate savings)
+  Recording issue: Camera/empty.mp4 (Empty)
+  Recording issue: Camera/broken.mp4 (Unreadable or unsupported video)
+  Backup: 703,870 bytes
+  Camera: 4,229,007 bytes
+  DCIM/100MEDIA: 311,287 bytes
+  Exports: 1,577,698 bytes
+  Protected Camera/empty.mp4: empty
+  Protected DCIM/100MEDIA/walk.mp4: camera structure or possible span
+  Protected Camera/broken.mp4: probe failed or changed
+```
+
+- **Protected** recordings stay in the catalog, but pyvidsort never counts them as
+  space you could save. [See why a recording is protected](#why-a-recording-is-protected).
+- **Recording issue** names a file pyvidsort could not read as video. This is a
+  quick check of the streams. It does not prove that the other files are intact.
+- **LRF previews** are the small copies that some DJI cameras save next to a
+  recording. Their size is always listed separately.
+
+Finish recording or copying before you scan. Then
+[find duplicates](duplicates.md), [look for useful moments](finding-moments.md)
+or [open the library](library.md).
+
+### Choose a profile
+
+| Profile | What it does for each clip | Use it when |
+| --- | --- | --- |
+| `inventory` (default) | Reads file names, sizes and times. Opens no video. | You want a quick list or [exact copies](duplicates.md) only. |
+| `light` | Runs ffprobe with a 512 KiB probe size, a 0.5-second analysis window and a 5-second timeout. | You want durations, playback, visual comparison or sorting by date. |
+| `deep` | Runs ffprobe with an 8 MiB probe size, a 5-second analysis window and a 20-second timeout. | Light could not read a recording. |
+
+The probe size and the window tell ffprobe how far to look. They do not limit
+how much it reads from the drive.
+
+A light scan stores the codec, dimensions, rotation, frame rate, duration,
+creation time and audio tracks. Add `--details` to print them. A missing value
+means unknown.
+
+If FFmpeg is missing or cannot read open files, a light or deep scan still lists
+the files. It prints a message and exits with status 1.
+
+### Choose what to include
+
+The scan looks for common video files, such as `.mp4`, `.mov`, `.mkv`, `.avi`,
+`.mts` and `.webm`, and for camera raw formats, such as `.braw`, `.r3d`, `.mxf`
+and `.dng`.
+
+It skips symbolic links, other drives mounted inside the folder, trash folders,
+the quarantine folder and [edits that pyvidsort made](#scan-after-a-trim).
+
+Leave out other folders with `--exclude`. You can repeat it.
+
+```sh
+pyvidsort scan /Volumes/SHOOT -r --volume SHOOT --profile light --exclude 'Exports' --exclude '*/proxy/*'
+```
+
+Patterns are relative to the folder you scan. Upper and lower case matter, and
+`*` also matches across folders. An accented letter matches however the drive
+stores it. Put quotes around each pattern so that the terminal passes it on
+unchanged.
+
+## Why a recording is protected
+
+A protected recording is never offered as a duplicate or as space to save. The
+rules are cautious guesses from names and locations. They can protect a file
+that you would be happy to delete.
+
+| Reason in the report | What it means |
+| --- | --- |
+| `camera structure or possible span` | The clip is inside a camera card folder, such as `DCIM`, `AVCHD` or the Sony `M4ROOT`, or it has an extension such as `.mts` that cameras use for split recordings. |
+| `companion` | A file with the same name belongs to it, such as `.srt`, `.xmp`, `.xml`, `.thm` or `.wav`. The [Sony metadata file](#sony-metadata-files) `C0001M01.XML` also belongs to `C0001.MP4`. |
+| `camera original` | It is a raw camera format, such as BRAW or R3D. |
+| `hold marker` | You placed a [marker file](#hold-a-recording) next to it. |
+| `possible active recording` | A `.lock`, `.tmp` or `.part` file suggests that it is still being written. |
+| `ambiguous LRF` | More than one preview or recording has the same name, so pyvidsort cannot pair them. |
+| `hard link` | The file has a second name on the same drive. Deleting one name frees nothing. |
+| `empty` | The file contains no data. |
+| `probe failed or changed` | ffprobe could not read it. |
+| `generated review edit` | pyvidsort made this file, and you used `--include-edits`. |
+
+**Camera cards.** Everything inside a `DCIM` folder is protected. If you scan a
+camera card, or a drive with a full copy of one, `duplicates` finds no copies in
+that folder. [Visual comparison](duplicates.md#dji-previews-and-visual-comparison)
+still includes those clips.
+
+### Exported Blu-ray folders
+
+Programs that make Blu-ray discs also create folders named `BDMV` and `CLIPINF`. From the
+name alone, pyvidsort cannot tell such an export from a camera card. So it protects the clips
+in it in the same way. The exact report leaves them out, you cannot reject them, and an
+archive refuses them. No option turns this off.
+
+- **To keep the export**, copy the whole folder yourself. A disc needs all of its files.
+- **To free its space**, first check that you still have the source clips and a backup. Then
+  decide about the complete folder yourself, outside pyvidsort. Do not take single clips out
+  of it.
+
+### Sony metadata files
+
+Sony cameras write the metadata of `C0001.MP4` to a file with a longer name,
+`C0001M01.XML`. If both files are in the same folder, pyvidsort treats them as one
+recording, also outside a camera card folder. The clip is protected, and an
+[archive](batch-and-exchange.md#verified-keeper-archives) copies both files.
+
+Only names that end in `M01.XML` count. A renamed copy such as `C0001M01 2.XML` does not.
+If the folder also has a clip named `C0001M01.MP4`, the file protects both clips.
+
+**Did you scan such clips with an earlier version? Scan them again.** Earlier versions did not
+know this name. The new scan can protect a clip that you
+[rejected before](cleanup.md#why-a-plan-is-blocked).
+
+### Hold a recording
+
+To keep a recording out of every savings estimate, put an empty file next to it
+and scan again. For `clip.mp4` you can use any of these names:
+
+- `clip.keep` or `clip.protect`
+- `clip.mp4.keep` or `clip.mp4.protect`
+- `clip.LRF.keep` or `clip.LRF.protect`, if the clip has an LRF preview
+
+```sh
+touch /Volumes/SHOOT/Camera/clip.keep
+pyvidsort scan /Volumes/SHOOT -r --volume SHOOT --profile light
+```
+
+pyvidsort reads only the name of the marker. If you delete the marker, scan again
+to update the estimates. You can also protect a clip
+[in the library](library.md) without writing to the drive.
+
+## Scan again
+
+Repeat the same command after you add, move or delete files. Unchanged clips keep
+their saved results.
+
+**Use the same folder and the same options each time.** Every completed scan
+replaces the list for that volume. If you leave out `-r` or add an `--exclude`,
+the clips it no longer reaches leave the catalog. pyvidsort gives no warning.
+Your files stay as they are, and another full scan brings the clips back.
+
+FAT32 and exFAT drives can store file times in coarse steps. pyvidsort cannot be
+sure that such a file is unchanged. A light or deep scan then reads the details
+again each time, and later commands measure the pictures again.
+
+If you suspect that a file changed but kept its size and time, add `--force`.
+
+```sh
+pyvidsort scan /Volumes/SHOOT -r --volume SHOOT --profile light --force
+```
+
+This clears the saved details and measurements of that volume before the scan
+starts. It also stops an old [batch report](batch-and-exchange.md) from being
+used again. Use the light or deep profile here. An inventory scan cannot clear
+the protection of a clip that ffprobe failed to read earlier.
+
+### Scan after a trim
+
+When pyvidsort trims a recording during [cleanup](cleanup.md), it writes a new
+file and records it in a local journal. The next scan with the same work directory
+and volume skips that file. It still takes up space on the drive.
+
+The check compares the path, file identity, size and modification time with the
+journal. It does not read the video. A file that only has a similar name still
+appears in the scan.
+
+The scan prints how many edits it skipped. In JSON, look for `excluded_edits`
+and `excluded_edit_bytes`.
+
+To list the edits, repeat your scan and add `--include-edits`.
+
+```sh
+pyvidsort scan /Volumes/SHOOT -r --volume SHOOT --profile light --include-edits
+```
+
+They appear as protected recordings. pyvidsort cannot recognize an edit if you
+use a new work directory, rename or change the file, or map the volume to another
+folder. Check unfamiliar files yourself.
+
+After any new scan, open review or recovery again before you restore something.
+Permanent removal still checks the file that survives, even if the scan leaves
+that edit out.
+
+### When a drive moves or looks different
+
+One volume name stands for one folder on one drive. The catalog remembers the
+path, the device number and the folder's own number. If any of these change, the
+scan stops:
+
+```text
+Error: 'SHOOT' changed location or identity. Check the drive, then use --confirm-root or choose a new --volume name.
+```
+
+1. Check that the right drive is connected. Drives can reuse these numbers, so
+   look at the files too.
+2. If the drive has files in quarantine, restore them first. If only the device
+   number changed, see
+   [restore after the device number changed](cleanup.md#restore-after-the-device-number-changed).
+3. For a different drive, choose a new `--volume` name.
+4. For the same drive in a new place, repeat your scan with `--confirm-root` and the
+   same volume name. A second name for the same drive blocks
+   [cleanup](cleanup.md#overlapping-folders-and-copied-drives) for both names.
+
+After a confirmed move, the clips get new IDs:
+
+- **Tags, ratings and ranges do not move by themselves.** You can
+  [transfer them](library.md#reconnect-at-a-changed-mount-point), but only if you export
+  them while the drive is still at its old place.
+- **Old holds stay in force, and you cannot remove them any more.** A Keep, Protected or
+  Later decision, a favorite, a project hold or a saved range keeps blocking cleanup at
+  the same file path, although the clip now shows `undecided`. Before you confirm the
+  move, [take back the holds](library.md#what-blocks-cleanup) that you no longer need.
+  This also needs the drive at its old place.
+
+If the confirmed scan stops early, `pyvidsort find --offline-only` still shows the
+earlier list with its tags. Check the drive and repeat the scan with
+`--confirm-root`, or reconnect the original drive and scan it normally.
+
+### When a scan stops early
+
+A scan stays incomplete when a folder changes or cannot be reached, a file
+disappears while pyvidsort reads it, the drive reports an error or you stop the
+scan. Until a scan completes, comparisons refuse to run on that volume:
+
+```text
+Error: Unknown, incomplete or offline volume 'SHOOT'. Rescan it before comparing.
+```
+
+Reconnect the drive and repeat the same command with the same folder and options.
+
+- Your earlier list and tags stay searchable with `pyvidsort find --offline-only`.
+- If a recording changed at the same path, the tags of the earlier version stay
+  with that version. A complete scan lists the replacement as a new clip.
+- One unsupported file, one file that holds only a thumbnail, one ffprobe timeout or
+  one file without read access does not stop the scan. pyvidsort protects that clip
+  and continues.
+
+Never decide from an incomplete list which recordings are missing. The
+[library guide](library.md#interrupted-scans) explains how to search after an
+interrupted scan.
+
+## Resource limits and recovery
+
+You can stop a scan or an analysis at any time. Press Ctrl-C, then run the same
+command again. Saved results are reused when the file, its times, the profile and the
+FFmpeg tools are the same.
+
+To pause from another window, create an empty file named `pause` in the work
+directory:
+
+```sh
+touch ~/.pyvidsort/pause
+```
+
+To continue, delete the file and repeat your command:
+
+```sh
+rm ~/.pyvidsort/pause
+```
+
+These options work on `scan`, `analyze`, `duplicates`, `compare`, `quality`,
+`redundancy`, `rank`, `inspect`, `reference`, `plan` and `web`.
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `--max-seconds N` | no limit | Stops after about N seconds. |
+| `--max-bytes N` | no limit | Stops when the job has charged N bytes. |
+| `--duty 1-100` | `100` | Adds rest time. `50` rests about as long as it works. |
+| `--min-free-mib N` | `0` | Stops when the work disk has less free space than this. |
+| `--cache-mib N` | `128` | Sets the space for [saved pictures](#where-your-data-lives). |
+
+`compare` has its own defaults of 90 seconds and 128 GiB.
+
+These limits are checked between steps. They keep a job in bounds, but the
+operating system does not enforce them. The byte limit is deliberately high: it
+charges the full length of a file for each probe, each visual seek and each piece
+of sound, plus every read in a byte comparison. Listing files is free. The
+reported `measured_read_bytes` covers byte comparisons only.
+
+A scan also accepts `--threads 1` to `--threads 8`, with a default of 1. This is
+a request to ffprobe. FFmpeg may still use extra helper threads.
+
+### One media job at a time
+
+Only one job reads media at a time for your user account, even with several work
+directories. A second command stops with status 2:
+
+```text
+Error: Another media job is running. Wait and retry.
+```
+
+Wait for the first job, then repeat the command. Use `--resume` for a
+[batch](batch-and-exchange.md) that finished in part. If a browser preview is
+busy, try it again. Direct playback keeps working. A browser session accepts up
+to eight preview requests and prepares one at a time.
+
+The jobs coordinate through an empty file in `/tmp` whose name starts with
+`.pyvidsort-worker`. Leave it in place. The lock ends when the program ends. The
+[shared worker decision](../decisions/0026-shared-worker.md) has the details.
+
+To measure what a scan costs on your own drive, see
+[test a USB drive](../development/testing.md#test-a-usb-drive).
+Earlier results are in the [walkthrough](../results/walkthrough.md) and the
+[measurements from the README](../results/readme-measurements.md).
+
+## Where your data lives
+
+The catalog, your decisions and saved pictures live in one private work directory,
+`~/.pyvidsort`. Choose another place with `--work-dir` or the `PYVIDSORT_HOME`
+variable. Keep it outside the folders you scan. pyvidsort refuses to scan a folder
+that contains the work directory or lies inside it.
+
+```sh
+pyvidsort catalog stats
+```
+
+This lists each volume with its state, `complete`, `incomplete` or `offline`,
+and the size of each database.
+
+A scan saves no pictures. Only [saved reference frames](library.md#save-a-private-reference-frame) and
+`analyze --cache-samples` keep small pictures for later. Browser review makes
+temporary previews. When the saved pictures exceed `--cache-mib`, the ones you
+used least recently are deleted first, including reference frames. A low value on any
+command can therefore delete reference frames. To delete all of them:
+
+```sh
+pyvidsort cache prune --max-mib 0
+```
+
+This removes saved reference frames too. It does not touch recordings, tags or
+decisions.
+
+## Use a scan in a script
+
+Add `--json` for a full report with private paths, or `--redact` for counts and
+totals only. Progress messages go to the error stream, so they do not mix with
+the report. Every report contains `schema`, `command` and `status`.
+
+The [exit status](commands.md#exit-status) tells a script how the command ended. A
+light or deep scan can list every folder and still exit with status 1, because one
+recording could not be read or holds only a thumbnail. The list is usable. In JSON,
+`complete` is then `true`, and `errors` and `warnings` say what happened.
+
+See [all commands and options](commands.md).

@@ -1,0 +1,605 @@
+# Commands and options
+
+This page lists every pyvidsort command with its purpose, its main options and
+what it can write. Use it to look something up. To learn a task step by step,
+follow the guide linked next to each command.
+
+To see all options of a command in the terminal:
+
+```sh
+pyvidsort duplicates --help
+```
+
+In the examples, `SHOOT` is a volume name that you gave in a
+[scan](scanning.md). Replace words in capitals such as `CLIP_ID` with a value that
+a command printed. `pyvidsort find --volume SHOOT` prints clip IDs.
+
+## All commands
+
+In the third column, "Catalog" is short for the files in your private
+[work directory](glossary.md#files-and-drives): the catalog itself, your notes and saved
+pictures. A command that writes only there changes nothing on your drive.
+
+| Command | What it does | What it can write | Guide |
+| --- | --- | --- | --- |
+| [`doctor`](#doctor) | Checks FFmpeg and free space | Nothing | [Scanning](scanning.md#check-your-tools) |
+| [`scan`](#scan) | Lists the recordings in a folder | Catalog | [Scanning](scanning.md) |
+| [`catalog`](#catalog-and-cache) | Shows volumes and database sizes | Nothing | [Scanning](scanning.md#where-your-data-lives) |
+| [`cache`](#catalog-and-cache) | Deletes saved pictures | Catalog | [Scanning](scanning.md#where-your-data-lives) |
+| [`duplicates`](#duplicates) | Finds exact copies or similar clips | Catalog | [Duplicates](duplicates.md) |
+| [`compare`](#compare) | Finds the passages two clips share | Catalog | [Duplicates](duplicates.md#check-which-passages-two-recordings-share) |
+| [`analyze`](#analyze) | Shows which pictures a visual comparison uses | Catalog | [Duplicates](duplicates.md#how-comparison-works) |
+| [`quality`](#quality) | Scores picture quality | Catalog | [Finding moments](finding-moments.md#technical-quality-review) |
+| [`inspect`](#inspect) | Explains the flags of one clip | Catalog | [Finding moments](finding-moments.md#inspect-and-dismiss-a-technical-flag) |
+| [`redundancy`](#redundancy) | Finds repeats and long holds | Catalog | [Finding moments](finding-moments.md#find-repeated-footage-and-long-holds) |
+| [`rank`](#rank) | Orders passages for review | Catalog | [Finding moments](finding-moments.md#rank-segments-for-cleanup-review) |
+| [`web`](#web) | Opens a review page in the browser | Catalog. **Drive**, only with an extra option | [Browser review](browser-review.md), [library](library.md) |
+| [`find`](#find-and-review) | Searches clips | Catalog, with `--save-as` | [Library](library.md) |
+| [`review`](#find-and-review) | Reviews clips or lists them for a storage goal | Catalog. New report file with `--output` | [Library](library.md) |
+| [`decide`](#decide-tag-and-history) | Saves keep, protect, later or reject | Catalog | [Library](library.md) |
+| [`tag`](#decide-tag-and-history) | Saves keywords, ratings and ranges | Catalog | [Library](library.md) |
+| [`history`](#decide-tag-and-history) | Shows earlier versions of the notes on a clip | Nothing | [Library](library.md) |
+| [`reference`](#reference) | Saves one small picture of a clip | Catalog | [Library](library.md) |
+| [`tags`](#tags-decisions-and-export) | Exchanges keywords with files | Catalog with `--apply`. New files | [Batch and exchange](batch-and-exchange.md) |
+| [`decisions`](#tags-decisions-and-export) | Exchanges decisions with a file | Catalog with `--apply`. New files | [Batch and exchange](batch-and-exchange.md) |
+| [`export`](#tags-decisions-and-export) | Writes saved ranges for an editor | New file | [Batch and exchange](batch-and-exchange.md) |
+| [`batch`](#batch) | Runs an analysis job for several drives | Catalog. New report file with `--report` | [Batch and exchange](batch-and-exchange.md) |
+| [`archive`](#archive) | Copies kept clips to another drive | **New copies** with `--apply` | [Batch and exchange](batch-and-exchange.md) |
+| [`suggest-tags`](#suggest-tags-and-suggestions) | Asks a local model for keywords | Catalog with `--apply` | [Local tags](local-tags.md) |
+| [`suggestions`](#suggest-tags-and-suggestions) | Reviews suggested keywords | Catalog with `--apply` | [Local tags](local-tags.md) |
+| [`plan`](#plan) | Prepares a cleanup | New plan file | [Cleanup](cleanup.md) |
+| [`quarantine`](#quarantine) | Moves or cuts files in a plan | **Drive** with `--apply` | [Cleanup](cleanup.md) |
+| [`restore`](#restore) | Moves files back from quarantine | **Drive** with `--apply` | [Cleanup](cleanup.md) |
+| [`purge`](#purge) | Deletes quarantined files for good | **Drive** with `--apply` | [Cleanup](cleanup.md) |
+| [`organize`](#organize) | Copies videos into folders | **New copies** with `--apply` | [Organize copies](organize-copies.md) |
+
+**Only `quarantine`, `restore`, `purge` and a `web` session with an extra option can
+move, cut or delete a recording.** Cleanup is experimental, and power loss during a
+write is untested. Keep a separate backup before you use them.
+
+## Options shared by many commands
+
+These work for every command except `organize`.
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `--work-dir DIR` | `PYVIDSORT_HOME`, or `~/.pyvidsort` | Chooses the private work directory. |
+| `--json` | off | Prints a full report for scripts. It can contain private paths and names. |
+| `--redact` | off | Prints totals only, without paths or names. |
+
+You cannot use `--json` and `--redact` together. `web` accepts neither of them.
+Commands that need itemized review, such as `plan --out`, `quarantine`, `restore`,
+`purge` and `suggestions`, refuse `--redact`.
+
+These options limit the work of `scan`, `analyze`, `duplicates`, `compare`,
+`reference`, `inspect`, `quality`, `redundancy`, `rank`, `plan` and `web`.
+[Resource limits](scanning.md#resource-limits-and-recovery) explains them.
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `--max-seconds N` | no limit, `compare` 90 | Stops after about N seconds. |
+| `--max-bytes N` | no limit, `compare` 128 GiB | Stops when N bytes are charged. A plain number of bytes. |
+| `--min-free-mib N` | `0` | Stops when the work disk has less free space. |
+| `--duty 1-100` | `100` | Adds rest time below 100. |
+| `--cache-mib N` | `128` | Space for saved pictures. Older ones above the limit are deleted. |
+
+These options appear in several analysis commands.
+
+| Option | What it does |
+| --- | --- |
+| `--volume NAME` | The name you gave the drive in the scan. |
+| `--clip PATH` | Limits the check to one recording. Repeat it for more. The path is relative to the scanned folder. |
+| `--originals` | Reads the recording and not its LRF preview. |
+| `--force` | Measures again and replaces saved results. |
+
+### Exit status
+
+| Status | Meaning |
+| --- | --- |
+| 0 | Everything succeeded. |
+| 1 | Partial result, with errors or warnings. `organize` also uses it for name conflicts, and `purge` if you cancel at its prompt. |
+| 2 | The command could not run. The message says why. `quarantine` and `restore` also use it if you press Enter to cancel. |
+| 130 | You stopped it with Ctrl-C. |
+
+If you cancel a cleanup command at its prompt, you see `Cancelled.` and nothing has
+changed.
+
+## Scan and look after the catalog
+
+### doctor
+
+```sh
+pyvidsort doctor --redact
+```
+
+Checks FFmpeg, ffprobe, free space and the Rust extension. It has no options of its
+own. See [check your tools](scanning.md#check-your-tools).
+
+### scan
+
+```sh
+pyvidsort scan /Volumes/SHOOT -r --volume SHOOT --profile light
+```
+
+Reads a folder and replaces the list for that volume. See [scan a drive](scanning.md).
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `-r`, `--recursive` | off | Includes subfolders. |
+| `--volume NAME` | folder name | Name for later commands. |
+| `--profile` | `inventory` | `inventory`, `light` or `deep`. |
+| `--exclude GLOB` | none | Leaves out matching files and folders. Repeatable. |
+| `--include-edits` | off | Lists trims made by pyvidsort as protected recordings. |
+| `--confirm-root` | off | Accepts a new place or identity for a known volume name. |
+| `--force` | off | Clears saved details, measurements and batch results of the volume first. |
+| `--threads 1-8` | `1` | Threads requested from ffprobe. |
+| `--jobs 1` | `1` | Only one worker is supported. |
+| `--details` | off | Includes a record for each file. |
+
+### catalog and cache
+
+```sh
+pyvidsort catalog stats
+pyvidsort cache prune --max-mib 0
+```
+
+`catalog stats` lists the volumes with their state, and the size of each database.
+`cache prune` deletes saved pictures above `--max-mib`, which is 128 by default. `0`
+deletes all of them, including saved reference frames. It does not touch recordings,
+tags or decisions.
+
+## Find copies and versions
+
+### duplicates
+
+```sh
+pyvidsort duplicates --volume SHOOT --exact
+```
+
+Compares every byte, or compares pictures with `--similar`. It never removes a file.
+See [find duplicates](duplicates.md).
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `--volume NAME` | required | Drive to check. |
+| `--exact` | on | Full byte comparison. |
+| `--similar` | off | Compares pictures. Needs a light scan. |
+
+With `--exact`:
+
+| Option | What it does |
+| --- | --- |
+| `--prefer GLOB` | Suggests keeping copies in this folder. Repeatable. |
+| `--backup GLOB` | Leaves these paths out. Repeatable. |
+| `--keeper-volume NAME` | Looks for the copy to keep on another drive. For reports only. Repeatable, in order of preference. |
+
+With `--similar`:
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `--samples 3-5` | `3` | Pictures per clip. |
+| `--aligned` | off | Decodes to the same positions in both clips. |
+| `--check-edits` | off | Also checks the start, middle and end of matching clips. |
+| `--adaptive` | off | Also checks matching clips over their full length. |
+| `--clip PATH` | whole volume | Needs at least two different recordings. |
+| `--originals`, `--force` | off | See [shared options](#options-shared-by-many-commands). |
+
+### compare
+
+```sh
+pyvidsort compare 'Camera/clip.mp4' 'Exports/clip-short.mp4' --volume SHOOT --overlap
+```
+
+Lines up two recordings and lists the passages without a match. It needs a light
+scan and the quality extra. `--volume` and `--overlap` are required. See
+[shared passages](duplicates.md#check-which-passages-two-recordings-share).
+
+| Option | What it does |
+| --- | --- |
+| `--audio` | Compares two seconds of the original sound. Needs the audio extra. |
+| `--audition` | Also plays these two seconds from both clips. Needs ffplay. |
+| `--originals`, `--force` | See [shared options](#options-shared-by-many-commands). |
+
+### analyze
+
+```sh
+pyvidsort analyze --volume SHOOT --clip 'Camera/clip.mp4'
+```
+
+Shows which pictures a visual comparison uses and why a sample was not used. See
+[how comparison works](duplicates.md#how-comparison-works).
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `--volume NAME` | required | Drive to check. |
+| `--samples 3-5` | `3` | Pictures per clip. |
+| `--cache-samples` | off | Also saves small pictures for [local tags](local-tags.md#reuse-visual-samples). |
+| `--profile light` | `light` | The only choice. |
+| `--clip`, `--originals`, `--force` | | See [shared options](#options-shared-by-many-commands). |
+
+## Find moments worth checking
+
+These commands need a light scan. `quality`, `inspect` and `redundancy` need the
+quality extra. `rank` and sound checks need the audio extra. See
+[finding moments](finding-moments.md#before-you-start). All of them accept
+`--originals`. `quality`, `redundancy` and `rank` also accept `--clip` and `--force`.
+
+### quality
+
+```sh
+pyvidsort quality --volume SHOOT --samples 5
+pyvidsort quality --volume SHOOT --segments --clip 'Camera/clip.mp4'
+```
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `--samples 1-5` | `3` | Short windows per clip. |
+| `--segments` | off | Checks the full length in four-second parts. Not together with `--samples`. |
+
+### inspect
+
+```sh
+pyvidsort inspect CLIP_ID --evidence
+```
+
+Shows the technical flags of one clip. It looks at two moments, so it can miss one that
+`quality` flagged. `--evidence` is required.
+
+| Option | What it does |
+| --- | --- |
+| `--audio` | Also checks up to half a second of original sound at each window. |
+| `--dismiss FLAG_ID` | Hides a flag in the storage review while the measurement stays the same. |
+| `--restore FLAG_ID` | Brings the flag back. |
+
+### redundancy
+
+```sh
+pyvidsort redundancy --volume SHOOT --audio
+```
+
+Finds repeated passages and long holds. `--audio` checks the original sound of the
+holds and counts only near-silence.
+
+### rank
+
+```sh
+pyvidsort rank --volume SHOOT --limit 5
+```
+
+Combines quality, repeats, holds and sound in one list. `--limit` sets the rows in the
+terminal. The default is 10, and `0` shows all. JSON always contains the whole list.
+
+## Review and organize
+
+### web
+
+```sh
+pyvidsort web --volume SHOOT
+```
+
+Prints a private link for [Chrome or Chromium](getting-started.md#which-browser-to-use).
+Keep the terminal open. Press Ctrl-C to stop.
+The session ends after eight hours. `--volume` is required.
+
+| Option | What the page can do | Guide |
+| --- | --- | --- |
+| none | Play and mark ranked passages | [Browser review](browser-review.md) |
+| `--library` | Search, tag, rate and decide | [Library](library.md) |
+| `--workspace` | Show the drive with library, storage review, passages and a cleanup preview | [Drive workspace](library.md#drive-workspace) |
+| `--allow-cleanup` | **Cut and quarantine files** after you confirm. Also works with `--workspace`. | [Cleanup](cleanup.md) |
+| `--restore-only` | **Move quarantined files back** | [Cleanup](cleanup.md) |
+| `--allow-purge` | **Delete quarantined files for good** after you confirm | [Cleanup](cleanup.md) |
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `--scan-folder DIR` | off | Lets the workspace scan this folder. Only with `--workspace`. |
+| `--archive-dest DIR` | off | Lets the library or the workspace copy kept clips to this folder. |
+| `--port N` | `0` | Port on this computer. `0` finds a free one. |
+| `--clip`, `--originals`, `--force` | | See [shared options](#options-shared-by-many-commands). `--clip` works only for the ranked review. |
+
+The page is reachable only from your own computer.
+
+### find and review
+
+```sh
+pyvidsort find --volume SHOOT --tag sunset --rating-min 4
+pyvidsort review --volume SHOOT --interactive --resume
+pyvidsort review --volume SHOOT --goal 20GiB --list
+```
+
+`find` prints matching clips with their IDs. `review` accepts the same filters. It can
+also ask you clip by clip, or list clips for a storage goal. See
+[organize footage](library.md) and
+[review against a storage goal](duplicates.md#review-against-a-storage-goal).
+
+Filters for both commands:
+
+| Option | What it selects |
+| --- | --- |
+| `--volume NAME`, `--path PATH` | One drive, or one exact path |
+| `--include-offline`, `--offline-only` | Clips on drives that are not connected, too or only |
+| `--tag WORD`, `--any-tag` | Clips with all given keywords, or with any of them |
+| `--exclude-tag WORD` | Clips without this keyword |
+| `--favorite`, `--rating-min 0-5` | Favorites, or a minimum rating |
+| `--choice` | `undecided`, `keep`, `protected`, `later` or `reject` |
+| `--due` | Clips with a reminder that is due |
+| `--min-width`, `--min-height` | Minimum picture size in pixels |
+| `--min-duration`, `--max-duration` | Duration in seconds |
+| `--since`, `--until` | Recording date |
+| `--camera`, `--project`, `--client`, `--subject`, `--location`, `--shot-type` | Text that you saved in this field |
+| `--search TEXT` | Text in paths, keywords, notes and the fields above |
+| `--save-as NAME`, `--collection NAME` | Saves the filters under a name, or uses saved ones |
+| `--limit N` | Maximum number of results. The default `0` means all. |
+
+Only for `find`:
+
+| Option | What it does |
+| --- | --- |
+| `--references` | Shows the paths of saved reference frames. |
+| `--origins` | Shows where each keyword came from first. |
+
+Only for `review`:
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `--interactive` | off | Asks for a decision for each clip. |
+| `--resume` | off | Shows only clips without a decision. |
+| `--list`, `--goal SIZE` | off | Lists clips for a storage goal, such as `20GiB`. |
+| `--evidence` | `auto` | `auto`, `exact`, `visual` or `all`. |
+| `--prefer`, `--camera-original`, `--valuable-audio` | none | Patterns for files to keep first. Repeatable. |
+| `--backup GLOB` | none | Leaves these paths out. Repeatable. |
+| `--output FILE` | none | Writes a new `.json` or `.csv` file outside your scanned folders. |
+| `--max-bytes`, `--max-seconds`, `--duty` | no limit | Limits for this list. |
+
+### decide, tag and history
+
+```sh
+pyvidsort decide CLIP_ID --keep --reason "best take"
+pyvidsort tag add CLIP_ID --tag sunset --rating 4
+pyvidsort tag add CLIP_ID --in 12.4 --out 22.7 --name Coast
+pyvidsort history CLIP_ID
+```
+
+These commands save notes in the catalog. They do not touch the video. A change to one
+clip is saved at once, unless you add `--preview`. A change to several clips,
+`tag release` and `tag undo` need `--apply`. See the [library guide](library.md).
+
+`decide` needs one of `--keep`, `--protect` (or `--protected`), `--later`, `--reject` or
+`--undecided`. None of them moves or deletes a file.
+
+| Option of `decide` | What it does |
+| --- | --- |
+| `--acknowledge-unique` | Lets you reject a clip that has no exact copy. Cleanup can then quarantine it, but a purge refuses to delete it. |
+| `--reason TEXT` | Saves why. |
+| `--remind YYYY-MM-DD` | Sets a reminder. Find it with `find --due`. |
+
+| Action of `tag` | What it does |
+| --- | --- |
+| `add` | Adds keywords, a rating or a range. |
+| `merge` | Changes a keyword with `--rename OLD NEW`. |
+| `release` | Takes back the protection of saved ranges. The ranges stay. |
+| `undo BATCH_ID` | Reverses one saved change. |
+
+| Option of `tag` | What it does |
+| --- | --- |
+| `--tag WORD` | Adds a keyword. Repeatable. |
+| `--rating 0-5` | Sets the rating. |
+| `--in`, `--out`, `--name` | Start and end of a range in seconds, and its name. |
+
+Both commands accept these options:
+
+| Option | What it does |
+| --- | --- |
+| `--volume`, `--paths-from FILE`, `--collection NAME` | Selects several clips: a drive, a list of paths or a saved search. |
+| `--project`, `--client`, `--location`, `--camera`, `--subject`, `--shot-type`, `--notes` | Saves text in this field. |
+| `--favorite`, `--no-favorite` | Sets or removes the favorite mark. |
+| `--project-hold`, `--no-project-hold` | Sets or removes a hold that blocks cleanup. |
+| `--revision N` | Saves only if the notes have not changed since this revision. |
+| `--preview`, `--apply` | Shows the change, or saves it. |
+
+`history` lists the earlier versions of the notes on a clip.
+
+### reference
+
+```sh
+pyvidsort reference CLIP_ID --at 12.5
+```
+
+Saves one small picture for searches while the drive is away. `--at` is the time in
+seconds. Without it, the first saved range is used, or the start of the clip. See
+[save a reference frame](library.md#save-a-private-reference-frame).
+
+## Exchange, batch and archive
+
+### tags, decisions and export
+
+```sh
+pyvidsort tags export --volume SHOOT --output tags.json
+pyvidsort tags import tags.json --preview
+pyvidsort decisions export --volume SHOOT --format csv --output decisions.csv
+pyvidsort export selects --volume SHOOT --output selects.csv
+```
+
+An export writes a new file and never replaces one. An import or `tags inspect`
+changes the catalog only with `--apply`. See
+[batch jobs and exchange](batch-and-exchange.md).
+
+| Command | What it does |
+| --- | --- |
+| `tags export` | Writes keywords, ratings and ranges as `json` (default), `csv` or `xmp`. |
+| `tags import FILE` | Reads them back. |
+| `tags inspect CLIP_ID` | Reads keywords that are already inside a video, or in the file given with `--xmp`. |
+| `tags embed CLIP_ID` | With `--output` and `--apply`, writes a **new copy** of the video that contains your keywords. The original stays unchanged. See [embedded keywords](../embedded-keywords.md). |
+| `decisions export`, `decisions import FILE` | The same for decisions, as `json` (default) or `csv`. |
+| `export selects` | Writes saved ranges as `csv` (default) or `json`. `--handles N` adds N seconds at both ends. |
+
+| Option | What it does |
+| --- | --- |
+| `--volume`, `--clip CLIP_ID`, `--collection` | Selects the clips. Here `--clip` takes an ID, not a path. |
+| `--output FILE` | The new file. It must be outside your scanned folders. |
+| `--format` | File format. |
+| `--private` | For `tags`: includes notes, location and client. |
+| `--portable`, `--match-by-content` | For `tags`: writes, or uses, a checksum of the whole file to find the same clip on another drive. |
+| `--merge keep-local` or `prefer-incoming` | For `tags import`: decides which value wins. |
+| `--adjacent` | For `tags export`: allows one new sidecar file next to the recording. |
+
+### batch
+
+```sh
+pyvidsort batch run ~/jobs/trip.toml
+pyvidsort batch status ~/jobs/trip.toml
+```
+
+Runs the analysis steps of a job file, or shows their state. A job never removes a
+recording. `--resume` continues and reuses finished steps. `--report FILE` writes a new
+private report outside your scanned folders. See [batch jobs](batch-and-exchange.md).
+
+### archive
+
+```sh
+pyvidsort archive --collection favorites --dest /Volumes/ARCHIVE/Keepers --preview
+```
+
+Copies clips you marked as Keep, with their companion files, and reads each copy back.
+It never removes the originals. See
+[verified keeper archives](batch-and-exchange.md#verified-keeper-archives).
+
+| Option | What it does |
+| --- | --- |
+| `--clip CLIP_ID` or `--collection NAME` | Required. Chooses the clips. `--clip` is repeatable. |
+| `--dest DIR` | Required. An existing folder outside your scanned folders. |
+| `--volume NAME` | Limits the choice to one drive. |
+| `--preview` | Shows what would be copied. This is the default. |
+| `--apply` | Makes the copies. |
+| `--resume` | Continues an interrupted archive. |
+
+### suggest-tags and suggestions
+
+```sh
+pyvidsort suggest-tags --model gemma3:4b --volume SHOOT --preview
+pyvidsort suggestions list --volume SHOOT
+```
+
+`suggest-tags` can ask a model on your own computer for keywords. It is optional. A
+preview checks the model and the memory but sends no pictures. You approve every
+keyword with `suggestions`. See [local tags](local-tags.md).
+
+| Option of `suggest-tags` | Default | What it does |
+| --- | --- | --- |
+| `--model NAME` | required | An installed Ollama model, or `gemma4-fast`, `gemma4` or `gemma4-auto`. |
+| `--volume`, `--clip CLIP_ID` | all kept clips | Selects the clips. Only clips marked as Keep are used. |
+| `--limit N` | `10` | Number of clips, up to 100. |
+| `--frames 1-3` | `2` | Pictures per clip. |
+| `--max-seconds N` | `120` | Time limit. |
+| `--max-mib N` | `6144` | Memory limit for the model. |
+| `--max-bytes N` | no limit | Limit for reading video. |
+| `--auto-policy`, `--mlx-python`, `--mlx-model-dir`, `--mlx-review-dir` | | Settings for the Gemma 4 models. |
+
+| Action of `suggestions` | What it does |
+| --- | --- |
+| `list` | Shows suggestions. `--state` can be `pending` (default), `accepted`, `renamed`, `dismissed` or `all`. |
+| `accept ID` | Adds the keyword to the clip. |
+| `rename ID --as WORD` | Adds a corrected keyword. |
+| `dismiss ID` | Rejects the suggestion. |
+| `undo BATCH_ID` | Reverses one change. |
+| `clear` | Forgets the suggestions of the selected clips. Keywords you accepted stay. Needs `--volume` or `--clip`. |
+
+All actions except `list` need `--apply` to save. `--volume NAME` and `--clip CLIP_ID` limit
+`list`, `accept`, `rename`, `dismiss` and `clear` to one drive or to some clips. `--clip` is
+repeatable.
+
+## Clean up
+
+Read the [cleanup guide](cleanup.md) before you use these commands. Cleanup is
+experimental, and power loss during a write is untested. Keep a separate backup. A
+quarantine frees no space. Only a purge does, and it cannot be undone.
+
+### plan
+
+```sh
+pyvidsort plan --volume SHOOT --out ~/cleanup-1.json --goal 20GiB
+pyvidsort plan show ~/cleanup-1.json
+```
+
+Collects your rejected clips and marked cuts and checks them. It moves nothing. Without
+`--out` it only shows a preview of the marks from the browser review. `plan show FILE`
+checks a saved plan again.
+
+A refused plan ends with status 2 and [says what blocks it](cleanup.md#why-a-plan-is-blocked).
+With `--json`, the entry in `errors` can also have a `cause` (`protected`, `changed` or
+`interrupted`) and the full list in `blocked`.
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `--volume NAME` | required | Drive to plan for. |
+| `--out FILE` | none | Writes the plan to a new file. |
+| `--goal SIZE` | `0` | Compares the plan with the space you want. Needs `--out`. |
+| `--with-lrf` | off | Also includes a verified duplicate LRF of each whole recording. Needs `--out`. |
+| `--clip PATH` | all | Limits the plan. Repeatable. |
+| `--originals`, `--force` | off | Only for the preview without `--out`. See [shared options](#options-shared-by-many-commands). |
+
+### quarantine
+
+```sh
+pyvidsort quarantine --plan ~/cleanup-1.json --preview
+```
+
+| Option | What it does |
+| --- | --- |
+| `--plan FILE` | Required. |
+| `--preview` | Checks everything and changes nothing. This is the default. |
+| `--apply` | **Moves rejected files into quarantine and makes the planned cuts.** Asks you to type a confirmation. |
+| `--approve` | Saves your typed confirmation for one later run. |
+| `--approved-revision REVISION` | Uses this confirmation together with `--apply`. |
+
+### restore
+
+```sh
+pyvidsort restore OPERATION_ID --volume SHOOT --preview
+```
+
+Without an ID or `--batch` it lists what is in quarantine.
+
+| Option | What it does |
+| --- | --- |
+| `--volume NAME` | Required. |
+| `--preview` | Checks the files and changes nothing. |
+| `--apply` | **Moves the originals back** after you confirm. |
+| `--batch REVISION` | Restores everything from one plan. |
+| `--keep-both` | Restores one file under a new name if the old name is in use. |
+| `--at-root DIR` | Restores when the same drive has a new path or device number. |
+| `--history` | Lists past operations, also when the drive is not connected. |
+
+### purge
+
+```sh
+pyvidsort purge OPERATION_ID --volume SHOOT --preview
+```
+
+**Deletes quarantined files for good. There is no undo.** Without an ID it lists the
+quarantine history.
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `--volume NAME` | required | Drive with the quarantine. |
+| `--preview` | on | Checks that a verified copy or edit survives. Changes nothing. |
+| `--apply` | off | Deletes after you type a confirmation. Works only in a terminal, not in a script. |
+| `--goal-bytes N` | `0` | Compares the result with the space you want. A plain number of bytes. |
+| `--close-missing` | off | Closes the record of an interrupted purge whose file is already gone. Removes nothing. |
+
+## Copy into folders
+
+### organize
+
+```sh
+pyvidsort organize ~/Videos/unsorted ~/Videos/sorted
+```
+
+Shows how the videos in one folder would be copied into folders by date or format. It
+does not look into subfolders and never moves or removes an original. It does not use
+the catalog. See [organize copies](organize-copies.md).
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `--by` | `date` | `date` uses the modification date of the file. `format` uses the file type. |
+| `--apply` | off | Makes the copies. |

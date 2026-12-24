@@ -59,7 +59,7 @@ savings. Reserving both sides can omit other related takes from the short
 queue. The full pair report remains available. A zero-overlap check
 alone can promote different takes when just one edge coincides. The
 expanded rule can demote reframed footage or miss motion in the same
-area. Neither rule checks audio. The [generated trial](../development/testing.md#labeled-visual-and-storage-review)
+area. Neither rule checks audio. The [generated trial](../results/test-history.md#labeled-visual-and-storage-review)
 informed the rule and cannot estimate accuracy on unseen footage.
 
 ## Validation

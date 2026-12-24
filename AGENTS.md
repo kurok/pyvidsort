@@ -26,7 +26,8 @@
 - Include documentation and architecture decision maintenance with every update.
   Follow [CONTRIBUTING.md](CONTRIBUTING.md#keep-changes-and-decisions-together)
   and [the decision index](docs/decisions/README.md). Record the effect on
-  current decisions even when no replacement ADR is needed. Add a
+  current decisions in the [applicability log](docs/decisions/applicability-log.md)
+  even when no replacement ADR is needed. Add a
   [changelog](CHANGELOG.md) entry when a user can notice the change.
 - Keep footage, private test manifests, catalog files, personal paths and
   extracted media outside the repository. Use synthetic inputs for automated tests.

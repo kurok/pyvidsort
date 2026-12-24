@@ -76,5 +76,5 @@ not establish creative value. Listen to the original before any decision.
 
 [Audio tests](../../tests/test_audio.py) cover conflicting preview audio, evidence
 boundaries, cache reuse, interruption and source identity. Follow the
-[local benchmark](../development/testing.md#audio-regression-and-performance-checks)
+[local benchmark](../results/test-history.md#audio-regression-and-performance-checks)
 to compare fresh and cached results with the same visual selection.

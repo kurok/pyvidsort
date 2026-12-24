@@ -1,0 +1,208 @@
+# Troubleshooting
+
+Find the message that you see, then follow the remedy. The messages are the real
+texts of pyvidsort. Names such as `SHOOT` and `/Volumes/SHOOT` stand for your own.
+
+| Where it happens | Section |
+| --- | --- |
+| The command is not found, or an extra is missing | [Installation](#installation) |
+| `scan` stops or reports a problem | [Scanning](#scanning) |
+| Copies or similar takes are missing | [Finding copies and similar takes](#finding-copies-and-similar-takes) |
+| A command refuses to start, or stops early | [Busy, paused and limited jobs](#busy-paused-and-limited-jobs) |
+| The page does not open or a video does not play | [Browser](#browser) |
+| A decision, a tag or a clip ID is refused | [Decisions and tags](#decisions-and-tags) |
+| A plan, quarantine, restore or purge is refused | [Cleanup](#cleanup) |
+
+If a message is about cleanup or recovery, stop first. Do not move, rename or delete
+files in the `.pyvidsort-quarantine` folder, and do not delete the work directory.
+
+## How a command ends
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | Success. |
+| 1 | A partial result. For example, one clip could not be read. The other results are usable. |
+| 2 | The command did not run, or it stopped with an error. The text after `Error:` says why. |
+| 130 | You stopped it with Ctrl-C. |
+
+`Cancelled.` at a cleanup prompt means that nothing was changed. `purge` then ends with
+status 1, and `quarantine` and `restore` with status 2.
+
+To see the status of the last command, run `echo $?`.
+
+## Installation
+
+| What you see | Cause | What to do |
+| --- | --- | --- |
+| `command not found: pyvidsort` | The Python environment is not active in this terminal window. | Go to the `pyvidsort` folder and run `source .venv/bin/activate`. |
+| `"setup.py" or "setup.cfg" not found. Directory cannot be installed in editable mode` | The pip of the macOS system Python 3.9 is too old for the option `-e`. | Install without `-e`, for example `python -m pip install .`. The option `-e` is only for people who change the code. |
+| `Install the quality extra with pip install -e '.[quality]'` | The command checks pictures and needs NumPy. | Run `python -m pip install '.[quality]'` in the `pyvidsort` folder, without the `-e` of the message. |
+| `Install the audio extra with pip install -e '.[audio]'` or `Install the audio extra to analyze segments.` | `rank`, the ranked browser review, **Analyze segments** and the sound checks need this extra. | Run `python -m pip install '.[audio]'` in the `pyvidsort` folder, without the `-e` of the message. It needs Python 3.10 to 3.14. |
+| `ffprobe with fd protocol unavailable. Only file statistics were collected.` | FFmpeg is missing, or this build cannot read a file that is already open. | See [FFmpeg with the fd protocol](getting-started.md#ffmpeg-with-the-fd-protocol). Then scan again with `--profile light`. |
+| `FFmpeg with fd support is required` | The same. | The same. |
+| `Technical sampling unavailable.` | The storage review cannot check picture quality without NumPy. The other results are usable. | Install the quality extra. To compare copies and versions without it, use `--evidence visual`. |
+
+## Scanning
+
+| What you see | Cause | What to do |
+| --- | --- | --- |
+| Fewer clips than you expect, and no error | The scan reads only the top folder without `-r`. An `--exclude` pattern can also hide clips. | Repeat the scan with `-r`. See [what a scan includes](scanning.md#choose-what-to-include). |
+| `Error: [Errno 2] No such file or directory` | The drive is not connected, or the path is different. | Check the path. On macOS run `ls /Volumes`. |
+| `Choose a real folder, not a symlink` | The path is a link to another folder. | Use the path of the real folder. |
+| `Choose separate, non-overlapping work and source folders` | The [work directory](glossary.md#files-and-drives) is inside the folder you scan, or the other way round. | Scan a more specific folder, or choose another work directory with `--work-dir`. |
+| `'SHOOT' changed location or identity.` | The name `SHOOT` belongs to another folder or drive in your catalog. | Check that it is the right drive. Then follow [when a drive moves or looks different](scanning.md#when-a-drive-moves-or-looks-different). |
+| `Recover pending quarantines before changing this volume mapping.` | Files of this volume are still in quarantine. | [Restore them first](cleanup.md#restore-after-the-device-number-changed). For another drive, use a new `--volume` name. |
+| `Unreadable or unsupported video` | ffprobe cannot read the file. It can be damaged or incomplete, or FFmpeg does not know the format. | Play the file. Copy it again from the card if you can. The other clips are not affected. |
+| `Thumbnail only` or `No recognized video stream` | The file holds only a small picture, or no video track that FFmpeg knows. The scan ends with status 1, but its list is usable. | The same. |
+| `Probe timed out` | ffprobe took longer than 5 seconds with `light` or 20 seconds with `deep`. | Scan again. For a slow drive, use `--profile deep`. |
+| `Permission denied. Check the file's access rights and rescan.` | Your account cannot read this file. | Change its access rights and scan again. The other clips are not affected. |
+| `[Errno 13] Permission denied` with a folder name | Your account cannot open a folder, so the scan is incomplete. | Change the access rights, or leave the folder out with `--exclude 'folder'`. |
+| `File changed since inventory` or `File changed during read` | Something wrote to the file during the scan. | Wait until the recording or copy is finished. Then scan again. |
+| `Drive identity changed during scan`, `Directory identity changed during inventory.` or `Inventory ended before all selected folders were visited.` | The drive was disconnected, or folders changed. | Reconnect the drive and repeat the same scan. Your earlier list is still there, see [when a scan stops early](scanning.md#when-a-scan-stops-early). |
+
+`Protected` and `Recording issue` are not errors. They explain why pyvidsort leaves a
+clip out of the savings. See [why a recording is
+protected](scanning.md#why-a-recording-is-protected).
+
+## Finding copies and similar takes
+
+| What you see | Cause | What to do |
+| --- | --- | --- |
+| `Unknown, incomplete or offline volume 'SHOOT'. Rescan it before comparing.` | The name is wrong, the drive is not connected, or the last scan did not finish. | Run `pyvidsort catalog stats` to see the names and states. Reconnect the drive and repeat the scan. |
+| `Scan the connected folder with --profile light first` | The same, for commands that look at pictures. | The same. Use `--profile light` for the scan. |
+| `Missing duration. Run scan --profile light` | The clip was only listed. | Scan again with `--profile light`. |
+| `The file records no usable duration.` | The file is a stream or an unfinished recording. Another scan does not help. | [Write a repaired copy](duplicates.md#a-clip-without-a-duration) to a new file and scan that copy. |
+| `Compare at least two distinct --clip paths.` | You named one clip. | Name two clips or more, or leave out `--clip`. |
+| `Unknown catalog path. Use --clip with an exact relative path.` | The path is not in the catalog. | Use the path as `pyvidsort find --volume SHOOT` prints it, relative to the scanned folder. |
+| `--originals, --samples, --clip, --aligned and --force require --similar` | These options are not for exact copies. | Add `--similar`. |
+| `Choose distinct, non-overlapping scan roots for exact comparison.` | The two volume names stand for the same folder, or one folder is inside the other. | Compare two separate folders. |
+| `Volume 'SHOOT' disconnected. Rescan before comparing.` | The drive went away during the comparison. The report is empty on purpose. | Reconnect, scan and compare again. |
+
+### A copy is missing from the exact report
+
+No error, but the list is empty or too short? Check these causes:
+
+- **The copy is protected.** Files in camera card folders such as `DCIM`, files with
+  sidecar files and raw formats are left out. The report shows the number as
+  `excluded`. Add `--json` to see the names and reasons.
+- **You put a clip on hold.** A clip that you marked as Keep, Protected, Later or
+  favorite is left out too. If a pair has one such clip, the whole pair disappears
+  from the report. The JSON reason is `creator hold`.
+- **The files are not identical.** A re-export, or a copy with changed metadata, has
+  other bytes. Try [`duplicates --similar`](duplicates.md#dji-previews-and-visual-comparison).
+- **The copy is on another volume.** Use
+  [`--keeper-volume`](duplicates.md#prefer-a-keeper-on-another-volume).
+
+### Similar takes are missing or wrong
+
+`with insufficient frames` counts clips that are too short, too dark or too even for
+a comparison. Other causes are in [what the comparison can miss or
+confuse](duplicates.md#what-the-comparison-can-miss-or-confuse).
+
+## Busy, paused and limited jobs
+
+| What you see | Cause | What to do |
+| --- | --- | --- |
+| `Another media job is running. Wait and retry.` | Only one pyvidsort command can read media at a time. | Wait for the other command, or stop it with Ctrl-C in its window. |
+| `This catalog is busy. Wait for the current job.` | Another command uses the same work directory. | The same. |
+| `Paused. Remove the work directory's pause file and rerun.` | There is a file named `pause` in the work directory. | Run `rm ~/.pyvidsort/pause`, then repeat the command. |
+| `Time budget reached` or `Media byte budget reached` | The job hit your `--max-seconds` or `--max-bytes`. The result is incomplete. | Repeat the command with a higher limit. |
+| `Work disk free-space floor reached` | The disk with the work directory has less free space than `--min-free-mib`. | Free up space on that disk, or use a lower value. |
+| `Unsupported catalog version` | A newer pyvidsort wrote this catalog. | [Update pyvidsort](getting-started.md#update-pyvidsort). To go back, you need a [backup of the catalog](library.md#back-up-and-upgrade-the-catalog). |
+| `Unsafe local media worker lock.` | The empty file `/tmp/.pyvidsort-worker-...` was changed. | Stop all pyvidsort commands. Look at the file before you remove it. It must be empty and belong to you. |
+
+## Browser
+
+| What you see | Cause | What to do |
+| --- | --- | --- |
+| `Open the private workspace link.` or `Open the private link printed by pyvidsort.` | The address has no access key. | Copy the full link from the terminal, including the part after `#`. |
+| `Local session only` | You typed `localhost`, or opened the page through another address. | Use the link as printed. It starts with `http://127.0.0.1`. |
+| A button, a dialog, a key or playback does not work in Safari or Firefox | The pages are only tested in Chrome and Chromium. | Open the same link in Chrome or Chromium. See [which browser to use](getting-started.md#which-browser-to-use). |
+| The page does not open on another computer or phone | The page is only for the computer that runs pyvidsort. | Open it on that computer. |
+| `Address already in use` | Another program uses the port that you set with `--port`. | Leave out `--port`, or choose another number. |
+| `Session expired. Restart review.` | A session ends after eight hours. | Run the `web` command again and open the new link. Your marks are saved. |
+| `New volume. Supply --scan-folder with the video folder to scan.` | The catalog has no volume with this name. | Check the name, or add `--scan-folder /Volumes/SHOOT`. |
+| `Unknown volume. Check the name and work directory.` | The same. You can also have another work directory than before. | Check the name with `pyvidsort catalog stats`, and check `PYVIDSORT_HOME`. |
+| `The catalog points to another drive. Restart the workspace.` | The folder after `--scan-folder` is not the folder that belongs to this name. | Use the right folder, or a new `--volume` name. |
+| `Use --scan-folder with --workspace.` | The option works only in the workspace. | Add `--workspace`. |
+| `Drive offline or replaced. Reconnect and restart review.` | The drive is not connected at the same place. | Reconnect it and start the command again. |
+| `The catalog was rescanned. Restart review.` or `Queue changed. Rebuild the ranking.` | A scan ran after you opened the page. | Start the `web` command again. |
+| `Media unavailable or changed. Rescan and restart.` | A file was moved, changed or disconnected. | Reconnect the drive, scan again and restart. |
+| `The workspace is busy. Close active playback or wait and retry.` | A scan or analysis is running, or a video is still loading. | Wait, or stop playback in other tabs. |
+| `This decision changed in another tab. Reload to review it.` | The page shows an old state. | Reload the page. |
+
+### A video does not play
+
+Many camera formats do not play in a browser. The file is not broken.
+
+- In the comparison window, choose **Compatible**.
+- In the ranked review, choose **Compatible preview** above the players.
+
+pyvidsort then makes a short preview with FFmpeg, so expect a pause. If you see
+`Preview queue is full. Retry in a moment.`, wait and try again. The preview needs
+FFmpeg with the `fd` protocol. If no preview works, play the original in your usual
+video player.
+
+## Decisions and tags
+
+| What you see | Cause | What to do |
+| --- | --- | --- |
+| `Unknown, repeated, changed or offline clip. Search again.` | The clip ID is wrong or old. A clip gets a new ID when the file changes. | Run `pyvidsort find --volume SHOOT` and use the new ID. |
+| `Reconnect the same volume and finish a scan first.` | You can search while the drive is away, but not change a clip. | Connect the drive and finish a scan. |
+| `Metadata changed. Refresh before editing.` | The clip was changed in another window. | Search again or reload the page, then repeat the edit. |
+| `Keep an exact survivor. A unique rejection needs explicit acknowledgment.` | You reject a clip that has no other exact copy, or you already rejected the other copies. | Keep one copy. For a clip that exists only once, read [quarantine a last copy](cleanup.md#quarantine-a-last-copy) first. |
+| `A creator decision, favorite, project hold or saved range protects this path.` or `Release the favorite, project hold or saved ranges before rejecting.` | You put this clip, or an earlier file at the same path, on hold. | Check why. To take back the hold, see [what blocks cleanup](library.md#what-blocks-cleanup). |
+| `A protected or retained recording cannot be rejected.` | The scan [protects](scanning.md#why-a-recording-is-protected) this clip, for example because it is in a camera card folder or has a sidecar file. Or the clip is on hold. | Leave the clip in place. To take back a hold, see [what blocks cleanup](library.md#what-blocks-cleanup). |
+| `This recording has no duration.` | You cannot save a time range without a duration. | Scan with `--profile light`. If that does not help, [repair the file](duplicates.md#a-clip-without-a-duration). |
+
+## Cleanup
+
+A refusal means that pyvidsort could not prove that a step is safe. Do not repeat the
+step by hand with Finder or `mv`. Cleanup is experimental, power loss during a write
+is untested, and you need a separate backup.
+
+| What you see | Cause | What to do |
+| --- | --- | --- |
+| `This volume lacks verified exclusive rename support. Review only.` | The drive cannot move a file safely. The tested FAT32 drive and exFAT disk image on macOS do this. | Use this drive for review only. See [supported drives](cleanup.md#supported-drives). |
+| `The volume is read-only.` or `The recording folder or volume is read-only.` | The drive or folder does not allow changes. | Check the write protection of the card or drive. |
+| `No pending reviewed rejects or segment cuts on this volume.` | You have not rejected or marked anything for the plan. | [Review first](cleanup.md#step-1-review). |
+| `Preview only. Start a write-enabled session to apply or undo.` or `Cleanup is in preview mode.` | You started the page without permission to move files. | Check the plan. Then see [the same steps in the browser](cleanup.md#do-the-same-steps-in-the-browser). |
+| `Protected since the review: 1 of 2 recordings in this plan.` or `'clip.mp4' is protected (companion). Change its decision before cleanup.` | A scan protected a clip after you rejected or marked it, for example because of a `.keep` file or a Sony XML file. | Run the command that the message prints, or plan the other clips with `--clip`. A new scan alone does not help. See [why a plan is blocked](cleanup.md#why-a-plan-is-blocked). |
+| `Changed on disk since the scan: 1 of 2 recordings in this plan.` or `'clip.mp4' changed since its review. Rescan, then review it again.` | The file was changed, moved or deleted after the scan, or you cannot open it. | Scan again and review the clip again. The old decision does not count for the new version. |
+| `Source is missing, linked or on another drive.` | A clip of the plan is no longer at its place, or it is a link or on another drive. | Scan again, then make a new plan. |
+| `Companion file or recording lock present. Rescan.` | A sidecar or lock file was added next to a clip after the last scan. | Scan again. The next plan then names the clip. |
+| `Companion or hold present at the former path.` | A sidecar or marker file of a quarantined clip is still at the old place, for example `C0001M01.XML` for `C0001.MP4`. | [Restore the clip](cleanup.md#step-4-restore) to keep the files together. |
+| `A cut overlaps a Keep mark or a reference range.` | You want to cut a part that you marked as Keep, or that is the reference of a match. | Check the earlier mark. See [why a plan is blocked](cleanup.md#why-a-plan-is-blocked). |
+| `This recording is a survivor for an earlier quarantine. Check recovery history.` or `No independent live survivor would remain. Restore an exact copy first.` | This file is the last live copy. | See [keep a live original](cleanup.md#keep-a-live-original). |
+| `Recording belongs to ambiguous volume roots. Check the named folders.` | The same file is in your catalog under two volume names. | See [overlapping folders and copied drives](cleanup.md#overlapping-folders-and-copied-drives). |
+| `Plan, volume, decisions or survivor changed. Review again.` | Something changed after you made the plan. | Make a new plan with a new file name. |
+| `Plan consumed. Inspect restore history and rescan.` | Every plan works once. | Look at `pyvidsort restore --volume SHOOT --history`, scan and make a new plan. |
+| `Unknown or modified plan. Generate a fresh plan in this catalog.` | The file was changed, or it comes from another work directory. | Make a new plan. |
+| `Insufficient free space for this edit and safety reserve.` or `Insufficient staging space and reserve.` | A new edit needs space on the drive, plus a reserve of 64 MiB. | Make room in another way first. |
+| `Approval requires a local interactive terminal.` | The command waits for a typed phrase and cannot ask you. | Run it in a normal terminal window, without `--json` and not in a script. |
+| `Confirmation invalid, used or expired. Refresh the preview.` | The preview is too old, or you used it already. | Open the preview again and read it again. |
+| `Recover interrupted operations first. This volume has 1.` | An earlier quarantine, restore or purge did not finish. | Run the command that the message prints. It only shows a preview or the history. Then follow [finish an interrupted operation](cleanup.md#finish-an-interrupted-operation). |
+| `The device number at this path changed.` | The system gave the drive a new number, or it is another drive. | Follow [restore after the device number changed](cleanup.md#restore-after-the-device-number-changed). |
+| `Original path occupied or missing. Resolve the conflict before Undo.` | Another file has the old name, or the folder is gone. | Follow [resolve a name conflict](cleanup.md#resolve-a-name-conflict). Never overwrite a file that you do not know. |
+| `The file is missing after an interrupted purge.` | A purge stopped after it removed the file, or someone moved the file. | Follow [close a purge whose file is missing](cleanup.md#close-a-purge-whose-file-is-missing). |
+
+If files are missing or you lost the work directory, stop writing to the drive. Then
+follow the [recovery runbook](../results/macos-validation.md#recovery-runbook).
+
+## Ask for help
+
+Read [how to get help](../../.github/SUPPORT.md). Include these details:
+
+```sh
+pyvidsort doctor --redact
+python -m pip show pyvidsort
+git rev-parse --short HEAD
+```
+
+Run the last command in the `pyvidsort` folder. Many commands also accept `--redact`
+and then print only counts and totals. Read the output before you share it. Never share
+footage, catalog files, plan files or the private browser link.
+
+For messages about copying files, see [organize
+copies](organize-copies.md#if-the-copy-stops). For keyword suggestions, see [local
+tags](local-tags.md).

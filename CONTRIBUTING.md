@@ -23,8 +23,8 @@ in an issue or a pull request.
 4. [Update the documents](#keep-changes-and-decisions-together) that describe
    the behavior.
 5. [Run the checks](#before-opening-a-pull-request), push your branch, then open
-   a pull request into `main` of `kurok/pyvidsort`. Describe what a creator can do after your change and how you
-   checked it.
+   a pull request into `main` of `kurok/pyvidsort`. Describe what a creator can do
+   after your change and how you checked it.
 
 The project uses the [Apache License 2.0](LICENSE). Submit only work you can
 share under that license, and keep third-party notices intact.
@@ -114,13 +114,14 @@ Every update includes a documentation change:
 
 | What changed | What to update |
 | --- | --- |
-| Something a user can notice | The [README](README.md) or the guide in [`docs/guide`](docs/guide) that describes it, and an entry under **Unreleased** in the [changelog](CHANGELOG.md) |
-| How something is tested | The [testing notes](docs/development/testing.md) |
+| Something a user can notice | The guide in [`docs/guide`](docs/README.md) that describes it, the [README](README.md) if it is named there, and an entry under **Unreleased** in the [changelog](CHANGELOG.md) |
+| How something is tested | The [testing guide](docs/development/testing.md), or the [test history](docs/results/test-history.md) for a detailed procedure or a result |
 | Which part is responsible for what | The [component map](docs/development/architecture.md) |
-| The design, or nothing in the design | The [decision index](docs/decisions/README.md) |
+| The design | A new record in the [decision index](docs/decisions/README.md) |
+| Anything else | A short entry in the [applicability log](docs/decisions/applicability-log.md) |
 
-If an existing decision still applies, add a short dated applicability note or
-update its validation notes. For a new trade-off, copy
+If an existing decision still applies, add a short dated entry at the top of the
+applicability log or update the validation notes of the record. For a new trade-off, copy
 [the ADR template](docs/decisions/template.md) and use the next four-digit
 number. An ADR is a short record of one design decision. Preserve the rationale
 of accepted decisions. Link a replacement when a decision is superseded.
@@ -184,7 +185,7 @@ Read the part that matches your change.
 
 - Run `python -m unittest -v tests.test_purge`, the [browser check](docs/development/testing.md#local-browser-review)
   in Chromium and the
-  [Docker benchmark](docs/development/testing.md#measuring-recovery-and-purge) with
+  [Docker benchmark](docs/results/test-history.md#measuring-recovery-and-purge) with
   generated files only. Never mount a personal media folder for these tests.
 - Cover missing or changed survivors, protection changes, cancellation, replay,
   interrupted staging and untouched neighbors.

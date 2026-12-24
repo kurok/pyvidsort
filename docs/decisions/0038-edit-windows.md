@@ -67,7 +67,7 @@ acting. The default keyframe and aligned comparisons remain unchanged.
 
 ## Verification
 
-[Generated controls](../development/testing.md#aligned-comparison-and-private-accuracy)
+[Generated controls](../results/test-history.md#aligned-comparison-and-private-accuracy)
 exercise real FFmpeg decoding, LRF selection, localized edits, incomplete
 evidence, redaction, caching and batch resume. The [camera measurements](../results/accuracy.md#bounded-edit-checks)
 separate held-out trials from development results and record both first

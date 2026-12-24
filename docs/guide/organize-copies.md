@@ -1,0 +1,142 @@
+# Copy videos into folders by date or format
+
+Use `organize` to copy the videos of one folder into subfolders, one per month or
+one per file format. The originals stay where they are.
+
+Do not use it in these cases:
+
+- You want proof that each copy is identical, or you want to include LRF previews and
+  sidecar files. Use [verified keeper
+  archives](batch-and-exchange.md#verified-keeper-archives).
+- You want to find duplicates or free space. Start with [duplicates](duplicates.md).
+- You want a backup of a camera card. `organize` leaves out many camera files, see
+  [what it copies](#what-it-copies).
+
+`organize` works without FFmpeg and does not use your catalog.
+
+## Preview, then copy
+
+1. Preview the copy. Nothing is written.
+
+   ```sh
+   pyvidsort organize /Volumes/SHOOT/Clips ~/Videos/sorted
+   ```
+
+   ```text
+   Would copy /Volumes/SHOOT/Clips/clip.mp4 -> /Users/you/Videos/sorted/2024/07/clip.mp4
+   ```
+
+2. Check the names and folders in the list.
+
+3. Check that the destination has enough free space. `organize` does not check this
+   for you.
+
+4. Run the same command with `--apply`.
+
+   ```sh
+   pyvidsort organize /Volumes/SHOOT/Clips ~/Videos/sorted --apply
+   ```
+
+   ```text
+   Copied /Volumes/SHOOT/Clips/clip.mp4 -> /Users/you/Videos/sorted/2024/07/clip.mp4
+   ```
+
+You can run the command again later. Files that are already in place are skipped.
+
+## Choose the folders
+
+| Option | Folder for `clip.mp4` | Based on |
+| --- | --- | --- |
+| `--by date` (default) | `2024/07/clip.mp4` | The time the file was last changed, in the time zone of your computer |
+| `--by format` | `mp4/clip.mp4` | The file extension in lower case |
+
+The file date is not always the day you filmed. Some programs set a new date when
+they copy or export a file. Look at the preview before you copy. The copy keeps the
+file date of the original.
+
+## What it copies
+
+- **Only one folder.** Files in subfolders are not copied. Run the command once for
+  each folder. If a folder holds only subfolders, the command prints nothing and copies
+  nothing. No output does not mean that the copy is done.
+- **Only these formats:** `.mp4`, `.mov`, `.mkv`, `.avi`, `.webm`, `.m4v`, `.wmv`,
+  `.flv`, `.mpg`, `.mpeg`, `.3gp`, `.mts` and `.m2ts`.
+- **Not copied, and not mentioned:** other files, such as raw camera formats, LRF
+  previews, subtitles and sidecar files, and symbolic links.
+- **Copied by mistake:** on some drives macOS adds small hidden files such as
+  `._clip.mp4`. They are not videos, but the command can copy them.
+
+## When a file already exists
+
+`organize` never overwrites a file. It compares only the size and the type of the two
+files, not their content.
+
+| What it finds at the destination | What happens |
+| --- | --- |
+| A file with the same name and size | `Skipping existing ...` The file is not copied. |
+| A file with the same name and another size, or something that is not a file | `Not copied. ... exists with a different size or type.` Play or compare both files before you delete one. It can be another clip, or an incomplete copy from an old version of pyvidsort. |
+
+**Cameras reuse file names.** Two different clips can both be called `clip.mp4`. If
+they are from the same month and also have the same size, the second one is skipped
+as if it were already copied. Use a separate destination for each camera or card,
+for example `~/Videos/sorted/camera-a`.
+
+## Check the copies
+
+`organize` checks that each copy has the full length. It does not read the copy again.
+Before you erase a card or delete the source folder, compare the content. Scan both
+folders into a temporary catalog, then compare them byte by byte.
+
+```sh
+pyvidsort scan /Volumes/SHOOT/Clips --volume CLIPS --work-dir ~/copy-check
+pyvidsort scan ~/Videos/sorted -r --volume SORTED --work-dir ~/copy-check
+pyvidsort duplicates --volume CLIPS --keeper-volume SORTED --exact --work-dir ~/copy-check
+```
+
+```text
+Keep [SORTED] 2024/07/clip.mp4 (preferred volume, first path alphabetically)
+  Identical: [CLIPS] clip.mp4
+```
+
+A source file has a verified copy only if both of these are true:
+
+- It has its own line `Identical: [CLIPS] ...`.
+- The `Keep` line above it starts with `Keep [SORTED]`.
+
+**A group that starts with `Keep [CLIPS]` proves nothing about the copies.** It only
+says that the source folder contains the same file twice. If a file has no `Identical`
+line at all, it has no verified copy, or pyvidsort left it out of the comparison. Files
+from camera card folders such as `DCIM` are always left out. See [why a recording is
+protected](scanning.md#why-a-recording-is-protected). Do not delete any of these source
+files before you have checked them in another way.
+
+When you have read the result, delete the temporary catalog with
+`rm -r ~/copy-check`. It keeps this check apart from your normal catalog. There, two
+volume names for the same files would block [cleanup](cleanup.md#overlapping-folders-and-copied-drives).
+
+A copy on the same drive is not a backup. Keep a second copy on another drive before
+you erase the source.
+
+## If the copy stops
+
+A copy gets its final name only when it is complete. Run the same command again to
+copy the remaining files.
+
+- Ctrl-C removes the unfinished copy. If the program is killed or the computer loses
+  power, a hidden file such as `.pyvidsort-1a2b3c.part` can stay in the destination
+  folder. You can delete it when no copy is running.
+- `... changed during the copy. Rerun to try again.` The source file changed. Wait
+  until the recording or transfer is finished.
+- `Another media job is running. Wait and retry.` Only one pyvidsort command can read
+  media at a time.
+
+In a script, use the exit status: `0` for success, `1` if at least one file was not
+copied because of a different file, `2` for an error and `130` after Ctrl-C.
+
+## The older script
+
+`pyvidsort.py` in the project folder does the same without an installation:
+
+```sh
+python3 pyvidsort.py /Volumes/SHOOT/Clips ~/Videos/sorted --by date --apply
+```

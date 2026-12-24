@@ -1,6 +1,51 @@
 # What a local review costs
 
-For a new [private measurement](../development/testing.md#private-review-measurements),
+## Summary
+
+| Question | Answer |
+| --- | --- |
+| What was measured | Time, CPU, memory, work files and disk reads for scans, analysis, ranking and scripted reviews. |
+| On what | 16 and 216 private camera recordings on internal storage that were only read, generated clips, and disposable copies of camera previews on a FAT32 USB drive. All on an Apple M5 Max. |
+| What it does not show | How long a person needs. Every review here was scripted or replayed. The times do not predict other computers, and cached files make some disk reads look like zero. |
+
+What the results mean:
+
+- **A scan is cheap.** A first inventory of 16 recordings (21.7 GB) used 0.02 CPU
+  seconds and opened no video. Reading metadata used about 0.5 CPU seconds.
+- **Ranking is the expensive step.** The first ranking of the same recordings used
+  about 21 CPU seconds. A repeat used 0.07, because measurements are saved.
+- **Work files stay small.** The largest observed total for this sample was
+  442,936 bytes, and no preview pictures stayed on disk.
+- **Assisted review showed no time gain in scripted passes.** The automatic mode
+  took about as long as the manual route and credited the same copies. Asking for
+  all evidence made each pass longer, by about 0.3 and 0.8 seconds on two small
+  sets.
+- **Potential space is not freed space.** These trials removed nothing.
+
+## On this page
+
+- Camera recordings: [selecting a sample](#selecting-a-small-sample),
+  [private sample](#a-private-sample-on-macos),
+  [working space](#sampled-working-space),
+  [second sample](#preparing-a-second-camera-sample-for-gemma),
+  [worksheet match](#matching-the-worksheet-to-the-benchmark) and
+  [full folder](#full-folder-exact-comparison)
+- Drives: [USB scan comparison](#usb-scan-comparison),
+  [FAT32 results](#read-only-fat32-usb-results) and
+  [whole-disk reads](#whole-disk-reads)
+- Generated clips: [known answers](#known-answers-on-generated-clips) and
+  [technical signals](#generated-signal-trial)
+- Scripted reviews: [timed review](#timed-review-rehearsal),
+  [previews on USB](#camera-previews-on-a-physical-usb-drive),
+  [agent decisions](#browser-replay-of-agent-decisions),
+  [offline replay](#offline-replay-on-disposable-camera-previews) and
+  [eight pairs](#eight-pairs-on-usb)
+- Later checks: [shared worker](#shared-worker-recheck)
+- [What is still missing](#remaining-validation)
+
+## Before you compare costs
+
+For a new [private measurement](test-history.md#private-review-measurements),
 check `complete` before comparing costs. If `incomplete_stages` lists
 an interrupted comparison or a metadata downgrade, resolve it and repeat
 the measurement. The benchmark reports catalog bytes per selected clip
@@ -9,7 +54,7 @@ Scan-only measurements finish without requesting a picture.
 
 ## Selecting a small sample
 
-The [private benchmark](../development/testing.md#private-review-measurements) and
+The [private benchmark](test-history.md#private-review-measurements) and
 accuracy evaluator exclude unselected paths from their temporary scans.
 Matching every path against every literal exclusion made the setup cost
 grow rapidly with the size of the source folder. [ADR 0001](../decisions/0001-local-catalog.md#sample-selection-in-large-folders)
@@ -76,7 +121,7 @@ re-encodes with deliberately changed soundtracks.
 ## Sampled working space
 
 Two further runs on the same Mac and 16 clips enabled
-[`--sample-storage`](../development/testing.md#private-review-measurements). The largest
+[`--sample-storage`](test-history.md#private-review-measurements). The largest
 observed work footprint was **442,936 bytes**. SQLite journals accounted
 for all observed temporary space. The largest journal was 62,072 bytes
 on a warm light or deep scan. No pass retained preview data on disk.
@@ -113,7 +158,7 @@ errors, incomplete stages or exact groups. No cleanup was requested.
 On 22 December 2026 we used a new local work directory on the same
 Mac with 128 GiB and Python 3.14.10. The 16 paired HEVC MP4 recordings
 were 3840×2160, totaled 22,575,430,719 bytes and ran for 1,614.8 seconds.
-The [selection and model comparison](../guide/local-tags.md#can-tags-find-the-source-clip)
+The [selection and model comparison](tagging.md#can-tags-find-the-source-clip)
 used three JPEGs per LRF. This table covers preparation before inference.
 The first inventory began with an empty catalog. The light scan extended
 it. We repeated each stage immediately and left the OS cache enabled.
@@ -275,7 +320,7 @@ on repeat. The physical trial below had different timestamp behavior.
 We ran the six scan stages on a MacBook Pro (Mac17,6, Apple M5 Max)
 with macOS 27.2.1, Python 3.14.10 and FFmpeg 9.0.2. The Silicon Power
 32 GB flash drive was mounted read-only over USB. The source held
-[16 generated originals and 16 paired LRFs](../development/testing.md#repeat-the-usb-workload)
+[16 generated originals and 16 paired LRFs](test-history.md#repeat-the-usb-workload)
 in two subfolders. Originals totaled 30,534,362 bytes.
 
 | Profile | Pass | Wall seconds | CPU seconds | Probes | USB bytes read | Catalog bytes |
@@ -326,7 +371,7 @@ They provide no independent evidence of creative value.
 
 ## Whole-disk reads
 
-Two [instrumented trials](../development/testing.md#whole-disk-read-measurements)
+Two [instrumented trials](test-history.md#whole-disk-read-measurements)
 used the same 16 recordings and the internal SSD of the Mac above. Both
 used fresh catalogs, `--rank --sample-storage --device-reads` and all
 16 LRFs. The OS cache remained enabled. These figures describe activity
@@ -389,14 +434,14 @@ exercises a complete review without file operations.
    match occurred and all eight masters and both LRFs retained their bytes
    and modification times.
 
-The [labeled visual trial](../development/testing.md#labeled-visual-and-storage-review)
+The [labeled visual trial](test-history.md#labeled-visual-and-storage-review)
 measures near matches separately. The [native recovery trials](macos-validation.md)
 measure actual free space after restore and purge. Use only disposable copies
 for that workflow.
 
 ## Generated signal trial
 
-This [second test set](../development/testing.md#independent-generated-signals)
+This [second test set](test-history.md#independent-generated-signals)
 checks 16 generated clips with known transformations. Four have silent
 192 × 108 LRFs. The first pass used these and 12 masters. The second
 read all 16 masters. The clip names below are generated labels. Thresholds
@@ -538,7 +583,7 @@ the original folder's file stamps stayed unchanged.
 
 For the USB run we used the same Mac and the [FAT32 drive](#read-only-fat32-usb-results).
 The read-only drive held six generated H.264/AAC clips totaling
-9,726,940 bytes. From the [repeatable sample](../development/testing.md#repeat-the-usb-workload),
+9,726,940 bytes. From the [repeatable sample](test-history.md#repeat-the-usb-workload),
 copy masters 00, 00, 01 into the manual folder and 04, 04, 05 into
 the assisted folder as `a.mp4`, `b.mp4` and `c.mp4`. Each set has a
 six-second exact pair and a separate seven-second clip. Protect the
@@ -796,7 +841,7 @@ and modification times also stayed unchanged. These controlled examples
 cannot establish accuracy across a library, human review speed or behavior
 after physical device loss. The tested exFAT driver remains
 [review only](macos-validation.md). No camera media is needed for the
-[generated reproduction](../development/testing.md#offline-replay-in-a-browser).
+[generated reproduction](test-history.md#offline-replay-in-a-browser).
 
 ## Eight pairs on USB
 

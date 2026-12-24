@@ -6,17 +6,20 @@ space. Embedding is an optional, full-file operation for standalone
 FFmpeg derivatives. It leaves the input untouched and does no transcoding.
 
 Choose a new filename with the same extension in an existing directory
-outside all catalog roots and the work folder. The destination needs
+outside all catalog roots and the work directory. The destination needs
 exclusive rename support, twice the input size plus 68 MiB free, and
 space for the final copy. On the tested Mac, choose APFS. Inspect the
 preview, then repeat with explicit approval.
 
+Replace `CLIP_ID` with the ID that `pyvidsort find` shows, and create the folder
+`~/Videos/tagged` first.
+
 ```sh
-pyvidsort tags embed "$clip" --output "$dest/tagged.mov" --preview
-pyvidsort tags embed "$clip" --output "$dest/tagged.mov" --apply
-pyvidsort scan "$dest" --volume Tagged --profile light
+pyvidsort tags embed CLIP_ID --output ~/Videos/tagged/clip.mov --preview
+pyvidsort tags embed CLIP_ID --output ~/Videos/tagged/clip.mov --apply
+pyvidsort scan ~/Videos/tagged --volume Tagged --profile light
 pyvidsort find --volume Tagged
-pyvidsort tags inspect "$new_clip" --preview
+pyvidsort tags inspect NEW_CLIP_ID --preview
 ```
 
 Use the new ID from `find`. Apply inspection separately to import the

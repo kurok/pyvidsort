@@ -47,7 +47,7 @@ There is no schema change. Reverting the change leaves saved data valid.
 ## Verification
 
 Run `python -m unittest tests.test_group_suggestions tests.test_observe_tags tests.test_tag_workflow tests.test_tag_retrieval`
-with the [browser environment](../development/testing.md#guided-tagging-checks). The
+with the [browser environment](../results/test-history.md#guided-tagging-checks). The
 Chrome test corrects an earlier clip in the manual and assisted passes, then
 checks the export and the offline searches. All inputs are generated. The
 comparison by an independent creator in #30 remains open.

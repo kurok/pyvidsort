@@ -1,0 +1,81 @@
+# Helper scripts
+
+These scripts test and measure pyvidsort. They are for contributors and are not
+part of the installed package. For daily use you need only the `pyvidsort`
+command, see the [command reference](../docs/guide/commands.md).
+
+## Before you run one
+
+1. [Set up a checkout](../CONTRIBUTING.md#set-up-a-checkout) and activate its
+   virtual environment.
+2. Run the script as a module from the top folder of the checkout, for example:
+
+   ```sh
+   python -m tools.benchmark_native --clips 1000
+   ```
+
+3. Install the extra parts that the script needs:
+   [FFmpeg](../docs/development/testing.md#check-local-capabilities) for
+   anything that uses clips, and the
+   [browser environment](../docs/development/testing.md#local-browser-review)
+   for scripts marked "browser".
+
+Run one media job at a time. Scripts marked "Your recordings" open your files
+read-only and print aggregate results. Private worksheets go only where you
+point them, so keep them outside the checkout and the footage.
+
+No script here deletes, moves or changes your recordings. Scripts that test
+quarantine or purge create their own clips first. Keep a separate backup anyway.
+
+## Scripts
+
+The Media column says which files a script reads and what it writes. "Generated"
+means the script creates its own clips in a temporary folder and removes them at
+the end.
+
+| Script | Purpose | Media | How to run it |
+| --- | --- | --- | --- |
+| [fixtures.py](fixtures.py) | Create a small set of test clips | Writes generated clips into a new folder that you name | `python -m tools.fixtures "$HOME/Videos/fixtures"`, with `--labeled` for review examples or `--usb` for 16 recordings with previews |
+| [check_web.py](check_web.py) | Test the browser pages from start to finish | Generated | `python -m tools.check_web` (browser) |
+| [require_tests.py](require_tests.py) | Run test modules and [fail if a test is skipped](../docs/development/testing.md#browser-and-audio-tests-in-ci). CI uses it for the browser and audio tests | Whatever the named tests use, which is generated | `python -m tools.require_tests tests.test_library tests.test_audio` (browser) |
+| [make_tour.py](make_tour.py) | Make the pictures of the [picture tour](../docs/tour.md#make-the-pictures-again) again | Generated. Writes the GIF and nine pictures into the folder that you name | `python -m tools.make_tour --output docs/assets` (browser) |
+| [check_roadmap.py](check_roadmap.py) | Compare the GitHub issues with the tracker checklists | None | [Pipe the issue list into it](../docs/development/testing.md#verify-the-github-roadmap) |
+| [benchmark_similarity.py](benchmark_similarity.py) | Check similar takes and the storage queue against known answers | Generated | `python -m tools.benchmark_similarity` |
+| [benchmark_regions.py](benchmark_regions.py) | Compare re-encodes with different takes on the same background | Generated | `python -m tools.benchmark_regions --samples 3` (NumPy) |
+| [benchmark_signals.py](benchmark_signals.py) | Check black, frozen, blurred, shaky and silent clips against labels | Generated | `python -m tools.benchmark_signals`, or with `--aligned` (NumPy) |
+| [benchmark_walkthrough.py](benchmark_walkthrough.py) | Run a complete scripted review | Generated | `python -m tools.benchmark_walkthrough` |
+| [benchmark_native.py](benchmark_native.py) | Compare Rust and Python matching speed | None, synthetic numbers | `python -m tools.benchmark_native --clips 1000 --repeats 5` |
+| [benchmark_inventory.py](benchmark_inventory.py) | Time large exact copies and a catalog of 10,000 clips | Generated sparse files. Needs about 8.5 GiB of free temporary space | `python -m tools.benchmark_inventory` |
+| [benchmark_library.py](benchmark_library.py) | Time offline search | None, synthetic catalog | `python -m tools.benchmark_library` |
+| [benchmark_samples.py](benchmark_samples.py) | Compare ways to extract sample pictures for a local model | Generated. The model is simulated | `python -m tools.benchmark_samples` |
+| [benchmark_mlx.py](benchmark_mlx.py) | Try an installed MLX model on one clip | Generated | `python -m tools.benchmark_mlx` shows the plan, `--apply` sends one picture to the local model |
+| [benchmark_model_memory.py](benchmark_model_memory.py) | Test the memory guard for local models | None. Starts two small Python processes and no model | `python -m tools.benchmark_model_memory` |
+| [benchmark_purge.py](benchmark_purge.py) | Measure quarantine, restore and permanent removal | Generated in a temporary folder in your home folder. Removes only these clips | `python -m tools.benchmark_purge` |
+| [benchmark_macos.py](benchmark_macos.py) | Test recovery on APFS and exFAT | Generated on two new 256 MiB disk images. Removes only these clips | `python -m tools.benchmark_macos` (macOS) |
+| [benchmark_scan_disconnect.py](benchmark_scan_disconnect.py) | Disconnect a drive during a scan | Generated on new disk images | `python -m tools.benchmark_scan_disconnect` (macOS) |
+| [benchmark_reconnect.py](benchmark_reconnect.py) | Search offline, reconnect and replay in the browser | Generated | `python -m tools.benchmark_reconnect` (browser), with `--images` on macOS to unmount real disk images |
+| [benchmark_readonly.py](benchmark_readonly.py) | Measure scan, comparison and review costs for a folder | Your recordings, read-only. Prints totals only | `python -m tools.benchmark_readonly "$HOME/Videos" --limit 16` |
+| [evaluate_accuracy.py](evaluate_accuracy.py) | [Check detection](../docs/results/accuracy.md#make-a-private-worksheet) against your own answers | Your recordings, read-only. `--prepare` writes a private worksheet | `python -m tools.evaluate_accuracy "$HOME/Videos" "$HOME/pyvidsort-private/accuracy.json" --prepare` |
+| [prepare_review.py](prepare_review.py) | [Compare two sets](../docs/development/creator-trial.md#check-the-media) before a review trial | Recordings of two scanned volumes, read-only. Writes a private report | `python -m tools.prepare_review SetA SetB --work-dir "$PYVIDSORT_HOME" --output "$trial/sets.json"` |
+| [label_review.py](label_review.py) | [Label both sets](../docs/development/creator-trial.md#label-both-sets-in-the-browser) in the browser | Your recordings, read-only. Writes a private worksheet | `python -m tools.label_review --check` rehearses on generated clips (browser) |
+| [observe_review.py](observe_review.py) | [Time a manual and an assisted review](../docs/development/creator-trial.md#use-the-timed-player) | Your recordings, read-only. Decisions are discarded at the end | `python -m tools.observe_review --check` rehearses on generated clips (browser) |
+| [rehearse_review.py](rehearse_review.py) | [Replay both reviews](../docs/development/creator-trial.md#rehearse-on-two-prepared-folders) with scripted choices | Your recordings, read-only | `python -m tools.rehearse_review "$set_a" "$set_b" --goal-bytes 18000000 --max-byte-difference 180000 --max-duration-difference-ms 100` (browser) |
+| [evaluate_review.py](evaluate_review.py) | [Score two reviews](../docs/development/creator-trial.md#interpret-the-comparison) | None, reads private JSON files | `python -m tools.evaluate_review "$trial/labels.json" --sets "$trial/sets.json"` checks the sets |
+| [observe_lookup.py](observe_lookup.py) | [Time the search for a clip](../docs/development/creator-trial.md#try-an-offline-lookup-by-itself) while its drive is absent | Copies three to eight clips you name to a temporary folder. Originals stay untouched | `python -m tools.observe_lookup --check` rehearses on generated clips (browser) |
+| [observe_tags.py](observe_tags.py) | [Collect tag labels and time tagging](../docs/results/tagging.md#guided-browser-trial) | Copies three to eight clips you name to a temporary folder. Originals stay untouched | `python -m tools.observe_tags --check` rehearses on generated clips (browser) |
+| [evaluate_tags.py](evaluate_tags.py) | [Score a tagging trial](../docs/results/test-history.md#private-tagging-comparison) | None, reads private JSON files | `python -m tools.evaluate_tags --help` lists the files it needs |
+| [evaluate_tag_retrieval.py](evaluate_tag_retrieval.py) | Check whether suggested tags find the same clip again | None, reads two private JSON reports | `python -m tools.evaluate_tag_retrieval run.json proposals.json` |
+
+## Files that other scripts use
+
+You do not run these directly.
+
+| File | Used for |
+| --- | --- |
+| [device_reads.py](device_reads.py) | Reads whole-disk counters for the options `--device-reads` and `--usb-reads`, see [whole-disk reads](../docs/results/test-history.md#whole-disk-read-measurements) |
+| [timed_review.html](timed_review.html) | The player page of `label_review`, `observe_review` and `rehearse_review` |
+| [lookup.js](lookup.js) | The controls that `observe_lookup` adds to the library page |
+| [tag_trial.js](tag_trial.js) | The controls that `observe_tags` adds to the library page |
+| [manifest.example.json](manifest.example.json) | An example of known answers for the clips that `fixtures --labeled` creates |
+
+The measured results are in the [results index](../docs/results/README.md).

@@ -67,8 +67,9 @@ Cleanup and protection:
   [#126](https://github.com/kurok/pyvidsort/pull/126)). It is not complete: if you
   changed or removed every recording in a nested folder, or connected an image
   clone at the old path, protections can still be missed. Scan every registered
-  folder of the drive again before cleanup. See
-  [Select and inspect](docs/guide/cleanup.md#select-and-inspect).
+  folder of the drive again before cleanup. After a change of the device number,
+  use `pyvidsort scan … --confirm-root`. See
+  [Overlapping folders and copied drives](docs/guide/cleanup.md#overlapping-folders-and-copied-drives).
 - Clips in Sony, Panasonic and Canon card folders are protected like clips in
   `DCIM` and AVCHD folders. Scan an existing volume again to get this protection.
   A card clip that is already in quarantine can still be purged, so restore it
@@ -98,7 +99,7 @@ Cleanup and protection:
   rescan, which could not help. Some other refusals still do not name the clip
   ([#151](https://github.com/kurok/pyvidsort/issues/151),
   [#188](https://github.com/kurok/pyvidsort/issues/188)). See
-  [When something blocks the plan](docs/guide/cleanup.md#when-something-blocks-the-plan).
+  [Why a plan is blocked](docs/guide/cleanup.md#why-a-plan-is-blocked).
 
 Copies and imports:
 

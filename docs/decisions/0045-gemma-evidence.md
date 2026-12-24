@@ -7,7 +7,7 @@ Existing v3 reports and cached predictions retain their meaning.
 
 ## Context
 
-In [the worker comparison](../guide/local-tags.md#worker-cpu-and-shutdown),
+In [the worker comparison](../results/tagging.md#worker-cpu-and-shutdown),
 the same proposals reappeared across all successful runs. Some missed
 the main subject or the scale of the shot. Other proposals inferred an
 activity from its surroundings. Once accepted, an extra term can bring
@@ -57,9 +57,9 @@ aggregate score can hide a newly missed term for an individual clip.
 
 ## Verification
 
-Run the [policy and evidence checks](../development/testing.md#gemma-evidence-checks).
+Run the [policy and evidence checks](../results/test-history.md#gemma-evidence-checks).
 Verify archived fingerprints, both workers' requests, mixed prompt
 rejection, changes of policy and reuse. Compare [fresh and previously
-examined clips](../guide/local-tags.md#evidence-prompt-comparison) separately.
+examined clips](../results/tagging.md#evidence-prompt-comparison) separately.
 Keep the agent reference distinct from a creator's own labels and timed
 searches.

@@ -46,8 +46,8 @@ until a creator completes the comparison.
 
 ## Verification
 
-Run the [guided lookup checks](../development/testing.md#timed-offline-lookup),
-[tagging checks](../development/testing.md#guided-tagging-checks) and
+Run the [guided lookup checks](../results/test-history.md#timed-offline-lookup),
+[tagging checks](../results/test-history.md#guided-tagging-checks) and
 [matched rehearsal](../development/creator-trial.md#compare-both-assignments-and-orders).
 The [USB example](../results/walkthrough.md#eight-pairs-on-usb) uses generated
 recordings. No trial authorizes cleanup.

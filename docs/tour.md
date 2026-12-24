@@ -23,7 +23,8 @@ This step needs no command.
 
 ![Slide 2. Two parts of the workspace page. Part 1, Click: the button Scan drive is outlined. Part 2, Done: the message says Scanned 8 clips, 0 errors and 0 warnings.](assets/tour-2.png)
 
-Start the workspace, open the private link that it prints and click **Scan drive**.
+Start the workspace, open the private link that it prints in
+[Chrome or Chromium](guide/getting-started.md#which-browser-to-use) and click **Scan drive**.
 The scan only reads your clips. The list of clips stays on your computer.
 
 ```sh
@@ -92,7 +93,7 @@ This frees no space yet. **Undo cleanup** moves a clip back to its place.
 
 > **Cleanup is experimental.** Power loss during a write is untested. Keep a separate
 > backup, and try it on copies first. Some drives do not support it. See
-> [Review and apply a frozen cleanup plan](guide/cleanup.md).
+> [Clean up a drive in five steps](guide/cleanup.md).
 
 ```sh
 pyvidsort web --workspace --volume SHOOT --allow-cleanup
@@ -105,7 +106,8 @@ pyvidsort web --workspace --volume SHOOT --allow-cleanup
 3. Check which copy stays. Type the `QUARANTINE` code that the page shows and click
    **Quarantine selected**. A clip that may be the last copy also needs an `ISOLATE` code.
 4. To move a clip back, find it under **Recovery history**, click **Undo cleanup** and
-   type `RESTORE`. Then scan the drive again.
+   type `RESTORE`. Then scan the drive again: press Ctrl-C, start the command of
+   [step 2](#2-scan-the-drive-nothing-on-it-changes) and click **Rescan drive**.
 
 [Review a batch in the browser](guide/cleanup.md#review-a-batch-in-the-browser) explains
 each check.

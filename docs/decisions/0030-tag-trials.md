@@ -168,7 +168,7 @@ on separately staged copies. Keep agent wall time, model inference
 and local replay costs distinct. Related annotators and a single pass per
 condition limit the conclusions to that sample. The independent creator
 evaluation remains open. See the
-[blind agent comparison](../guide/local-tags.md#blind-agent-tag-comparison).
+[blind agent comparison](../results/tagging.md#blind-agent-tag-comparison).
 
 ## Source clip retrieval
 
@@ -202,7 +202,7 @@ behavior, label quality or a person's timing.
 
 [Retrieval tests](../../tests/test_tag_retrieval.py) cover ties, zero matches,
 invalid inputs, privacy and the boundary between query and candidate.
-See the [paired camera run](../guide/local-tags.md#can-tags-find-the-source-clip).
+See the [paired camera run](../results/tagging.md#can-tags-find-the-source-clip).
 
 [Suggestion tests](../../tests/test_suggestions.py) use test responses and
 generated media. Check omissions, duplicates, mixed trials, stale
@@ -215,7 +215,7 @@ scripted responses and fixed example times. It checks both a successful
 search based on range keywords alone and an extra match on the wrong clip.
 [Guided checks](../../tests/test_observe_tags.py) cover changed inputs, private
 file creation, cancellation, blank references and a two-pass browser
-trial. [Generated MLX runs](../development/testing.md#guided-tagging-checks)
+trial. [Generated MLX runs](../results/test-history.md#guided-tagging-checks)
 exercise the installed models separately from independent human evidence.
 
 [ADR 0052](0052-tag-corrections.md) adds corrections to the guided passes and

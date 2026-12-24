@@ -69,7 +69,7 @@ and an additional export consumes more space.
 ## Verification
 
 Use [the generated test cases](../../tests/test_redundancy.py) and the
-[benchmark guide](../development/testing.md#redundancy-detection) to check edited
+[benchmark guide](../results/test-history.md#redundancy-detection) to check edited
 offsets, unobserved gaps, budget stops, cache reuse and unchanged inputs.
 Run the full suite to recheck whole-clip comparisons after changes to shared
 feature collection.

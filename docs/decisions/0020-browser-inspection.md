@@ -40,6 +40,6 @@ lists one ranked interval per row. Other passages may still match.
 
 ## Verification
 
-See [browser checks](../development/testing.md#whole-clip-browser-checks),
+See [browser checks](../results/test-history.md#whole-clip-browser-checks),
 `tests/test_inspection.py` and `tools/check_web.py`. Changes require no
 database migration.

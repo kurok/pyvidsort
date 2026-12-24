@@ -35,7 +35,7 @@ on another machine. No attribution grants permission to change footage.
 
 ## Verification
 
-[Keyword attribution checks](../development/testing.md#keyword-attribution) include
+[Keyword attribution checks](../results/test-history.md#keyword-attribution) include
 a duplicate Unicode spelling, independent imported terms, an approved
 correction, merge, undo, proposal clearing, disconnected search, stale
 revisions, browser display and unchanged media.

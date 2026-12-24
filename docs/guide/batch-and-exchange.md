@@ -1,10 +1,36 @@
-# Analysis jobs and portable metadata
+# Run long jobs, exchange data and copy keepers
 
-## Resumable analysis
+This page is for work that goes beyond one drive or one program: long analysis jobs
+that you can stop and continue, moving decisions and tags in and out, handing ranges
+to an editor, and copying your keepers to another drive.
 
-Save this UTF-8 job outside the footage as `trip.toml`. The root is
-relative to the job file. TOML needs Python 3.11+. Python 3.9 and later
-also accept JSON with the same field names and value types.
+| What you want to do | Section |
+| --- | --- |
+| Analyze several drives in one run | [Run an analysis job](#run-an-analysis-job) |
+| Edit decisions in a spreadsheet | [Review decisions](#review-decisions) |
+| Move keywords, ratings and ranges | [Tags, sidecars and editor ranges](#tags-sidecars-and-editor-ranges) |
+| Copy finished keepers and verify them | [Verified keeper archives](#verified-keeper-archives) |
+
+Do not use these tools in these cases:
+
+- You want to look at one folder once. The [scan](scanning.md) and
+  [duplicates](duplicates.md) commands are simpler.
+- You want to delete or move files. No job and no import can do that. Follow the
+  [cleanup steps](cleanup.md).
+- You need a full backup. An archive holds only the clips you marked Keep.
+- You need a frame-accurate EDL or timecode. Ranges are exported in seconds.
+
+In the examples, replace words in capitals, such as `CLIP_ID`, with a value that a
+command printed. `pyvidsort find --volume SHOOT` prints clip IDs.
+
+## Run an analysis job
+
+A job file lists folders and the checks to run on them. If a run stops, you can
+continue it later. A job never changes your footage, your tags or your decisions.
+
+### Write the job file
+
+Save this as `trip.toml` in a folder outside the footage, for example in `~/jobs`:
 
 ```toml
 schema = 1
@@ -19,251 +45,338 @@ cache_mib = 128
 duty = 50
 
 [[roots]]
-name = "Trip"
-path = "footage"
+name = "SHOOT"
+path = "/Volumes/SHOOT"
 recursive = true
 include_edits = false
 profile = "light"
 exclude = ["scratch/*"]
 ```
 
+TOML needs Python 3.11 or later. With an older Python, write JSON with the same names
+and types.
+
+- `path` can be a full path, or a path relative to the job file. `~` does not work
+  here.
+- Add one `[[roots]]` block per folder, from 1 to 100. Each needs its own name and a
+  real folder.
+- `profile` is `inventory`, `light` or `deep`. If you leave it out, the job uses
+  `inventory`. If you leave out `stages`, it runs `scan` and `exact`.
+- `include_edits = true` also lists the edits that pyvidsort made itself, as protected
+  clips. The default [skips them](scanning.md#scan-after-a-trim). Exclude other folders
+  with generated files yourself.
+- All stages share one budget. The limits are checked between steps, so a run can go a
+  little over them.
+- `retries` is 0 to 3 and applies to read errors that may go away.
+
+### Run it, look at it, continue it
+
 ```sh
-pyvidsort batch run trip.toml --report trip.json
-pyvidsort batch status trip.toml --json
-pyvidsort batch run trip.toml --resume --redact
+pyvidsort batch run ~/jobs/trip.toml --report ~/jobs/trip-report.json
+pyvidsort batch status ~/jobs/trip.toml
+pyvidsort batch run ~/jobs/trip.toml --resume
 ```
 
-Provide 1–100 distinct real roots. Use inventory, light or deep as the
-profile. Defaults are recursive inventory and the scan and exact stages.
-Each root can set `include_edits = true` to inventory known trim outputs
-as protected recordings. The default skips [recorded edits](../../README.md#scan-after-a-trim).
-Keep explicit exclusions for other generated output folders.
+You see one line per folder and stage:
 
-Choose each stage once. Start with scan. Additional choices are exact,
-similar, aligned, check-edits, adaptive, quality, segments, redundancy, audio, rank, cache-samples and
-tags. The optional `cache-samples` stage saves [private color frames](local-tags.md#reuse-visual-samples)
-for later tagging. Use `stages = ["scan", "cache-samples", "similar"]`
-with a light or deep scan on every root and a positive `cache_mib` limit.
-The default cap is 128 MiB. Put the cache stage before similar to share
-the same seeks. Resume checks picture availability again and resamples
-clips missing cached pictures. No batch stage invokes a model. The tags
-stage reads current local labels. It never applies new labels. Optional
-analysis requires the same extras as its individual command. Jobs cannot
-contain arbitrary commands, approvals, imports or destructive actions.
+```text
+'SHOOT' scan ok  ''
+'SHOOT' exact ok  ''
+'SHOOT' tags ok  ''
+```
 
-Choose `aligned` with a light or deep scan for a more CPU-intensive
-comparison when exports may use different keyframe intervals. It runs
-`duplicates --similar --aligned` on each named volume and records its own
-checkpoint. For two selected paths, use the [terminal comparison](../../README.md#dji-previews-and-visual-comparison).
-You can run both `similar` and `aligned` to study the differences. Their
-results can overlap. Neither stage verifies savings or permits file changes.
+The word after the stage is its state:
 
-Use `"stages": ["scan", "check-edits"]` with `"profile": "light"` or
-`"deep"` for the [bounded edit check](../../README.md#dji-previews-and-visual-comparison).
-It includes aligned comparison and checks candidate clips at 16 Hz.
-The Check Edits stage has its own checkpoint and shares aligned anchor
-signatures. Inspect `weak_pairs` for possible edits and incomplete
-comparisons. Check `errors` before resuming a partial report.
+| State | Meaning |
+| --- | --- |
+| `ok` | The stage finished without problems. |
+| `partial` | The stage finished with errors or warnings, for example one clip that could not be read. The other results are usable. |
+| `error` | The stage could not run, for example because the drive is offline or a limit was reached. The message is at the end of the line. |
+| `skipped` | An earlier stage of this folder ended with `error`, or its scan is incomplete. |
+| `pending` | The stage has no valid result yet. Only `batch status` shows this. |
+| `interrupted` | You stopped the job, for example with Ctrl-C. Only `batch status` shows this. |
+| `running` | The stage is running now, or the job ended abruptly, for example after a power loss. Only `batch status` shows this. |
 
-For long clips, use `"stages": ["scan", "adaptive"]` with a light or
-deep scan. This stage includes alignment and screens compatible
-candidate pairs over the full timeline. It prefers the same LRF as
-alignment. Each probe and each seek charges the entire selected file
-against the byte budget. The stage keeps its own checkpoint. A retry
-of interrupted screening starts at the beginning and can reuse
-aligned samples. Compare [timing and catalog size](../results/accuracy.md#adaptive-checks-on-long-recordings)
-before applying this to a large volume.
+**The line of a `partial` stage does not say why.** Look at `errors` and `warnings` of that
+stage in the report, or add `--json` to `batch status`:
 
-On macOS, set `PYVIDSORT_VIDEOTOOLBOX=1` for the process to request
-[VideoToolbox](../../README.md#faster-adaptive-decoding-on-macos) for
-adaptive slices. Use the same setting for `batch run`, `batch status`
-and `batch run --resume`. A different decoder request makes the saved
-adaptive report ineligible for reuse. Older reports used software.
-Aligned samples and other stages keep their usual reuse rules.
+```sh
+pyvidsort batch status ~/jobs/trip.toml --json
+```
 
-The job shares byte and elapsed budgets across stages. Limits are
-best-effort checkpoints. Use 0–3 retries for transient I/O exceptions.
-An unavailable drive produces a partial job while independent drives
-continue. A pause file in the work directory stops new work. Remove it
-and resume. Interrupted jobs exit 130. Partial jobs return 1 and invalid
-configurations return 2. A complete job returns 0.
+| Exit status | Meaning |
+| --- | --- |
+| 0 | Every stage is `ok` |
+| 1 | At least one stage is not `ok`. The other folders still ran. |
+| 2 | The job could not start, for example because the job file is not valid |
+| 130 | You stopped it |
 
-Status shows the last compatible checkpoint of each stage. Older
-`similar`, `aligned`, `check-edits` and `adaptive` reports without the current `comparison_version`
-appear as pending. Use `--resume` to apply the current matching rules
-to valid cached samples. Exact checkpoints are independent.
+One damaged clip makes its scan `partial` each time, so `run`, `status` and `--resume` end
+with status 1 until you repair, move or [exclude](#write-the-job-file) that clip.
 
-Resume rescans the roots
-and reads current tags. Successful analysis can reuse a previous report
-if the job, roster, identity, metadata, protections, holds and catalog refresh
-counter still match. A forced rescan, a confirmed change of root or coarse
-timestamps on a master or paired LRF prevent reuse of an old report.
-See [ADR 0024](../decisions/0024-catalog-refresh.md).
-Coarse time stamps force fresh checks. A resumed report is historical
-evidence only. Run without resume to refresh results. Private checkpoints
-and per-item errors stay in `batches.sqlite` in the work directory.
-`catalog stats` reports storage separately. The optional report must be a
-new file outside the media roots. Use `--redact` or top-level
-`redact = true` to omit names and details from both outputs.
+The report must be a new file outside the scanned folders. `--redact`, or
+`redact = true` at the top of the job file, removes names and details from the output
+and the report. To pause new work, use a
+[pause file](scanning.md#resource-limits-and-recovery) in the work directory. Remove it and resume.
+
+### Choose the stages
+
+Use each stage once and start with `scan`. Each stage needs the same extras as its own
+command.
+
+| Stage | What it does | Needs a light or deep scan |
+| --- | --- | --- |
+| `scan` | Updates the list of clips | |
+| `exact` | Finds identical files | |
+| `similar` | Finds similar takes | Yes |
+| `aligned` | The same, with aligned pictures. Uses more CPU. Useful when exports have different keyframe intervals. | Yes |
+| `check-edits` | Includes `aligned` and checks candidates 16 times per second. Look at `weak_pairs` for possible edits, and at `errors` before you resume. | Yes |
+| `adaptive` | Includes `aligned` and checks possible pairs over their full length. Meant for long clips. | Yes |
+| `quality`, `segments`, `redundancy`, `audio`, `rank` | The checks behind the [ranked review](finding-moments.md#rank-segments-for-cleanup-review) | Yes |
+| `cache-samples` | Saves [private pictures for later tagging](local-tags.md#reuse-visual-samples) | Yes |
+| `tags` | Reads your current tags. It never adds any. | |
+
+- With an `inventory` scan, a job with `aligned`, `check-edits`, `adaptive` or
+  `cache-samples` is refused. The other picture and sound stages end as `partial`, unless
+  an earlier light or deep scan already stored the details of these clips.
+- `similar` and `aligned` can both run, and their results can overlap. No comparison of
+  pictures proves that a file is safe to remove. See
+  [how to choose a comparison](duplicates.md#choose-a-comparison).
+- `adaptive` counts the complete file against the byte budget for each probe and each
+  jump. If you interrupt it, the check starts again from the beginning but can reuse
+  aligned samples. Look at [time and catalog
+  size](../results/accuracy.md#adaptive-checks-on-long-recordings) before you use it on
+  a large drive.
+- `cache-samples` needs a positive `cache_mib` limit. Put it before `similar` so that
+  both read the video only once, for example
+  `stages = ["scan", "cache-samples", "similar"]`. A resume checks the pictures and
+  makes the missing ones again.
+- No stage runs a tagging model. A job cannot contain other commands, approvals or
+  imports.
+
+On macOS you can set `PYVIDSORT_VIDEOTOOLBOX=1` to use
+[hardware decoding](duplicates.md#faster-adaptive-decoding-on-macos) for `adaptive`.
+Use the same setting for `run`, `status` and `--resume`. With a different setting, a
+saved adaptive result does not count.
+
+### What a resume reuses
+
+A resume scans the folders again and reads your current tags. It reuses an earlier
+result only if the job, folders, file identities, metadata, protections and holds are
+the same. These things force a new check:
+
+- a scan with `--force`, or a confirmed change of the drive
+- files or LRF previews whose time stamps are too coarse to trust
+- results of `similar`, `aligned`, `check-edits` or `adaptive` from an older version of
+  the comparison. `batch status` shows them as pending.
+
+A resumed result describes an earlier state. Run without `--resume` for fresh results.
+Progress and errors stay in `batches.sqlite` in the work directory, and
+`pyvidsort catalog stats` shows its size. See
+[decision record 0024](../decisions/0024-catalog-refresh.md).
 
 ## Review decisions
 
+Review your decisions in a spreadsheet, then import the file. You can set Keep, Protected
+or Later on clips that are undecided or rejected. For every clip, you can edit the reason,
+the notes and the reminder.
+
 ```sh
-pyvidsort decisions export --format csv --volume Trip --output choices.csv
-pyvidsort decisions import reviewed.csv --preview
-pyvidsort decisions import reviewed.csv --apply
+pyvidsort decisions export --format csv --volume SHOOT --output choices.csv
+pyvidsort decisions import choices.csv --preview
+pyvidsort decisions import choices.csv --apply
 ```
 
-Use a UTF-8 CSV editor that preserves text identifiers. Decision exports
-include private notes and reasons. Retain the version, type, opaque clip
-ID, volume, relative path, revision and evidence ranges. Change only
-choice, reason, notes and reminder date. Use direct review for new rejects
-or changing a Keep, Protected or Later decision. Imports cannot approve
-file operations. One stale row, changed range, unknown ID, duplicate or
-unsafe spreadsheet cell invalidates the whole import. Undo a saved batch
-with `pyvidsort tag undo BATCH --apply`.
+1. Export to a new file. It contains your private notes and reasons.
+2. Change only the columns `choice`, `reason`, `notes` and `remind`. Use an editor that
+   keeps IDs as text and saves UTF-8.
+3. Preview, then apply. To take an import back, use
+   `pyvidsort tag undo BATCH_ID --apply` with the batch ID that the import printed.
 
-For JSON decision and tag imports, use each field name once within
-each object, including nested objects. A repeated name stops the
-import even when both values agree.
+**An import cannot take back a Keep, Protected or Later decision, and it cannot create a
+reject.** One such row stops the whole import. Make these changes
+[in the terminal](library.md#what-blocks-cleanup) first, then export again. One old row,
+changed range, unknown ID, repeated row or unsafe cell also stops the whole import. An
+import never approves a file operation.
+
+In a JSON file for decisions or tags, use each name once in each object. A repeated name
+stops the import, even if both values are the same.
 
 ## Tags, sidecars and editor ranges
 
+### Export
+
 ```sh
-pyvidsort tags export --clip CLIP --portable --output labels.json
-pyvidsort tags import labels.json --preview
-pyvidsort tags import labels.json --merge keep-local --apply
-pyvidsort tags inspect CLIP
-pyvidsort tags inspect CLIP --xmp existing.xmp
-pyvidsort tags export --clip CLIP --format xmp --output share.xmp
-pyvidsort export selects --volume Trip --handles 1.5 --output ranges.csv
+pyvidsort tags export --clip CLIP_ID --portable --output labels.json
+pyvidsort tags export --clip CLIP_ID --format xmp --output share.xmp
+pyvidsort export selects --volume SHOOT --handles 1.5 --output ranges.csv
 ```
 
-Replace CLIP with an ID from `find`. Export to a separate new file.
-Adjacent tag export requires both `--adjacent` and one `--clip`. The
-output must use the original filename plus `.pyvidsort.json`, `.pyvidsort.csv`
-or `.pyvidsort.xmp`. Existing files are never replaced. Sharing presets
-omit location, client, notes, technical metadata and review authority.
-Labels and relative paths can still contain private details. Pass
-`--private` explicitly for private fields on both export and import.
-Redacted output is an aggregate JSON summary unsuitable for import.
+| Format | What it holds |
+| --- | --- |
+| Tags as JSON or CSV | Keywords, rating, project, camera, subject, shot type and ranges |
+| Tags as XMP | Keywords of the whole clip and the rating from 0 to 5, for one clip. No ranges. |
+| Selects as CSV or JSON | Start and end of each range in seconds, frame rate, rating and keywords |
 
-Tag JSON uses schema 1, kind `tags` and a rows array. Each row contains
-the ID, volume, path, revision, byte length, optional SHA-256, keywords,
-rating, project, camera, subject, shot type and ranges. Each range carries
-start and end in seconds, name, keywords, notes and origin. CSV mirrors
-these fields and stores lists as JSON. Exported text that could be
-interpreted as a formula has an apostrophe prefix. Import accepts regular
-UTF-8 JSON and CSV files up to 16 MiB with at most 10,000 rows.
+- An export always makes a new file. It never replaces one, and it never changes an
+  editor's own sidecar file.
+- Location, client, notes and technical metadata are left out. Add `--private` to
+  include private fields. Keywords and paths can still show private details.
+- To write the file next to the clip, use `--adjacent` with one `--clip`. The name must
+  be the original file name plus `.pyvidsort.json`, `.pyvidsort.csv` or
+  `.pyvidsort.xmp`.
+- `--handles 1.5` adds 1.5 seconds before and after each range, within the clip. The end
+  of a range is not included in it. You must assign the columns in your editor yourself.
+  This list is not an EDL and does not convert timecode.
+- `--redact` prints totals only. You cannot import that output.
 
-To transfer labels between catalogs, scan the destination first. Use
-`--portable` on export and `--match-by-content` on import for moved or
-renamed recordings. These options read complete media files and require
-a single byte-identical destination. Narrow ambiguous results with
-`--volume` or `--clip`. Use `--merge keep-local` to retain existing
-scalar values or `--merge prefer-incoming` to accept nonempty incoming
-values. Both preserve existing keywords and ranges. Imported selects
-activate a protection hold. The revision history records the origin.
-Use [Keyword sources](library.md#keyword-sources) or `find --origins`
-to distinguish an existing manual term from an approved embedded,
-XMP, model or imported label. These local attributions stay in the
-receiving catalog. The exchange schema is unchanged.
+### Import
 
-A range matches a saved one when its times, name and keywords are equal.
-With `--private`, a note on a matching range follows the same rules as
-other values. An empty local note is filled in, so notes can be added
-after an import without `--private`. A different local note stops the
-import until you choose a merge policy. Ranges that differ only in their
-notes stay separate. If an incoming note could replace the note of more
-than one saved range, `prefer-incoming` adds another range and replaces
-none. Without `--private`, notes in the file are ignored and a difference
-is not reported. A range with a changed note keeps its recorded origin,
-and a released range hold stays released.
+```sh
+pyvidsort tags import labels.json --preview
+pyvidsort tags import labels.json --merge keep-local --apply
+```
 
-Inspection reads container or stream keywords with ffprobe, or a supplied
-XMP file. Preview suggestions before adding `--apply`. XMP handles only
-a Dublin Core subject bag of keywords and the XMP rating from 0–5.
-Export omits range labels and all other fields. No editor sidecar is
-modified. Selects export uses source-relative seconds with exclusive end
-times, optional handles clamped to duration, frame rate, rating and keywords.
-This interchange list requires mapping in the receiving editor. It does
-not provide frame-accurate EDL or timecode conversion.
+The file can be UTF-8 JSON or CSV, up to 16 MiB and 10,000 rows. Imported ranges hold
+the clip against cleanup, like your own.
+
+To move tags to another catalog, scan the destination first. If files have moved or have
+new names, use `--portable` for the export and `--match-by-content` for the import. Both
+read the complete files. Each clip needs exactly one identical file at the destination.
+Use `--volume` or `--clip` if there are several.
+
+If both sides have a value, choose who wins:
+
+| Option | Rating, project and similar values | Keywords and ranges |
+| --- | --- | --- |
+| `--merge keep-local` | Your value stays | Both are kept |
+| `--merge prefer-incoming` | The value from the file wins, unless it is empty | Both are kept |
+
+Notes on ranges are compared only with `--private`:
+
+- Two ranges are the same if their times, name and keywords are equal.
+- An empty note of yours is filled in. You can therefore add notes later by importing
+  again with `--private`.
+- A different note stops the import until you choose a merge option.
+- Ranges that differ only in their notes stay separate. If an incoming note could fit
+  several of your ranges, `prefer-incoming` adds a new range and replaces none.
+- A range with a changed note keeps its recorded origin. A released hold stays
+  released.
+
+[Keyword sources](library.md#keyword-sources) shows later which keywords you typed and
+which came from a file.
+
+### Read keywords that are already in a file
+
+```sh
+pyvidsort tags inspect CLIP_ID
+pyvidsort tags inspect CLIP_ID --xmp existing.xmp
+```
+
+This suggests keywords from the video file or from an XMP sidecar. Look at them, then
+add `--apply`. From XMP it reads only Dublin Core keywords and the rating. To write
+keywords into copies of your files, see
+[embedded keywords](../embedded-keywords.md).
+
+### File layout for scripts
+
+Tag JSON has schema 1, kind `tags` and a list of rows. Each row has the ID, volume, path,
+revision, byte length, an optional SHA-256, keywords, rating, project, camera, subject,
+shot type and ranges. Each range has start and end in seconds, name, keywords, notes and
+origin. CSV has the same fields and stores lists as JSON. Text that a spreadsheet could
+read as a formula gets an apostrophe in front.
 
 ## Verified keeper archives
 
-Choose a separate existing destination with support for exclusive rename.
-Keep the work directory and all source roots outside it. An archive includes
-whole clips explicitly marked Keep, even if you also marked ranges. Mark
-a clip Keep in the library or use the CLI.
+An archive copies the clips you marked Keep to another drive and reads each copy back to
+compare its SHA-256. It never moves or deletes the source.
+
+Choose an existing folder on another drive. It must be outside your scanned folders and
+your work directory. The drive must support a move that never replaces a file. On macOS,
+the tested exFAT driver does not. APFS does.
 
 ```sh
-pyvidsort decide CLIP --keep --favorite
-pyvidsort archive --collection favorites --dest "$archive" --preview
-pyvidsort archive --collection favorites --dest "$archive" --apply
-pyvidsort archive --collection favorites --dest "$archive" --resume --apply
+pyvidsort decide CLIP_ID --keep --favorite
+pyvidsort archive --collection favorites --dest /Volumes/ARCHIVE/Keepers --preview
+pyvidsort archive --collection favorites --dest /Volumes/ARCHIVE/Keepers --apply
 ```
 
-Use the last command only to resume or reverify. For a smaller selection
-use repeated `--clip CLIP` instead of `--collection`. The built-in favorites
-collection still requires a Keep decision on every selected file. Any
-ineligible member blocks the initial batch. Names are relative to
-`DEST/VOLUME`. Known LRF, XMP, XML, SRT, JSON, WAV, AAC and THM companions
-are included. Check those companions for private data. New locks,
-unsupported companions, structured cards, conflicting names and linked
-files require separate investigation. A structured card such as `DCIM` or
-Sony `M4ROOT` keeps metadata outside the clip, so copy the whole card. The
-destination needs room for pending bytes plus a 64 MiB reserve.
+You see each file with its state:
 
-In a normal folder, the Sony metadata file `C0001M01.XML` is a companion of
-`C0001.MP4` and is copied with it. If the folder also has a clip named
-`C0001M01.MP4`, the file could belong to either clip. The archive then refuses
-both clips and names the file. Copy these files yourself.
+```text
+verified 'SHOOT/Camera/clip.mp4'
+```
 
-Earlier versions did not recognize this name and copied only the clip. Scan
-the source again before you archive or clean up such clips. To add the missing
-file to an existing archive, scan again and repeat the same archive command
-with `--resume`.
+A preview prints `new`, `resume` or `verify` and has not checked any copy. Only `verified` or
+`reverified` after `--apply` means that pyvidsort read the copy back and compared it.
 
-For browser handoff, open a new session with a fixed destination.
+- `favorites` stands for all clips that you marked as favorite. Only `archive` knows this
+  name. In a search, use `--favorite`. To copy single clips, use `--clip CLIP_ID` and
+  repeat it.
+- Every selected clip needs a Keep decision, also if you saved ranges in it. One clip
+  that does not qualify stops the whole first run.
+- The whole clip is copied, with its LRF, XMP, XML, SRT, JSON, WAV, AAC and THM files.
+  Check these files for private data.
+- Lock files, unknown sidecar files, linked files, name conflicts and camera card folders
+  stop the copy. A card such as `DCIM` or Sony `M4ROOT` can keep data outside the clip, so
+  copy the whole card yourself. The same is true for an
+  [exported Blu-ray folder](scanning.md#exported-blu-ray-folders).
+- `Companion set changed or unsupported` names the sidecar file. If you added or removed it
+  after the last scan, scan the source again and repeat the archive command.
+- The destination needs room for the new files plus 64 MiB.
+
+### Sony clips with an XML file
+
+In a normal folder, the Sony metadata file `C0001M01.XML` belongs to `C0001.MP4` and is
+copied with it. If the folder also has a clip named `C0001M01.MP4`, the file could belong to
+either clip. The archive then refuses both clips and names the file. Copy these files
+yourself.
+
+**Earlier versions did not know this name and copied only the clip, without a message.** Scan
+the source again before you archive such clips. To add the missing file to an archive that
+you already made, scan the source again and repeat the same archive command with `--resume`.
+
+### Copy from the browser
 
 ```sh
-pyvidsort web --volume Trial --library --archive-dest "$archive"
+pyvidsort web --volume SHOOT --library --archive-dest /Volumes/ARCHIVE/Keepers
 ```
 
-The [drive workspace](library.md#drive-workspace) also accepts `--archive-dest`.
-Check the desired rows or use the active recording. Export selects as CSV,
-or choose **Group keeper copies by** and select a layout.
+The [drive workspace](library.md#drive-workspace) accepts `--archive-dest` too. Check the
+clips, or open one. Choose a layout under **Group keeper copies by**, then **Preview
+archive**. Look at the list and the destination, and type `COPY`.
 
-| Layout | Example output under the archive destination |
+| Layout | Example below the destination |
 | --- | --- |
-| Source folders (default) | `Travel/DCIM/shot.MP4` |
-| Recording date | `Travel/2026/08/09/DCIM/shot.MP4` |
-| Video format | `Travel/mp4/DCIM/shot.MP4` |
+| Source folders (default) | `SHOOT/Camera/clip.mp4` |
+| Recording date | `SHOOT/2026/08/09/Camera/clip.mp4` |
+| Video format | `SHOOT/mp4/Camera/clip.mp4` |
 
-The date is the calendar day in the recording metadata. Missing or invalid
-dates go under `Undated`. Format uses the video extension. Previews and
-supported companions follow the master into the same folder. Original
-relative paths stay intact. Reuse the same layout when resuming a copy.
+The terminal command always uses the source folders. The date comes from the recording
+metadata. Clips without a valid date go under `Undated`. Sidecar files stay next to their
+clip. Use the same layout when you continue a copy.
 
-Choose **Preview archive**, inspect the file list and destination and
-type `COPY`. The web flow recognizes previously tracked transfers.
-The browser cannot select a different output folder. Closing the tab
-does not cancel an active copy.
+The browser cannot change the destination. It recognizes files that it copied before.
+Closing the tab does not stop a copy.
 
-Keep `archive.sqlite` and the private `archive-*.jsonl` manifests in the
-work directory. Ctrl-C prints the path of the manifest. Its last line
-usually names the unfinished file with the status `interrupted`. That
-line can be missing if the process was killed or the disk is full.
-`archive.sqlite` still tracks the file, so `--resume` works in each
-case. An interrupted run may leave a hidden part file on the
-destination. Reconnect both drives and preview with `--resume`. You can
-edit tags, ratings or notes before you resume, as long as the clip is
-still marked Keep and the clip and its companions are unchanged. With
-`--collection`, check that the edit does not remove the clip from the
-collection, or resume with `--clip`. A clip outside the selection is not
-resumed or reported. A missing, changed or untracked destination must be
-inspected manually. Rechecking the prefix and completed copies requires
-source reads. Each published file has passed a SHA-256 readback. The
-archive never moves or deletes the sources. The tested macOS exFAT
-driver is unsuitable as an archive destination because it cannot publish
-files with exclusive rename.
+### Continue an interrupted copy
+
+```sh
+pyvidsort archive --collection favorites --dest /Volumes/ARCHIVE/Keepers --resume --preview
+pyvidsort archive --collection favorites --dest /Volumes/ARCHIVE/Keepers --resume --apply
+```
+
+Connect both drives first. A resume checks the finished copies again and completes the
+rest. You can change tags, ratings and notes before you resume. The clip must still be
+marked Keep, and the clip and its sidecar files must be unchanged. If your edit removes a
+clip from the collection, resume with `--clip`. A clip outside the selection is not
+resumed and not reported.
+
+An interrupted copy can leave a hidden part file at the destination. Look yourself at any
+copy that is missing, changed or unknown. pyvidsort does not replace it.
+
+Keep `archive.sqlite` and the private `archive-*.jsonl` files in the work directory. After
+Ctrl-C, the path of the `.jsonl` file is printed. Its last line usually names the
+unfinished file with the status `interrupted`. The line can be missing if the process was
+killed or the disk was full. A resume works in each case, because `archive.sqlite` tracks
+the file. See [decision record 0014](../decisions/0014-verified-archives.md).

@@ -38,6 +38,6 @@ private and avoid editing it during a job.
 
 ## Verification
 
-See the [eviction checks](../development/testing.md#offline-references-and-relinking)
+See the [eviction checks](../results/test-history.md#offline-references-and-relinking)
 for reuse, links, replaced files, interrupted staging, failed timestamp
 updates and preservation of searchable selects.

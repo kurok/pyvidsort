@@ -11,7 +11,7 @@ shutdown check required before the second worker may start.
 ## Context
 
 For [#30](https://github.com/kurok/pyvidsort/issues/30), running 31B
-on every frame has a measurable cost. Our [first blind comparison](../guide/local-tags.md#blind-agent-tag-comparison)
+on every frame has a measurable cost. Our [first blind comparison](../results/tagging.md#blind-agent-tag-comparison)
 also found that E4B missed more reference terms. The constrained
 responses have no calibrated confidence field. We need an observable
 rule for selecting clips and a way to check whether it helps retrieval.
@@ -72,8 +72,8 @@ and exact search can move independently. Keep the mode optional.
 
 ## Verification
 
-Run the [synthetic checks](../development/testing.md#selective-gemma-checks)
+Run the [synthetic checks](../results/test-history.md#selective-gemma-checks)
 for routing boundaries, forged reports, worker release, failed handoff,
-anonymous replay and undo. The [separate camera comparison](../guide/local-tags.md#selective-review-results)
+anonymous replay and undo. The [separate camera comparison](../results/tagging.md#selective-review-results)
 measures clip and tag agreement, resource use and exact offline results.
 Creator timing and independent human labels remain open.

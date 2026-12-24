@@ -47,4 +47,4 @@ service establishes byte equality.
 
 Use `python -m unittest tests.test_overlap tests.test_redundancy` for synthetic
 timestamps, generated video, conflicts, budgets and redaction. See
-[the measurement notes](../development/testing.md#ordered-pair-review).
+[the measurement notes](../results/test-history.md#ordered-pair-review).

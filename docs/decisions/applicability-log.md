@@ -1,0 +1,672 @@
+# Applicability log
+
+This log lists changes that left the [decision records](README.md) intact. Each
+entry names the records that apply and the checks that were made. New entries
+go at the top. An entry describes the project on its date, so numbers in older
+entries can differ from the current state.
+
+- 24 December 2026 · The documents are rewritten around what a user wants to do.
+  The front page is short, each task has one guide, and commands, error messages
+  and terms have reference pages. Measurements and detailed procedures moved to
+  `docs/results/`, and this log moved out of the decision index. The guides now
+  say that the web pages are tested only in Chrome and Chromium, for
+  [#155](https://github.com/kurok/pyvidsort/issues/155), and what the camera card
+  rule means for an exported Blu-ray folder, for
+  [#166](https://github.com/kurok/pyvidsort/issues/166). No program code changes.
+  In the decision records only links changed, so all decisions still apply.
+- 24 December 2026 · A refused plan names each changed or protected clip and
+  each interrupted operation. A protected clip and an operation come with a
+  command that fits, for
+  [#151](https://github.com/kurok/pyvidsort/issues/151). JSON errors gain
+  `cause` and `blocked`. The refusals of [0016](0016-frozen-plans.md) are the
+  same, and nothing is left out of a plan. All changed clips, or else all
+  protected ones, are now reported at once, before any file is read in full.
+  Recovery and purge keep the rules of [0009](0009-reversible-cleanup.md) and
+  [0010](0010-permanent-purge.md).
+- 24 December 2026 · The companion rule in the
+  [inventory](0001-local-catalog.md) now connects `C0001M01.XML` to
+  `C0001.MP4`, for [#148](https://github.com/kurok/pyvidsort/issues/148).
+  The Sony PDW-HR1 and PDW-F800 manuals list only `C*M01.XML` and `C*M02.KLV`
+  as clip metadata, so other numbers and extensions do not match. Both
+  manuals describe MXF clips, not MP4. The scan,
+  [archives](0014-verified-archives.md) and the live checks in 0009, 0010 and
+  0025 share one function. If `C0001M01.MP4` is in the same folder, the file
+  protects both clips and the archive refuses both. The catalog schema and
+  the transfer log are unchanged. Rescan a volume to apply this. A resumed
+  archive then adds the XML file.
+- 24 December 2026 · A separate CI job runs the browser and audio tests with the
+  Google Chrome of the runner image and fails if one of them is skipped, for
+  [#149](https://github.com/kurok/pyvidsort/issues/149). Before, all 27 were
+  skipped and CI was green. Without Chrome or the audio extra, which stays
+  optional as in [0006](0006-audio.md), a local run still skips them. No
+  decision record changes. The documents now list
+  [what CI leaves out](../development/testing.md#what-ci-leaves-out).
+- 23 December 2026 · Tests now fail if the check for overlapping volumes and
+  saved ranges is skipped before the archived edit of a restored trim is
+  purged, or if a recording with another size counts as unchanged, for
+  [#150](https://github.com/kurok/pyvidsort/issues/150). The checks in
+  [0010](0010-permanent-purge.md) already worked. The product code is
+  unchanged.
+- 23 December 2026 · A picture tour shows the main steps with screens of the
+  current web pages. `python -m tools.make_tour` makes it from generated clips
+  in a temporary directory. No product behavior or decision changes.
+- 23 December 2026 · Issue forms set labels and ask whether a video file
+  moved or disappeared. CI cancels outdated pull request runs, never runs on
+  `main`. `CHANGELOG.md` records what a user can notice. ADR 0048 still
+  applies.
+- 23 December 2026 · Tests moved to `tests/`, guides to `docs/guide/`,
+  contributor pages to `docs/development/` and measurements to
+  `docs/results/`. The package, its commands and the `tools` module names are
+  unchanged, so no decision record changes. `tests.test_docs` checks every
+  relative link and heading anchor in the Markdown files.
+- 23 December 2026 · CI tests Python 3.14 only and caches pinned Python
+  packages and the Ubuntu packages of FFmpeg. A slow mirror had stretched
+  the FFmpeg step from 20 seconds to as much as 20 minutes. Support for
+  Python 3.9 is unchanged, but its check is now a
+  [local run](../development/testing.md#verify-the-python-distribution). No decision
+  record changes.
+- 23 December 2026 · The correction message names each count that differs,
+  and sets that no choice of holds can match are refused before labeling,
+  for [#141](https://github.com/kurok/pyvidsort/issues/141). Unequal groups
+  that holds can make comparable are still accepted, as in
+  [0053](0053-review-comparisons.md).
+- 23 December 2026 · If the labels of the second study set differ from the
+  first, the organizer can now correct them, for
+  [#139](https://github.com/kurok/pyvidsort/issues/139). The page kept no
+  labels before. The matching rules of
+  [0053](0053-review-comparisons.md) are unchanged. The organizer still
+  chooses the preferred copy, because its label conflicts need an
+  independent choice.
+- 23 December 2026 · Ctrl-C during an archive now prints the manifest path
+  and records the unfinished file with the status `interrupted`, for
+  [#125](https://github.com/kurok/pyvidsort/issues/125). The
+  [archive decision](0014-verified-archives.md) keeps its transfer log and
+  resume checks. With `--redact` the path is not printed.
+- 23 December 2026 · Clips without a duration are still skipped by the
+  checks in [0003](0003-quality.md), 0005, 0007, 0017 and 0019. For
+  [#124](https://github.com/kurok/pyvidsort/issues/124) the message now
+  separates a clip that was never probed from a file that records no
+  duration, using the metadata saved under [0001](0001-local-catalog.md).
+  Nothing estimates a duration or changes the file.
+- 23 December 2026 · Range notes in private tag imports follow the merge
+  rules in [0013](0013-batches-and-exchange.md), for
+  [#123](https://github.com/kurok/pyvidsort/issues/123). A different note
+  was dropped without a conflict. Matching ranges, protection holds and
+  imports without `--private` keep the rules of
+  [0012](0012-creator-library.md). The exchange schema is unchanged.
+- 23 December 2026 · Browser marks at the end of a clip stop at the
+  recorded duration, for [#122](https://github.com/kurok/pyvidsort/issues/122).
+  The [range checks](0012-creator-library.md) in the local store are
+  unchanged and still decide what can be saved. The page now explains a
+  range that they would refuse.
+- 23 December 2026 · For [#121](https://github.com/kurok/pyvidsort/issues/121)
+  [pair overlap](0019-pair-overlap.md) keeps the picture match when the
+  optional sound check cannot read two seconds from a side. The report
+  stays incomplete and names that side. A spent budget, a changed file or a
+  lost drive still returns no match.
+- 23 December 2026 · For [#120](https://github.com/kurok/pyvidsort/issues/120)
+  the [storage queue](0017-storage-review.md) leaves out only the clips
+  named in an error and keeps checking the others. A spent budget, a pause
+  or a drive that stays disconnected still ends the later stages. An
+  [exact comparison](0002-comparison.md) names the copy that could
+  not be read and compares the remaining ones again in full. A copy that
+  changes after its comparison still removes its whole group. Only exact
+  copies count toward the goal, and [technical flags](0022-technical-flags.md)
+  remain review evidence.
+- 23 December 2026 · One file without read access no longer ends a metadata
+  scan, for [#119](https://github.com/kurok/pyvidsort/issues/119). The
+  [catalog](0001-local-catalog.md) now records it as a protected
+  clip after it checks that the file is unchanged. A lost or replaced
+  drive still leaves the scan incomplete.
+- 23 December 2026 · Metadata edits no longer block archive resume, for
+  [#118](https://github.com/kurok/pyvidsort/issues/118). The
+  [archive decision](0014-verified-archives.md) now excludes the metadata
+  revision from the resume check. The transfer log format is unchanged, so
+  logs from earlier versions can resume too.
+- 23 December 2026 · Undo works after a drive gets a new device number, for
+  [#129](https://github.com/kurok/pyvidsort/issues/129). The amendment in
+  [0025](0025-paired-recovery.md) explains the evidence that replaces the
+  number. Quarantine in 0009 and purge in 0010 still require the saved
+  number.
+- 23 December 2026 · An interrupted [purge](0010-permanent-purge.md) whose
+  file is gone can be closed as `missing` after a local check and a typed
+  confirmation, for [#117](https://github.com/kurok/pyvidsort/issues/117).
+  Nothing is moved or removed, and the entry never counts as purged.
+  Quarantine and Undo in 0009, the paired LRF order in 0025 and the
+  capability check in 0011 are unchanged.
+- 23 December 2026 · The [inventory](0001-local-catalog.md) now recognizes
+  four more card layouts for
+  [#116](https://github.com/kurok/pyvidsort/issues/116). These are `M4ROOT` and
+  `MP_ROOT` from Sony, `PANA_GRP` from Panasonic and `XFVC` from Canon.
+  Their clips get the same protection as other cards, so
+  [archives](0014-verified-archives.md) refuse them. Rescan a volume to
+  apply this to an existing catalog.
+- 23 December 2026 · Reconnected drives for
+  [#115](https://github.com/kurok/pyvidsort/issues/115): the guard in 0009
+  and 0010 no longer skips a volume whose saved device number differs. It
+  looks for the folder by its saved path and by its number, and counts it if
+  one of its recordings is unchanged there. Numbers alone prove nothing,
+  because cards with the same layout share them. A volume without unchanged
+  recordings is not recognized until it is scanned again. A copy with equal
+  file numbers and times counts as the same drive, unless the other drive is
+  connected in its own place. The change time tells an original from a file
+  copy there, but not from an image clone.
+- 23 December 2026 · The overlapping-root check for
+  [#113](https://github.com/kurok/pyvidsort/issues/113) compares device and
+  inode numbers of the parent folders as well as path text. The guard in
+  0009 and 0010 and the separation of private files keep their meaning.
+  A different spelling of a folder no longer gets past them.
+- 23 December 2026 · Accented names for
+  [#111](https://github.com/kurok/pyvidsort/issues/111) are compared after
+  NFC normalization. The [catalog](0001-local-catalog.md) keeps the exact name
+  from the drive, so clip IDs and file operations do not change. Every
+  companion name that matched by case still matches in the hold checks of
+  0009 and 0010. Patterns also still match the stored form.
+- 23 December 2026 · Folder copies for
+  [#109](https://github.com/kurok/pyvidsort/issues/109) use a hidden staging
+  file, as in [verified archives](0014-verified-archives.md), so an
+  interrupted copy never has the final name. They add no journal, resume or
+  readback. Use the archive command when a copy needs verification.
+- 23 December 2026 · [Review comparisons](0053-review-comparisons.md) extend
+  the workload checks in 0037. The export format in 0013 and the storage
+  queue in 0017 are unchanged. Reviewers still cannot see the labels.
+- 23 December 2026 · [Tag corrections](0052-tag-corrections.md) extend the
+  guided passes in 0030 with the frozen preview from 0012. Human review
+  under 0018 and the keyword history in 0031 still apply.
+- 23 December 2026 · [Trial coverage](0051-trial-coverage.md) reuses the
+  comparison in 0002 and the budgets in 0026 without changing them. The
+  worksheet check in 0035 now covers hidden folders that the scanner enters.
+- 23 December 2026 · [Drive workspace](0050-drive-workspace.md) extends
+  [local review](0008-web-review.md) with on-demand analysis and
+  [storage goals](0017-storage-review.md). It adds a preview-only route
+  to [browser batches](0021-browser-batches.md) and optional date and
+  format layouts to [verified archives](0014-verified-archives.md).
+  [Separate purge approval](0010-permanent-purge.md) remains unchanged.
+
+- 23 December 2026 · [Creator rehearsals](0049-creator-rehearsals.md)
+  extend [library search](0012-creator-library.md) and
+  [saved frames](0023-offline-reference.md) with an explicit reconnect.
+  The [tag trial](0030-tag-trials.md) records the effective policy,
+  including [combined review](0047-gemma-combined.md). No catalog
+  migration, cleanup permission or default model change is needed.
+
+- 22 December 2026 · [Community triage](0048-community-triage.md)
+  separates new reports from accepted roadmap work. The
+  [contributor checks](../../CONTRIBUTING.md#your-first-contribution)
+  cover Python compatibility, wheel contents and the offline CLI.
+  The source distribution includes the workflow referenced by its
+  testing guide.
+  The existing media, review and cleanup decisions remain unchanged.
+
+- 22 December 2026 · [Combined review](0047-gemma-combined.md) combines
+  [v3 evidence](0045-gemma-evidence.md) and [v4 terrain](0046-gemma-terrain.md)
+  under one [final producer](0042-gemma-routing.md). It extends
+  [worker setup reuse](0044-mlx-worker-lifecycle.md) and
+  [score validation](0030-tag-trials.md) to two prompts.
+  [Keyword approval](0018-local-proposals.md) stays unchanged.
+
+- 22 December 2026 · [Terrain tags](0046-gemma-terrain.md) extend the
+  [versioned prompts](0045-gemma-evidence.md). Each worker uses the
+  same vocabulary and the [coverage rules](0043-gemma-coverage.md)
+  stay in force. The [scorers](0030-tag-trials.md) check all four
+  policy and prompt pairs. [Approval](0018-local-proposals.md) and
+  [worker isolation](0044-mlx-worker-lifecycle.md) remain unchanged.
+
+- 22 December 2026 · [Gemma evidence](0045-gemma-evidence.md) adds a
+  prompt for both [selective workers](0042-gemma-routing.md) and
+  preserves [coverage checks](0043-gemma-coverage.md). The
+  [scorers](0030-tag-trials.md) verify historical prompt pairs.
+  [Memory and isolation](0044-mlx-worker-lifecycle.md) and
+  [keyword approval](0018-local-proposals.md) remain unchanged.
+
+- 22 December 2026 · [MLX setup and shutdown](0044-mlx-worker-lifecycle.md)
+  clarifies [worker isolation](0036-offline-mlx.md) and the
+  [two-stage handoff](0042-gemma-routing.md). The [RSS guard](0034-runtime-memory.md),
+  [coverage checks](0043-gemma-coverage.md) and model identities stay
+  in force. [Tag trials](0030-tag-trials.md) still require independent
+  creator observations.
+
+- 22 December 2026 · [Gemma coverage](0043-gemma-coverage.md) extends
+  [selective review](0042-gemma-routing.md) and preserves its worker,
+  memory and approval boundaries. [Trial scoring](0030-tag-trials.md)
+  checks both policy versions and rejects incompatible evidence.
+
+- 22 December 2026 · [Selective Gemma review](0042-gemma-routing.md)
+  extends [MLX isolation](0036-offline-mlx.md) and
+  [trial evidence](0030-tag-trials.md) to sequential workers.
+  [Sample reuse](0033-shared-samples.md), [worker memory limits](0034-runtime-memory.md)
+  and [explicit acceptance](0018-local-proposals.md) still apply.
+  [Offline results](../results/tagging.md#selective-review-results) use
+  isolated test catalogs and an agent reference.
+
+- 22 December 2026 · [Replaying agent decisions](0037-timed-review.md#replaying-agent-decisions)
+  measures player and queue cost after reviewers have chosen their
+  marks. The [browser replay](../results/walkthrough.md#browser-replay-of-agent-decisions)
+  leaves human timing and the earlier physical USB results separate.
+
+- 22 December 2026 · [Agent-selected ranges](0037-timed-review.md#agent-selected-ranges)
+  separate partial highlight coverage from loss of a distinct recording.
+  The [editorial simulation](../development/creator-trial.md#simulated-editorial-choices)
+  leaves creator timing and cleanup authorization unchanged.
+
+- 22 December 2026 · [Agent references](0030-tag-trials.md#agent-references)
+  apply the existing tag scoring decision to a frozen three-agent
+  reference and offline keyword checks. Independent creator evidence
+  remains open.
+
+- 22 December 2026 · [Shareable capability checks](0001-local-catalog.md#shareable-capability-checks)
+  report safe counts and flags for the work area, FFmpeg, FFprobe
+  and the active Rust extension. Inventory has no new dependencies.
+
+- 22 December 2026 · [Shared preparation costs](0037-timed-review.md#preparation-cost)
+  include both scans and the comparison in one timed interval. The
+  [USB camera replay](../results/walkthrough.md#camera-previews-on-a-physical-usb-drive)
+  separates that work from each playback pass.
+
+- 22 December 2026 · [Scripted playback](0037-timed-review.md#replaying-the-comparison)
+  now accepts prepared sets through a dedicated command. A single
+  checked inventory supplies the test roles. Reports remain separate
+  from creator observations.
+
+- 22 December 2026 · [Inference costs](0030-tag-trials.md#resource-measurements-before-human-review)
+  validate the same model and prompt combinations as paired tag
+  scoring. Historical MLX reports still require memory and shutdown
+  evidence.
+
+- 22 December 2026 · [Matched reviews](0037-timed-review.md#minimum-keeper-count)
+  compare the minimum number of required keepers. The [JSON reader](0013-batches-and-exchange.md)
+  rejects repeated fields in decision and tag imports and private
+  trial reports, including nested objects.
+
+- 22 December 2026 · [Tag trial file identity](0030-tag-trials.md#file-identity-in-exported-tag-trials)
+  checks available SHA-256 values across private reports and exposes
+  only aggregate counts. Portable export remains optional.
+
+- 22 December 2026 · [Paired visual playback](0037-timed-review.md#paired-visual-playback)
+  uses both timestamps from the assisted queue. The manual pass,
+  storage credit and first-frame timing rules stay the same.
+
+- 22 December 2026 · [VideoToolbox](0041-videotoolbox.md) extends
+  [adaptive screening](0039-adaptive-sampling.md) independently of
+  [Rust acceleration](0040-native-visual.md). The [camera measurements](../results/accuracy.md#videotoolbox-on-macos)
+  include process CPU, elapsed time, memory and catalog size.
+
+- 22 December 2026 · [Optional Rust acceleration](0040-native-visual.md)
+  preserves aligned evidence, fixed-window cache bytes and adaptive
+  reports under records 0035, 0038 and 0039. The [camera checks](../results/accuracy.md#rust-comparison-costs)
+  distinguish matching speed and retained memory from decoding cost.
+
+- 22 December 2026 · [Tag trial evidence](0030-tag-trials.md#corrections-and-uncertain-saves)
+  now follows the vocabulary, category and frame limits of each
+  current local runtime. [Human corrections](../results/tagging.md#guided-browser-trial)
+  remain unrestricted by the model vocabulary. No inference or storage
+  format changed.
+
+- 22 December 2026 · [Offline lookup](0023-offline-reference.md#observing-an-offline-lookup)
+  now tests the rendered pictures. A failed APFS remount cannot cause
+  automatic removal of a still-attached test image. [Rehearsals](../results/test-history.md#timed-offline-lookup)
+  stay separate from creator observations.
+
+- 22 December 2026 · [Inventory exclusions](0001-local-catalog.md#sample-selection-in-large-folders)
+  use a temporary set for literal paths. [Sample scan measurements](../results/walkthrough.md#selecting-a-small-sample)
+  confirm the same master and preview coverage with no catalog growth.
+  Glob patterns and live protection checks retain their existing behavior.
+
+- 22 December 2026 · The [roadmap check](../development/testing.md#verify-the-github-roadmap)
+  compares a read-only GitHub export with the issue checklists. It
+  neither reads catalogs nor submits observations. [Tag trials](0030-tag-trials.md)
+  and [timed reviews](0037-timed-review.md) still require independent
+  evidence. This contributor tool changes no storage or runtime decisions.
+
+- 22 December 2026 · [Tag trial corrections and recovery](0030-tag-trials.md#corrections-and-uncertain-saves)
+  keep confirmation tied to a refreshed roster. A failed request
+  cannot cause an automatic second write. The guided trial still uses
+  the [library approval workflow](0018-local-proposals.md) and keeps
+  independent answers outside the model context.
+
+- 22 December 2026 · [Timed review](0037-timed-review.md#incomplete-reviews-and-distinct-recordings)
+  preserves unfinished ranges across navigation and checks distinct
+  recording workloads. The player and exported observations share the
+  same stop and timeout rules. [Exact verification](0002-comparison.md)
+  remains the only source of byte credit.
+
+- 22 December 2026 · The [private benchmark](../results/walkthrough.md)
+  reports incomplete stages even when an individual command completed
+  with a warning. A later ranking pass cannot restore a preview rejected
+  during visual analysis. This preserves the source checks in
+  [0002](0002-comparison.md) and the shared worker in
+  [0026](0026-shared-worker.md). Measurement status never authorizes
+  a file change.
+
+- 22 December 2026 · [Adaptive screening](0039-adaptive-sampling.md)
+  extends [fixed review windows](0038-edit-windows.md) and reuses
+  [aligned samples](0035-aligned-comparison.md). The same source checks
+  and [catalog refresh rules](0024-catalog-refresh.md) apply. The
+  [camera trials](../results/accuracy.md#adaptive-checks-on-long-recordings)
+  measure the trade-off. Review and cleanup permissions stay unchanged.
+
+- 22 December 2026 · [Candidate edit checks](0038-edit-windows.md) extend
+  [aligned comparison](0035-aligned-comparison.md) without changing the
+  default. [Private trials](../results/accuracy.md#bounded-edit-checks) distinguish
+  a located edit from a pair that needs more evidence. The storage and
+  confirmation boundaries of 0017 and 0016 remain in force.
+
+- [Recovery across USB reconnection](../results/macos-validation.md#recovery-across-a-physical-usb-reconnect)
+  verified a fresh restore under [0009](0009-reversible-cleanup.md).
+  A separate [paired recovery](0025-paired-recovery.md) verified both
+  survivors and the approvals required by [0010](0010-permanent-purge.md).
+  Power loss during active writes remains outside this evidence.
+
+- A [physical disconnect](../results/macos-validation.md#physical-usb-disconnect-during-inventory)
+  verified the incomplete scan behavior in [0001](0001-local-catalog.md)
+  and the offline search rules in [0012](0012-creator-library.md).
+  The rescan preserved both IDs and the tag without a schema change.
+
+- The [near-full USB trial](../results/macos-validation.md#nearly-full-physical-usb-volume)
+  verified [0011](0011-volume-capabilities.md) on native FAT32 and
+  the [0009](0009-reversible-cleanup.md) recovery path on a USB-backed
+  APFS image. Neither result changes which drivers can move files.
+
+- The [integration tests at `c6727b5`](../results/release-checks.md#latest-merge-verification)
+  exercise the inventory transaction in [0001](0001-local-catalog.md)
+  and the paired recovery checks in [0025](0025-paired-recovery.md).
+  The metadata container verifies the copy-only export rules in
+  [0015](0015-copy-only-keywords.md).
+  The study rules in [0030](0030-tag-trials.md) and
+  [0037](0037-timed-review.md) still require independent judgments.
+  Scripted review results confer no permission to move or purge media.
+
+- [Padded Matroska tag targets](0015-copy-only-keywords.md#padded-matroska-tag-targets)
+  clarify how to verify a change in ExifTool's display against unchanged
+  numeric targets. The copy-only rules in [0015](0015-copy-only-keywords.md)
+  and [exclusive publication](0011-volume-capabilities.md) still apply.
+
+- 2026-12-22. [Agent collaboration](../../AGENTS.md#delegate-work-on-every-task)
+  assigns implementation, review and pull request monitoring to separate
+  contributors as the task requires. [ADR 0026](0026-shared-worker.md)
+  still limits media work to a single worker. [ADR 0009](0009-reversible-cleanup.md)
+  and [ADR 0010](0010-permanent-purge.md) still require separate user
+  approvals for cleanup and purge. This contribution workflow changes
+  neither runtime behavior nor the approval model.
+
+- [Interrupted rescans](0001-local-catalog.md#replacements-during-a-rescan)
+  keep the earlier identity searchable while changed files await a
+  complete inventory. [Refresh invalidation](0024-catalog-refresh.md)
+  still precedes traversal. The [checkpoint tests](../results/test-history.md#changed-recordings-at-a-checkpoint)
+  and [macOS trials](../results/macos-validation.md#interrupted-inventory)
+  cover the transaction boundary without a schema migration.
+- [Confirmed root changes](0001-local-catalog.md#confirmed-root-changes)
+  keep the existing root and its recovery identity until the whole
+  replacement inventory can be published. [Read-only remap tests](../results/macos-validation.md#interrupted-root-changes)
+  cover APFS, exFAT and a FAT32 USB drive. Records 0024 and 0025 still
+  require immediate cache invalidation and recovery before reassignment.
+- [Post-merge verification](../results/release-checks.md#verification-snapshot) at
+  `b94e300`. Records 0009–0011 and 0025 still require separate purge
+  approval, survivor verification and filesystem capability checks.
+  The [disposable recovery run](../results/macos-validation.md#post-merge-recovery-check)
+  exercised those rules. Records 0033–0035 keep sample reuse optional,
+  model resource limits explicit and visual matches advisory.
+- The [live MLX follow-up](https://github.com/kurok/pyvidsort/blob/51ed18c290eedd370d958b45b82d001846440a32/TESTING.md#live-mlx-check)
+  verified admission, process shutdown and cached picture reuse on
+  generated footage. The [matched sample](https://github.com/kurok/pyvidsort/blob/17dd2dcadaf3fcfcdbcff621b2de86f6a3649547/docs/walkthrough.md#matching-the-worksheet-to-the-benchmark)
+  ties performance measurements to a blank worksheet. Neither trial
+  authorizes cleanup or establishes human review accuracy.
+
+- [Recording holds on USB](../results/test-history.md#recording-holds-on-usb).
+  Record 0001 now includes filename holds in inventory. Records 0002,
+  0009 and 0010 continue to exclude protected recordings from exact
+  savings and check for late holds before moving or purging files.
+- Initial segment release. The same source identity checks, preview validation,
+  CPU accounting and optional dependency boundary apply to all segment runs.
+  Segment results use their own cache entries. See `tests/test_segments.py`.
+- Redundancy detection. Records 0001–0004 still apply to input identity,
+  preview validation, optional NumPy and bounded timeline decoding. Record
+  0005 adds separate fingerprints and prevents double counting within a run.
+  See `tests/test_redundancy.py`.
+- Audio review. Records 0001–0005 continue to govern the catalog, visual
+  selection and unmodified sources. Record 0006 narrows only the optional
+  audio-aware estimate for low-change holds. See `tests/test_audio.py`.
+- Segment ranking. Records 0001–0006 still govern media identity, sparse
+  sampling, original audio and the standalone commands. Record 0007 defines
+  the joint cache read and ranking policy. See `tests/test_ranking.py`.
+- Local review. Records 0001–0007 continue to govern checked media, analysis
+  and queue selection. Record 0008 separates mutable review decisions from
+  those caches. See `tests/test_web.py` and `tools/check_web.py`.
+
+- Reversible cleanup. Records 0001–0007 govern read-only evidence and
+  selection. Record 0009 extends the default review mode in 0008 with an
+  explicit write capability and an independent recovery journal. See
+  `tests/test_cleanup.py`, `tests/test_ranking.py` and the Docker Desktop checks.
+- Permanent purge. Records 0001–0008 still govern read-only analysis and
+  review. Record 0010 extends the journal in 0009 with decision snapshots
+  and explicit purge states. Apply and Restore keep their existing scope.
+  See `tests/test_purge.py`, `tools/check_web.py` and `tools/benchmark_purge.py`.
+- Native macOS validation. Record 0011 extends 0009 and 0010 with
+  a preflight check and consumption of approvals on offline attempts.
+  Read-only evidence under 0001–0008 is unchanged. See `tests/test_cleanup.py`,
+  `tests/test_purge.py` and `tools/benchmark_macos.py`.
+- Creator library. Record 0012 extends 0008 with searchable metadata and
+  adds holds to 0009–0011. The media inspection boundary remains intact.
+  See `tests/test_library.py` and `tools/check_web.py`.
+- Interrupted inventory. Records 0001 and 0012 now cover directory
+  identity during traversal and offline access to incomplete inventories.
+  A failed metadata probe must still pass source identity checks before
+  the failure is attributed to a clip. Device errors stop the scan.
+  Record 0024 still governs refresh. The scan keeps the existing schema
+  and cleanup confirmations. [Read-only image trials](../results/macos-validation.md#interrupted-inventory)
+  cover a temporary unmount and a partial traversal.
+- Batch and exchange. Record 0013 reuses the catalog and review boundaries
+  of 0001 and 0012. Reports and metadata cannot grant permissions under
+  0009–0011. See `tests/test_batch.py` and `tests/test_exchange.py`.
+- Archive. Record 0014 combines the move checks in 0011 with library
+  choices in 0012 and select exports in 0013. Source recovery and purge
+  remain independent. See `tests/test_archive.py` and `tools/check_web.py`.
+- Embedded keyword export. Record 0015 adds derivative-copy validation to
+  0013 and reuses 0011 and 0014. It has no authority over the original or
+  its cleanup status. See `tests/test_embed.py`.
+- Terminal cleanup. Record 0016 extends 0008–0012 with mark context,
+  frozen plans and versioned whole-clip rejections. Purge still needs
+  separate approval. See `tests/test_plans.py` and `tools/benchmark_macos.py`.
+- Saved protections across queues. Records 0009, 0010 and 0016 share
+  the latest Keep and reference checks for an identified recording.
+  A change of queue or an incomplete journal snapshot cannot grant
+  permission. See [regression checks](../results/test-history.md#saved-marks-across-queues)
+  and [native measurements](../results/macos-validation.md#saved-marks-across-queues).
+- Recovery after a staged purge. Records 0009, 0010 and 0025 require
+  an occupied destination to stop cancellation before the staged file
+  moves. [Recovery checks](../results/macos-validation.md#late-recovery-collision)
+  verify a fresh ticket and byte-identical restoration.
+- Independent survivors. The [cross-operation check](0016-frozen-plans.md#survivors-across-operations)
+  applies 0009, 0010, 0016 and 0025 to overlapping approvals. One move
+  can invalidate another preview. The journal identifies required live
+  files and the verifier checks current bytes, including the original
+  behind a trim. See [the generated trial](../results/test-history.md#two-previews-for-the-last-live-copy).
+- Storage review. Record 0017 extends 0002 with coverage and 0007 with
+  whole-clip ordering. Decisions in 0012 and approvals in 0016 remain
+  independent. See `tests/test_priority.py` and `tools/benchmark_similarity.py`.
+- Local suggestions. Record 0018 uses the library and sample times from
+  0012 and 0017. The [runtime check](0018-local-proposals.md) validates
+  the installed model, original and sampled LRF before each picture
+  and before saving proposals. A completed run requires matching
+  catalog stamps for reuse. See [preview replacement tests](../../tests/test_shared_samples.py).
+  [0036](0036-offline-mlx.md) shares the same checks and private
+  proposal workflow with a dedicated MLX process on macOS.
+  The worker constrains each reply to the shared JSON schema. Parent
+  validation and the need for explicit human review remain unchanged.
+  Approval updates library metadata only. Cleanup and
+  embedded export remain separate. See `tests/test_suggestions.py`.
+- Group review. Records 0018 and 0030 retain the boundary between pending
+  labels and approved keywords. The browser revalidates every selected
+  proposal. The scorer checks resolved words on the correct clips. See
+  [group tests](../../tests/test_group_suggestions.py) and
+  [offline search validation](../../tests/test_tag_workflow.py).
+- Private walkthrough. Records 0001, 0002, 0007, 0012 and 0017 still
+  govern read-only measurements, path identity and storage accounting.
+  The new benchmarks use isolated catalogs. Only generated media enters
+  decision and reconnect tests. See [results](../results/walkthrough.md).
+- Pair inspection. Record 0019 revises only the reference ordering in
+  0005 and uses the checked sample readers from 0003 and 0006. Pair
+  observations cannot approve a plan or verify a survivor. See `tests/test_overlap.py`.
+- Browser inspection. Record 0020 extends 0008 and 0012 with shared
+  playback and decisions. Records 0009–0011 and 0016 still require their
+  own approval, identity and survivor checks. See `tests/test_inspection.py`.
+- Batch quarantine in the browser. Record 0021 reuses 0016 and extends
+  0009. The single-use purge workflow and drive gates in 0010–0011 are
+  unchanged. See `tests/test_web_plans.py` and the native measurements.
+- [Checks after saving intent](0009-reversible-cleanup.md#after-the-journal-commit).
+  Records 0009–0011, 0016 and 0025 require current folders and survivor
+  evidence at the time of a move. Only the operation being prepared and
+  its optional paired preview are excluded from prior quarantine history.
+  [Regression tests](../results/test-history.md#changes-during-a-journal-write)
+  cover late holds, missing survivors, low space and folder replacement.
+- [Final purge checks](0010-permanent-purge.md#last-checks-before-unlink)
+  extend 0010 and 0025 to recheck live paths and paired files after
+  content verification. The survivor rule from 0016 also applies to
+  exact copies chosen during purge. A fresh approval is required if
+  a different candidate is needed.
+- Aligned comparison. Record 0035 extends 0002 and 0017. The private
+  [accuracy worksheet](../results/accuracy.md) evaluates byte matches, visual
+  candidates and 0003 signals separately. Both modes now check sidecar
+  stamps and reject changes to files outside the catalog during a trial.
+  The [trial input checks](0035-aligned-comparison.md#private-trial-inputs)
+  align the sample with the measured workload and guard the source
+  against temporary directory probes.
+  The [full-folder check](../results/walkthrough.md#full-folder-exact-comparison)
+  separates size-based negative controls from eligible byte comparisons.
+  [Changed endings](0035-aligned-comparison.md#short-changes-at-the-end)
+  show why an additional timestamp cannot certify full equivalence.
+  [Technical controls](../results/accuracy.md#technical-controls-and-cost)
+  leave unlabeled blur and shake outside false-alarm rates under 0003.
+  The default image cache in 0033 and the review and cleanup boundaries
+  remain unchanged.
+- Different takes on the same background. Record 0017 now checks shared
+  and nearby changes on the fingerprints from both modes of 0035.
+  Record 0013 requires compatible visual reports for resume. See the
+  [generated tests](../results/accuracy.md#similar-backgrounds) and `tests/test_change_regions.py`.
+  The Docker test image includes the generator only. Media and
+  private worksheets stay outside the build context.
+- Technical flags. Record 0022 extends the interpretation of 0003 and
+  0017. Dismissals leave raw measurements, clip metadata and authorization
+  boundaries intact. See `tests/test_evidence.py`.
+- Offline recall. Record 0023 reuses the identity model from 0012 and
+  portable transfers from 0013. A saved frame is disposable. Eviction
+  cannot remove a label or hold. See `tests/test_references.py` and the
+  [offline browser trial](../results/test-history.md#offline-replay-in-a-browser).
+  The [timed lookup](../development/creator-trial.md#try-an-offline-lookup-by-itself)
+  uses a disposable library and reports user-selected aids separately
+  from automatically verified replay. The ordinary UI adds no tracking.
+  Replaying a matching range after remount preserves the existing
+  separation between library search and cleanup approval. In the first
+  [recorded lookup](../development/creator-trial.md#creator-lookup-result), the
+  creator chose a different clip. The browser made zero offline media
+  requests. The existing design distinguishes these two outcomes.
+- Catalog refresh. Record 0024 extends 0001, 0002 and 0013. Version 3
+  keeps existing identities and measurements during migration. The
+  [scale checks](../results/test-history.md#inventory-and-comparison-at-scale)
+  distinguish logical duplicate bytes from physical release under 0010.
+  The macOS trial also checks migration with a recoverable operation.
+- Paired recovery. Record 0025 extends 0009–0011, 0016 and 0021 with
+  two journaled moves and independent approvals. The [paired checks](../results/test-history.md#paired-quarantine-collisions-and-remounts)
+  recheck keepers and moved files after the preview reads and leave
+  incomplete operations available for recovery. Single-file plans keep
+  their existing scope. A checked temporary recovery root never changes
+  the mapping maintained by 0001 and 0024. See the
+  [native rehearsal](../results/macos-validation.md#paired-lrf-recovery).
+- Browser fault coverage. Records 0010, 0021 and 0025 still apply. The
+  [browser rehearsal](../results/test-history.md#browser-batch-rehearsal) now reloads
+  during a live move and verifies a stopped purge after the approved
+  keeper disappears. No additional permissions or state changes are needed.
+- Whole-disk reads. [Record 0026](0026-shared-worker.md) applies to
+  the first preview in the private benchmark. Optional stage deltas
+  stay separate from the read budget and the source checks in 0001.
+  The [USB comparison](../results/walkthrough.md#usb-scan-comparison) verifies
+  transport and matched metadata coverage. [Read-only image trials](../results/macos-validation.md#read-only-profile-comparison)
+  remain separate.
+- Read-only measurements. Records 0001, 0017 and 0024 still apply. The
+  [storage sampler](../results/test-history.md#private-review-measurements) is
+  confined to the temporary work profile. It observes SQLite journals
+  without changing commit policy or keeping frames. No catalog fields,
+  cleanup rights or runtime workers are added to the application.
+- Generated signal validation. Records 0003, 0007, 0017 and 0022 still
+  apply. A [separate generated set](../results/walkthrough.md#generated-signal-trial)
+  exposed a same-background false positive and extra proxy blur warnings.
+  Keep visual matches advisory and inspect the master. This trial changes
+  no threshold, storage estimate or permission.
+- Matched creator review. The [private study](../development/creator-trial.md)
+  connects the full byte comparisons in 0002 to clip IDs and decision
+  exports under 0012 and 0013. The scorer withholds the time difference
+  and [observed cost changes](../development/creator-trial.md#record-the-cost-of-each-review)
+  for mismatched workloads, including unequal counts of labeled moments.
+  The [media check](0002-comparison.md#independent-review-sets)
+  also compares the two rosters for byte reuse, format and duration
+  before applying the [export checks](0013-batches-and-exchange.md#verification).
+  Records 0016 and 0017 keep reviewed logical bytes separate
+  from authorization and physical free space.
+- [Worksheet versions](0037-timed-review.md#worksheet-versions) connect
+  independent labels to the clip IDs in the full comparison under
+  0002. Version checks cover recordings outside exact groups and leave
+  storage credit and cleanup permissions unchanged.
+- The [independent organizer](0037-timed-review.md#independent-organizer)
+  uses the matched sets from 0002 to create a private worksheet before
+  the timed passes. Group membership is visible during labeling, while
+  preferred keepers and reference ranges stay out of reviewer sessions.
+- [Order and set swaps](0037-timed-review.md#replaying-the-comparison)
+  test goal credit and timing across four automated comparisons. Repeated
+  copies cannot count as additional savings or human observations.
+- [Playback and device timing](0037-timed-review.md) records the first
+  main-player frame and separates preparation from each review.
+  The [USB rehearsal](../results/walkthrough.md#first-frame-and-usb-reads) uses
+  the whole-disk counters from 0026 once per physical device.
+- [Optional study evidence](0037-timed-review.md) uses the existing
+  queue under 0017. Visual matches and technical warnings can be rated
+  separately. They cannot contribute bytes to the verified goal.
+- Worker coordination. Record 0026 extends the per-catalog lock in 0001
+  and limits outstanding decodes under 0008. Existing identity, journal
+  and approval checks in 0009–0011, 0016, 0021 and 0025 remain separate.
+- Soundtrack review. Record 0027 extends 0020 and uses the shared slot
+  from 0026. Playback changes leave signal scoring in 0006–0007 and the
+  edit and purge contracts in 0009–0010 unchanged.
+- Named keeper reports. Record 0028 extends 0002 for read-only exact
+  comparisons and reuses the checked scan generations from 0024.
+  Records 0010, 0016 and 0025 retain local survivor and recovery rules.
+- Preview eviction. Record 0029 narrows pruning under 0001 and 0023
+  without changing the catalog schema, the 128 MiB default or the
+  original-media checks used for saving a frame. Under 0012 and 0023,
+  playback offsets use matching select text and keywords. The search
+  result survives eviction without any extra index or decision changes.
+- Tag trials. Record 0030 extends the report in 0018 using the same
+  clip identities and keyword exports as 0012 and 0013. Retrieval counts
+  include saved range keywords as in offline search. Label accuracy and
+  approval checks still use whole-clip keywords. The cost report checks
+  completed inference without requiring or implying human review.
+  MLX allocation and shutdown evidence are checked separately from
+  group RSS. Frame storage is unchanged.
+- [Guided tagging](0030-tag-trials.md#guided-browser-comparison)
+  keeps independent labels outside timed review, verifies each reference
+  query offline and separates original proposal misses from final
+  keyword errors. Undo can reopen an earlier clip without a keyword
+  revision, so the trial also verifies pending proposals before finishing.
+  [MLX isolation](0036-offline-mlx.md) remains in effect.
+  See the [generated browser checks](../results/test-history.md#guided-tagging-checks).
+- [Source clip retrieval](0030-tag-trials.md#source-clip-retrieval)
+  uses existing proposal times and completed-run IDs. The private
+  [camera trial](../results/tagging.md#can-tags-find-the-source-clip) separates
+  retrieval, model agreement and human label accuracy.
+- Keyword sources. Record 0031 reads local history from 0012 and the
+  existing import and confirmation origins from 0013 and 0018. No
+  additional persistent state, source reads or approval paths are needed.
+- Generated edits. Record 0032 connects inventory under 0001 to a
+  read-only view of the 0009 journal. Records 0010 and 0025 continue
+  to require independent recovery and survivor checks.
+- Local model shutdown. Record 0018 already requires process group
+  cleanup. The [regression tests](../../tests/test_model_runtime.py) check
+  cancellation and early server exit with a real worker that ignores
+  SIGTERM. The proposal and review rules in 0018 and 0030 still apply.
+- Shared samples. Record 0033 extends 0013, 0017 and 0029 with
+  opt-in JPEG storage and batch availability checks. Records 0018,
+  0023, 0024 and 0026 continue to govern human review, offline
+  references, stale signatures and media worker limits.
+- Local runtime memory. Record 0034 extends 0018 and 0030 with
+  group measurements and interruption before clip commit. The
+  media slot in 0026, image storage in 0033 and human review
+  requirements stay unchanged.

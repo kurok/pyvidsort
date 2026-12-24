@@ -81,6 +81,6 @@ members of the job's group. A process that independently starts a
 new session is outside that boundary.
 
 [Browser checks](../../tools/check_web.py) use a seeded proposal.
-The Ollama preflight skipped on the test Mac. The [MLX trial](../development/testing.md#live-mlx-check)
+The Ollama preflight skipped on the test Mac. The [MLX trial](../results/test-history.md#live-mlx-check)
 verified live Gemma inference and shutdown on generated footage.
 Neither workflow has independent creator accuracy or time measurements.

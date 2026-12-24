@@ -96,7 +96,7 @@ byte equality or authorizes cleanup.
 
 ## Verification
 
-The [generated tests](../development/testing.md#aligned-comparison-and-private-accuracy)
+The [generated tests](../results/test-history.md#aligned-comparison-and-private-accuracy)
 cover changes across a slice boundary, a simulated hour, broken previews,
 cached repeats and resource controls. The [camera trials](../results/accuracy.md#adaptive-checks-on-long-recordings)
 compare known edits, clean re-encodes, original camera previews and the

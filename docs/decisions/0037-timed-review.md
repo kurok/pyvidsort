@@ -228,6 +228,6 @@ can be evaluated without crediting their bytes. [Matched-set tests](../../tests/
 check missing keepers, withheld comparisons and source replacement.
 The exact-goal evidence case requires FFmpeg and FFprobe with the `fd`
 protocol and FFmpeg's `libx264` and `aac` encoders.
-Use the [generated check](../development/testing.md#timed-browser-review) before a
+Use the [generated check](../results/test-history.md#timed-browser-review) before a
 private study. The [camera rehearsal](../results/walkthrough.md#timed-review-rehearsal)
 records scripted costs only.
