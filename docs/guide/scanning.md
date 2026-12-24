@@ -162,6 +162,7 @@ that you would be happy to delete.
 | `same file as 'w/clip.mp4'` | The list shows one file under two paths, because a folder is [mounted twice](cleanup.md#a-folder-mounted-twice-in-one-volume). Deleting one removes both. |
 | `empty` | The file contains no data. |
 | `probe failed or changed` | ffprobe could not read it. |
+| `damaged catalog entry, scan again` | pyvidsort cannot read what it saved about the clip. The next scan [repairs this](troubleshooting.md#scanning). |
 | `generated review edit` | pyvidsort made this file, and you used `--include-edits`. |
 
 **Camera cards.** Everything inside a `DCIM` folder is protected. If you scan a

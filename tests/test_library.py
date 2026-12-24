@@ -398,6 +398,28 @@ class LibraryTests(ReviewFixture):
         page.locator("#confirm").wait_for()
 
     @skipUnless(sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required")
+    def test_browser_names_a_clip_with_a_damaged_entry(self):
+        self.launch(library_only=True)
+        pw = sync_playwright().start()
+        self.addCleanup(pw.stop)
+        browser = pw.chromium.launch(headless=True, executable_path=os.environ["CHROME_PATH"])
+        self.addCleanup(browser.close)
+        page = browser.new_page()
+        page.set_default_timeout(5000)
+        page.goto(self.server.origin + "/#" + self.server.token)
+        page.wait_for_function("() => items.length === 2 && active")
+        self.assertNotIn("damaged", page.locator("#status").inner_text())
+        name = self.target.name
+        with self.db:
+            self.db.execute("UPDATE clips SET stamp='null' WHERE path=?", (name,))
+        page.reload()
+        warning = f"1 clip has a damaged catalog entry: '{name}'"
+        page.locator("#status").filter(has_text=warning).wait_for()
+        clip = page.locator(".clip").filter(has_text=name)
+        clip.filter(has_text="Scan incomplete").wait_for()
+        self.assertEqual(page.locator(".clip").count(), 2)
+
+    @skipUnless(sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required")
     def test_browser_archive_names_files_that_look_like_part_of_a_clip(self):
         name = self.target.name
         (self.root / "editM01 2.XML").write_bytes(b"metadata")

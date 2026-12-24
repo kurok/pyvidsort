@@ -355,7 +355,9 @@ Such a file can also be a subtitle such as `clip.en.srt`. Not every file is foun
 
 **In a script, read `errors` in the `--json` output, because status 1 alone does not mean
 that a copy failed.** After `--apply`, all files were copied and checked if `errors` is empty
-and `verified` equals `files`. `unmatched` lists the named files.
+and `verified` equals `files`. `unmatched` lists the named files. A clip with a
+[damaged catalog entry](troubleshooting.md#scanning) is not in `files`. Only `warnings` names
+it.
 
 To get status 0, do one of these for each named file. Then repeat the command with
 `--resume`:

@@ -654,6 +654,7 @@ async function search(save, resume, page) {
     const opened = await choose(match || items[0], !!resume);
     if (!opened || seq !== id) return false;
     if (save) notice("Collection filters saved. Sort applies to the current library view.");
+    else if (r.warnings.length) notice(r.warnings.join(" "));
     return true;
   } catch (e) {
     if (seq === id && (!resume || active === resume)) notice(e.message);

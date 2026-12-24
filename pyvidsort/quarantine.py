@@ -36,8 +36,11 @@ def directory(session, relative=".", create=False):
     """Open beneath the pinned volume without following links or crossing devices."""
     root = session.root
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY
-    fd = os.open(session.directory, flags)
+    # Every open folder is in this list until it is closed, so Ctrl-C can come at any line.
+    opened = []
     try:
+        opened.append(os.open(session.directory, flags))
+        fd = opened[0]
         info = os.fstat(fd)
         if (info.st_dev, str(info.st_ino)) != (root["device"], root["inode"]):
             raise Stale("Source drive changed.")
@@ -50,14 +53,14 @@ def directory(session, relative=".", create=False):
                 except FileExistsError:
                     if part != VAULT:
                         raise Stale("Quarantine destination already exists.") from None
-            child = os.open(part, flags, dir_fd=fd)
-            os.close(fd)
-            fd = child
+            opened.append(os.open(part, flags, dir_fd=fd))
+            fd = opened[-1]
+            os.close(opened.pop(0))
             if os.fstat(fd).st_dev != root["device"]:
                 raise Stale("Cross-device operation blocked.")
         yield fd
     finally:
-        os.close(fd)
+        media.close_all(opened)
 
 
 def info_at(folder, name):

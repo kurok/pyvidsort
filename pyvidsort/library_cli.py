@@ -173,6 +173,8 @@ def by_paths(catalog, db, args):
             matches = exact if len(exact) == 1 else matches
         if len(matches) != 1:
             errors.append({"path": raw, "error": "ambiguous" if matches else "unmatched"})
+        elif lib.catalog.DAMAGED in matches[0]["protections"]:
+            errors.append({"path": raw, "error": lib.catalog.DAMAGED})
         else:
             selected[matches[0]["id"]] = matches[0]
     return list(selected.values()), errors
@@ -187,7 +189,8 @@ def execute(catalog, home, args):
 
                 if priority.requested(args):
                     return priority.run(catalog, db, home, args, filters)
-            result = lib.records(catalog, db, filters)
+            damaged = []
+            result = lib.records(catalog, db, filters, damaged=damaged)
             if args.save_as is not None:
                 name = lib.key(lib.text(args.save_as))
                 if not name:
@@ -204,7 +207,8 @@ def execute(catalog, home, args):
 
                     if read(home, item["id"]):
                         item["reference"] = str(home / "previews" / filename(item["id"]))
-            return {"files": len(result), "items": page}
+            report = {"files": len(result), "items": page}
+            return {**report, "warnings": lib.describe_damaged(damaged)} if damaged else report
         if args.command == "history" and not args.id:
             from .versions import overview
 
@@ -229,6 +233,7 @@ def execute(catalog, home, args):
             return lib.undo(catalog, home, db, args.ids[0], args.apply)
         if sum(map(bool, (args.ids, args.paths_from, args.collection))) != 1:
             raise ValueError("Select clip IDs, a collection or an editor path list.")
+        warnings = []
         if args.paths_from:
             items, errors = by_paths(catalog, db, args)
             if errors:
@@ -237,9 +242,9 @@ def execute(catalog, home, args):
             filters = collection(db, args.collection)
             if args.volume:
                 filters["volume"] = args.volume
-            items = lib.records(catalog, db, filters)
+            items, warnings = lib.selection(catalog, db, filters)
         else:
-            items = lib.records(catalog, db, {"volume": args.volume}, args.ids)
+            items, _ = lib.selection(catalog, db, {"volume": args.volume}, args.ids)
             if len(items) != len(args.ids):
                 raise ValueError("Unknown, repeated, changed or offline clip. Search again.")
         if args.revision is not None and (len(items) != 1 or args.revision != items[0]["revision"]):
@@ -270,7 +275,7 @@ def execute(catalog, home, args):
         bulk = bool(args.collection or args.paths_from or len(items) > 1 or action == "release")
         apply = args.apply or (not args.preview and not bulk)
         changes = [(i, lib.edit(i, fields, **opts)) for i in items]
-        return lib.save(
+        report = lib.save(
             catalog,
             home,
             db,
@@ -279,6 +284,7 @@ def execute(catalog, home, args):
             apply=apply,
             acknowledge=getattr(args, "acknowledge_unique", False),
         )
+        return {**report, "warnings": warnings} if warnings else report
 
 
 def display(data):

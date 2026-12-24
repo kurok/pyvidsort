@@ -193,7 +193,8 @@ def check_holds(session, record, prior, db):
         "SELECT protections, companions, failure FROM clips WHERE root=? AND path=?",
         (session.root["name"], str(path)),
     ).fetchone()
-    if row and (json.loads(row[0]) or json.loads(row[1]) or row[2]):
+    # A damaged entry counts as protected.
+    if row and (catalog.saved_protections(row[0]) or catalog.saved_names(row[1]) != [] or row[2]):
         raise Stale("Catalog protection or companion blocks purge.")
     with storage.directory(session, path.parent) as folder:
         paths.watch(path.parent, folder)

@@ -67,6 +67,10 @@ def sample(root, path, stamp, budget):
     return "1:" + digest.hexdigest()
 
 
+def is_sample(text):
+    return isinstance(text, str) and text.startswith("1:")
+
+
 def put(db, uid, **values):
     """Save evidence or a mark of one clip version. Keep the columns that are not named."""
     db.execute(TABLE)
@@ -79,7 +83,8 @@ def remember(db, root, path, stamp, budget=None):
     """Save once what identifies the file of a labeled clip."""
     uid = library.clip_id(root, path, stamp)
     db.execute(TABLE)
-    if db.execute("SELECT 1 FROM versions WHERE id=? AND sample NOT NULL", (uid,)).fetchone():
+    row = db.execute("SELECT sample FROM versions WHERE id=?", (uid,)).fetchone()
+    if row and is_sample(row["sample"]):
         return
     try:
         # Without a budget, a pause file does not stop a label.
@@ -185,7 +190,7 @@ def note(home, index, root):
         return
     with library.connect(home) as db, db:
         for row, _ in live(db, root["name"]):
-            if not row["stamp"] or row["reported"]:
+            if catalog.saved_stamp(row["stamp"]) is None or row["reported"]:
                 uid, stamp = listed(index, root, row["path"])
                 if uid == row["id"]:
                     put(db, uid, folder=str(root["inode"]), stamp=stamp, reported=0)
@@ -200,13 +205,14 @@ def forecast(home, index, root):
                 uid, stamp = listed(index, root, row["path"])
                 if uid == row["id"] and labels:
                     clips += 1
-                    unchecked += not row["sample"] and catalog.coarse_stamp(stamp)
+                    unchecked += not is_sample(row["sample"]) and catalog.coarse_stamp(stamp)
     return clips, unchecked
 
 
 def compare(root, path, row, now, budget, joined=False):
     """Say whether the file at a path is still the recording that got the labels."""
-    old, new = json.loads(row["stamp"] or "null"), json.loads(now)
+    # A damaged stamp or sample is no evidence.
+    old, new = catalog.saved_stamp(row["stamp"]), json.loads(now)
     # File number, size and modification time. The device number says nothing about the file.
     match = old and old[1:4] == new[1:4]
     # Each write sets a fine change time, and no program can set it back.
@@ -216,7 +222,7 @@ def compare(root, path, row, now, budget, joined=False):
         return "same"
     if old and not match:
         return "changed"
-    if not old or not row["sample"]:
+    if not old or not is_sample(row["sample"]):
         return "unchecked"
     return "same" if sample(root, path, now, budget) == row["sample"] else "changed"
 
@@ -394,7 +400,7 @@ def carry(home, index, volume, budget, fill):
                 place = uid, volume, path, saved["revision"] + 1 if saved else 1
                 library.write(db, *place, join(own), join(new), batch, CARRIED)
                 put(db, uid, folder=str(root["inode"]), stamp=stamp, rejected=int(flag))
-                content = next((v.row["sample"] for v in same if v.row["sample"]), None)
+                content = next((v.row["sample"] for v in same if is_sample(v.row["sample"])), None)
                 if content:
                     put(db, uid, sample=content)
                 counts["moved"] += any(own.get(name) != value for name, value in new.items())

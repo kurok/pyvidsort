@@ -145,7 +145,7 @@ class Workspace:
                     uid = library.clip_id(root, row["path"], row["stamp"])
                     choice, hold = decisions.get(uid, ("undecided", False))
                     choices[choice] += 1
-                    held += bool(hold or json.loads(row["protections"]))
+                    held += bool(hold or catalog.saved_protections(row["protections"]))
             marks = sum(
                 d["choice"] in ("trim", "delete")
                 for d in session.store.read(session.items).values()

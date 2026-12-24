@@ -179,7 +179,7 @@ drive, scan again and retry.
 
 | Report shows | Meaning | What to do |
 | --- | --- | --- |
-| `skipped` | The job did not start or stopped early. The exit status is 0 if `errors` is empty. | Read the reason. Then preview again. |
+| `skipped` | The job did not start or stopped early. The exit status is 0 if `errors` is empty and there are no `warnings`. | Read the reason. Then preview again. |
 | `errors` with a `clip` | This clip failed. The exit status is 1. | Scan again and repeat the job. |
 | `Time budget reached` or `Media byte budget reached` in `errors` | The job used up `--max-seconds` or `--max-bytes`. The exit status is 1. | Raise the limit and repeat the job. Finished clips are reused. |
 | `Paused` or `Work disk free-space floor reached` in `errors` | The work directory has a pause file, or its disk is almost full. The exit status is 1. | Remove the pause file or free some space. Then repeat the job. |

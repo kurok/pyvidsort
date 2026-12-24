@@ -98,6 +98,19 @@ class PurgeTests(ReviewFixture):
             self.purge.commit(body)
         self.assertTrue(self.preview()["blocked"])
 
+    def test_damaged_catalog_entry_blocks_purge(self):
+        for column in ("protections", "companions"):
+            for value in ("null", "0", "", "{}", "not json", "[" * 100_000):
+                with self.subTest(column=column, value=value[:20]):
+                    with self.db:
+                        self.db.execute("UPDATE clips SET protections='[]', companions='[]'")
+                    self.assertEqual(self.preview()["blocked"], [])
+                    with self.db:
+                        self.db.execute(
+                            f"UPDATE clips SET {column}=? WHERE path=?", (value, self.target.name)
+                        )
+                    self.assertIn("Catalog protection", str(self.preview()["blocked"]))
+
     def test_no_survivor_without_exact_content(self):
         self.reference.write_bytes(b"unrelated!")
         self.inventory_keeper()

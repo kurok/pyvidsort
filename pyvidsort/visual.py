@@ -213,7 +213,7 @@ def features(
     Paired reads must agree on the source. Rebuild both on any miss and
     store them under their existing independent keys.
     """
-    proxy = json.loads(row["lrf"]) if mode in ("auto", "lrf") and row["lrf"] else None
+    proxy = catalog.saved_lrf(row["lrf"]) if mode in ("auto", "lrf") else None
     if mode == "lrf" and not proxy:
         raise OSError("Missing LRF from the aligned pass")
     specs = [(namespace, samples, version)]
@@ -224,7 +224,7 @@ def features(
             row["root"],
             row["path"],
             prefix + mode,
-            json.dumps([ver, count, row["stamp"], proxy, duration]),
+            json.dumps([ver, count, row["stamp"], proxy, duration], default=repr),
         )
         for prefix, count, ver in specs
     ]
@@ -502,14 +502,14 @@ def collect_features(
                 result["skipped"][path] = second[path]
                 budget.skipped += 1
                 continue
-            meta = json.loads(row["metadata"] or "{}")
+            meta = catalog.saved_probe(row["metadata"])
             duration = float(meta.get("duration") or 0)
-            reasons = json.loads(row["protections"])
+            reasons = catalog.saved_protections(row["protections"])
             reason = row["failure"]
             if "possible active recording" in reasons:
                 reason = "possible active recording"
             if reason or not math.isfinite(duration) or duration <= 0:
-                missing, advice = media.missing_duration(row["metadata"])
+                missing, advice = media.missing_duration(meta)
                 result["skipped"][path] = reason or missing
                 if not reason and advice not in result["warnings"]:
                     result["warnings"].append(advice)

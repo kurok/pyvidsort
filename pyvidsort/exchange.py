@@ -435,7 +435,12 @@ def execute(index, home, args):
         filters = collection(db, args.collection) if args.collection else {}
         if args.volume:
             filters["volume"] = args.volume
-        items = lib.records(index, db, filters, args.clip)
+        warnings = []
+        if args.operation in ("import", "inspect"):
+            # Every row names its clip. A clip that cannot be read refuses the import.
+            items = lib.records(index, db, filters, args.clip)
+        else:
+            items, warnings = lib.selection(index, db, filters, args.clip)
         if args.clip and len(items) != len(args.clip):
             raise Stale("Missing, duplicate or offline ID.")
         if args.operation in ("import", "inspect"):
@@ -497,4 +502,5 @@ def execute(index, home, args):
             "limitations": "Clip keywords and rating only. Ranges and private fields omitted."
             if fmt == "xmp"
             else "",
+            **({"warnings": warnings} if warnings else {}),
         }

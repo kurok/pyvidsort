@@ -1,9 +1,8 @@
 """Versioned whole-clip choices and verified pair checks for private review."""
 
-import json
 import shutil
 
-from . import library
+from . import catalog, library
 from .duplicates import Clip, identical
 from .resources import Budget, BudgetReached
 from .review import Stale
@@ -23,8 +22,6 @@ def details(item):
 
 def queue(session, snapshot):
     from contextlib import closing
-
-    from . import catalog
 
     size = shutil.disk_usage(session.directory)
     snapshot.update(free=size.free, total=size.total)
@@ -103,7 +100,7 @@ def card(index, item, token):
     meta = index.execute(
         "SELECT metadata FROM clips WHERE root=? AND path=?", (item["volume"], item["path"])
     ).fetchone()
-    streams = json.loads(meta[0] or "{}").get("streams", [])
+    streams = (catalog.saved_metadata(meta[0]) or {}).get("streams", [])
     video = next((s for s in streams if s["codec_type"] == "video"), {})
     return {
         "id": token,

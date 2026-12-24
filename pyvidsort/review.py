@@ -29,11 +29,17 @@ class Blocked(Stale):
 
 def protection(clip):
     """Say why the catalog keeps a recording out of cleanup. Empty when nothing does."""
+    companions = catalog.saved_names(clip["companions"])
     return (
-        json.loads(clip["protections"])
-        or (["companion"] if json.loads(clip["companions"]) else [])
+        catalog.saved_protections(clip["protections"])
+        or ([catalog.DAMAGED] if companions is None else ["companion"] if companions else [])
         or (["recording issue"] if clip["failure"] else [])
     )
+
+
+def damaged_entry(paths):
+    names = ", ".join(map(repr, paths))
+    return f"Damaged catalog entry of {names}. Scan the volume again first."
 
 
 def active_marks(db, volume):
@@ -76,10 +82,10 @@ def is_unchanged(path, state):
 
 def file_state(stamp):
     """Return the file number, size, times and number of links of a saved stamp."""
-    state = json.loads(stamp)[1:]
-    if [type(value) for value in state] != [int] * 5:
+    state = catalog.saved_stamp(stamp)
+    if state is None:
         raise ValueError("Damaged stamp.")
-    return state
+    return state[1:]
 
 
 def is_in_place(saved, state):
@@ -214,7 +220,7 @@ class CleanupGuards:
                     "SELECT path,stamp,lrf FROM clips WHERE root=?", volume
                 ):
                     clips.append((path, file_state(stamp)))
-                    if lrf:
+                    if lrf is not None:
                         files.append(saved_file(json.loads(lrf)))
                 self.catalog.results[key] = clips, Files(clips + files)
         return self.catalog.results[key]
@@ -241,7 +247,8 @@ class CleanupGuards:
             ids, states = defaultdict(set), defaultdict(set)
             for path, uid, folder, stamp in held_rows(self.review.db, volume):
                 ids[path].add(uid)
-                states[path].add((folder, without_device(stamp)))
+                damaged = stamp is not None and catalog.saved_stamp(stamp) is None
+                states[path].add(catalog.DAMAGED if damaged else (folder, without_device(stamp)))
             self.review.results[key] = Files(paths=ids), ids, states
         return self.review.results[key]
 
@@ -358,7 +365,15 @@ class CleanupGuards:
         # A hold moves to a new ID when the drive changes its place or device number. If the drive
         # is back at the earlier one, only the folder number and the state of the file match.
         state = str(root["inode"]), without_device(stamp)
-        return clip_id(root, path, stamp) in ids[path] or state in states[path]
+        if clip_id(root, path, stamp) in ids[path] or state in states[path]:
+            return True
+        if catalog.DAMAGED in states[path]:
+            raise Stale(
+                f"The saved state of the hold on {path!r} is damaged, so this file could be the "
+                f"one it protects. Scan volume {root['name']!r} again. If this message comes "
+                "back, put back review.sqlite from your backup."
+            )
+        return False
 
     def leads_to(self, saved, path, inode):
         """Check whether another path of this volume shows the target now.
@@ -656,7 +671,7 @@ class Session:
                 if not clip or clip["failure"] or (item is row and json.loads(clip["protections"])):
                     raise Stale("Queue changed. Rebuild the ranking.")
                 meta = json.loads(clip["metadata"])
-                video = next(s for s in meta["streams"] if s["codec_type"] == "video")
+                video = next((s for s in meta["streams"] if s["codec_type"] == "video"), {})
                 proxy = json.loads(clip["lrf"]) if item["source"] == "lrf" else None
                 tracks = [s for s in meta["streams"] if s["codec_type"] == "audio"]
                 token = secrets.token_urlsafe(24)
@@ -807,6 +822,8 @@ class Session:
         ):
             raise Stale(f"{name} changed since its review. Rescan, then review it again.")
         reasons = protection(row)
+        if catalog.DAMAGED in reasons:
+            raise Stale(damaged_entry([source["path"]]))
         if reasons:
             raise Stale(
                 f"{name} is protected ({', '.join(reasons)}). Change its decision before cleanup. "

@@ -197,7 +197,7 @@ def collect(db, root, budget, backups, excluded, sizes, identities, *, peer):
         (name, root["generation"]),
     ):
         path = row["path"]
-        reasons = json.loads(row["protections"])
+        reasons = catalog.saved_protections(row["protections"])
         if catalog.name_key(path) in holds:
             reasons.append("creator hold")
         if catalog.matches(path, backups):
@@ -210,8 +210,10 @@ def collect(db, root, budget, backups, excluded, sizes, identities, *, peer):
         elif peer and row["size"] not in sizes:
             budget.skipped += 1
         else:
-            if identities is not None:
-                identity = tuple(json.loads(row["stamp"])[:2])
+            state = catalog.saved_stamp(row["stamp"])
+            # A clip with a damaged stamp is reported when it is opened.
+            if identities is not None and state:
+                identity = tuple(state[:2])
                 if identity in identities:
                     raise ValueError("Aliased file in comparison. Choose independent scan roots.")
                 identities.add(identity)

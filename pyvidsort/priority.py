@@ -253,9 +253,12 @@ def run(index, db, home, args, filters):
     ):
         path = entry["path"]
         item = by_path[path]
-        assets[path] = detail(item, json.loads(entry["metadata"] or "{}"), args)
+        metadata = catalog.saved_metadata(entry["metadata"]) or {}
+        assets[path] = detail(item, metadata, args)
         if not assets[path]["duration"]:
-            _, untimed[path] = media.missing_duration(entry["metadata"])
+            _, untimed[path] = media.missing_duration(metadata)
+        if catalog.DAMAGED in item["protections"] and catalog.DAMAGED not in excluded.get(path, []):
+            excluded.setdefault(path, []).append(catalog.DAMAGED)
         if entry["failure"]:
             excluded.setdefault(path, []).append("unreadable media")
         if assets[path]["valuable_audio"]:

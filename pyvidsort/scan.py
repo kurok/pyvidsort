@@ -177,17 +177,29 @@ def listed_again(dropped, arrived):
     names = {(catalog.name_key(path), state[1]) for path, state in arrived}
     found = set()
     for path, stamp in dropped:
-        state = json.loads(stamp)[1:4]
-        if tuple(state) in files or (catalog.name_key(path), state[1]) in names:
+        state = catalog.saved_stamp(stamp)
+        if state and (tuple(state[1:4]) in files or (catalog.name_key(path), state[2]) in names):
             found.add(path)
     return found
+
+
+# What reading the saved labels can raise, also for damaged text of one clip.
+UNREADABLE = (
+    OSError,
+    sqlite3.Error,
+    ValueError,
+    TypeError,
+    LookupError,
+    AttributeError,
+    RecursionError,
+)
 
 
 def labeled_paths(home, root, rows):
     """Return None if the labels cannot be read. A scan must still report the clips."""
     try:
         return library.labeled(home, root, rows)
-    except (OSError, ValueError, sqlite3.Error):
+    except UNREADABLE:
         return None
 
 
@@ -232,7 +244,7 @@ def moved_volume(home, db, old, exc):
     """Say before a confirmed scan what happens to the labels of this volume."""
     try:
         labeled, unchecked = versions.forecast(home, db, old)
-    except (OSError, ValueError, sqlite3.Error):
+    except UNREADABLE:
         text = "Its labels could not be read. Put back review.sqlite from your backup first."
         return Blocked(f"{exc} {text}", cause="moved", labeled=None, unchecked=None)
     text = "A scan with --confirm-root gives every clip a new ID."
@@ -318,6 +330,15 @@ def describe_unmatched(paths):
     more = f" and {len(paths) - LISTED} more" if len(paths) > LISTED else ""
     names = ", ".join(map(repr, paths[:LISTED]))
     return [f"{start} Only reported, not moved or copied: {names}{more}."]
+
+
+def failed_before(clip):
+    """Tell if the last probe of a listed clip failed. Other columns show it after damage."""
+    names = catalog.saved_names(clip["protections"])
+    if names is None:
+        finished = clip["probe_key"] and clip["metadata"] is None
+        return bool(clip["size"] and (clip["failure"] or finished))
+    return "probe failed or changed" in names
 
 
 def inventory(root, device, inode, recursive, exclusions, errors, budget, previews, loose):
@@ -540,7 +561,7 @@ def scan(
         raise moved_volume(budget.home, db, old, exc) from exc
     try:
         versions.note(budget.home, db, old)
-    except (OSError, ValueError, sqlite3.Error):
+    except UNREADABLE:
         pass  # The labels are read again after the scan, and it reports a second failure.
     edits = set()
     if cleanup.exists():
@@ -620,9 +641,18 @@ def scan(
             key = metadata = None
             coarse = catalog.coarse_stamp(stamp)
             unchanged = prev and prev["stamp"] == stamp
+            # A damaged stamp cannot show a change, so what protects the clip stays until a probe.
+            unknown = (
+                prev
+                and not unchanged
+                and prev["size"] == info.st_size
+                and catalog.saved_stamp(prev["stamp"]) is None
+            )
             state = [info.st_ino, info.st_size, info.st_mtime_ns]
-            if old and not unchanged and not (prev and json.loads(prev["stamp"])[1:4] == state):
-                arrived.append((path, state))
+            if old and not unchanged:
+                before = prev and catalog.saved_stamp(prev["stamp"])
+                if not before or before[1:4] != state:
+                    arrived.append((path, state))
             table = "clips"
             if remap or (prev and not unchanged):
                 # A different root changes every clip ID. No candidate row can
@@ -636,6 +666,13 @@ def scan(
                 db.execute("DELETE FROM signatures WHERE root=? AND path=?", (name, path))
             if unchanged and not (force or coarse):
                 key, metadata = prev["probe_key"], prev["metadata"]
+                probe = catalog.saved_metadata(metadata)
+                # A finished probe has a list of streams or an error. Repeat it after any other damage.
+                unfinished = (
+                    key and key == probe_key and not (prev["failure"] or catalog.is_whole(probe))
+                )
+                if unfinished or (probe is None and metadata is not None):
+                    key = metadata = None
                 if not probe_key or key == probe_key:
                     failure = prev["failure"] or failure
                 if key == probe_key and key and not metadata:
@@ -648,9 +685,9 @@ def scan(
                         }
                     )
             if (
-                unchanged
+                (unchanged or unknown)
                 and (not probe_key or key != probe_key)
-                and "probe failed or changed" in json.loads(prev["protections"])
+                and failed_before(prev)
             ):
                 failure = prev["failure"] or failure
                 reasons.append("probe failed or changed")
@@ -778,7 +815,7 @@ def scan(
                     budget.home, db, name, budget, profile != "inventory"
                 )
                 result.update(labels)
-            except (OSError, ValueError, sqlite3.Error):
+            except UNREADABLE:
                 if replacements:
                     warnings.append(
                         "Could not read the labels, so none moved to the new clip IDs. Scan again "

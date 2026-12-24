@@ -211,18 +211,19 @@ def quality(
                 result["skipped"][path] = second[path]
                 budget.skipped += 1
                 continue
-            meta = json.loads(row["metadata"] or "{}")
+            meta = catalog.saved_probe(row["metadata"])
             duration = float(meta.get("duration") or 0)
             if row["failure"]:
                 result["recording_issues"][path] = row["failure"]
                 budget.skipped += 1
                 continue
-            if "possible active recording" in json.loads(row["protections"]):
+            protections = catalog.saved_protections(row["protections"])
+            if "possible active recording" in protections:
                 result["skipped"][path] = "possible active recording"
                 budget.skipped += 1
                 continue
             if not math.isfinite(duration) or duration <= 0:
-                result["skipped"][path], advice = media.missing_duration(row["metadata"])
+                result["skipped"][path], advice = media.missing_duration(meta)
                 if advice not in result["warnings"]:
                     result["warnings"].append(advice)
                 budget.skipped += 1
@@ -253,7 +254,8 @@ def quality(
                 segments.summarize(
                     windows,
                     duration,
-                    0 if "hard link" in json.loads(row["protections"]) else row["size"],
+                    # Unknown protections can hide a hard link. Then an edit frees nothing.
+                    0 if {"hard link", catalog.DAMAGED}.intersection(protections) else row["size"],
                 )
                 if timeline
                 else {"windows": windows, **score(windows)}

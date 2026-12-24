@@ -228,6 +228,22 @@ Scans and comparisons:
   [when a clip gets a new ID](docs/guide/scanning.md#when-a-clip-gets-a-new-id)
   ([#179](https://github.com/kurok/pyvidsort/issues/179),
   [#180](https://github.com/kurok/pyvidsort/issues/180)).
+- `scan`, `find` and `plan` no longer stop with a Python error if the catalog entry of
+  one clip is damaged. The scan reads this clip again and repairs the entry, and its
+  labels are back if the file is unchanged. Otherwise the scan says how many clips have
+  labels that did not move. Until the scan, `find` names the clip and ends with status 1,
+  and a plan does not touch the clip. Exports, changes to a collection, archives and tag
+  suggestions leave the clip out, name it and end with status 1. A reject is refused if
+  the only other copies have a damaged entry. A damaged list of protections or
+  companion files now counts as protected. Before, some damage counted as unprotected.
+  A clip that ffprobe could not read stays protected after the repair, until a light or
+  deep scan can read it. A probe result that is damaged or lacks its streams is replaced
+  by the next light or deep scan. Before, it stayed until you used `--force`. See
+  [Scanning](docs/guide/troubleshooting.md#scanning)
+  ([#226](https://github.com/kurok/pyvidsort/issues/226)).
+- Ctrl-C while pyvidsort opens a subfolder ends the command with status 130. Before,
+  the message could be "Bad file descriptor", and `analyze` could go on with the next
+  clip ([#168](https://github.com/kurok/pyvidsort/issues/168)).
 - One file without read access no longer stops a scan, and one damaged clip no
   longer empties the storage review
   ([#132](https://github.com/kurok/pyvidsort/pull/132),

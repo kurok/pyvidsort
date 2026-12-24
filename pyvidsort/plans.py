@@ -23,6 +23,8 @@ from .review import (
     Session,
     Stale,
     active_marks,
+    damaged_entry,
+    intact,
     is_unchanged,
     protection,
 )
@@ -140,6 +142,11 @@ def load(db, path):
     return plan, row[1]
 
 
+def saved_preview(volume, text):
+    with intact(volume, "catalog entry. Scan it again before cleanup."):
+        return catalog.saved_lrf(text)
+
+
 def bind_marks(index, session, review):
     """Reopen only saved evidence. Never score new footage into an approval."""
     for key, _, data in active_marks(review, session.root["name"]):
@@ -162,7 +169,7 @@ def bind_marks(index, session, review):
             if (
                 not row
                 or row[0] != source["stamp"]
-                or json.loads(row[1] or "null") != source["companion"]
+                or saved_preview(session.root["name"], row[1]) != source["companion"]
             ):
                 raise Stale("Reviewed source, LRF or reference changed. Review again.")
         session.items[key] = item
@@ -177,7 +184,7 @@ def snapshot(index, session, review):
         (review, "SELECT * FROM library WHERE volume=? ORDER BY id"),
     ):
         for row in db.execute(statement, (volume,)):
-            digest.update(json.dumps(list(row)).encode())
+            digest.update(json.dumps(list(row), default=repr).encode())
     digest.update(json.dumps(session.store.read(session.items), sort_keys=True).encode())
     return digest.hexdigest()
 
@@ -326,6 +333,9 @@ def check_recordings(index, session, targets, pending, by_path, whole):
             (session.root["name"],),
         )
     }
+    damaged = [p for p in sorted(targets) if catalog.DAMAGED in by_path[p]["protections"]]
+    if damaged:
+        raise Stale(damaged_entry(damaged))
     for path in sorted(targets):
         if not protected[path]:
             continue
@@ -374,13 +384,17 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
     with library.connect(home) as review:
         bind_marks(index, session, review)
         version = snapshot(index, session, review)
-        items = library.records(index, review, {"volume": volume})
+        unread = []
+        items = library.records(index, review, {"volume": volume}, damaged=unread)
     selected, keep, _ = cleanup.groups(session)
     by_path = {i["path"]: i for i in items}
     whole = {i["path"] for i in items if i["data"]["choice"] == "reject"}
     reviewed = whole | set(selected)
     targets = reviewed - active
     selection = previous["selection"] if previous else sorted(paths or [])
+    if unread and (not targets or not targets.issuperset(selection)):
+        # The decisions of these clips cannot be found until a scan repairs the entries.
+        raise Stale(damaged_entry([path for _, path in unread]))
     if selection:
         if len(set(selection)) != len(selection) or not set(selection).issubset(targets):
             raise Stale("Use distinct relative paths with pending reviewed decisions.")
@@ -431,7 +445,7 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
             row = index.execute(
                 "SELECT lrf FROM clips WHERE root=? AND path=?", (volume, path)
             ).fetchone()
-            lrf = json.loads(row["lrf"] or "null")
+            lrf = catalog.saved_lrf(row["lrf"])
             guards.check(path, json.loads(item["stamp"]), [], lrf=lrf)
             p = inspect_whole(session, item, row, run)
         else:

@@ -98,9 +98,11 @@ class HeldFolder:
         """Create a folder below the open one, never at the empty place of a lost drive."""
         if self.base != self.path:
             self._make(self.path)
-            fd = open_folder(self.path.relative_to(self.base), self.fd)
-            self.close()
-            self.fd, self.base = fd, self.path
+            old = self.fd
+            # Hold the new folder first. After Ctrl-C, close() must not close the old one again.
+            self.fd, self.base = open_folder(self.path.relative_to(self.base), old), self.path
+            with suppress(OSError):
+                os.close(old)
         self._make(folder)
         self.check()
 

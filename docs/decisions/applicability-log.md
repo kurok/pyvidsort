@@ -5,6 +5,27 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · A damaged catalog entry affects one clip, for
+  [#226](https://github.com/kurok/pyvidsort/issues/226), and Ctrl-C while a folder is
+  opened stays Ctrl-C, for [#168](https://github.com/kurok/pyvidsort/issues/168). The
+  [scan](0001-local-catalog.md) treats a clip with a damaged saved state like a changed
+  clip and replaces the state. One finding is not measured again by an inventory scan:
+  that the last probe failed. It stays if the size is the same, until a light or deep scan
+  probes the clip. The schema is unchanged. Under
+  [0009](0009-reversible-cleanup.md), an entry that pyvidsort cannot read protects its
+  clip, and a damaged state of the file or its LRF preview stops cleanup of the volume,
+  because any clip could be the same file. Under [0012](0012-creator-library.md), a Reject
+  is refused if the only other copies have a damaged entry, also with
+  `--acknowledge-unique`. Commands that save, copy or label a selection under
+  [0013](0013-batches-and-exchange.md) leave such a clip out, name it and end with
+  status 1. They refuse a clip that the user names itself. Damaged evidence under
+  [0055](0055-labels-and-versions.md) never proves that two files are the same
+  recording. A damaged hold blocks its path until a scan or a backup repairs it. A
+  database file that SQLite cannot read stays an error. The functions that open a folder
+  step by step keep each open folder in one list until it is closed. For 5,000
+  generated clips on the internal drive, a first scan still took 0.12 seconds. A
+  repeated scan with probe results took 0.25 seconds instead of 0.22, because it now
+  checks these results.
 - 24 December 2026 · `compare --audition` says what is known about the playback, for
   [#221](https://github.com/kurok/pyvidsort/issues/221). ffplay 6.1.1 on Linux and
   9.0.2 on macOS end with status 0 if they cannot open the sound device. The status is

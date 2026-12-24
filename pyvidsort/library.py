@@ -13,7 +13,7 @@ from pathlib import Path
 
 from . import catalog, media
 from .resources import Budget
-from .review import Stale
+from .review import Stale, damaged_entry
 
 CHOICES = ("undecided", "keep", "protected", "later", "reject")
 # The origin of a change with "decide". It sets the choice, also if it stays undecided.
@@ -186,13 +186,20 @@ def labeled(home, root, rows):
         ).fetchone():
             return set()
         saved = {
-            clip
-            for clip, data in db.execute(
-                "SELECT id,data FROM library WHERE volume=?", (root["name"],)
+            clip: path
+            for clip, path, data in db.execute(
+                "SELECT id,path,data FROM library WHERE volume=?", (root["name"],)
             )
             if {**EMPTY, **json.loads(data)} != EMPTY
         }
-    return {path for path, stamp in rows if clip_id(root, path, stamp) in saved}
+    paths = set(saved.values())
+    return {
+        path
+        for path, stamp in rows
+        # A damaged stamp does not lead to the labels. Then all labels of the path count.
+        if clip_id(root, path, stamp) in saved
+        or (path in paths and catalog.saved_stamp(stamp) is None)
+    }
 
 
 def check_hold(home, volume, path):
@@ -202,11 +209,13 @@ def check_hold(home, volume, path):
 
 def clip_id(root, path, stamp):
     fields = [root[k] for k in ("name", "path", "device", "inode")]
-    return hashlib.sha256(json.dumps([*fields, path, stamp]).encode()).hexdigest()[:32]
+    # A damaged stamp can have a type that JSON does not know.
+    text = json.dumps([*fields, path, stamp], default=repr)
+    return hashlib.sha256(text.encode()).hexdigest()[:32]
 
 
 def clip_info(row, root, online, uid):
-    metadata = json.loads(row["metadata"] or "{}")
+    protections, metadata = catalog.saved_clip(row)
     video = next((s for s in metadata.get("streams", []) if s["codec_type"] == "video"), {})
     duration = float(metadata.get("duration") or 0)
     return {
@@ -221,9 +230,14 @@ def clip_info(row, root, online, uid):
         "fps": video.get("avg_frame_rate"),
         "created": metadata.get("created"),
         "creation_source": metadata.get("creation_source"),
-        "protections": json.loads(row["protections"]),
+        "protections": protections,
         "online": bool(online),
-        "complete": bool(root["complete"] and root["generation"] == row["generation"]),
+        "complete": bool(
+            root["complete"]
+            and root["generation"] == row["generation"]
+            # Only a scan can repair the entry.
+            and catalog.DAMAGED not in protections
+        ),
         "revision": 0,
         "data": copy.deepcopy(EMPTY),
     }
@@ -295,8 +309,35 @@ def playback_target(ranges, query):
     return start, None if no_text and neg_hits == 0 else index
 
 
-def records(catalog_db, db, filters=None, ids=None, *, include_match=False):
-    """Check each root once. Text queries never open a recording."""
+MISSED = (
+    "This search can miss them, or show them without their labels, choices and holds. "
+    "Those are still saved."
+)
+LEFT_OUT = (
+    "This command leaves out such a clip, also if it belongs to the selection. "
+    "Its labels, choices and holds are still saved."
+)
+
+
+def describe_damaged(clips, result=MISSED):
+    """Name clips with a damaged entry from records(). Empty when there are none."""
+    if not clips:
+        return []
+    count = "1 clip has" if len(clips) == 1 else f"{len(clips)} clips have"
+    names = ", ".join(repr(path) for _, path in clips[:5])
+    more = f" and {len(clips) - 5} more" if len(clips) > 5 else ""
+    volumes = ", ".join(map(repr, sorted({volume for volume, _ in clips})))
+    repeat = ", then repeat this command" if result == LEFT_OUT else ""
+    return [
+        f"{count} a damaged catalog entry: {names}{more}. {result} Scan {volumes} again{repeat}."
+    ]
+
+
+def records(catalog_db, db, filters=None, ids=None, *, include_match=False, damaged=None):
+    """Check each root once. Text queries never open a recording.
+
+    Add the volume and path of clips with a damaged catalog entry to the given list.
+    """
     q = filters or {}
     for date in ("since", "until"):
         if q.get(date):
@@ -342,8 +383,12 @@ def records(catalog_db, db, filters=None, ids=None, *, include_match=False):
                 continue
             uid = clip_id(root, row["path"], row["stamp"])
             if (include is not None and uid not in include) or uid in exclude:
+                if damaged is not None and catalog.saved_stamp(row["stamp"]) is None:
+                    damaged.append((volume, row["path"]))
                 continue
             item = clip_info(row, root, online, uid)
+            if damaged is not None and catalog.DAMAGED in item["protections"]:
+                damaged.append((volume, row["path"]))
             if uid in state:
                 item["revision"] = state[uid]["revision"]
                 item["data"] = json.loads(state[uid]["data"])
@@ -353,6 +398,24 @@ def records(catalog_db, db, filters=None, ids=None, *, include_match=False):
                     item["matched_range"] = matched
                 result.append(item)
     return result
+
+
+def selection(catalog_db, db, filters, ids=None):
+    """Return the records that a command saves or copies, and the warnings that name the others.
+
+    The labels of a clip with a damaged entry are unknown, so the result would lack them. Refuse
+    it if it was named, and refuse an empty result.
+    """
+    damaged = []
+    items = records(catalog_db, db, filters, ids, damaged=damaged if ids is None else None)
+    unread = [i for i in items if catalog.DAMAGED in i["protections"]]
+    if unread and ids is not None:
+        raise Stale(damaged_entry([i["path"] for i in unread]))
+    items = [i for i in items if catalog.DAMAGED not in i["protections"]]
+    warnings = describe_damaged(damaged, LEFT_OUT)
+    if warnings and not items:
+        raise Stale("Nothing else matched the selection. " + warnings[0])
+    return items, warnings
 
 
 def checked(catalog_db, item):
@@ -476,17 +539,22 @@ def guard_rejections(catalog_db, home, db, changes, acknowledge):
         directory = Path(root["path"])
         source = Clip(directory, item["path"], item["stamp"], item["bytes"])
         matched = False
+        damaged = []
         for row in catalog_db.execute(
             "SELECT * FROM clips WHERE root=? AND generation=? AND size=? AND path!=?",
             (item["volume"], root["generation"], item["bytes"], item["path"]),
         ):
-            if "hard link" in json.loads(row["protections"]):
+            reasons = catalog.saved_protections(row["protections"])
+            if "hard link" in reasons:
                 continue
             peer = Clip(directory, row["path"], row["stamp"], row["size"])
             if not identical(source, peer, Budget(home)):
                 continue
             # A second path of the same file is no copy.
             if json.loads(row["stamp"])[:2] == json.loads(item["stamp"])[:2]:
+                continue
+            if catalog.DAMAGED in reasons:
+                damaged.append(row["path"])
                 continue
             matched = True
             uid = clip_id(root, row["path"], row["stamp"])
@@ -495,6 +563,9 @@ def guard_rejections(catalog_db, home, db, changes, acknowledge):
             if current["choice"] != "reject":
                 break
         else:
+            if damaged:
+                # One of these can be a copy that is rejected too.
+                raise Stale("Keep an exact survivor. " + damaged_entry(damaged))
             if matched or not acknowledge:
                 raise Stale(
                     "Keep an exact survivor. A unique rejection needs explicit acknowledgment."

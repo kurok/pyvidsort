@@ -1,6 +1,7 @@
 """Local catalog. A scan generation is usable only after successful traversal."""
 
 import json
+import math
 import os
 import re
 import sqlite3
@@ -180,10 +181,102 @@ def stamp(info):
     )
 
 
+# Shown as a protection. What the damaged entry said is unknown, so cleanup leaves the clip alone.
+DAMAGED = "damaged catalog entry, scan again"
+
+
+def saved(text):
+    """Return a saved JSON value, or None if the text is damaged."""
+    try:
+        return json.loads(text) if isinstance(text, str) else None
+    except (ValueError, RecursionError):
+        return None
+
+
+def saved_stamp(text):
+    """Return the six numbers of a saved stamp, or None if it is damaged."""
+    state = saved(text)
+    good = isinstance(state, list) and [type(value) for value in state] == [int] * 6
+    # A time is up to 2**63 seconds, saved in nanoseconds. No drive gives a larger number.
+    return state if good and all(abs(value) < 2**96 for value in state) else None
+
+
+def saved_names(text):
+    """Return saved protections or companions, or None if the list is damaged."""
+    names = saved(text)
+    good = isinstance(names, list) and all(isinstance(name, str) for name in names)
+    return names if good else None
+
+
+def saved_protections(text):
+    names = saved_names(text)
+    return [DAMAGED] if names is None else names
+
+
+def saved_metadata(text):
+    """Return a saved probe result, or None if there is none or if it is damaged."""
+    data = saved(text)
+    try:
+        good = math.isfinite(float(data.get("duration") or 0))
+        good = good and isinstance(data.get("created") or "", str)
+        good = good and all(
+            isinstance(stream["codec_type"], str)
+            and isinstance(stream.get("tags", {}), dict)
+            and {type(stream.get("width", 0)), type(stream.get("height", 0))} == {int}
+            for stream in data.get("streams", [])
+        )
+    except (TypeError, ValueError, LookupError, AttributeError, OverflowError):
+        return None
+    known = {"duration", "created", "streams"}.intersection(data)
+    return data if good and (known or not data) else None
+
+
+def is_whole(metadata):
+    """Tell a complete probe result from a part of one. Every probe lists the streams."""
+    return "streams" in (metadata or {})
+
+
+def saved_probe(text):
+    """Return a complete saved probe result, or an empty one if a light scan must repeat it."""
+    data = saved_metadata(text)
+    return data if is_whole(data) else {}
+
+
+def saved_lrf(text):
+    """Return the saved LRF preview, or None for a clip without one. Refuse a damaged one."""
+    if text is None:
+        return None
+    lrf = saved(text)
+    if (
+        not isinstance(lrf, dict)
+        or not isinstance(lrf.get("path"), str)
+        or type(lrf.get("size", 0)) is not int
+        or saved_stamp(lrf.get("stamp")) is None
+    ):
+        raise ValueError("Damaged catalog entry. Scan the volume again.")
+    return lrf
+
+
+def saved_clip(row):
+    """Return the protections and the metadata of a clip. Any damage protects the clip."""
+    protections, metadata = saved_names(row["protections"]), saved_metadata(row["metadata"])
+    try:
+        saved_lrf(row["lrf"])
+        good = (
+            protections is not None
+            and saved_names(row["companions"]) is not None
+            and saved_stamp(row["stamp"]) is not None
+            and (metadata is not None or row["metadata"] is None)
+        )
+    except ValueError:
+        good = False
+    return [*(protections or ()), *([] if good else [DAMAGED])], metadata or {}
+
+
 def coarse_stamp(stamp):
-    # Whole seconds and clocks rounded to 10 ms can hide same-size replacements.
-    mtime, ctime = json.loads(stamp)[3:5]
-    return mtime % 10_000_000 == ctime % 10_000_000 == 0
+    # Whole seconds and clocks rounded to 10 ms can hide same-size replacements. So can damage.
+    state = saved_stamp(stamp)
+    return state is None or state[3] % 10_000_000 == state[4] % 10_000_000 == 0
 
 
 def same_files(rows):
@@ -195,14 +288,11 @@ def same_files(rows):
     """
     files = defaultdict(list)
     for path, stamp in rows:
-        try:
-            values = json.loads(stamp)
-            *state, _, links = values
-        except (TypeError, ValueError, RecursionError):
-            continue  # The command that reads this clip reports the damage.
+        # The command that reads a clip with a damaged stamp reports it.
+        state = saved_stamp(stamp)
         # A drive can give every empty file the same number.
-        if [type(value) for value in values] == [int] * 6 and state[2]:
-            files[tuple(state)].append((path, links))
+        if state and state[2]:
+            files[tuple(state[:4])].append((path, state[5]))
     return [
         sorted(path for path, _ in paths)
         for paths in files.values()

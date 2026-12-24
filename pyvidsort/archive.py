@@ -424,10 +424,11 @@ def execute(index, home, args):
         q["include_offline"] = True
         if args.volume:
             q["volume"] = args.volume
-        items = library.records(index, db, q, args.clip)
+        items, damaged = library.selection(index, db, q, args.clip)
         if args.clip and len(items) != len(args.clip):
             raise Stale("Unknown or repeated keeper.")
         plan = prepare(index, home, items, dest, args.resume)
         if args.apply and not plan["errors"]:
-            return apply(index, home, items, dest, args.resume, plan)
+            plan = apply(index, home, items, dest, args.resume, plan)
+        plan["warnings"] += damaged
         return plan

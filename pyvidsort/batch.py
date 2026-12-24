@@ -133,10 +133,10 @@ def stamp(home, volume):
             "SELECT path,stamp,lrf,protections,companions,metadata,probe_key,failure FROM clips WHERE root=? ORDER BY path",
             (volume,),
         ):
-            h.update(json.dumps(list(row)).encode())
-            if catalog.coarse_stamp(row["stamp"]) or (
-                row["lrf"] and catalog.coarse_stamp(json.loads(row["lrf"])["stamp"])
-            ):
+            h.update(json.dumps(list(row), default=repr).encode())
+            if catalog.DAMAGED in catalog.saved_clip(row)[0] or catalog.coarse_stamp(row["stamp"]):
+                return None
+            if row["lrf"] and catalog.coarse_stamp(json.loads(row["lrf"])["stamp"]):
                 return None
     h.update(json.dumps(sorted(held_paths(home, volume))).encode())
     return h.hexdigest()

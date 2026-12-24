@@ -5,6 +5,7 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 from contextlib import contextmanager
@@ -65,6 +66,20 @@ def doctor(home):
     )
 
 
+def close_all(opened):
+    """Close each descriptor in the list once, also if one fails, as after a lost drive."""
+    canceled = isinstance(sys.exc_info()[1], KeyboardInterrupt)
+    error = None
+    while opened:
+        try:
+            os.close(opened.pop())
+        except OSError as exc:
+            error = exc
+    # An error must not replace Ctrl-C, or the command goes on with the next file.
+    if error and not canceled:
+        raise error
+
+
 @contextmanager
 def open_checked(root, relative, expected):
     """Open a regular file beneath a root, rejecting symlinks and changed entries."""
@@ -72,20 +87,22 @@ def open_checked(root, relative, expected):
     parts = Path(relative).parts
     if not parts or ".." in parts or Path(relative).is_absolute():
         raise ValueError("Unsafe catalog path")
-    fd = os.open(root, flags | os.O_DIRECTORY)
+    # Every open descriptor is in this list until it is closed, so Ctrl-C can come at any line.
+    opened = []
     try:
+        opened.append(os.open(root, flags | os.O_DIRECTORY))
         for part in parts[:-1]:
-            child = os.open(part, flags | os.O_DIRECTORY, dir_fd=fd)
-            os.close(fd)
-            fd = child
+            opened.append(os.open(part, flags | os.O_DIRECTORY, dir_fd=opened[-1]))
+            os.close(opened.pop(0))
+        (fd,) = opened
         try:
-            source = os.open(parts[-1], flags | os.O_NONBLOCK, dir_fd=fd)
+            opened.append(os.open(parts[-1], flags | os.O_NONBLOCK, dir_fd=fd))
         except PermissionError as exc:
             # A lost or replaced drive must not look like one file without access.
             if stamp(os.stat(parts[-1], dir_fd=fd, follow_symlinks=False)) != expected:
                 raise OSError("File changed since inventory") from exc
             raise Unreadable(exc.errno, exc.strerror, exc.filename) from exc
-        with os.fdopen(source, "rb", buffering=0) as f:
+        with os.fdopen(opened[-1], "rb", buffering=0, closefd=False) as f:
             before = os.fstat(f.fileno())
             if not stat.S_ISREG(before.st_mode) or stamp(before) != expected:
                 raise OSError("File changed since inventory")
@@ -96,7 +113,7 @@ def open_checked(root, relative, expected):
             ):
                 raise OSError("File changed during read")
     finally:
-        os.close(fd)
+        close_all(opened)
 
 
 NOT_PROBED = "Missing duration. Run scan --profile light"

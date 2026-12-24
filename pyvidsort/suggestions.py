@@ -78,13 +78,14 @@ def add_commands(commands, common):
         m.add_argument("--apply", action="store_true")
 
 
-def candidates(index, db, args):
+def candidates(index, db, args, warnings):
     q = {"volume": args.volume}
     if args.command == "suggest-tags":
         q["choice"] = "keep"
     else:
         q["include_offline"] = True
-    items = library.records(index, db, q, args.clip)
+    items, damaged = library.selection(index, db, q, args.clip)
+    warnings += damaged
     if args.clip and len(items) != len(args.clip):
         raise Stale(
             "Unknown, repeated or ineligible clip. Inference requires online Keep decisions."
@@ -606,11 +607,14 @@ def infer(index, db, home, args, review_before):
             escalated=0,
             runtime_released=False,
         )
+    damaged = []
     items = [
         i
-        for i in candidates(index, db, args)
+        for i in candidates(index, db, args, damaged)
         if i["duration"] and i["complete"] and not i["protections"]
     ]
+    if damaged:
+        report["warnings"] = damaged
     report["selected"] = min(len(items), args.limit)
     if not items:
         return {
@@ -709,7 +713,9 @@ def review(index, db, home, args, *, expected=None):
                     "UPDATE suggestions SET state='pending',batch=NULL WHERE batch=?", (batch,)
                 )
         return {"restored": len(rows), "applied": args.apply}
-    items = {i["id"]: i for i in candidates(index, db, args)}
+    damaged = []
+    items = {i["id"]: i for i in candidates(index, db, args, damaged)}
+    warnings = {"warnings": damaged} if damaged else {}
     if action == "clear":
         if args.ids or not (args.volume or args.clip):
             raise ValueError("Scope clear with --clip or --volume. Manual tags will remain.")
@@ -722,7 +728,7 @@ def review(index, db, home, args, *, expected=None):
                 if args.apply:
                     db.execute("DELETE FROM suggestions WHERE clip=?", (uid,))
                     db.execute("DELETE FROM model_runs WHERE clip=?", (uid,))
-        return {"proposals": count, "applied": args.apply}
+        return {"proposals": count, "applied": args.apply, **warnings}
     ids = set(args.ids)
     rows = []
     # A browser review is bounded to one page. Fetch only those proposals.
@@ -747,12 +753,12 @@ def review(index, db, home, args, *, expected=None):
             }
         )
     if args.ids and len(rows) != len(args.ids):
-        raise ValueError("Unknown, repeated or already reviewed suggestion.")
+        raise ValueError(" ".join(["Unknown, repeated or already reviewed suggestion.", *damaged]))
     result = {"proposals": rows, "applied": False}
     if action == "list":
         if args.apply:
             raise ValueError("List is read-only.")
-        return result
+        return {**result, **warnings}
     if not ids or args.state != "pending":
         raise ValueError("Select specific pending suggestion IDs.")
     state = {"accept": "accepted", "rename": "renamed", "dismiss": "dismissed"}[action]

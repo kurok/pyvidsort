@@ -308,7 +308,8 @@ class Library:
             raise ValueError("Invalid offset")
         if resume:
             self.session.check_volume()
-        items = library.records(index, db, q, include_match=True)
+        damaged = []
+        items = library.records(index, db, q, include_match=True, damaged=damaged)
         # Keep pending labels out of ordinary search, saved collections and exports.
         pending = set()
         if db.execute(
@@ -376,6 +377,7 @@ class Library:
             "pending_clips": len(waiting),
             "archive": bool(self.dest),
             "files": len(items),
+            "warnings": library.describe_damaged(damaged),
             "bytes": sum(item["bytes"] or 0 for item in items),
             "volume": self.session.root["name"],
             "collections": [r[0] for r in db.execute("SELECT name FROM collections ORDER BY name")],
