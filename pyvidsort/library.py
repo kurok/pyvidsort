@@ -71,12 +71,19 @@ def text(value, limit=250):
     return unicodedata.normalize("NFC", value.strip())
 
 
+def keyword(value):
+    if isinstance(value, str) and len(value) > 100:
+        # The page shows the text of this error class only.
+        raise Stale(f"A keyword can have up to 100 characters, not {len(value)}.")
+    return text(value, 100)
+
+
 def keywords(values):
     if not isinstance(values, list) or len(values) > 256:
         raise ValueError("Use up to 256 keywords.")
     unique = {}
     for raw in values:
-        word = text(raw, 100)
+        word = keyword(raw)
         if not word:
             raise ValueError("Empty keyword.")
         unique.setdefault(key(word), word)

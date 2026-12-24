@@ -221,7 +221,7 @@ Keywords and decisions stay.
 In the browser, run `pyvidsort web --volume SHOOT --library` and open the clip. Under **Suggested
 keywords**, use the time buttons to see the original at that moment. Then choose **Accept**,
 **Rename** or **Dismiss** and confirm with **Save changes**. **Rename** takes one keyword without a
-comma. If you type a comma, it asks again and keeps your text.
+comma and with up to 100 characters. If your text is refused, it asks again and keeps the text.
 
 To review one word on several clips:
 

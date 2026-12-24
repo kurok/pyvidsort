@@ -497,6 +497,8 @@ class Library:
         action = body.get("decision")
         if action not in ("accept", "dismiss", "rename"):
             raise ValueError("Unknown suggestion decision.")
+        if action == "rename":
+            library.typed(body.get("rename"))
         group = "targets" in body
         rows = body["targets"] if group else [body]
         if not isinstance(rows, list) or not 1 <= len(rows) <= 100:
@@ -603,7 +605,7 @@ class Library:
                 or end is not None
             ):
                 raise Stale("Preview a keyword merge separately from other edits.")
-            rename = [library.text(word, 100) for word in rename]
+            rename = [library.keyword(word) for word in rename]
             if not all(rename):
                 raise Stale("Use two nonempty keyword spellings.")
         if not tags and not fields and start is None and not rename:

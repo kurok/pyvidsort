@@ -320,6 +320,383 @@ class LibraryTests(ReviewFixture):
         self.assertEqual(page.evaluate("() => items.map(i => i.pending.length)"), [1, 1])
 
     @skipUnless(sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required")
+    def test_browser_refuses_a_long_keyword_and_keeps_the_text(self):
+        evidence = {"model": "m", "digest": "d" * 64, "prompt": "v1", "moments": []}
+        with library.connect(self.home) as db, db:
+            db.executescript(suggestions.SCHEMA)
+            for uid, code in zip(self.ids, "ab"):
+                db.execute(
+                    "INSERT INTO suggestions(id,clip,label,category,evidence) VALUES(?,?,?,?,?)",
+                    (code * 24, uid, "boat", "subjects", json.dumps(evidence)),
+                )
+        self.launch(library_only=True)
+        pw = sync_playwright().start()
+        self.addCleanup(pw.stop)
+        browser = pw.chromium.launch(headless=True, executable_path=os.environ["CHROME_PATH"])
+        self.addCleanup(browser.close)
+        page = browser.new_page()
+        page.set_default_timeout(5000)
+        prompts, answers, sent = [], [], []
+
+        def answer(dialog):
+            prompts.append((dialog.message, dialog.default_value))
+            text = answers.pop(0)
+            if text is None:
+                dialog.dismiss()
+            else:
+                dialog.accept(text)
+
+        def record(request):
+            if (
+                request.url.endswith("/api/library")
+                and request.post_data_json["action"] == "suggest"
+            ):
+                sent.append(request.post_data_json)
+
+        page.on("dialog", answer)
+        page.on("request", record)
+        page.goto(self.server.origin + "/#" + self.server.token)
+        page.check("#pendingOnly")
+        page.wait_for_function("() => items.length === 2 && !$('suggestions').hidden")
+        single = page.locator(".proposal").get_by_role("button", name="Rename")
+        ask = "Keyword to add instead"
+        limit = "A keyword can have up to 100 characters, not {}.\n" + ask
+        # An accent as its own character counts, and so does each emoji. Spaces at the ends do not.
+        fits = ("\U0001f600" * 100, "e\u0301" * 50, "  " + "x" * 100 + " ")
+        long = (("\U0001f600" * 101, 101), ("e\u0301" * 51, 102), ("x" * 99 + "  y", 102))
+        headers = {**self.auth, "Content-Type": "application/json", "Origin": self.server.origin}
+        for button, count in ((single, 1), (page.locator("#renameGroup"), 2)):
+            if count == 2:
+                page.check("#checkPage")
+            for text, size in long:
+                with self.subTest(clips=count, refused=text):
+                    answers[:] = [" " + text + " ", None]
+                    button.click()
+                    page.wait_for_function("() => !document.querySelector('dialog[open]')")
+                    self.assertEqual(prompts, [(ask, "boat"), (limit.format(size), text)])
+                    self.assertEqual(sent, [])
+                    self.assertFalse(page.locator("#confirm").is_visible())
+                    prompts.clear()
+            for text in fits:
+                with self.subTest(clips=count, accepted=text):
+                    answers[:] = ["y" * 101, text]
+                    button.click()
+                    page.locator("#confirm").wait_for(state="visible")
+                    self.assertEqual(prompts, [(ask, "boat"), (limit.format(101), "y" * 101)])
+                    self.assertEqual([body["rename"] for body in sent], [text.strip()])
+                    page.click("#cancel")
+                    # The server refuses the same text with one more character, with the same words.
+                    body = {**sent[0], "rename": text.strip() + "y"}
+                    status, _, data = self.request(
+                        "/api/library", headers, json.dumps(body), "POST"
+                    )
+                    message = limit.format(101).splitlines()[0]
+                    self.assertEqual((status, json.loads(data)), (409, {"error": message}))
+                    prompts.clear()
+                    sent.clear()
+
+        # A refusal that only the server can give keeps the text too.
+        self.invoke("tag", "add", *self.ids, "--tag", "other", "--apply")
+        stale = "Metadata changed. Refresh the library."
+        for button, count in ((page.locator("#renameGroup"), 2), (single, 1)):
+            with self.subTest(clips=count, refused=stale):
+                if count == 1:
+                    page.uncheck("#checkPage")
+                page.evaluate("() => notice()")
+                answers[:] = ["harbor", None]
+                button.click()
+                page.locator("#status").filter(has_text=stale).wait_for()
+                self.assertEqual(prompts, [(ask, "boat"), (stale + "\n" + ask, "harbor")])
+                self.assertFalse(page.locator("#confirm").is_visible())
+                prompts.clear()
+
+        # After a change of the clip or the checked clips, an answer is dropped. A refusal is only
+        # shown, because a new question would belong to the wrong clip.
+        for n, (count, moment) in enumerate(
+            (count, moment) for count in (1, 2) for moment in ("answer", "refusal")
+        ):
+            with self.subTest(clips=count, changed_before=moment):
+                page.evaluate("async () => { await search(); }")
+                if count == 2:
+                    page.check("#checkPage")
+                self.invoke("tag", "add", *self.ids, "--tag", f"more {n}", "--apply")
+                page.evaluate(
+                    """([group, moment]) => {
+                        const [ask, send] = [promptLabel, request];
+                        const leave = () => {
+                            if (group) $("clearChecked").click();
+                            else active = items.find((item) => item !== active);
+                        };
+                        promptLabel = async (...args) => {
+                            const text = await ask(...args);
+                            if (moment === "answer") leave();
+                            return text;
+                        };
+                        request = async (...args) => {
+                            try {
+                                return await send(...args);
+                            } finally {
+                                if (moment === "refusal" && args[0] === "suggest") leave();
+                            }
+                        };
+                        window.restore = () => { [promptLabel, request] = [ask, send]; };
+                        notice();
+                    }""",
+                    [count == 2, moment],
+                )
+                prompts.clear()
+                sent.clear()
+                answers[:] = ["harbor", None]
+                button = page.locator("#renameGroup") if count == 2 else single
+                button.evaluate("button => button.onclick()")
+                page.evaluate("() => restore()")
+                self.assertEqual(prompts, [(ask, "boat")])
+                self.assertEqual(len(sent), int(moment == "refusal"))
+                status = page.locator("#status").text_content()
+                self.assertEqual(status, stale if moment == "refusal" else "")
+                self.assertFalse(page.locator("#confirm").is_visible())
+
+        # The other fields for keywords show the limit and keep the text as well.
+        page.evaluate("async () => { await search(); }")
+        page.wait_for_function("() => video.error")
+        page.evaluate("() => { document.querySelector('#mergePanel').open = true; }")
+        page.evaluate("() => { document.querySelector('#options').open = true; }")
+        page.fill("#oldKeyword", "other")
+        find = page.get_by_role("button", name="Find", exact=True)
+        for button, field in (
+            (page.locator("#merge"), "#newKeyword"),
+            (page.locator("#preview"), "#keywords"),
+            (find, "#filterTags"),
+            (find, "#omitTags"),
+        ):
+            with self.subTest(field=field):
+                page.fill(field, "x" * 134)
+                page.evaluate("() => notice()")
+                button.click()
+                page.locator("#status").filter(has_text="up to 100 characters, not 134.").wait_for()
+                self.assertFalse(page.locator("#confirm").is_visible())
+                self.assertEqual(page.input_value(field), "x" * 134)
+                page.fill(field, "")
+
+    @skipUnless(sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required")
+    def test_browser_filters_find_a_saved_keyword_with_a_comma(self):
+        special = (
+            'say "hi", loud',
+            '"both"',
+            '"all, quoted"',
+            '"b" roll',
+            "\u201cb\u201d roll",
+            "\u201csay\u201d, \u201cloud\u201d",
+            "<b>bold</b>, &amp;",
+            "\u05e9\u05dc\u05d5\u05dd, \u05e2\u05d5\u05dc\u05dd",
+            ",start",
+            "end,",
+            ",",
+        )
+        with library.connect(self.home) as db:
+            changes = [
+                (item, {**item["data"], "keywords": words})
+                for item, words in zip(
+                    library.records(self.db, db),
+                    (
+                        ["harbor, boat", "wide", '6" lens', *special],
+                        ["harbor", "boat", "wide", "harbor, boat, sea"],
+                    ),
+                )
+            ]
+            library.save(self.db, self.home, db, changes, "tags import")
+        with_comma, apart = (item["path"] for item, _ in changes)
+        both = [with_comma, apart]
+        self.launch(library_only=True)
+        pw = sync_playwright().start()
+        self.addCleanup(pw.stop)
+        browser = pw.chromium.launch(headless=True, executable_path=os.environ["CHROME_PATH"])
+        self.addCleanup(browser.close)
+        page = browser.new_page()
+        page.set_default_timeout(5000)
+        page.goto(self.server.origin + "/#" + self.server.token)
+        page.wait_for_function("() => items.length === 2 && video.error")
+        address = page.url
+        page.evaluate("() => { document.querySelector('#options').open = true; }")
+
+        def find(field, text):
+            page.fill(field, text)
+            # Wait until the first result is open too. The catalog accepts one request at a time.
+            found = page.evaluate("async () => await search() && items.map(i => i.path)")
+            page.fill(field, "")
+            return found
+
+        def quoted(word):
+            return '"' + word.replace('"', '""') + '"'
+
+        for text, found in (
+            ('"harbor, boat"', [with_comma]),
+            (' "HARBOR, boat" , wide ', [with_comma]),
+            ('"harbor, boat, sea"', [apart]),
+            ("harbor, boat", [apart]),
+            ("harbor,boat,", [apart]),
+            ('"harbor", "boat"', [apart]),
+            ('6" lens', [with_comma]),
+            ('wide, 6" lens', [with_comma]),
+            ('"b" roll', [with_comma]),
+            # macOS can replace straight quotation marks with curly ones.
+            ("\u201charbor, boat\u201d", [with_comma]),
+            ("wide , \u201eharbor, boat\u201c ", [with_comma]),
+            ("\u201charbor, boat\u201d, harbor", []),
+            ("\u201charbor\u201d, \u201cboat\u201d", [apart]),
+            ("\u201cb\u201d roll", [with_comma]),
+            ('"harbor, boat", harbor', []),
+            ('"harbor, boat', []),
+            *((quoted(word), [with_comma]) for word in special),
+            (", ".join(map(quoted, special)), [with_comma]),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(find("#filterTags", text), found)
+                page.select_option("#match", "Any")
+                either = find("#filterTags", text)
+                page.select_option("#match", "All")
+                # The filter that excludes reads the same text in the same way.
+                self.assertEqual(find("#omitTags", text), [p for p in both if p not in either])
+        # Markup in a keyword stays text.
+        self.assertEqual(find("#filterTags", ""), both)
+        page.locator(".clip button").filter(has_text=with_comma).click()
+        page.wait_for_function("path => active.path === path && video.error", arg=with_comma)
+        self.assertEqual(page.locator("#tags span").all_inner_texts()[3:], [*special])
+        self.assertEqual(page.locator("#tags b").count(), 0)
+
+        # No result for two keywords explains how to enter one with a comma.
+        hint = page.locator("#clips").filter(has_text='"harbor, boat"')
+        for text, shown in (
+            ("nothing", 0),
+            ("salt, pepper", 1),
+            ('"salt, pepper', 1),
+            ('salt, pepper, "harbor, boat"', 1),
+            # These have correct quotation marks already.
+            ('"salt, pepper"', 0),
+            ('"salt, pepper", wide', 0),
+            ('"salt", "pepper"', 0),
+            ("\u201csalt, pepper\u201d, wide", 0),
+        ):
+            with self.subTest(hint=text):
+                self.assertEqual(find("#filterTags", text), [])
+                self.assertEqual(hint.count(), shown)
+
+        # A saved search holds the same filters as one from the terminal, and works in both.
+        page.once("dialog", lambda dialog: dialog.accept("page"))
+        page.fill("#filterTags", '"harbor, boat", wide')
+        page.fill("#omitTags", '"harbor, boat, sea"')
+        with page.expect_response(
+            lambda response: (
+                response.url.endswith("/api/library")
+                and response.request.post_data_json["action"] == "open"
+            )
+        ):
+            page.click("#save")
+        options = ("--tag", "harbor, boat", "--tag", "wide", "--exclude-tag", "harbor, boat, sea")
+        self.invoke("find", *options, "--save-as", "terminal")
+        with library.connect(self.home) as db:
+            page_q, terminal_q = (
+                json.loads(
+                    db.execute("SELECT filters FROM collections WHERE name=?", [n]).fetchone()[0]
+                )
+                for n in ("page", "terminal")
+            )
+        for field in ("tag", "exclude_tag"):
+            self.assertEqual(page_q[field], terminal_q[field])
+        page.fill("#filterTags", "")
+        page.fill("#omitTags", "")
+        page.evaluate("async () => { await search(); }")
+        for name in ("page", "terminal"):
+            found = self.invoke("find", "--collection", name)["items"]
+            self.assertEqual([item["path"] for item in found], [with_comma])
+            page.select_option("#collection", name)
+            self.assertEqual(find("#filterTags", ""), [with_comma])
+        self.assertEqual(page.url, address)
+
+    @skipUnless(sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required")
+    def test_browser_keywords_field_saves_what_it_shows(self):
+        old = ["harbor, boat", '"both"', '6" lens', "\u201ccurly\u201d"]
+        with library.connect(self.home) as db:
+            changes = [
+                (item, {**item["data"], "keywords": old}) for item in library.records(self.db, db)
+            ]
+            library.save(self.db, self.home, db, changes, "tags import")
+        self.launch(library_only=True)
+        pw = sync_playwright().start()
+        self.addCleanup(pw.stop)
+        browser = pw.chromium.launch(headless=True, executable_path=os.environ["CHROME_PATH"])
+        self.addCleanup(browser.close)
+        page = browser.new_page()
+        page.set_default_timeout(5000)
+        sent = []
+
+        def record(request):
+            if request.url.endswith("/api/library"):
+                sent.append(request.post_data_json["action"])
+
+        page.on("request", record)
+        page.goto(self.server.origin + "/#" + self.server.token)
+        page.wait_for_function("() => items.length === 2 && video.error")
+
+        def saved():
+            return [item["data"]["keywords"] for item in self.invoke("find")["items"]]
+
+        def click(selector):
+            # Wait until the page has handled every answer.
+            page.locator(selector).evaluate("button => button.onclick()")
+
+        def preview():
+            page.evaluate(
+                "async () => { notice(); await $('editor').onsubmit(new Event('submit')); }"
+            )
+
+        text = '"wide", 7" lens, \u201ccoast\u201d, "say ""hi""", "open, sea'
+        added = ["wide", '7" lens', "coast", 'say "hi"', '"open', "sea"]
+        for clips in (1, 2):
+            with self.subTest(clips=clips):
+                if clips == 2:
+                    page.check("#checkPage")
+                before = saved()
+                # The filter takes this text. A new keyword cannot contain a comma.
+                for refused in ('"harbor, boat"', "\u201charbor, boat\u201d", 'wide, ",end"'):
+                    page.fill("#keywords", refused)
+                    sent.clear()
+                    preview()
+                    message = page.locator("#status").inner_text()
+                    self.assertIn("A new keyword cannot contain a comma.", message)
+                    self.assertEqual(page.input_value("#keywords"), refused)
+                    self.assertFalse(page.locator("#confirm").is_visible())
+                    self.assertEqual(sent, [])
+                page.fill("#keywords", "")
+
+                # Without a change nothing is saved. Another edit leaves every saved keyword alone.
+                preview()
+                self.assertFalse(page.locator("#confirm").is_visible())
+                page.select_option("#rating", str(clips))
+                preview()
+                self.assertTrue(page.locator("#confirm").is_visible())
+                click("#apply")
+                self.assertEqual(saved(), before)
+
+                if clips == 2:
+                    page.check("#checkPage")
+                page.fill("#keywords", text)
+                preview()
+                summary = page.locator("#summary div").all_inner_texts()
+                self.assertEqual(len(summary), clips)
+                for entry in summary:
+                    self.assertEqual(
+                        entry.splitlines()[1:], [" \u00b7 ".join(["Keywords", *added])]
+                    )
+                click("#apply")
+                self.assertEqual(saved(), [old + added] * clips + before[clips:])
+                # The same text in the filter finds what it saved.
+                page.fill("#filterTags", text)
+                self.assertEqual(page.evaluate("async () => await search() && items.length"), clips)
+                page.fill("#filterTags", "")
+                page.evaluate("async () => { await search(); }")
+
+    @skipUnless(sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required")
     def test_browser_marks_stay_inside_the_clip(self):
         name = self.target.name
         meta = {"duration": "6.7067", "streams": [{"codec_type": "video"}]}

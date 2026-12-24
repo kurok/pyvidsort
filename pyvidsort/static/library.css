@@ -193,6 +193,9 @@ summary:focus-visible {
   min-height: 125px;
   overflow: auto;
 }
+#clips > p {
+  padding: 10px 18px 0;
+}
 .clip {
   display: flex;
   align-items: center;

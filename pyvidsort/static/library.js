@@ -67,11 +67,17 @@ function formatLibraryBytes(bytes) {
   }
   return bytes.toLocaleString() + " B";
 }
-const words = (id) =>
-  $(id)
-    .value.split(",")
-    .map((x) => x.trim())
-    .filter(Boolean);
+// Split at commas. Quotation marks around a keyword keep its comma, as in a CSV file. Curly ones
+// count too, because macOS can insert them. At any other place they are a part of the keyword.
+const splitWords = (id) =>
+  Array.from(
+    $(id).value.matchAll(/\s*(?:"((?:[^"]|"")*)"|[“„]([^“”„]*)[”“])\s*(?:,|$)|([^,]+)/g),
+    ([, straight, curly, plain]) => ({
+      word: (plain ?? curly ?? straight.replaceAll('""', '"')).trim(),
+      quoted: plain === undefined,
+    }),
+  ).filter((entry) => entry.word);
+const words = (id) => splitWords(id).map((entry) => entry.word);
 $("pair").onclick = async () => {
   if (selected.size !== 2) return;
   video.pause();
@@ -106,6 +112,14 @@ function list() {
   const entries = $("clips");
   entries.replaceChildren();
   if (!items.length) entries.append(node("p", "No matches. Try fewer filters."));
+  if (!items.length && splitWords("filterTags").filter((entry) => !entry.quoted).length > 1)
+    entries.append(
+      node(
+        "p",
+        "A comma separates two keywords. Put one keyword that contains a comma in quotation marks, " +
+          'for example "harbor, boat".',
+      ),
+    );
   for (const item of items) {
     const card = node("div", ""),
       check = document.createElement("input"),
@@ -221,12 +235,12 @@ function groupReview() {
     $(decision + "Group").onclick = async () => {
       const label = menu.value,
         targets = groups.get(label);
+      const current = () =>
+        menu.onchange === scope && menu.value === label && !$("groupReview").hidden;
       try {
-        const rename = decision === "rename" ? await promptLabel(label) : null;
-        if (decision === "rename" && !rename) return;
-        if (menu.onchange !== scope || menu.value !== label || $("groupReview").hidden) return;
-        const plan = await request("suggest", { targets, label, decision, rename });
-        if (menu.onchange !== scope || menu.value !== label || $("groupReview").hidden) return;
+        const answer = await suggest({ targets, label, decision }, label, current);
+        if (!answer || !current()) return;
+        const { plan, rename } = answer;
         const summary = $("summary");
         ticket = plan.ticket;
         const verb = decision === "dismiss" ? "Dismiss " : "Add ";
@@ -277,18 +291,12 @@ function showProposals(item, proposals) {
       const button = node("button", decision[0].toUpperCase() + decision.slice(1));
       button.className = "singleDecision";
       button.onclick = async () => {
+        const current = () => line.isConnected && active?.id === item.id;
         try {
-          const rename = decision === "rename" ? await promptLabel(p.label) : null;
-          if (decision === "rename" && !rename) return;
-          if (!line.isConnected || active?.id !== item.id) return;
-          const plan = await request("suggest", {
-            clip: item.id,
-            revision: item.revision,
-            id: p.id,
-            decision,
-            rename,
-          });
-          if (active?.id !== item.id) return;
+          const body = { clip: item.id, revision: item.revision, id: p.id, decision };
+          const answer = await suggest(body, p.label, current);
+          if (!answer || active?.id !== item.id) return;
+          const { plan } = answer;
           ticket = plan.ticket;
           const suggestion = plan.proposals[0];
           $("summary").replaceChildren(
@@ -312,13 +320,35 @@ function showProposals(item, proposals) {
     $("proposals").append(line);
   }
 }
-function promptLabel(word) {
+// Preview a decision. If the server refuses a new keyword, ask again with the typed text.
+async function suggest(body, label, current) {
+  if (body.decision !== "rename") return { plan: await request("suggest", { ...body, rename: null }) };
+  let rename = label,
+    refusal = "";
+  for (;;) {
+    rename = await promptLabel(label, rename, refusal);
+    if (!rename && refusal) notice(refusal);
+    if (!rename || !current()) return;
+    try {
+      return { plan: await request("suggest", { ...body, rename }), rename };
+    } catch (e) {
+      if (!current()) throw e;
+      refusal = e.message;
+    }
+  }
+}
+function promptLabel(word, text = word, refusal = "") {
   const ask = "Keyword to add instead";
-  let text = window.prompt(ask, word)?.trim();
-  // The main field splits on commas. Ask again with the typed text, or stop after a cancel.
-  while (text?.normalize("NFKC").includes(","))
-    text = window.prompt("Enter one keyword without commas.\n" + ask, text)?.trim();
-  return text;
+  // Ask again with the typed text until it is one keyword, or stop after a cancel.
+  for (;;) {
+    text = window.prompt(refusal ? refusal + "\n" + ask : ask, text)?.trim();
+    // Count like the server. The length of a string counts most emoji twice.
+    const size = Array.from(text || "").length;
+    // The main field splits on commas.
+    if (text?.normalize("NFKC").includes(",")) refusal = "Enter one keyword without commas.";
+    else if (size > 100) refusal = "A keyword can have up to 100 characters, not " + size + ".";
+    else return text;
+  }
 }
 async function showReference(save = false) {
   const item = active,
@@ -725,6 +755,10 @@ $("editor").onsubmit = async (e) => {
     keep: $("keeper").checked,
     tags: words("keywords"),
   };
+  if (payload.tags.some((tag) => tag.includes(",")))
+    return notice(
+      "A new keyword cannot contain a comma. Remove the quotation marks to enter two keywords.",
+    );
   for (const k of [...Object.keys(fields), "notes"])
     if ($(k).value.trim()) payload.fields[k] = $(k).value.trim();
   if ($("rating").value !== "") payload.fields.rating = Number($("rating").value);
@@ -749,7 +783,7 @@ $("editor").onsubmit = async (e) => {
         ...Object.entries(payload.fields).map(([k, v]) => (fields[k] || k) + " · " + v),
       ];
       if (payload.keep) lines.push("Mark the entire recording Keep");
-      if (payload.tags.length) lines.push("Keywords · " + payload.tags.join(", "));
+      if (payload.tags.length) lines.push(["Keywords", ...payload.tags].join(" · "));
       if (payload.start !== undefined)
         lines.push("Protected select · " + payload.start + "–" + payload.end + " s · " + payload.name);
       $("summary").append(node("div", lines.join("\n")));

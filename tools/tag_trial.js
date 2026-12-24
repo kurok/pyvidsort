@@ -4,7 +4,10 @@
   const keywordKey = (value) => value.normalize("NFKC").toLowerCase().replaceAll("ß", "ss").trim();
   // Playwright dismisses native prompts. Use a page dialog in the guided trial.
   // Resolve to a keyword, null after a cancel or the empty string for a removal.
-  const askKeyword = ({ title, label, value, unchanged, submit, remove }) => new Promise((resolve) => {
+  // After a refusal by the server, start with the typed text and the reason.
+  const askKeyword = ({
+    title, label, value, typed = value, refusal = "", unchanged, submit, remove,
+  }) => new Promise((resolve) => {
     const dialog = node("dialog", "");
     dialog.setAttribute("aria-labelledby", "trialRenameTitle");
     const heading = node("h2", title);
@@ -15,7 +18,7 @@
     form.noValidate = true;
     const caption = node("label", label);
     const input = node("input", "");
-    input.value = value;
+    input.value = typed;
     input.maxLength = 100;
     input.required = true;
     input.autofocus = true;
@@ -67,12 +70,15 @@
     }, { once: true });
     document.body.append(dialog);
     dialog.showModal();
+    error.textContent = refusal;
   });
   if (mode === "Assisted") {
-    promptLabel = (word) => askKeyword({
+    promptLabel = (word, typed, refusal) => askKeyword({
       title: "Rename suggestion",
       label: "Keyword to add instead",
       value: word,
+      typed,
+      refusal,
       unchanged: "Use Accept to keep the suggested keyword.",
       submit: "Preview rename",
     });

@@ -489,7 +489,24 @@ class BrowserTests(unittest.TestCase):
                         self.assertFalse(page.locator("#confirm").is_visible())
                         self.assertEqual(page.locator(".proposal").count(), 1)
 
+                    # If the server refuses the keyword, the dialog returns with the reason and the text.
+                    refused = []
+
+                    def refuse_once(route):
+                        if route.request.post_data_json["action"] != "suggest" or refused:
+                            return route.fallback()
+                        refused.append(route.request.post_data_json["rename"])
+                        return route.fulfill(status=409, json={"error": "Metadata changed."})
+
+                    page.route("**/api/library", refuse_once)
                     keyword.fill("pattern")
+                    keyword.press("Enter")
+                    dialog.get_by_role("alert").filter(has_text="Metadata changed.").wait_for()
+                    self.assertEqual(refused, ["pattern"])
+                    self.assertEqual(keyword.input_value(), "pattern")
+                    self.assertFalse(page.locator("#confirm").is_visible())
+                    page.unroute("**/api/library", refuse_once)
+
                     keyword.press("Enter")
                     page.locator("#confirm").wait_for(state="visible")
                     self.assertIn("pattern", page.locator("#summary").inner_text())

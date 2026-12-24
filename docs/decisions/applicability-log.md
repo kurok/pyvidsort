@@ -5,6 +5,22 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · The browser library names the limit of 100 characters and finds a
+  saved keyword with a comma, for [#228](https://github.com/kurok/pyvidsort/issues/228).
+  Under [0012](0012-creator-library.md), the limit is unchanged and the server still
+  decides. Both count Unicode characters: a simple emoji is one, and an accent that is
+  stored as its own character counts too. The page removes spaces at the ends first.
+  **Rename** asks again after every refusal, in the
+  [guided trial](0052-tag-corrections.md) too. In the two keyword filters, quotation
+  marks around a keyword keep its comma, as in a CSV file. The page could also look for
+  a saved keyword with exactly the typed text first, but then an import could change
+  what `harbor, boat` finds. The page sends the same lists as before, so saved searches
+  and `find --tag` did not change. One input has a new meaning: `"boat"` in a filter
+  now finds `boat`, and a keyword saved with these quotation marks needs `"""boat"""`.
+  The **Keywords** field uses the same reading, so the filter finds what the same text
+  saved, and `"boat"` there now saves `boat`. It still only adds keywords and refuses a
+  new one with a comma. The preview separates keywords with a dot, so a comma or a
+  quotation mark in the list is always a part of a keyword.
 - 24 December 2026 · [Local suggestions](0018-local-proposals.md) and
   [selective Gemma review](0042-gemma-routing.md) still apply after the fix for
   [#227](https://github.com/kurok/pyvidsort/issues/227). A job with `--apply` begins

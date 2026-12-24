@@ -359,5 +359,16 @@ Keywords and suggestions:
   as one keyword, and the keyword filter did not find the clip for either word. Saved
   and imported keywords with a comma do not change
   ([#153](https://github.com/kurok/pyvidsort/issues/153)).
+- A keyword with more than 100 characters gets a message with the limit in the browser
+  library. **Rename** on a suggestion asks again and keeps your text, for one clip and
+  for a group, also if the server refuses the change for another reason. Before, the
+  page showed "Invalid request or unavailable preview", and **Rename** lost the text
+  ([#228](https://github.com/kurok/pyvidsort/issues/228)).
+- Both keyword filters of the browser library find a saved keyword that contains a
+  comma if you put it in quotation marks, such as `"harbor, boat"`. Without quotation
+  marks, a comma still separates two keywords. If two keywords give no result, the
+  page explains this. The **Keywords** field reads quotation marks in the same way and
+  refuses a new keyword with a comma
+  ([#228](https://github.com/kurok/pyvidsort/issues/228)).
 
 [Unreleased]: https://github.com/kurok/pyvidsort/commits/main

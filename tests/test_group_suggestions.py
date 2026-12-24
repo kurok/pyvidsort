@@ -151,6 +151,41 @@ class GroupSuggestionTests(ReviewFixture):
         self.assertEqual(self.call({"action": "find"})["items"], clips)
         self.assertEqual(self.pending()["files"], 2)
 
+    def test_long_keyword_is_refused_with_the_limit(self):
+        self.add(0, "wrong")
+        (a, b), clips = self.rows, self.call({"action": "find"})["items"]
+        a["revision"] = 1
+        ids = {clips[0]["id"]: 1}
+        rename = {"action": "suggest", "decision": "rename"}
+        # Emoji, separate accents and spaces at the ends count one by one.
+        for word in ("x" * 101, "\U0001f600" * 101, "e\u0301" * 50 + "x", " " + "x" * 99 + " "):
+            for body in (
+                {**rename, "rename": word, **a},
+                {**rename, "rename": word, "targets": [a, b], "label": "boat"},
+                {"action": "preview", "ids": ids, "rename": ["wrong", word]},
+                {"action": "preview", "ids": ids, "rename": [word, "right"]},
+                {"action": "preview", "ids": ids, "tags": ["fine", word]},
+                {
+                    "action": "preview",
+                    "ids": ids,
+                    "correct": {"keyword": "wrong", "replacement": word},
+                },
+                {"action": "find", "tags": ["fine", word]},
+                {"action": "find", "exclude": [word]},
+            ):
+                with (
+                    self.subTest(body=body),
+                    self.assertRaisesRegex(
+                        Stale, "^A keyword can have up to 100 characters, not 101.$"
+                    ),
+                ):
+                    self.call(body)
+        self.assertEqual(self.call({"action": "find"})["items"], clips)
+        self.assertEqual(self.pending()["files"], 2)
+        # The same words fit without the last character.
+        for word in ("x" * 100, "\U0001f600" * 100, "e\u0301" * 50):
+            self.call({**rename, "rename": word, "targets": [a, b], "label": "boat"})
+
     def test_saved_keyword_with_a_comma_stays_until_it_is_corrected(self):
         old = "Salt, Pepper"
         with library.connect(self.home) as db:

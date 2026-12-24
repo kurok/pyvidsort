@@ -114,6 +114,12 @@ excluded keywords, camera, project, dates, dimensions, duration, decisions and
 - A search reads only the saved catalog. It opens no videos.
 - Sorting covers all results, not only the current page. Clips without a date,
   duration or rating come last.
+- A comma separates two keywords in both keyword filters. To find one saved keyword
+  that contains a comma, put it in quotation marks: `"harbor, boat"`. Curly quotation
+  marks work too. For a straight quotation mark inside it, type two:
+  `"say ""hi"", loud"` finds the keyword `say "hi", loud`. Do the same for a keyword
+  that starts with a straight quotation mark. If the keyword has curly ones inside, put
+  straight ones around it and type the curly ones as they are.
 - **Save search** stores the filters as a collection. A collection is a saved
   search, so its results change with your tags. The sort order is not stored.
   Use a new name each time. You cannot replace or remove a collection.
@@ -141,10 +147,15 @@ clears the selection. **Merge keyword spellings** replaces one spelling with
 another in the clip and its ranges. If later edits exist, **Undo last edit**
 refuses.
 
-A comma separates two keywords in the **Keywords** field. Where you enter a single
-keyword, for example a new spelling, a comma is refused. A saved or imported keyword
-that contains a comma stays as it is. You can enter it as the old spelling to
-replace it.
+A keyword can have up to 100 characters. If one is longer, the page names the limit
+and keeps your text. A comma separates two keywords in the **Keywords** field, for one
+clip and for several. This field reads quotation marks like the filters, but a new
+keyword cannot contain a comma, so `"harbor, boat"` is refused.
+
+Three fields take a single keyword: the old spelling, the new spelling and the question
+of **Rename**. There, quotation marks are a part of the keyword, and a new keyword with
+a comma is refused. A saved or imported keyword that contains a comma stays as it is.
+You can enter it as the old spelling, without quotation marks around it, to replace it.
 
 ### What a match shows
 
