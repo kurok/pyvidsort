@@ -6,9 +6,10 @@ import os
 import sys
 import unicodedata
 from contextlib import redirect_stdout
+from functools import partial
 from unittest.mock import patch
 
-from pyvidsort import catalog, plans, purge, quarantine
+from pyvidsort import catalog, library, plans, purge, quarantine
 from pyvidsort.cleanup import Cleanup
 from pyvidsort.cli import main
 from pyvidsort.purge import Purge
@@ -527,6 +528,35 @@ class PurgeTests(ReviewFixture):
         aside.rename(edit)
         self.assertIn(edit.name, self.close_missing("--apply", run=second))
         self.assertEqual(self.entry(second)["purge"]["survivor"], edit.name)
+
+    def test_hold_in_another_case_blocks_purge_of_both_files_of_a_trim(self):
+        def render(src, dest, *args):
+            dest.write(b"edited")
+            dest.flush()
+
+        self.cleanup.commit(
+            {"ticket": self.cleanup.preview()["history"][0]["ticket"], "confirm": "RESTORE"}
+        )
+        self.row["interval"] = [1, 3]
+        self.inventory()
+        with patch.object(quarantine, "render", render):
+            run = self.quarantine()
+        record = self.entry(run)
+        keep = {**library.EMPTY, "choice": "keep"}
+        for prior, path in (("applied", record["path"]), ("restored", record["output"])):
+            with self.subTest(prior):
+                other = path.upper()
+                counts = (self.root / self.reference.name.upper()).exists()
+                self.assertNotEqual(other, path)
+                with library.connect(self.home) as db, db:
+                    db.execute("DELETE FROM library")
+                    place = "0" * 32, "Test", other, 1 if prior == "applied" else 2
+                    library.write(db, *place, library.EMPTY, keep, prior, "decision")
+                check = partial(purge.check_holds, self.session, record, prior, self.db)
+                if counts:
+                    self.assertRaisesRegex(Stale, "protects this path", check)
+                elif prior == "applied":
+                    check()
 
     def test_hold_file_and_older_journal(self):
         hold = self.archive / ".keep"

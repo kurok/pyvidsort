@@ -3,8 +3,10 @@
 import argparse
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 
+from . import holds, versions
 from . import library as lib
 
 COMMANDS = ("find", "review", "decide", "tag", "history")
@@ -96,6 +98,11 @@ def add_commands(commands, common):
         choices.add_argument("--" + c, action="store_const", dest="choice", const=c)
     choices.add_argument("--protect", action="store_const", dest="choice", const="protected")
     decide.add_argument("--acknowledge-unique", action="store_true")
+    decide.add_argument(
+        "--only-undecided",
+        action="store_true",
+        help="leave clips that already have a choice as they are",
+    )
     decide.add_argument("--reason")
     decide.add_argument("--remind", metavar="YYYY-MM-DD")
     tag = sub("tag", "edit local labels, mark reusable ranges or undo a batch")
@@ -105,6 +112,11 @@ def add_commands(commands, common):
     tag.add_argument("--in", dest="start", type=float)
     tag.add_argument("--out", dest="end", type=float)
     tag.add_argument("--name", default="")
+    tag.add_argument(
+        "--earlier",
+        action="store_true",
+        help="with release: end all holds of one clip version that is not in the list",
+    )
     tag.add_argument("--rating", type=int, choices=range(6))
     for p in (decide, tag):
         p.add_argument("ids", nargs="*", metavar="CLIP")
@@ -210,9 +222,7 @@ def execute(catalog, home, args):
             report = {"files": len(result), "items": page}
             return {**report, "warnings": lib.describe_damaged(damaged)} if damaged else report
         if args.command == "history" and not args.id:
-            from .versions import overview
-
-            return overview(catalog, db, args.volume)
+            return versions.overview(catalog, db, args.volume)
         if args.command == "history":
             if args.volume:
                 raise ValueError("Use --volume without a clip ID.")
@@ -227,6 +237,21 @@ def execute(catalog, home, args):
                 row["data"] = json.loads(row["data"])
             return {"files": len(rows), "history": rows}
         action = getattr(args, "action", None)
+        fields = {
+            f: getattr(args, f)
+            for f in (*lib.FIELDS, "choice", "remind", "rating", "favorite", "project_hold")
+            if getattr(args, f, None) is not None
+        }
+        if getattr(args, "earlier", False):
+            others = (args.collection, args.paths_from, args.volume, args.tag, args.rename)
+            others += (fields, args.start is not None, args.end is not None, args.name)
+            if action != "release" or len(args.ids) != 1 or any(others):
+                raise ValueError(
+                    "Use tag release CLIP --earlier with one clip ID and no other changes. "
+                    "pyvidsort history lists the IDs."
+                )
+            options = {"revision": args.revision, "apply": args.apply}
+            return holds.release(catalog, home, db, args.ids[0], **options)
         if action == "undo":
             if len(args.ids) != 1 or args.collection or args.paths_from:
                 raise ValueError("Provide a single change batch ID.")
@@ -246,14 +271,12 @@ def execute(catalog, home, args):
         else:
             items, _ = lib.selection(catalog, db, {"volume": args.volume}, args.ids)
             if len(items) != len(args.ids):
-                raise ValueError("Unknown, repeated, changed or offline clip. Search again.")
+                raise ValueError(
+                    "Unknown, repeated, changed or offline clip. Search again."
+                    + holds.hint(catalog, db, args.ids)
+                )
         if args.revision is not None and (len(items) != 1 or args.revision != items[0]["revision"]):
             raise ValueError("Refresh the stale revision.")
-        fields = {
-            f: getattr(args, f)
-            for f in (*lib.FIELDS, "choice", "remind", "rating", "favorite", "project_hold")
-            if getattr(args, f, None) is not None
-        }
         opts = {}
         if action:
             if bool(args.rename) != (action == "merge"):
@@ -274,8 +297,17 @@ def execute(catalog, home, args):
             }
         bulk = bool(args.collection or args.paths_from or len(items) > 1 or action == "release")
         apply = args.apply or (not args.preview and not bulk)
+        notes = {"warnings": warnings} if warnings else {}
+        if getattr(args, "only_undecided", False):
+            skipped = Counter(i["data"]["choice"] for i in items)
+            del skipped["undecided"]
+            items = [i for i in items if i["data"]["choice"] == "undecided"]
+            if skipped or not items:
+                notes["skipped_choices"] = dict(skipped)
+            if not items:
+                return {**lib.outcome([], None), **notes}
         changes = [(i, lib.edit(i, fields, **opts)) for i in items]
-        report = lib.save(
+        result = lib.save(
             catalog,
             home,
             db,
@@ -284,13 +316,49 @@ def execute(catalog, home, args):
             apply=apply,
             acknowledge=getattr(args, "acknowledge_unique", False),
         )
-        return {**report, "warnings": warnings} if warnings else report
+        return {**result, **notes}
+
+
+def counted(choices):
+    return ", ".join(f"{count} {choice}" for choice, count in sorted(choices.items()))
+
+
+def display_choices(data):
+    """Say after the list which choices a change replaces, and how to undo it."""
+    total, shown = sum(data["replaced_choices"].values()), data["replaced"]
+    # A release names the holds that it ends.
+    if total and "earlier_hold" not in data:
+        verb = "replaced" if data["applied"] else "will be replaced"
+        clips = "existing choice" if total == 1 else "existing choices"
+        print(f"{total} {clips} {verb}: {counted(data['replaced_choices'])}")
+        # Each clip has its earlier choice in the list above. Repeat it only after a long list.
+        if data["files"] > 10:
+            for clip in shown:
+                name = holds.brief(clip["path"])
+                print(" ", clip["id"], name, clip["from"], "→", clip["to"])
+            if total > len(shown):
+                print(f"  {total - len(shown)} more")
+    skipped = data.get("skipped_choices")
+    if skipped:
+        print(f"Left as they are, because they have a choice: {counted(skipped)}")
+    for line in holds.describe_release(data) if "earlier_hold" in data else ():
+        print(line)
+    if data.get("earlier_hold", {}).get("action") == "undo":
+        return
+    if data["applied"]:
+        print(f"To undo: pyvidsort tag undo {data['batch']} --apply")
+    elif data["files"]:
+        print("After you save it, you can undo it: pyvidsort tag undo BATCH_ID --apply")
 
 
 def display(data):
     if "applied" in data:
         print(
-            "Saved batch " + data["batch"] if data["applied"] else "Preview only · no changes saved"
+            "Saved batch " + data["batch"]
+            if data["applied"]
+            else "Preview only · no changes saved"
+            if data["files"] or "skipped_choices" not in data
+            else "Nothing to change"
         )
     print(data.get("files", 0), "matches")
     for i in data.get("earlier", []):
@@ -304,6 +372,10 @@ def display(data):
                 print(" ", field, "" if d[field] is True else repr(d[field]))
         for r in d["ranges"]:
             print(" ", r["start"], "–", r["end"], repr(r["name"]), repr(r["keywords"]))
+        for hold in i["holds"]:
+            print("  Hold:", holds.told(hold))
+        if i["release_id"]:
+            print("  To look at it and end it:", holds.release_command(i["release_id"]))
     for i in data.get("rejects_to_review", []):
         print(i["id"], repr(i["volume"]), repr(i["path"]), "had a Reject that did not move")
     for i in data.get("items", []):
@@ -331,6 +403,8 @@ def display(data):
             repr(d["keywords"]),
             repr(d["reason"]),
         )
+        if i.get("earlier_choice", d["choice"]) != d["choice"]:
+            print(" ", i["earlier_choice"], "→", d["choice"])
         for entry in i.get("keyword_origins", []):
             revision = entry["revision"]
             suffix = f" · revision {revision}" if revision is not None else ""
@@ -341,6 +415,8 @@ def display(data):
             print(" ", r["start"], "–", r["end"], repr(r["name"]), repr(r["keywords"]))
     for row in data.get("history", []):
         print(json.dumps(row, ensure_ascii=False))
+    if "replaced" in data:
+        display_choices(data)
 
 
 def interactive(args, parser, run):

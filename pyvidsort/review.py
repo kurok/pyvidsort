@@ -384,7 +384,8 @@ class CleanupGuards:
         if catalog.numbers(saved) == (self.session.root["device"], inode):
             return True
         place = self.place(saved.parent)
-        return saved.name == path.name and place is not None and place == self.place(path.parent)
+        same = place is not None and place == self.place(path.parent)
+        return same and catalog.same_name(path.parent, path.name, saved.name)
 
     def check_paths(self, path, files, purge, gone):
         """Refuse a file that this volume lists or holds under another path too.
@@ -420,6 +421,8 @@ class CleanupGuards:
                     f"{file!r} and {other!r} are two paths of the same file. {first} one of them "
                     "out with --exclude and scan again."
                 )
+        from .holds import blockers
+
         file, identity = files[0]
         name = catalog.side_key(Path(file).name)
         for saved in self.held(root["name"])[0].names.get(name, ()):
@@ -431,6 +434,7 @@ class CleanupGuards:
                     f"{file!r} is the same file as {saved!r}, and a creator decision, favorite, "
                     "project hold or saved range protects it there. See 'Overlapping folders and "
                     "copied drives' in the cleanup guide."
+                    + blockers(self.session.home, root["name"], saved)
                 )
 
     def has_left(self, root, path, chain):

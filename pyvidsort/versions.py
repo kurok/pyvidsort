@@ -13,6 +13,9 @@ Each clip ID is one version of a recording. A scan joins the versions on the lis
 
 What the listed clip cannot show stays with an earlier version, and the scan reports it. So a join
 drops nothing. An undone change does not count. Decision record 0055 has the reasons.
+
+A person can end the holds of one earlier version. This says nothing about the other versions, so
+an equal hold on one of them stays. Decision record 0056 has the reasons.
 """
 
 import copy
@@ -34,12 +37,14 @@ PARTS = 4
 # Origins in the change history. The two entries of one move share a batch ID.
 MOVED = "moved to a new version"
 CARRIED = "earlier version"
+# A person ended the holds of a version that was not in the list.
+RELEASED = "released earlier version"
 LEFT = {
     "changed": "the file at this path has changed or is another recording",
     "unchecked": "pyvidsort could not check that this is the same recording",
     "replaced": "the listed clip shows another value",
 }
-CHOICE, PROJECT, SHOWN = ("choice",), ("project",), ("shown",)
+CHOICE, PROJECT, SHOWN, SET = ("choice",), ("project",), ("shown",), ("set",)
 SINGLE = ("choice", "rating", "remind", *library.FIELDS)
 LIMITS = {"keyword": 256, "passage": 500}
 Event = namedtuple("Event", "time value row")
@@ -151,7 +156,7 @@ def held(labels):
     return any(name[0] == "hold" for name in labels)
 
 
-def live(db, volume=None):
+def live(db, volume=None, *, uid=None, only_held=False):
     """Yield each clip version that has labels or that a person cleared, newest change first."""
     sql = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='versions'"
     empty = "(SELECT NULL AS id, NULL AS stamp, NULL AS sample, 0 AS reported, 0 AS rejected)"
@@ -161,8 +166,9 @@ def live(db, volume=None):
            coalesce(c.rowid, 0) AS change, c.origin, c.created
            FROM library l LEFT JOIN {saved} v ON v.id=l.id
            LEFT JOIN changes c ON c.id=l.id AND c.revision=l.revision
-           WHERE (?1 IS NULL OR l.volume=?1) ORDER BY change DESC""",
-        (volume,),
+           WHERE (?1 IS NULL OR l.volume=?1) AND (?2 IS NULL OR l.id=?2) AND l.held>=?3
+           ORDER BY change DESC""",
+        (volume, uid, int(only_held)),
     ).fetchall():
         labels = split(json.loads(row["data"]))
         if labels or row["origin"] != MOVED:
@@ -231,7 +237,8 @@ def history(db, ids):
     """Read what persons did to a recording, on these versions and all that were joined with them.
 
     Return the IDs, and the changes of each label, oldest first. A removed label has the value
-    None. SHOWN has the last change on a version that did not show a Reject.
+    None. SHOWN has the last change on a version that did not show a Reject. SET and the name of a
+    hold have the changes that set this hold.
     """
     todo, seen, steps, log = list(ids), set(), [], defaultdict(list)
     while todo:
@@ -258,6 +265,10 @@ def history(db, ids):
         if person and split(json.loads(person["data"])).get(CHOICE) != "reject":
             log[SHOWN].append(Event(person["time"], None, person))
     for row in sorted((s["row"] for s in steps if s["counts"]), key=lambda row: row["time"]):
+        if row["origin"] == RELEASED:
+            # The hold is gone from this one version. An equal hold on another version stays, also
+            # on the listed clip.
+            continue
         before, after = (split(json.loads(row[key])) for key in ("before_data", "data"))
         # The history does not tell if a person set a label again that the clip still had. In doubt
         # each change does this to the holds, and a change without a difference to all labels.
@@ -268,6 +279,8 @@ def history(db, ids):
         for name in before.keys() | after.keys():
             if before.get(name) != after.get(name) or name in again:
                 log[name].append(Event(row["time"], after.get(name), row))
+            if name[0] == "hold" and name not in before:
+                log[(*SET, *name)].append(Event(row["time"], True, row))
     log[SHOWN].sort(key=lambda event: event.time)
     return seen, log
 
@@ -417,11 +430,15 @@ def carry(home, index, volume, budget, fill):
     return report, stopped
 
 
-def sources(db, row, labels):
+def sources(db, row, labels, log):
     """Name the version that had each label. A join can put an old value on another version."""
-    data = db.execute("SELECT data FROM changes WHERE id=? AND origin<>?", (row["id"], MOVED))
-    had = [split(json.loads(saved["data"])) for saved in data]
-    _, log = history(db, [row["id"]])
+    had, before = [], None
+    for saved in db.execute("SELECT * FROM changes WHERE id=? ORDER BY revision", (row["id"],)):
+        # A release sets no label, and its undo only brings back what the version had before it.
+        undone = before == RELEASED and saved["origin"] == "undo"
+        if saved["origin"] not in (MOVED, RELEASED) and not undone:
+            had.append(split(json.loads(saved["data"])))
+        before = saved["origin"]
     parts = defaultdict(dict)
     for label in labels:
         # The hold of a choice or project belongs to its value.
@@ -451,9 +468,12 @@ def overview(index, db, volume=None):
             if row["rejected"] and (CHOICE not in labels or row["origin"] == CARRIED):
                 rejects.append(clip)
             continue
-        for (source, revision, created), part in sources(db, row, labels).items():
+        _, log = history(db, [row["id"]])
+        for (source, revision, created), part in sources(db, row, labels, log).items():
             clip = {**clip, "id": source, "revision": revision, "changed_utc": created}
             state = {"held": held(part), "current_id": uid, "data": join(part)}
+            # A join can leave the hold of one version on another one. A release needs that ID.
+            state.update(holds=holds(part, log), release_id=row["id"] if held(part) else None)
             earlier.append({**clip, **state})
     rejects.sort(key=lambda clip: (clip["volume"], clip["path"]))
     return {
@@ -461,6 +481,23 @@ def overview(index, db, volume=None):
         "earlier": earlier,
         "rejects_to_review": rejects,
     }
+
+
+def holds(labels, log):
+    """Describe the holds among these labels, with the last time that a person set each one."""
+    found = {}
+    for name in labels:
+        if name[0] == "hold":
+            kind, value = name[1], name[2:]
+            hold = found.setdefault(kind, {"kind": kind, "set_utc": None})
+            if kind == "range_hold":
+                hold["ranges"] = hold.get("ranges", 0) + bool(value)
+            elif value:
+                hold["value"] = value[0]
+            times = [event.row["created"] for event in log.get((*SET, *name), ())]
+            hold["set_utc"] = max(filter(None, [hold["set_utc"], *times]), default=None)
+    order = ("choice", "favorite", "project_hold", "range_hold")
+    return [found[kind] for kind in order if kind in found]
 
 
 def names(paths):

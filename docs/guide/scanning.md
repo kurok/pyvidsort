@@ -351,6 +351,7 @@ moved:
    `undecided`. Do not rely on an earlier choice to protect it from cleanup.
 3. If the clip had a hold, set the same hold again. `pyvidsort history --volume SHOOT` lists
    the holds of the old path. They stay there, because the scan cannot check them any more.
+   To take one back, [end the hold of the earlier file](library.md#end-a-hold-of-an-earlier-file).
 
 ### When a clip gets a new ID
 
@@ -414,9 +415,8 @@ also when the drive is not connected. It also lists all clips with a Reject that
 move, until you decide again. To leave such a clip `undecided`, run
 `pyvidsort decide CLIP_ID --undecided`.
 
-**If a new scan cannot check a hold either, no command removes it.** It keeps blocking
-cleanup at that path. If you no longer need the hold, rename the file and scan again. Then
-[check the clip and mark it again](#clips-with-another-name).
+**A hold that stayed with an earlier version keeps blocking cleanup at its path.** If you no
+longer need it, [end the hold of the earlier file](library.md#end-a-hold-of-an-earlier-file).
 
 A light or deep scan also takes the sample for labels that an earlier version of
 pyvidsort saved. Do this once before you disconnect a FAT32, exFAT or HFS+ drive. These

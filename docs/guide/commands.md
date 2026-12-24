@@ -374,12 +374,14 @@ clip is saved at once, unless you add `--preview`. A change to several clips,
 | `--acknowledge-unique` | Lets you reject a clip that has no exact copy. Cleanup can then quarantine it, but a purge refuses to delete it. |
 | `--reason TEXT` | Saves why. |
 | `--remind YYYY-MM-DD` | Sets a reminder. Find it with `find --due`. |
+| `--only-undecided` | Leaves clips that already have a choice as they are, and counts them. |
 
 | Action of `tag` | What it does |
 | --- | --- |
 | `add` | Adds keywords, a rating or a range. |
 | `merge` | Changes a keyword with `--rename OLD NEW`. `NEW` cannot contain a comma. |
 | `release` | Takes back the protection of saved ranges. The ranges stay. |
+| `release CLIP_ID --earlier` | Ends all holds of one clip version that is not in the list any more. See [a hold of an earlier file](library.md#end-a-hold-of-an-earlier-file). |
 | `undo BATCH_ID` | Reverses one saved change. |
 
 | Option of `tag` | What it does |
@@ -401,8 +403,9 @@ Both commands accept these options:
 
 `history CLIP_ID` lists the earlier versions of the notes on a clip. Without an ID,
 `history` lists the clip versions that are no longer in the list but still have labels, a
-choice or a hold. It also lists clips with a Reject that did not move to a new clip ID,
-until you decide again. Add `--volume SHOOT` for one drive. See
+choice or a hold. For a hold, it prints when you set it and the command that ends it. It also
+lists clips with a Reject that did not move to a new clip ID, until you decide again. Add
+`--volume SHOOT` for one drive. See
 [when a clip gets a new ID](scanning.md#when-a-clip-gets-a-new-id).
 
 ### reference

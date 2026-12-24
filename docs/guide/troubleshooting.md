@@ -156,11 +156,13 @@ video player.
 
 | What you see | Cause | What to do |
 | --- | --- | --- |
-| `Unknown, repeated, changed or offline clip. Search again.` | The clip ID is wrong or old. A clip gets a new ID when the file changes. | Run `pyvidsort find --volume SHOOT` and use the new ID. |
+| `Unknown, repeated, changed or offline clip. Search again.` | The clip ID is wrong or old. A clip gets a new ID when the file changes. | Run `pyvidsort find --volume SHOOT` and use the new ID. If the old ID still has a hold, the message names the command that ends it. |
+| `… is still the recording with this hold.` | You want to end a hold of an earlier version, but the file has not changed. | Scan the volume again. Then take back the hold on [the clip in the list](library.md#what-blocks-cleanup). |
+| `The list has a damaged entry for 'clip.mp4'` | A hold blocks cleanup, or you want to change it, but pyvidsort cannot tell which file has it. | Scan the named volume again. |
 | `Reconnect the same volume and finish a scan first.` | You can search while the drive is away, but not change a clip. | Connect the drive and finish a scan. |
 | `Metadata changed. Refresh before editing.` | The clip was changed in another window. | Search again or reload the page, then repeat the edit. |
 | `Keep an exact survivor. A unique rejection needs explicit acknowledgment.` | You reject a clip that has no other exact copy, or you already rejected the other copies. | Keep one copy. For a clip that exists only once, read [quarantine a last copy](cleanup.md#quarantine-a-last-copy) first. |
-| `A creator decision, favorite, project hold or saved range protects this path.` or `Release the favorite, project hold or saved ranges before rejecting.` | You put this clip, or an earlier file at the same path, on hold. | Check why. To take back the hold, see [what blocks cleanup](library.md#what-blocks-cleanup). |
+| `A creator decision, favorite, project hold or saved range protects this path.` or `Release the favorite, project hold or saved ranges before rejecting.` | You put this clip, or an earlier file at the same path, on hold. | Check why. To take back the hold, see [what blocks cleanup](library.md#what-blocks-cleanup). If the message names an earlier file, see [a hold of an earlier file](library.md#end-a-hold-of-an-earlier-file). |
 | `A protected or retained recording cannot be rejected.` | The scan [protects](scanning.md#why-a-recording-is-protected) this clip, for example because it is in a camera card folder or has a sidecar file. Or the clip is on hold. | Leave the clip in place. To take back a hold, see [what blocks cleanup](library.md#what-blocks-cleanup). |
 | `This recording has no duration.` | You cannot save a time range without a duration. | Scan with `--profile light`. If that does not help, [repair the file](duplicates.md#a-clip-without-a-duration). |
 

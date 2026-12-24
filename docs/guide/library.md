@@ -299,15 +299,70 @@ plan. The message names the clip and prints the command that takes back the reje
   If you rename a whole folder or move it to another registered folder, the old hold still
   stops cleanup there. See [a renamed folder](cleanup.md#a-folder-mounted-twice-in-one-volume)
   and [overlapping folders](cleanup.md#overlapping-folders-and-copied-drives).
+- **You change only upper and lower case of a name.** If the drive ignores case, as most Mac
+  drives do, the old hold still blocks cleanup of this clip.
 - **Another file takes the place of a clip.** The new file shows `undecided`, but the old
-  hold still blocks cleanup at that path. `pyvidsort history --volume SHOOT` lists such a
-  hold, but no command removes it. So take back a hold that you no longer need *before* you
-  replace the file. Afterwards, the only way to clean up the new file is to rename it and
-  scan again.
+  hold still blocks cleanup at that path. [End the hold of the earlier
+  file](#end-a-hold-of-an-earlier-file) if you no longer need it.
 - **The same recording gets a new clip ID,** for example after a restore. The scan
   [moves the hold with the labels](scanning.md#when-a-clip-gets-a-new-id), and you can take
   it back as before. A hold that you took back does not return. If an earlier version had
   another hold, that one stays until you take it back too.
+
+### End a hold of an earlier file
+
+If the hold belongs to a file that is no longer in the list, the refusal says so. It names
+the earlier file, the hold and the command that ends it:
+
+```text
+Error: A creator decision, favorite, project hold or saved range protects this path. This is not a decision on the clip that is in the list now:
+  Earlier file at 'C0001.MP4' · Later, set 2026-12-24 11:46:23 UTC
+    pyvidsort tag release dbc781d9900ede42b7e9e996ba97ca1c --earlier
+The command shows the hold and changes nothing. With --apply, it ends the hold.
+To list all such holds: pyvidsort history --volume SHOOT
+```
+
+1. Run the command from the message. It saves nothing. It shows each hold that ends, what is
+   at the path now, and where else the recording with this hold can be.
+2. If you need a clip that the preview names, give it its own hold first. The preview prints
+   the command.
+3. Run the command after `To end this hold:`. It ends with `--revision N --apply`.
+
+```sh
+pyvidsort history --volume SHOOT
+pyvidsort tag release OLD_CLIP_ID --earlier
+pyvidsort tag release OLD_CLIP_ID --earlier --revision 2 --apply
+```
+
+The command ends all holds of this one clip version. Its tags, ranges and notes stay, and so
+do the clip in the list and every other version. `pyvidsort history OLD_CLIP_ID` still shows
+the earlier choice. To set the hold again, use the undo command that the result prints. If a
+scan moved the remaining labels in the meantime, the undo stops. Then set the hold on the
+clip in the list.
+
+**No hold of an earlier file ends by itself,** also not after a new scan, a restore or
+`scan --confirm-root`. The command refuses in these cases, and the hold stays:
+
+- The clip is in the list. Use the commands in the table above.
+- The drive is not connected, or its last scan did not finish.
+- The file changed after the last scan, or pyvidsort cannot read it.
+- The file is still the same recording. Scan again. The hold then moves to the clip in the
+  list, and you can take it back there.
+- The list has a damaged entry. It could be the file with this hold. Scan again.
+- Another program uses the recovery journal. Try again.
+
+**The recording with this hold can come back,** from quarantine, with another card or with a
+folder that was not connected. After you end the hold, it no longer protects this recording.
+The preview says so, and it names each quarantine entry of this path.
+
+The preview also helps you to find the recording:
+
+| What the preview says | What it means |
+| --- | --- |
+| `The same file is in the list as 'B.MP4'.` | You renamed the clip or its folder, or the folder was mounted twice. A hold stays with its path, so it does not reliably protect the clip there. |
+| `It can be this recording or a copy of it.` | The file has the same size and content sample, but another file number or time. This happens if you copy a clip back from a backup. |
+| `The clip in the list is the same recording.` | An earlier version of this clip still has a hold. You also see this if only upper and lower case of the name changed, on a drive that ignores case. |
+| `pyvidsort cannot tell whether …` | A saved state is missing or damaged. Look at the file yourself. |
 
 ## Keyword sources
 
@@ -387,6 +442,25 @@ pyvidsort decide --volume SHOOT --paths-from project.txt --protect --apply
 
 One line without a match, or with several matches, stops the whole batch. A clip
 that is not in your list can still be in use somewhere else.
+
+**A clip has one choice, so Protected replaces Keep, Later and Reject.** An
+[archive](batch-and-exchange.md#verified-keeper-archives) needs Keep and refuses a clip that is
+Protected. So make the archive first, or add `--only-undecided` to leave every clip that has
+a choice as it is. The preview and the result show the earlier choice of each clip that
+changes, and count the choices that are replaced:
+
+```text
+  keep → protected
+  later → protected
+  undecided → protected
+2 existing choices will be replaced: 1 keep, 1 later
+After you save it, you can undo it: pyvidsort tag undo BATCH_ID --apply
+```
+
+If the list has more than 10 clips, up to 20 replaced choices follow after the count,
+Protected and Keep first. With `--json`, each clip has `earlier_choice`, `replaced_choices`
+has the counts, and `replaced` has the same short list. To take back the whole batch, use the
+undo command that the result prints.
 
 ## Rank a storage review
 

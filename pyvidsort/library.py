@@ -8,6 +8,7 @@ import math
 import secrets
 import sqlite3
 import unicodedata
+from collections import Counter
 from contextlib import closing, contextmanager
 from pathlib import Path
 
@@ -18,6 +19,8 @@ from .review import Stale, damaged_entry
 CHOICES = ("undecided", "keep", "protected", "later", "reject")
 # The origin of a change with "decide". It sets the choice, also if it stays undecided.
 DECISION = "decision"
+# A report names this many replaced choices. The counts cover all of them.
+LISTED = 20
 FIELDS = ("project", "client", "location", "camera", "subject", "shot_type", "notes", "reason")
 EMPTY = {
     "choice": "undecided",
@@ -161,7 +164,10 @@ def held_rows(db, volume):
 
 
 def held_paths(home, volume, target=None):
-    """Keep paths protected even when an older file version has been replaced."""
+    """Keep paths protected even when an older file version has been replaced.
+
+    With a target, return the held paths that lead to the same file as this one.
+    """
     store = home / "review.sqlite"
     if not store.exists():
         return set()
@@ -169,9 +175,25 @@ def held_paths(home, volume, target=None):
         paths = {path for path, *_ in held_rows(db, volume)}
     if target is None:
         return paths
-    # A drive reformatted since the decision can return accents in another form.
-    target = catalog.name_key(str(target))
-    return {path for path in paths if catalog.name_key(path) == target}
+    # A drive reformatted since the decision can return accents in another form. A drive that
+    # ignores case finds the file under both names.
+    key = catalog.side_key(str(target))
+    paths = {path for path in paths if catalog.side_key(path) == key}
+    folder = volume_folder(home, volume) if paths else None
+    if folder is None:
+        return paths
+    return {path for path in paths if catalog.same_place(folder, str(target), path)}
+
+
+def volume_folder(home, volume):
+    """Return the folder of a volume, or None if the catalog cannot tell."""
+    try:
+        uri = (home / "catalog.sqlite").as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            row = db.execute("SELECT path FROM roots WHERE name=?", (volume,)).fetchone()
+    except sqlite3.Error:
+        return None
+    return Path(row[0]) if row else None
 
 
 def labeled(home, root, rows):
@@ -203,8 +225,14 @@ def labeled(home, root, rows):
 
 
 def check_hold(home, volume, path):
-    if held_paths(home, volume, path):
-        raise Stale("A creator decision, favorite, project hold or saved range protects this path.")
+    held = held_paths(home, volume, path)
+    if held:
+        from .holds import blockers
+
+        raise Stale(
+            "A creator decision, favorite, project hold or saved range protects this path."
+            + blockers(home, volume, *held)
+        )
 
 
 def clip_id(root, path, stamp):
@@ -587,6 +615,36 @@ def write(db, uid, volume, path, revision, before, data, batch, origin):
     db.executemany("INSERT INTO labels VALUES(?,?)", [(tag, uid) for tag in tagset(data)])
 
 
+def outcome(changes, batch):
+    """Report a change, and by name each choice that it replaces. Without a batch it is a preview."""
+    replaced = [
+        {"id": i["id"], "path": i["path"], "from": i["data"]["choice"], "to": d["choice"]}
+        for i, d in changes
+        if i["data"]["choice"] not in ("undecided", d["choice"])
+    ]
+    # Shorten the list from the end, so name first what blocks cleanup.
+    order = ("protected", "keep", "later", "reject")
+    replaced.sort(key=lambda clip: order.index(clip["from"]))
+    return {
+        "files": len(changes),
+        "batch": batch,
+        "applied": batch is not None,
+        "items": [
+            {
+                "id": i["id"],
+                "volume": i["volume"],
+                "path": i["path"],
+                "revision": i["revision"] + int(batch is not None),
+                "earlier_choice": i["data"]["choice"],
+                "data": d,
+            }
+            for i, d in changes
+        ],
+        "replaced_choices": dict(Counter(clip["from"] for clip in replaced)),
+        "replaced": replaced[:LISTED],
+    }
+
+
 def save(catalog_db, home, db, changes, origin, *, apply=True, acknowledge=False, on_commit=None):
     from .versions import remember
 
@@ -600,6 +658,7 @@ def save(catalog_db, home, db, changes, origin, *, apply=True, acknowledge=False
             raise Stale("Metadata changed. Refresh before editing.")
     guard_rejections(catalog_db, home, db, changes, acknowledge)
     batch = secrets.token_hex(12)
+    result = outcome(changes, batch if apply else None)
     if apply:
         with db:
             for item, d in changes:
@@ -612,25 +671,16 @@ def save(catalog_db, home, db, changes, origin, *, apply=True, acknowledge=False
                 write(db, *clip, item["data"], d, batch, origin)
             if on_commit:
                 on_commit(db, batch)
-    return {
-        "files": len(changes),
-        "batch": batch if apply else None,
-        "applied": apply,
-        "items": [
-            {
-                "id": i["id"],
-                "volume": i["volume"],
-                "path": i["path"],
-                "revision": i["revision"] + int(apply),
-                "data": d,
-            }
-            for i, d in changes
-        ],
-    }
+    return result
 
 
 def undo(catalog_db, home, db, batch, apply, *, restore=None):
+    from .holds import RELEASED, hold_again
+
     rows = {r["id"]: r for r in db.execute("SELECT * FROM changes WHERE batch=?", (batch,))}
+    if any(r["origin"] == RELEASED for r in rows.values()):
+        # A release has one clip version, and that need not be in the list.
+        return hold_again(db, *rows.values(), apply=apply)
     items = records(catalog_db, db, ids=rows)
     if (
         not rows

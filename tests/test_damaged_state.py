@@ -350,6 +350,21 @@ class DamagedStateTests(unittest.TestCase):
                 self.sql("UPDATE clips SET metadata=?", json.dumps(META), name="catalog.sqlite")
                 self.assertEqual(self.report(*edit, "--apply")["files"], 2)
 
+    def test_choice_for_a_collection_names_the_clip_that_it_leaves_out(self):
+        self.collect()
+        self.damage("stamp", "null")
+        command = ("decide", "--collection", "best", "--later")
+        text = self.terminal(*command, code=1)
+        self.assertIn("1 existing choice will be replaced: 1 keep", text)
+        self.assertIn("damaged catalog entry: 'b.mp4'", text)
+        for apply in (), ("--apply",):
+            report = self.report(*command, "--only-undecided", *apply, code=1)
+            self.assertEqual((report["files"], report["skipped_choices"]), (0, {"keep": 1}))
+            self.named(report)
+        report = self.report(*command, "--apply", code=1)
+        self.assertEqual((report["files"], report["replaced_choices"]), (1, {"keep": 1}))
+        self.named(report)
+
     def test_archive_of_a_collection_names_the_clip_that_it_lacks(self):
         values = self.collect()
         for number, column in enumerate(values):

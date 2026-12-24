@@ -759,8 +759,10 @@ left out, [take back the hold](library.md#what-blocks-cleanup) or
 [clear the mark](browser-review.md#mark-a-passage), and change the option back.
 
 **A renamed folder has the same effect.** pyvidsort cannot tell it from a mount that is
-gone. If you protected a clip and then renamed its folder, give the folder its old name and
-scan. Then take back the hold or clear the mark, rename the folder again and scan again.
+gone. If you protected a clip and then renamed its folder, the message names the hold under
+the old path and the command that ends it. See [a hold of an earlier
+file](library.md#end-a-hold-of-an-earlier-file). To clear a mark on a passage, give the folder
+its old name and scan. Clear the mark, rename the folder again and scan again.
 
 A hard link is a second name that the drive itself counts. It keeps its own reason,
 `hard link`. If a drive does not count the names, a hard link there looks like a second

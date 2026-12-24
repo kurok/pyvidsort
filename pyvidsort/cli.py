@@ -788,6 +788,8 @@ def display(args, data, status):
                 "unlisted",
                 "remapped",
                 "labels",
+                "replaced_choices",
+                "skipped_choices",
                 "logical_potential_bytes",
                 "database_bytes",
                 "review_bytes",

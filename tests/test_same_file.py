@@ -409,6 +409,28 @@ class SameFileTests(unittest.TestCase):
                 self.approve("restore", "--volume", "T", entry["id"], "--apply")
                 self.assertEqual(self.clip.read_bytes(), b"0123456789")
 
+    def test_purge_finds_a_protection_in_another_case(self):
+        """The clip got a new case and is in quarantine. The protection has the old spelling."""
+        for kind in ("kept", "Keep segment"):
+            with self.subTest(kind):
+                self.start()
+                self.scan_before()
+                self.set_duration()
+                with self.real_folder():
+                    self.kinds()[kind]()
+                self.clip.rename(self.root / "v" / "B.MP4")
+                identity = json.loads(catalog.stamp((self.root / "v" / "B.MP4").stat()))
+                counts = self.clip.exists()
+                (self.root / "v" / "B.MP4").rename(self.home / "stored.mp4")
+                self.scan()
+                guards = CleanupGuards(Session.recovery(self.db, self.home, "T"))
+                target = "v/B.MP4", [*identity[:4], "sha"], []
+                if counts:
+                    with self.assertRaisesRegex(Stale, "(same file as|other path) 'w/b.mp4'"):
+                        guards.check(*target, purge=True)
+                else:
+                    guards.check(*target, purge=True)
+
     def test_purge_ignores_files_that_it_does_not_remove(self):
         self.scan("--exclude", "w")
         guards = CleanupGuards(Session.recovery(self.db, self.home, "T"))

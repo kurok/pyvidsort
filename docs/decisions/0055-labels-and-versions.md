@@ -25,7 +25,8 @@ modification time, and one of these holds:
   clip version, and once in a light or deep scan for older labels.
 
 The device number and the folder path are no evidence. Without evidence, move
-nothing, and an old hold blocks its path for good.
+nothing, and an old hold blocks its path until a person ends it
+([0056](0056-release-earlier-holds.md)).
 
 Join all versions of a recording on the listed clip. The join drops nothing:
 

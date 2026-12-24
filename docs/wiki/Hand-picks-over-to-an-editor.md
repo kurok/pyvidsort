@@ -81,7 +81,7 @@ The lists contain names, not video. Copy the clips to a drive for the editor. [A
 
 If the editor sends back a list of files that the project uses, protect them from cleanup.
 
-**This replaces the current decision of each listed clip.** A clip that was Keep becomes Protected, and then the archive command no longer accepts it. So make your archive first. Tags and ratings stay.
+**This replaces the current decision of each listed clip.** A clip that was Keep becomes Protected, and then the archive command no longer accepts it. So make your archive first, or add `--only-undecided` to leave clips with a decision as they are. The preview shows each decision that is replaced. Tags and ratings stay.
 
 Put one path per line in a text file:
 

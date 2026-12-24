@@ -6,6 +6,7 @@ import os
 import re
 import sqlite3
 import stat
+import sys
 import unicodedata
 from collections import OrderedDict, defaultdict
 from fnmatch import fnmatchcase
@@ -134,6 +135,59 @@ def numbers(folder):
     except OSError:
         return None
     return info.st_dev, info.st_ino
+
+
+def ignores_case(folder):
+    """Say whether a folder finds its files in another case too, or None if nobody can tell.
+
+    Ask for a name that is there. The file in question can be in quarantine.
+    """
+    told = None
+    if sys.platform == "darwin":
+        try:
+            # This is _PC_CASE_SENSITIVE of unistd.h.
+            told = {0: True, 1: False}.get(os.pathconf(folder, 11))
+        except (OSError, ValueError):
+            pass
+        if told:
+            # Another program can replace a file during the check below, so do not ask twice.
+            return True
+    try:
+        for name in os.listdir(folder):
+            other = "".join(c.swapcase() if c.isascii() else c for c in name)
+            if other == name:
+                continue
+            try:
+                found = (folder / other).lstat()
+            except FileNotFoundError:
+                found = None
+            try:
+                info = (folder / name).lstat()
+            except FileNotFoundError:
+                continue  # It disappeared during the check.
+            return found is not None and os.path.samestat(found, info)
+    except (OSError, ValueError):
+        return None
+    return told
+
+
+def same_name(folder, first, second):
+    """Say whether two names in a folder lead to the same file. In doubt they do."""
+    if name_key(first) == name_key(second):
+        return True
+    return side_key(first) == side_key(second) and ignores_case(folder) is not False
+
+
+def same_place(folder, first, second):
+    """Say whether two paths below a folder lead to the same file. In doubt they do."""
+    first, second = Path(first).parts, Path(second).parts
+    if len(first) != len(second):
+        return False
+    for one, two in zip(first, second):
+        if not same_name(folder, one, two):
+            return False
+        folder /= one
+    return True
 
 
 DATA_VOLUME = Path("/System/Volumes/Data")

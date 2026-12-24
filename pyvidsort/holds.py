@@ -1,0 +1,453 @@
+"""Explain and end the holds of clip versions that are not in the list.
+
+A hold belongs to the path of a file, so it blocks cleanup after another file took this path. A
+person can end the holds of one such version. In doubt they stay. A release never touches the clip
+in the list, its labels or another version. Decision record 0056 has the reasons.
+"""
+
+import copy
+import json
+import os
+import secrets
+import shlex
+import sqlite3
+import stat
+from contextlib import closing
+from pathlib import Path
+
+from . import catalog, library
+from .resources import Budget
+from .review import Stale
+from .versions import (
+    LEFT,
+    RELEASED,
+    compare,
+    history,
+    holds,
+    is_sample,
+    listed,
+    live,
+    sample,
+    split,
+)
+
+# What the check of a release found at the path of the earlier version.
+FOUND = {
+    "changed": "The file at this path has changed or is another recording.",
+    "copy": "The file at this path has the same size and content sample as the recording with this "
+    "hold. It can be this recording or a copy of it. Look at it before you end the hold.",
+    "unchecked": "pyvidsort cannot tell whether the file at this path is the same recording. Look at "
+    "it before you end the hold.",
+    "replaced": "The clip in the list is the same recording. Its own choice and holds stay. This "
+    "hold ends for it too.",
+    "missing": "No file is at this path now.",
+}
+# In all these cases the recording with the hold can be somewhere else.
+COMES_BACK = (
+    "If the recording with this hold comes back, for example from quarantine or with another card, "
+    "this hold no longer protects it."
+)
+# How to take back each hold of the clip that is in the list.
+ENDS = {
+    "choice": "decide {} --undecided",
+    "favorite": "tag add {} --no-favorite",
+    "project_hold": "tag add {} --no-project-hold",
+    "range_hold": "tag release {} --apply",
+}
+
+
+def brief(text, limit=160):
+    """Print a name safely and in one line. The end of a long path says more than its start."""
+    text = str(text)
+    return repr(text if len(text) <= limit else "…" + text[1 - limit :])
+
+
+def told(hold):
+    kind = hold["kind"]
+    if kind == "choice":
+        text = hold["value"].capitalize()
+    elif kind == "project_hold":
+        text = "project hold" + (f" {brief(hold['value'], 80)}" if hold["value"] else "")
+    elif kind == "range_hold":
+        count = hold["ranges"]
+        text = "1 saved range" if count == 1 else f"{count or ''} saved ranges".strip()
+    else:
+        text = kind
+    return f"{text}, set {hold['set_utc']} UTC" if hold["set_utc"] else f"{text}, date unknown"
+
+
+def overview_command(volume):
+    if not volume.isprintable():
+        return "pyvidsort history"  # This lists all volumes.
+    option = ["--volume=" + volume] if volume.startswith("-") else ["--volume", volume]
+    return shlex.join(["pyvidsort", "history", *option])
+
+
+def release_command(uid):
+    return f"pyvidsort tag release {uid} --earlier"
+
+
+def shown(index, root, path):
+    """Return the clip that the list has at a path: its path, ID and stamp.
+
+    A drive can return the accents of a name in another form than before.
+    """
+    path = catalog.resolve_paths(index, root["name"], [path])[0] if root else path
+    return (path, *listed(index, root, path))
+
+
+def holders(index, db, volume, *paths):
+    """List every clip version with a hold at these paths, and what it is to the listed clip."""
+    root = index.execute("SELECT * FROM roots WHERE name=?", (volume,)).fetchone()
+    targets, found = {catalog.name_key(str(path)) for path in paths}, []
+    for row, labels in live(db, volume, only_held=True):
+        if catalog.name_key(row["path"]) not in targets:
+            continue
+        _, uid, stamp = shown(index, root, row["path"])
+        if uid is None:
+            kind = "unlisted"
+        elif catalog.saved_stamp(stamp) is None:
+            kind = "damaged"
+        elif uid == row["id"]:
+            kind = "listed"
+        else:
+            kind = "version" if row["id"] in history(db, [uid])[0] else "file"
+        described = holds(labels, history(db, [row["id"]])[1])
+        found.append({"id": row["id"], "path": row["path"], "is": kind, "holds": described})
+    return found
+
+
+def entries(found):
+    """Name each earlier version with a hold, and the command that shows it and can end it."""
+    lines = []
+    for holder in found[:3]:
+        path = brief(holder["path"])
+        name = {
+            "file": f"Earlier file at {path}",
+            "version": f"Earlier version of {path}",
+            "unlisted": f"{path}, not in the list of the last scan",
+        }[holder["is"]]
+        lines.append(f"  {name} · {' · '.join(map(told, holder['holds']))}")
+        lines.append("    " + release_command(holder["id"]))
+    if len(found) > 3:
+        lines.append(f"  {len(found) - 3} more.")
+    return lines
+
+
+def damaged_entry(volume, path):
+    return (
+        f"The list has a damaged entry for {brief(path)}, so pyvidsort cannot tell which file has "
+        f"the hold. Scan volume {brief(volume)} again."
+    )
+
+
+def readonly(path):
+    db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
+    db.row_factory = sqlite3.Row
+    return db
+
+
+def blockers(home, volume, *paths):
+    """Say which decisions of earlier files hold these paths. Empty if only the listed clip does."""
+    try:
+        with (
+            closing(readonly(home / "catalog.sqlite")) as index,
+            closing(readonly(home / "review.sqlite")) as db,
+        ):
+            found = holders(index, db, volume, *paths)
+    except (sqlite3.Error, LookupError, TypeError, ValueError, RecursionError):
+        # The refusal stands, also if nobody can read the details.
+        return ""
+    for holder in found:
+        if holder["is"] == "damaged":
+            return " " + damaged_entry(volume, holder["path"])
+    earlier = [holder for holder in found if holder["is"] != "listed"]
+    if not earlier:
+        return ""
+    both = len(found) > len(earlier)
+    return "\n".join(
+        [
+            " The clip in the list has a hold, and so does another version:"
+            if both
+            else " This is not a decision on the clip that is in the list now:",
+            *entries(earlier),
+            "The command shows the hold and changes nothing. With --apply, it ends the hold.",
+            f"To list all such holds: {overview_command(volume)}",
+        ]
+    )
+
+
+def hint(index, db, ids):
+    """Point to the right command for the ID of an earlier version with a hold."""
+    for uid in ids:
+        for row, _ in live(db, uid=uid, only_held=True):
+            root = index.execute("SELECT * FROM roots WHERE name=?", (row["volume"],)).fetchone()
+            _, current, stamp = shown(index, root, row["path"]) if root else (None, uid, None)
+            if current and current != uid and catalog.saved_stamp(stamp) is None:
+                return " " + damaged_entry(row["volume"], row["path"])
+            if current != uid:
+                return (
+                    f" {uid} is an earlier version with a hold. To look at it and end it: "
+                    + release_command(uid)
+                )
+    return ""
+
+
+def on_disk(root, path):
+    """Return the exact path and the stamp of the file that a path leads to, or no stamp.
+
+    A drive can ignore case and the form of accents. Then the path also leads to a renamed file.
+    The scan can have left the file out.
+    """
+    folder, names, info = Path(root["path"]), [], None
+    for part in Path(path).parts:
+        # A scan follows no links.
+        if info and not stat.S_ISDIR(info.st_mode):
+            return path, None
+        try:
+            info = (folder / part).lstat()
+            found = os.listdir(folder)
+        except (FileNotFoundError, NotADirectoryError):
+            return path, None
+        if part not in found:
+            key = catalog.side_key(part)
+            same = [name for name in found if catalog.side_key(name) == key]
+            part = next((n for n in same if os.path.samestat((folder / n).lstat(), info)), part)
+        names.append(part)
+        folder /= part
+    found = "/".join(names)
+    return path if catalog.name_key(found) == catalog.name_key(path) else found, catalog.stamp(info)
+
+
+def other_path(index, root, row, path):
+    """Find the file of a version in the list under another path. Return this path and the clip ID.
+
+    This happens after a rename, or if the folder is mounted twice.
+    """
+    saved = catalog.saved_stamp(row["stamp"])
+    for clip in index.execute(
+        "SELECT path,stamp FROM clips WHERE root=? AND path<>? ORDER BY path", (root["name"], path)
+    ):
+        if (
+            catalog.saved_stamp(clip["stamp"])[1:4] == saved[1:4]
+            if saved
+            else library.clip_id(root, row["path"], clip["stamp"]) == row["id"]
+        ):
+            return clip["path"], library.clip_id(root, clip["path"], clip["stamp"])
+    return None, None
+
+
+def is_copy(root, path, row, now):
+    """Check for the content of a version in a file with another number or time."""
+    saved = catalog.saved_stamp(row["stamp"])
+    if not is_sample(row["sample"]) or saved and saved[2] != json.loads(now)[2]:
+        return False
+    return sample(root, path, now, Budget(None)) == row["sample"]
+
+
+def quarantined(home, root, path):
+    """Return the open quarantine entries of a path, and whether every entry can be read."""
+    from .quarantine import FINISHED, journal_volume, operations
+
+    try:
+        records = list(operations(home / "cleanup.sqlite", journal_volume(root)))
+    except sqlite3.Error as exc:
+        if "locked" in str(exc):
+            raise Stale(
+                "Another program uses the recovery journal, so pyvidsort cannot tell whether this "
+                "recording is in quarantine. Try again. The hold stays."
+            ) from exc
+        return [], False
+    records = [record for record in records if record["state"] not in FINISHED]
+    readable = [record for record in records if record["id"] and record["path"]]
+    folder = Path(root["path"])
+    found = [r["id"] for r in readable if catalog.same_place(folder, r["path"], path)]
+    return found, len(readable) == len(records)
+
+
+def is_held(db, uid):
+    return bool(db.execute("SELECT 1 FROM library WHERE id=? AND held=1", (uid,)).fetchall())
+
+
+def release(index, home, db, uid, *, revision=None, apply=False):
+    """End the holds of one version that is not in the list. Leave its labels and other versions.
+
+    In doubt the hold stays. Without its drive nobody can tell whether the clip is still there. If
+    the file at the path is the same recording, a scan moves the hold to the listed clip first.
+    Everything that can fail comes before the change.
+    """
+    saved = db.execute("SELECT * FROM library WHERE id=?", (uid,)).fetchone()
+    if not saved:
+        raise Stale(
+            "No saved label has this clip ID. To list earlier versions with a hold: pyvidsort history"
+        )
+    volume, path = saved["volume"], saved["path"]
+    if revision is not None and revision != saved["revision"]:
+        raise Stale("Refresh the stale revision.")
+    root = index.execute("SELECT * FROM roots WHERE name=?", (volume,)).fetchone()
+    if not root or not root["complete"] or not catalog.online(root):
+        raise Stale(
+            f"Connect the drive of volume {brief(volume)} and finish a scan first. Until then "
+            "pyvidsort cannot tell whether this clip is still there, so its hold stays."
+        )
+    spelled, current, stamp = shown(index, root, path)
+    for clip in index.execute(
+        "SELECT path,stamp FROM clips WHERE root=? ORDER BY path<>?, path", (volume, spelled)
+    ):
+        # It could be the file with this hold.
+        if catalog.saved_stamp(clip["stamp"]) is None:
+            raise Stale(damaged_entry(volume, clip["path"]) + " The hold stays.")
+    found = holders(index, db, volume, path)
+    others = [holder for holder in found if holder["id"] != uid]
+    own = [hold for holder in found if holder["id"] == uid for hold in holder["holds"]]
+    if current == uid or not own:
+        lines = [
+            f"{uid} is the clip in the list at {brief(path)}. --earlier ends only holds of versions "
+            "that are not in the list."
+            if current == uid
+            else f"{uid} has no hold."
+        ]
+        if own:
+            lines.append("To take back the holds of this clip:")
+            lines += ["  pyvidsort " + ENDS[hold["kind"]].format(uid) for hold in own]
+        lines += entries([holder for holder in others if holder["is"] != "listed"])
+        raise Stale("\n".join(lines))
+    row, labels = next(live(db, uid=uid))
+    try:
+        there, now = on_disk(root, spelled)
+        renamed = there != spelled
+        if renamed and not current:
+            spelled, current, stamp = shown(index, root, there)
+        if (current or renamed) and (now != stamp or spelled != there):
+            reason = "changed after" if current else "is not in the list of"
+            raise Stale(
+                f"The file at {brief(there)} {reason} the last scan. Scan the volume again first, "
+                "with this folder. The hold stays."
+            )
+        if current and uid in history(db, [current])[0]:
+            state = "replaced"
+        elif now is None:
+            state = "missing"
+        else:
+            state = compare(root, spelled, row, now, Budget(None))
+            if state in LEFT and is_copy(root, spelled, row, now):
+                state = "copy"
+    except OSError as exc:
+        raise Stale(
+            f"Could not read the file at {brief(path)}, so pyvidsort cannot tell whether it is "
+            f"the same recording. The hold stays. {exc.strerror or exc}"
+        ) from exc
+    if state not in FOUND:
+        if spelled == path:
+            raise Stale(
+                f"The file at {brief(path)} is still the recording with this hold. Scan the volume "
+                "again, with this folder. Then the hold is on the listed clip, and you can take it "
+                "back there."
+            )
+        state = "replaced"
+    same, same_id = other_path(index, root, row, spelled)
+    entries_there, readable = quarantined(home, root, path)
+    before = {**library.EMPTY, **json.loads(row["data"])}
+    after = {**copy.deepcopy(before), "favorite": False, "project_hold": False, "range_hold": False}
+    if any(name[:2] == ("hold", "choice") for name in labels):
+        after["choice"] = "undecided"
+    described = {
+        "action": "end",
+        "holds": own,
+        "file": state,
+        "current_id": current,
+        "current_path": spelled if current else None,
+        "current_held": is_held(db, current),
+        "listed_as": same,
+        "listed_as_id": same_id,
+        "listed_as_held": is_held(db, same_id),
+        "other_paths_checked": bool(same) or catalog.saved_stamp(row["stamp"]) is not None,
+        "quarantine": entries_there,
+        "quarantine_checked": readable,
+        "other_holds": [holder["id"] for holder in others],
+    }
+    return {**change(db, row, before, after, RELEASED, apply), "earlier_hold": described}
+
+
+def change(db, row, before, after, origin, apply):
+    """Change one version that need not be in the list. Nothing can fail after the change."""
+    batch = secrets.token_hex(12) if apply else None
+    item = {key: row[key] for key in ("id", "volume", "path", "revision")}
+    result = library.outcome([({**item, "data": before}, after)], batch)
+    if apply:
+        with db:
+            place = row["id"], row["volume"], row["path"], row["revision"] + 1
+            library.write(db, *place, before, after, batch, origin)
+    return result
+
+
+def hold_again(db, released, apply):
+    """Undo a release. This only adds a hold, so it does not need the drive."""
+    row = db.execute("SELECT * FROM library WHERE id=?", (released["id"],)).fetchone()
+    if row["revision"] != released["revision"]:
+        raise Stale(
+            "This version changed after the release, by you or by a scan that moved its labels. "
+            "If you still need the hold, set it on the listed clip."
+        )
+    before = json.loads(released["before_data"])
+    described = holds(split(before), history(db, [row["id"]])[1])
+    result = change(db, row, json.loads(row["data"]), before, "undo", apply)
+    return {**result, "earlier_hold": {"action": "undo", "holds": described}}
+
+
+def protect(uid, held, ended):
+    """Say how to keep a clip that this release can leave without a hold."""
+    if held:
+        return "  That clip has its own hold, which stays."
+    when = "To protect that clip" if ended else "If you need that clip, first give it its own hold"
+    return f"  {when}: pyvidsort decide {uid} --keep"
+
+
+def describe_release(data):
+    """Say what a release or its undo does, what is at the path now and what comes next."""
+    hold, (item,) = data["earlier_hold"], data["items"]
+    command = release_command(item["id"])
+    if hold["action"] == "undo":
+        lines = [f"  Holds again: {told(entry)}" for entry in hold["holds"]]
+        return [*lines, f"To look at it and end it again: {command}"]
+    verb = "Ended" if data["applied"] else "Ends"
+    lines = [f"  {verb}: {told(entry)}" for entry in hold["holds"]]
+    lines.append("  " + FOUND[hold["file"]])
+    if hold["current_id"]:
+        # A drive that ignores case also leads to a clip that was renamed.
+        renamed = catalog.name_key(hold["current_path"]) != catalog.name_key(item["path"])
+        name = f" {brief(hold['current_path'])}" if renamed else ""
+        lines.append(f"  Clip in the list: {hold['current_id']}{name}")
+        if hold["file"] in ("copy", "unchecked", "replaced"):
+            lines.append(protect(hold["current_id"], hold["current_held"], data["applied"]))
+    else:
+        lines.append("  The last scan did not list a clip at this path.")
+    if hold["listed_as"]:
+        lines.append(
+            f"  The same file is in the list as {brief(hold['listed_as'])}. A hold stays with its "
+            "path, so do not rely on this one there."
+        )
+        lines.append(protect(hold["listed_as_id"], hold["listed_as_held"], data["applied"]))
+    elif not hold["other_paths_checked"]:
+        lines.append(
+            "  pyvidsort cannot tell whether the recording with this hold is in the list under "
+            "another path."
+        )
+    if hold["file"] != "replaced":
+        lines.append("  " + COMES_BACK)
+    if hold["quarantine"]:
+        lines.append(
+            f"  In quarantine from this path: {', '.join(hold['quarantine'][:3])}"
+            + (f" and {len(hold['quarantine']) - 3} more" if hold["quarantine"][3:] else "")
+            + ". Holds at this path also block the purge. A restore does not bring this hold back."
+        )
+    if not hold["quarantine_checked"]:
+        lines.append(
+            "  The recovery journal is damaged, so pyvidsort cannot tell whether this recording is "
+            "in quarantine."
+        )
+    if hold["other_holds"]:
+        lines.append(f"  Other versions with a hold at this path: {len(hold['other_holds'])}")
+    if not data["applied"]:
+        lines.append(f"To end this hold: {command} --revision {item['revision']} --apply")
+    return lines

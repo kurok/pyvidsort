@@ -5,6 +5,16 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · A person can end the holds of one earlier clip version, for
+  [#199](https://github.com/kurok/pyvidsort/issues/199). The rule is the new record
+  [0056](0056-release-earlier-holds.md). The path holds in
+  [0012](0012-creator-library.md) and the joins in
+  [0055](0055-labels-and-versions.md) still apply. No hold ends by itself, and no
+  schema changes. For [#182](https://github.com/kurok/pyvidsort/issues/182),
+  `decide` names the choices that it replaces, in the preview and in the result,
+  and `--only-undecided` leaves them as they are. A batch still needs `--apply`
+  as in 0012, and a repeat needs no further confirmation. The reports gain fields
+  and lose none.
 - 24 December 2026 · The comment about the protected folder names and the scanning guide
   say that the names come from camera cards and discs, for
   [#166](https://github.com/kurok/pyvidsort/issues/166). Programs that make Blu-ray discs

@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -1395,7 +1396,7 @@ class VersionTests(unittest.TestCase):
             patch.object(out, "isatty", return_value=True),
             patch(
                 "builtins.input",
-                side_effect=lambda s: s.split("Type ")[1].split(" to confirm")[0],
+                side_effect=lambda s: re.search("[Tt]ype (.+?)(?: to confirm| >)", s)[1],
             ),
         ):
             code = main([*map(str, args), "--work-dir", str(self.home)])

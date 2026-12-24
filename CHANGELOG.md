@@ -114,6 +114,18 @@ Cleanup and protection:
   clip was copied. `--json` lists the files under `unmatched`
   ([#197](https://github.com/kurok/pyvidsort/issues/197)). See
   [Files that look like part of a clip](docs/guide/scanning.md#files-that-look-like-part-of-a-clip).
+- A refusal names the hold of an earlier file that blocks a path, with its kind and
+  date, and the command that ends it. `tag release CLIP_ID --earlier` shows this hold
+  and ends it with `--apply`. The preview warns that the recording can come back
+  without this hold, and prints how to protect a clip that you renamed. A hold also
+  counts if only upper and lower case of the path changed, unless the drive treats
+  these as two names. Before, no command could end the hold, and you had to rename
+  the new file ([#199](https://github.com/kurok/pyvidsort/issues/199)). See
+  [End a hold of an earlier file](docs/guide/library.md#end-a-hold-of-an-earlier-file).
+- `decide` shows which choices it replaces, in the preview and in the result. Before,
+  `--protect` for a list of clips replaced Keep and Later without a word. With
+  `--only-undecided`, clips that have a choice stay as they are
+  ([#182](https://github.com/kurok/pyvidsort/issues/182)).
 - Accented file names match on exFAT, FAT32 and HFS+ drives. Before, a backup
   excluded by such a name could count as reclaimable space
   ([#112](https://github.com/kurok/pyvidsort/pull/112)).
