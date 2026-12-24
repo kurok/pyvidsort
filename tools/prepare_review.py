@@ -13,7 +13,7 @@ from pyvidsort import catalog, duplicates
 from pyvidsort.exchange import MAX_FILE
 from pyvidsort.library import clip_id
 from pyvidsort.resources import WORKER, Budget, BudgetReached, media_job
-from tools.benchmark_readonly import within_source
+from tools.benchmark_readonly import PrivateFileError, private_target, within_source
 from tools.evaluate_review import require, seconds
 
 
@@ -124,20 +124,16 @@ def prepare(home, names, output, *, max_bytes=128 << 30, max_seconds=90):
     home = home.resolve(strict=True)
     index = home / "catalog.sqlite"
     require(not index.is_symlink() and index.is_file())
-    folder = output.parent.resolve(strict=True)
-    require(not within_source(Path(__file__).resolve().parents[1], folder))
-    target = folder / output.name
-    if target.exists() or target.is_symlink():
-        raise FileExistsError
+    target = private_target(output)
     with closing(sqlite3.connect(index.as_uri() + "?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
         db.execute("BEGIN")
         roots = duplicates.checked_roots(db, names)
         for row in db.execute("SELECT path FROM roots"):
             registered = Path(row["path"])
-            require(not folder.is_relative_to(registered))
             if registered.is_dir():
-                require(not within_source(registered, folder))
+                private_target(target, registered)
+            require(not target.is_relative_to(registered))
         for root in roots:
             for path in (home, WORKER.parent.resolve(strict=True)):
                 require(not within_source(Path(root["path"]), path))
@@ -167,6 +163,8 @@ def main():
             max_bytes=args.max_bytes,
             max_seconds=args.max_seconds,
         )
+    except PrivateFileError as exc:
+        raise SystemExit(f"No complete comparison. {exc}") from None
     except (
         BudgetReached,
         OSError,

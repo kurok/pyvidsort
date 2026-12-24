@@ -61,7 +61,10 @@ Check the original master separately for anything the preview omits.
 An organizer should define useful search terms before the reviewer sees
 any suggestions. Agree on a vocabulary and granularity. Keep the expected
 terms for each clip private. With the virtual environment active, choose
-an unused worksheet path in a private directory outside the media folders.
+an unused worksheet path in a private directory outside the checkout and
+the media folders. The tool refuses a path inside the checkout or at any
+depth inside a folder with the clips before the browser opens. It knows
+only the clips that you name, so it accepts a folder above them.
 
 ```sh
 python -m tools.observe_tags --label "$trial/answers.json" clip1.LRF clip2.LRF clip3.LRF

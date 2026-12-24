@@ -16,6 +16,7 @@ from pyvidsort.library import tagset
 from pyvidsort.mlx_runtime import MODELS
 from pyvidsort.resources import Budget
 from pyvidsort.web import Server
+from tools.benchmark_readonly import PrivateFileError, private_target
 from tools.benchmark_reconnect import missing
 from tools.benchmark_samples import generate
 from tools.evaluate_tags import (
@@ -366,10 +367,8 @@ def main():
         from playwright.sync_api import sync_playwright
 
         if args.label:
-            require(not args.label.exists() and not args.label.is_symlink())
-            target = args.label.resolve().parent
-            # Compare the folders themselves. The same folder can have another spelling.
-            require(not any(os.path.samefile(target, p.resolve().parent) for p in args.files))
+            # The file goes to the folder checked here, also if a link in the path changes later.
+            args.label = private_target(args.label, *{p.resolve().parent for p in args.files})
         with tempfile.TemporaryDirectory(
             prefix="pyvidsort-tags-", dir="/private/tmp" if sys.platform == "darwin" else "/tmp"
         ) as folder:
@@ -386,6 +385,8 @@ def main():
                     result = trial(base, browser, sources, args)
                 finally:
                     browser.close()
+    except PrivateFileError as exc:
+        raise SystemExit(f"No result. {exc}") from None
     except Exception:  # noqa: BLE001 - keep all trial data and temporary URLs private
         raise SystemExit(
             "No result. Check the clips, worksheet, browser and local model privately."

@@ -32,6 +32,7 @@ from pyvidsort.scan import IGNORE
 from pyvidsort.suggestions import picture
 from tools.device_reads import DeviceReads, Unavailable
 
+CHECKOUT = Path(__file__).resolve().parents[1]
 GIB = 1 << 30
 EXACT_GIB = 1
 EXACT_MAX_GIB = 128
@@ -43,12 +44,37 @@ class TrialDirectoryError(ValueError):
     """Path-free diagnostic for an unsafe or unavailable scratch directory."""
 
 
+class PrivateFileError(ValueError):
+    """Path-free diagnostic for a private file in a place where it can be shared or lost."""
+
+
 def within_source(root, folder):
     # Compare identities as well as spelling on case-insensitive filesystems.
     if folder.is_relative_to(root):
         return True
     source = root.stat()
     return any(os.path.samestat(source, p.stat()) for p in (folder, *folder.parents))
+
+
+def private_target(path, *sources):
+    """Return where to write a new private file, outside the checkout and the clip folders."""
+    folder = path.parent.resolve(strict=True)
+    if not folder.is_dir():
+        raise NotADirectoryError
+    if within_source(CHECKOUT, folder):
+        raise PrivateFileError(
+            "The private file would be inside the source checkout, where it can be committed "
+            "by mistake. Choose a folder outside the checkout."
+        )
+    if any(within_source(source, folder) for source in sources):
+        raise PrivateFileError(
+            "The private file would be inside a folder with the clips. "
+            "Choose a folder outside the folders with the clips."
+        )
+    target = folder / path.name
+    if target.exists() or target.is_symlink():
+        raise FileExistsError
+    return target
 
 
 def trial_directory(root, *other_roots):

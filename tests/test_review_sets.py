@@ -13,7 +13,8 @@ from unittest.mock import patch
 from pyvidsort import catalog, duplicates, exchange
 from pyvidsort.cli import parser, run
 from pyvidsort.resources import BudgetReached
-from tools import evaluate_review, observe_review, prepare_review
+from tests.test_batch import spelled
+from tools import benchmark_readonly, evaluate_review, observe_review, prepare_review
 
 
 class ReviewSetsTests(unittest.TestCase):
@@ -466,6 +467,34 @@ class ReviewSetsTests(unittest.TestCase):
         with self.assertRaises((ValueError, OSError)):
             self.prepare()
         self.assertFalse(self.path.exists())
+
+    def test_cli_names_the_wrong_place_for_the_comparison(self):
+        again = self.base / "again"
+        again.symlink_to(self.base, target_is_directory=True)
+        checkout = self.base / "checkout"
+        for folder in (checkout / "tools", self.base / "assisted/notes"):
+            folder.mkdir(parents=True)
+        clips = "inside a folder with the clips"
+        for folder, place in (
+            (checkout / "tools", "inside the source checkout"),
+            (self.base / "assisted/notes", clips),
+            (again / "manual", clips),
+        ):
+            output = folder / "sets.json"
+            argv = ["prepare_review", "--work-dir", str(self.home), "--output", str(output)]
+            with (
+                self.subTest(folder=folder.name),
+                spelled(again),
+                patch.object(benchmark_readonly, "CHECKOUT", checkout),
+                patch("sys.argv", [*argv, *self.names]),
+                redirect_stdout(io.StringIO()) as out,
+                self.assertRaises(SystemExit) as caught,
+            ):
+                prepare_review.main()
+            self.assertEqual(out.getvalue(), "")
+            self.assertIn(place, str(caught.exception))
+            self.assertNotIn(str(self.base), str(caught.exception))
+            self.assertFalse(output.exists())
 
     def test_scorer_rejects_duplicate_object_keys_in_every_json_input(self):
         self.prepare()

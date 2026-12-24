@@ -13,6 +13,7 @@ from tempfile import TemporaryDirectory
 from types import ModuleType
 from unittest.mock import Mock, patch
 
+from tools import benchmark_readonly
 from tools import label_review as organizer
 
 
@@ -535,6 +536,35 @@ class OrganizerTests(unittest.TestCase):
                 self.assertEqual(stdout.getvalue(), "Private worksheet saved.\n")
                 self.assertEqual(json.loads(target.read_text()), {"schema": 2})
                 target.unlink()
+                trial.reset_mock()
+                checkout = base / "checkout"
+                for folder in (checkout / "tools", roots["assisted"] / "notes"):
+                    folder.mkdir(parents=True)
+                for folder, place, advice in (
+                    (
+                        checkout / "tools",
+                        "inside the source checkout",
+                        "Choose a folder outside the checkout.",
+                    ),
+                    (
+                        roots["assisted"] / "notes",
+                        "inside a folder with the clips",
+                        "Choose a folder outside the folders with the clips.",
+                    ),
+                ):
+                    wrong = folder / "labels.json"
+                    with (
+                        self.subTest(place=place),
+                        patch.object(benchmark_readonly, "CHECKOUT", checkout),
+                        patch("sys.argv", [*args[:-1], str(wrong)]),
+                        self.assertRaises(SystemExit) as error,
+                    ):
+                        organizer.main()
+                    self.assertIn(place, str(error.exception))
+                    self.assertIn(advice, str(error.exception))
+                    self.assertNotIn(str(folder), str(error.exception))
+                    trial.assert_not_called()
+                    self.assertFalse(wrong.exists())
                 for failure, shown in (
                     (organizer.Unfinished("Labeling was canceled."), "Labeling was canceled."),
                     (

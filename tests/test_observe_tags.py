@@ -203,6 +203,93 @@ class ReferenceTests(unittest.TestCase):
                     trial.main()
                     started.assert_called_once()
 
+    def label(self, target, files):
+        """Return why --label stops, or an empty text and the file it will write."""
+        playwright = SimpleNamespace(sync_playwright=MagicMock())
+        with (
+            patch("sys.argv", ["observe_tags", "--label", str(target), *map(str, files)]),
+            patch.dict("sys.modules", {"playwright.sync_api": playwright}),
+            patch.object(trial, "trial", return_value={}) as started,
+            redirect_stdout(io.StringIO()) as out,
+        ):
+            try:
+                trial.main()
+            except SystemExit as stop:
+                playwright.sync_playwright.assert_not_called()
+                started.assert_not_called()
+                self.assertEqual(out.getvalue(), "")
+                self.assertNotIn(str(self.base), str(stop))
+                return str(stop), None
+        started.assert_called_once()
+        return "", started.call_args.args[3].label
+
+    def test_cli_refuses_the_checkout_before_the_browser_opens(self):
+        checkout = Path(trial.__file__).resolve().parents[1]
+        alias = self.base.resolve() / "again"
+        alias.symlink_to(checkout, target_is_directory=True)
+        refused = [checkout, checkout / "docs/results", alias, alias / "docs"]
+        for other in (checkout.with_name(checkout.name.swapcase()), checkout / "DOCS"):
+            if other.exists():
+                refused.append(other)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(checkout / "docs")
+        # A plain name lands in the current folder. The tool is started from the checkout.
+        for target in (Path("key.json"), *(folder / "key.json" for folder in refused)):
+            with self.subTest(target=target), spelled(alias):
+                reason, _ = self.label(target, self.files)
+                self.assertIn("inside the source checkout", reason)
+                self.assertIn("Choose a folder outside the checkout.", reason)
+                self.assertFalse(target.exists())
+
+    def test_cli_refuses_every_level_of_each_folder_with_clips(self):
+        base = self.base.resolve()
+        first, clips = base / "First", base / "Caf\u00e9"
+        for folder in (first / "notes", clips / "notes/deep", base / "Caf\u00e9 2"):
+            folder.mkdir(parents=True)
+        files = [shutil.copy(self.files[0], first)]
+        files += [shutil.copy(path, clips) for path in self.files[1:]]
+        alias, inner = base / "again", base / "inner"
+        alias.symlink_to(base, target_is_directory=True)
+        inner.symlink_to(clips / "notes", target_is_directory=True)
+        refused = [first, first / "notes", clips, clips / "notes", clips / "notes/deep"]
+        refused += [alias / "First/notes", alias / clips.name / "notes/deep", inner, inner / "deep"]
+        refused.append(first / "../First/notes")
+        # macOS has a second path for each folder of the user, and it is not a link.
+        second = Path("/System/Volumes/Data", *base.parts[1:])
+        if second.exists():
+            refused += [second / "First", second / clips.name / "notes/deep"]
+        # On a drive that ignores case or the form of an accent, these are the same folders too.
+        for other in ("FIRST/NOTES", "CAF\u00c9/notes", "Cafe\u0301/notes/deep"):
+            if (base / other).exists():
+                refused.append(base / other)
+        for folder in refused:
+            for typed in (files, [alias / Path(path).relative_to(base) for path in files]):
+                with self.subTest(folder=folder), spelled(alias):
+                    reason, _ = self.label(folder / "key.json", typed)
+                    self.assertIn("inside a folder with the clips", reason)
+                    self.assertIn("Choose a folder outside the folders with the clips.", reason)
+        self.assertEqual(list(base.rglob("key.json")), [])
+        # A similar name is another folder.
+        target = base / "Caf\u00e9 2/key.json"
+        self.assertEqual(self.label(target, files), ("", target))
+
+    def test_cli_writes_to_the_folder_that_it_checked(self):
+        base = self.base.resolve()
+        private, link = base / "private", base / "link"
+        private.mkdir()
+        (base / "clips").mkdir()
+        files = [shutil.copy(path, base / "clips") for path in self.files]
+        link.symlink_to(private, target_is_directory=True)
+        # A link can point to the clips later, while a person labels them.
+        self.assertEqual(self.label(link / "key.json", files), ("", private / "key.json"))
+        (private / "key.json").write_text("keep")
+        (private / "dangling.json").symlink_to(base / "clips/key.json")
+        for name in ("key.json", "dangling.json", "key.json/key.json", "missing/key.json"):
+            with self.subTest(name=name):
+                reason, _ = self.label(link / name, files)
+                self.assertIn("No result", reason)
+        self.assertEqual((private / "key.json").read_text(), "keep")
+
     def test_cli_passes_explicit_auto_policy_to_check_and_compare(self):
         for options, files in ((["--check"], []), (["--compare", "key"], self.files)):
             args = [

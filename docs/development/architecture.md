@@ -680,7 +680,9 @@ operational review database.
 [Private accuracy checks](../results/accuracy.md) use
 `tools/evaluate_accuracy.py` to bind a local worksheet to file versions, run the
 existing read-only commands in temporary catalogs and compare unordered pairs
-and sampled quality conditions.
+and sampled quality conditions. The tools that write a private worksheet or
+comparison choose its place with `private_target` in `tools/benchmark_readonly.py`.
+It refuses the checkout and the folders with the clips.
 
 ### Read-only benchmark
 

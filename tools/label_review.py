@@ -12,7 +12,13 @@ from pathlib import Path
 from pyvidsort import catalog, duplicates, library
 from pyvidsort.exchange import MAX_FILE
 from tools import observe_review
-from tools.benchmark_readonly import roster, trial_directory, within_source
+from tools.benchmark_readonly import (
+    PrivateFileError,
+    private_target,
+    roster,
+    trial_directory,
+    within_source,
+)
 from tools.evaluate_review import count, matched_media, minimum_to_goal, require, score, span
 
 MODES = observe_review.MODES
@@ -368,14 +374,7 @@ def trial(
 
 
 def output_path(output, roots):
-    folder = output.parent.resolve(strict=True)
-    require(folder.is_dir())
-    repo = Path(__file__).resolve().parents[1]
-    require(not any(within_source(source, folder) for source in (repo, *roots.values())))
-    target = folder / output.name
-    if target.exists() or target.is_symlink():
-        raise FileExistsError
-    return target
+    return private_target(output, *roots.values())
 
 
 @contextmanager
@@ -500,6 +499,8 @@ def main():
                 publish(labels)
     except Unfinished as exc:
         raise SystemExit(str(exc)) from None
+    except PrivateFileError as exc:
+        raise SystemExit(f"Nothing was saved. {exc}") from None
     except Exception as exc:  # noqa: BLE001 - keep study clips and session URLs private
         # The worksheet is written after the browser is closed, so a lost page saved nothing.
         raise SystemExit(

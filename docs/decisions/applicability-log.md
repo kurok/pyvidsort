@@ -5,6 +5,21 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · One check decides where the checkout tools can write a private
+  worksheet or comparison, for [#249](https://github.com/kurok/pyvidsort/issues/249).
+  `tools.observe_tags --label` under [0030](0030-tag-trials.md) refused only the folder of
+  a clip itself. It now refuses the checkout and every depth of a folder with the clips,
+  also through a link or another spelling, before the browser opens. It saves to the
+  folder that it checked, even if a link in the path changes later.
+  `tools.evaluate_accuracy --prepare`, `tools.label_review` under
+  [0037](0037-timed-review.md) and `tools.prepare_review` use the same check in place of
+  their own copies. They refuse the same places as before, and
+  `tools.evaluate_accuracy --prepare` now refuses the checkout before the scan. Each
+  refusal says which place is wrong and what to choose, without a path. `observe_tags`
+  knows only the clips that it gets, so a folder above them is accepted, as is the folder
+  above the root of the other tools. A subfolder that Linux mounts a second time
+  elsewhere is not recognized, because its parents there are different.
+
 - 24 December 2026 · A [purge](0010-permanent-purge.md) finds a protection under another path
   of the clip after that path is gone, for
   [#225](https://github.com/kurok/pyvidsort/issues/225), and a damaged entry without its

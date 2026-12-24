@@ -15,7 +15,9 @@ from pyvidsort.cli import parser, run
 from pyvidsort.edit_windows import SOFTWARE, VIDEOTOOLBOX
 from pyvidsort.exchange import read_json
 from tools.benchmark_readonly import (
+    PrivateFileError,
     TrialDirectoryError,
+    private_target,
     roster,
     sample_paths,
     trial_directory,
@@ -288,8 +290,12 @@ def measure(
     require(type(seconds) is int and 1 <= seconds <= 600)
     require(not root.is_symlink() and not path.is_symlink())
     root = root.resolve(strict=True)
-    path = path.parent.resolve(strict=True) / path.name
-    require(root.is_dir() and not within_source(root, path.parent))
+    require(root.is_dir())
+    if create:
+        path = private_target(path, root)
+    else:
+        path = path.parent.resolve(strict=True) / path.name
+        require(not within_source(root, path.parent))
     with trial_directory(root) as tmp:
         base = Path(tmp)
         sheet = None if create else read_sheet(path)
@@ -298,11 +304,7 @@ def measure(
         invoke(scout, "scan", root, "-r", seconds=seconds)
         inventory = snapshot(scout, initial)
         if create:
-            require(
-                not originals
-                and not aligned
-                and not within_source(Path(__file__).resolve().parents[1], path.parent)
-            )
+            require(not originals and not aligned)
             require(roster(root) == initial)
             if limit is not None:
                 names = sample_paths((p for p, c in inventory.items() if c["bytes"]), limit)
@@ -431,7 +433,7 @@ def main():
             seconds=args.max_seconds,
             limit=args.limit,
         )
-    except (Interrupted, TrialDirectoryError, Unfilled) as exc:
+    except (Interrupted, PrivateFileError, TrialDirectoryError, Unfilled) as exc:
         raise SystemExit(f"No score. {exc}") from None
     except Exception as exc:  # noqa: BLE001 - keep paths, labels and decoder diagnostics private.
         raise SystemExit(

@@ -22,7 +22,8 @@ command, see the [command reference](../docs/guide/commands.md).
 
 Run one media job at a time. Scripts marked "Your recordings" open your files
 read-only and print aggregate results. Private worksheets go only where you
-point them, so keep them outside the checkout and the footage.
+point them, so keep them outside the checkout and the footage. The tools refuse
+to write one inside the checkout or inside a folder with the clips.
 
 No script here deletes, moves or changes your recordings. Scripts that test
 quarantine or purge create their own clips first. Keep a separate backup anyway.

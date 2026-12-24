@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tests.test_batch import spelled
+from tools import benchmark_readonly as benchmark
 from tools import evaluate_accuracy as trial
 
 
@@ -249,8 +250,6 @@ class WorksheetTests(unittest.TestCase):
         self.path.write_text(json.dumps(self.sheet))
 
     def test_limit_matches_read_only_benchmark_and_keeps_labels_blank(self):
-        from tools import benchmark_readonly as benchmark
-
         for folder in ("b", "c"):
             (self.root / folder).mkdir()
             (self.root / folder / "take.mp4").write_bytes(b"take")
@@ -322,12 +321,13 @@ class WorksheetTests(unittest.TestCase):
         # On a drive that ignores case, this is the same folder too.
         if (self.base / "CHECKOUT").exists():
             inside += [self.base / "CHECKOUT", self.base / "CHECKOUT/PRIVATE"]
-        with patch.object(trial, "__file__", str(checkout / "tools/evaluate_accuracy.py")):
+        with patch.object(benchmark, "CHECKOUT", checkout):
             for folder in inside:
                 with (
                     self.subTest(folder=folder.relative_to(self.base)),
                     spelled(alias),
-                    self.assertRaisesRegex(ValueError, "Missing or inconsistent"),
+                    patch.object(trial, "roster", side_effect=AssertionError("scanned")),
+                    self.assertRaisesRegex(ValueError, "inside the source checkout"),
                 ):
                     trial.measure(self.root, folder / "labels.json", create=True)
             self.assertEqual(list(checkout.rglob("*.json")), [])
@@ -451,6 +451,22 @@ class WorksheetTests(unittest.TestCase):
             trial.main()
         self.assertEqual(out.getvalue() + err.getvalue(), "")
         return stop.exception.code
+
+    def test_preparation_names_the_wrong_place_and_what_to_do(self):
+        checkout = self.base / "checkout"
+        for folder in (checkout / "tools", self.root / "notes"):
+            folder.mkdir(parents=True)
+        for folder, reason in (
+            (checkout / "tools", "Choose a folder outside the checkout."),
+            (self.root / "notes", "Choose a folder outside the folders with the clips."),
+        ):
+            self.path = folder / "labels.json"
+            with self.subTest(reason=reason), patch.object(benchmark, "CHECKOUT", checkout):
+                text = self.run_main("--prepare")
+                self.assertTrue(text.startswith("No score. "))
+                self.assertIn(reason, text)
+                self.assertNotIn(str(folder), text)
+                self.assertFalse(self.path.exists())
 
     def test_unfilled_labels_are_counted_before_the_scan(self):
         advice = "Fill in exact and picture for each clip, or remove the clip."

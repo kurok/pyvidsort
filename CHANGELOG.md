@@ -424,6 +424,11 @@ Creator trial tools:
 - If the labeling page crashes, or the browser stops, the tool says so and that
   nothing was saved. Before, a crash gave only general advice to look for a saved
   worksheet ([#170](https://github.com/kurok/pyvidsort/issues/170)).
+- `python -m tools.observe_tags --label` refuses to save the private answers inside the
+  source checkout, and at any depth inside a folder with the clips. Before, it refused
+  only the folder of a clip itself. It and the other tools that write a private worksheet
+  or comparison now say which place is wrong and what to choose
+  ([#249](https://github.com/kurok/pyvidsort/issues/249)).
 
 Saved searches:
 
