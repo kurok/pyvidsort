@@ -272,6 +272,8 @@ plan. The message names the clip and prints the command that takes back the reje
 
 - **You rename or move a clip.** After the next scan, the clip has a new ID without
   labels, choice or hold. [Check it and mark it again](scanning.md#clips-with-another-name).
+  If you move a whole folder to another registered folder, the old hold still stops
+  cleanup there. See [overlapping folders](cleanup.md#overlapping-folders-and-copied-drives).
 - **Another file takes the place of a clip.** The new file shows `undecided`, but the old
   hold still blocks cleanup at that path. No command lists or removes such a hold. So
   take back a hold that you no longer need *before* you replace the file. Afterwards, the
@@ -513,7 +515,8 @@ pyvidsort tags import labels.json --volume SHOOT --clip NEW_CLIP_ID --match-by-c
 ```
 
 **Do not scan the same drive under a second volume name.** Cleanup then refuses the
-recordings under both names, and no command removes a volume name.
+recordings under both names, and no command removes a volume name. The same applies to a
+folder of the drive that is mounted at a second place.
 
 Export and import read the complete recording to compare its content. A matching name or
 picture is not enough. An import with two exact matches fails, so name one clip. Check

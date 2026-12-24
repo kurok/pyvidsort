@@ -56,7 +56,7 @@ class Survivors:
         self.budget = budget
         self.proofs = {}
         self.pinned = set()
-        self.identities = set()
+        self.identities = {}
         self.archived = defaultdict(set)
         self.unavailable = set()
         pending = [r for r in history if r["state"] not in storage.FINISHED]
@@ -68,7 +68,7 @@ class Survivors:
             keeper = row.get("survivor")
             if keeper:
                 self.pinned.add(keeper["path"])
-                self.identities.add(tuple(json.loads(keeper["stamp"])[:4]))
+                self.identities[tuple(json.loads(keeper["stamp"])[:4])] = keeper["path"]
             if row["state"] == "purging":
                 self.pinned.add(row["purge"]["survivor"])
         for row in pending:

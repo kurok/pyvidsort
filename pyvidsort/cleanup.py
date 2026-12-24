@@ -99,7 +99,9 @@ def recording(session, items, keep, operation, *, guards=None):
     marks.sort(key=lambda mark: mark["range"])
     removed, retained = intervals([m["range"] for m in marks], card["duration"], keep)
     source = session.sources[card["id"]]
-    (guards or CleanupGuards(session)).check(path, json.loads(source["stamp"]), removed)
+    (guards or CleanupGuards(session)).check(
+        path, json.loads(source["stamp"]), removed, lrf=source["companion"]
+    )
     if retained and any(b - a < 0.1 for a, b in retained):
         raise Stale("A retained fragment is shorter than 0.1 seconds. Adjust the cut.")
     output = str(path.with_name(f"{path.stem}.review-{operation[:8]}.mp4")) if retained else None

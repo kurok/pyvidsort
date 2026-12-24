@@ -333,8 +333,9 @@ Error: 'SHOOT' changed location or identity. Check the drive, then use --confirm
    [restore after the device number changed](cleanup.md#restore-after-the-device-number-changed).
 3. For a different drive, choose a new `--volume` name.
 4. For the same drive in a new place, repeat your scan with `--confirm-root` and the
-   same volume name. A second name for the same drive blocks
-   [cleanup](cleanup.md#overlapping-folders-and-copied-drives) for both names.
+   same volume name. A second name for the same drive, or for a second mount of one of its
+   folders, blocks [cleanup](cleanup.md#overlapping-folders-and-copied-drives) for both
+   names.
 
 After a confirmed move, the clips get new IDs:
 

@@ -27,7 +27,7 @@ for your own private test folder.
 | Visual comparison | [Labeled pairs](#labeled-visual-and-storage-review), [aligned comparison](#aligned-comparison-and-private-accuracy), [generated signals](#independent-generated-signals), [same background](#different-takes-on-the-same-background), [ordered pairs](#ordered-pair-review), [Rust](#optional-rust-checks), [VideoToolbox](#videotoolbox-checks) |
 | Quality, sound and ranking | [Segments](#segment-regression-and-performance-checks), [redundancy](#redundancy-detection), [audio](#audio-regression-and-performance-checks), [ranking](#combined-ranking), [technical evidence](#technical-evidence-review) |
 | Browser | [Local review](#local-browser-review), [soundtracks and three takes](#soundtrack-and-three-take-checks), [whole clips](#whole-clip-browser-checks), [batch rehearsal](#browser-batch-rehearsal), [offline replay](#offline-replay-in-a-browser) |
-| Cleanup, recovery and purge | [Reversible cleanup](#reversible-cleanup), [saved marks](#saved-marks-across-queues), [last live copy](#two-previews-for-the-last-live-copy), [frozen plans](#frozen-terminal-plans), [paired quarantine](#paired-quarantine-collisions-and-remounts), [scan after a trim](#scan-after-a-generated-trim), [final purge checks](#changes-during-final-purge-checks), [journal writes](#changes-during-a-journal-write), [recovery and purge costs](#measuring-recovery-and-purge) |
+| Cleanup, recovery and purge | [Reversible cleanup](#reversible-cleanup), [saved marks](#saved-marks-across-queues), [second mounts](#folders-mounted-at-a-second-place), [last live copy](#two-previews-for-the-last-live-copy), [frozen plans](#frozen-terminal-plans), [paired quarantine](#paired-quarantine-collisions-and-remounts), [scan after a trim](#scan-after-a-generated-trim), [final purge checks](#changes-during-final-purge-checks), [journal writes](#changes-during-a-journal-write), [recovery and purge costs](#measuring-recovery-and-purge) |
 | Drives and containers | [macOS disk images](#native-macos-disk-images), [Docker Desktop](#docker-desktop), [whole-disk reads](#whole-disk-read-measurements), [USB workload](#repeat-the-usb-workload), [private measurements](#private-review-measurements), [concurrent workers](#concurrent-worker-checks) |
 | Library, archives and exchange | [Library](#creator-library), [offline references](#offline-references-and-relinking), [batch and metadata](#batch-and-metadata-exchange), [archives](#verified-archive-copies), [keyword sources](#keyword-attribution), [embedded keywords](#embedded-keyword-compatibility) |
 | Local vision model | [Overview](#optional-local-vision-model), [live MLX](#live-mlx-check), [constrained output](#constrained-mlx-output), [memory guard](#model-memory-guard), [shared samples](#shared-sample-benchmark), [inference cost](#measuring-inference-before-review), [MLX worker](#mlx-worker-regression-checks), [combined](#combined-gemma-checks), [terrain](#terrain-tag-checks), [evidence](#gemma-evidence-checks) and [selective](#selective-gemma-checks) policies, [guided tagging](#guided-tagging-checks), [private comparison](#private-tagging-comparison) |
@@ -602,6 +602,28 @@ also adds a Keep after preview on real generated H.264/AAC video. It
 checks both copies and requires zero journal entries and no quarantine
 folder before clearing the test mark and starting a fresh preview.
 See the [native and Docker results](macos-validation.md#saved-marks-across-queues).
+
+## Folders mounted at a second place
+
+`tests.test_second_mount` covers a folder that is mounted at a second place. It changes the
+numbers that `Path.stat` reports for the parents of the folder, so it needs no mount and no
+root rights. To check a real mount on Linux, give a container the same Docker volume twice,
+once with `--mount type=volume,src=NAME,dst=/media` and once with
+`--mount type=volume,src=NAME,dst=/nested,volume-subpath=v`. Scan both places, protect a clip
+in one and reject it in the other. `plan` must stop in both directions. Then scan the outer
+folder with `--no-recursive`, so that it no longer lists the clip. `plan` must still stop, and so must
+`purge` for a clip that an earlier version moved to quarantine.
+
+This was checked on 24 December 2026 with Docker Desktop on ARM64, with a volume, for each
+kind of saved protection. The first part was also checked with a host folder. For a Keep
+segment, a reference segment and a Protected decision, `plan` also stopped after each of
+these changes: another folder or a link at the path of the outer folder, a renamed parent
+folder, and a new folder or a link with the name of the clip's folder. FAT drives were not
+tested.
+
+With 100,000 recordings in another volume, one plan of 32 clips took 0.48 s and its
+quarantine 1.23 s on an Apple silicon Mac. Without the check for second mounts, it was
+0.03 s and 0.19 s.
 
 ## Two previews for the last live copy
 

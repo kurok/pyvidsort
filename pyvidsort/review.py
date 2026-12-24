@@ -6,6 +6,7 @@ import json
 import math
 import secrets
 import sqlite3
+import weakref
 from collections import defaultdict
 from contextlib import ExitStack, closing, contextmanager
 from functools import cached_property
@@ -44,10 +45,25 @@ def active_marks(db, volume):
         AND m.choice IS NOT NULL AND (c.volume=? OR c.volume IS NULL)""",
         (volume,),
     )
-    for key, choice, raw in rows:
-        if raw is None:
-            raise Stale("Unmapped older segment decision. Reopen its ranked review before cleanup.")
-        yield key, choice, json.loads(raw)
+    # Close the query after an error too. An open one would lock out writers.
+    with closing(rows):
+        for key, choice, raw in rows:
+            if raw is None:
+                raise Stale(
+                    "Unmapped older segment decision. Reopen its ranked review before cleanup."
+                )
+            yield key, choice, json.loads(raw)
+
+
+def protected_sides(db, volume):
+    """Return the root, role, source and interval of each saved Keep and reference."""
+    sides = []
+    for _, choice, data in list(active_marks(db, volume)):
+        for i, card in enumerate(data["item"]["cards"]):
+            if i or choice == "keep":
+                source = data["sources"][card["id"]]
+                sides.append((data["root"], "reference" if i else "Keep", source, card["interval"]))
+    return sides
 
 
 def is_unchanged(path, state):
@@ -58,42 +74,293 @@ def is_unchanged(path, state):
     return [info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns][: len(state)] == state
 
 
+def file_state(stamp):
+    """Return the file number, size, times and number of links of a saved stamp."""
+    state = json.loads(stamp)[1:]
+    if [type(value) for value in state] != [int] * 5:
+        raise ValueError("Damaged stamp.")
+    return state
+
+
+def is_in_place(saved, state):
+    """Check that a file has not been moved since it was saved.
+
+    On APFS and Linux drives, a move gives it a new change time. Renaming its folder does not.
+    HFS+, FAT32 and exFAT keep the time, so a moved file counts there too. That only refuses
+    more. A file with more links can also be in another folder.
+    """
+    return state[4:] == [1] and saved[3:] == state[3:]
+
+
+def saved_file(entry):
+    """Return the path and state of a saved clip or LRF file."""
+    if not isinstance(entry["path"], str):
+        raise TypeError("Damaged path.")
+    return entry["path"], file_state(entry["stamp"])
+
+
+@contextmanager
+def intact(volume, entry):
+    """Name the volume when a saved entry is damaged. Its protections are then unknown."""
+    try:
+        yield
+    except Stale:
+        raise
+    except (ValueError, TypeError, LookupError, AttributeError, RecursionError) as exc:
+        raise Stale(f"Volume {volume!r} has a damaged {entry}") from exc
+
+
+class Database:
+    """Read a private database. Its results stay valid until another connection changes it."""
+
+    def __init__(self, path):
+        self.path = path
+        self.db = self.file = self.version = None
+        self.results = {}
+
+    def refresh(self):
+        try:
+            info = self.path.stat()
+        except FileNotFoundError:
+            # The journal does not exist before the first quarantine.
+            if self.file:
+                self.file, self.results = None, {}
+            return
+        if self.file != (info.st_dev, info.st_ino):
+            if self.db:
+                self.db.close()
+            # A browser session uses several threads, but only one at a time.
+            uri = self.path.as_uri() + "?mode=ro"
+            self.db = sqlite3.connect(uri, uri=True, check_same_thread=False)
+            weakref.finalize(self, self.db.close)
+            self.file, self.version = (info.st_dev, info.st_ino), None
+        # SQLite changes this number after each commit by another connection.
+        ((version,),) = self.db.execute("PRAGMA data_version").fetchall()
+        if version != self.version:
+            self.version, self.results = version, {}
+
+    def rows(self, sql, *values):
+        """Read to the end. An open query would lock out writers."""
+        return self.db.execute(sql, values).fetchall() if self.file else []
+
+
+class Files:
+    """Saved files, found by number or by name."""
+
+    def __init__(self, files=(), paths=()):
+        self.paths = [*paths, *(path for path, _ in files)]
+        self.numbers = defaultdict(list)
+        for path, state in files:
+            self.numbers[state[0]].append((path, state))
+
+    @cached_property
+    def names(self):
+        """Paths by file name, ignoring case and the form of accents."""
+        exact = defaultdict(set)
+        for path in self.paths:
+            exact[path.rpartition("/")[2]].add(path)
+        found = defaultdict(set)
+        for name, paths in exact.items():
+            found[catalog.side_key(name)] |= paths
+        return found
+
+    def unchanged(self, state):
+        """Return the saved entries of a file with the same number, size and time."""
+        return [entry for entry in self.numbers.get(state[0], ()) if entry[1][:3] == state[:3]]
+
+
+def tie(first, second):
+    """Remove equal folders from the end of two folder paths."""
+    first, second = first.split("/"), second.split("/")
+    while first and second and first[-1] == second[-1]:
+        first.pop()
+        second.pop()
+    return tuple(filter(None, first)), tuple(filter(None, second))
+
+
 class CleanupGuards:
     """Check ambiguous roots and saved protections without adding any cuts."""
 
     def __init__(self, session):
         self.session = session
-        self.recordings = {}
+        self.catalog, self.review, self.journal = session.databases
+        self.places = {}
         self.folders = {}
 
-    @cached_property
     def other_roots(self):
-        root = self.session.root
-        path = self.session.home / "catalog.sqlite"
-        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
-            return db.execute(
-                "SELECT name,path,device,inode FROM roots WHERE name<>?", (root["name"],)
-            ).fetchall()
+        if "roots" not in self.catalog.results:
+            columns = ("name", "path", "device", "inode")
+            self.catalog.results["roots"] = [
+                dict(zip(columns, row))
+                for row in self.catalog.rows(
+                    "SELECT name,path,device,inode FROM roots WHERE name<>?",
+                    self.session.root["name"],
+                )
+            ]
+        return self.catalog.results["roots"]
 
     def recordings_of(self, volume):
-        if volume not in self.recordings:
-            database = self.session.home / "catalog.sqlite"
-            with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
-                self.recordings[volume] = [
-                    (name, json.loads(stamp)[1:5])
-                    for name, stamp in db.execute(
-                        "SELECT path,stamp FROM clips WHERE root=?", (volume,)
-                    )
-                ]
-        return self.recordings[volume]
+        """Return the clips of the last scan, and an index that includes their LRF files."""
+        key = "recordings", volume
+        if key not in self.catalog.results:
+            clips, files = [], []
+            with intact(volume, "catalog entry. Scan it again before cleanup."):
+                for path, stamp, lrf in self.catalog.rows(
+                    "SELECT path,stamp,lrf FROM clips WHERE root=?", volume
+                ):
+                    clips.append((path, file_state(stamp)))
+                    if lrf:
+                        files.append(saved_file(json.loads(lrf)))
+                self.catalog.results[key] = clips, Files(clips + files)
+        return self.catalog.results[key]
+
+    def marked(self, volume):
+        """Files with a Keep mark or a reference, by the number of the volume folder then."""
+        key = "marked", volume
+        if key not in self.review.results:
+            files = defaultdict(list)
+            with intact(volume, "review mark. Its protections cannot be checked."):
+                for root, _, source, _ in protected_sides(self.review.db, volume):
+                    for file in (source, source.get("companion") or source.get("lrf")):
+                        if file:
+                            files[int(root["inode"])].append(saved_file(file))
+            self.review.results[key] = {inode: Files(files[inode]) for inode in files}
+        return self.review.results[key]
+
+    def held(self, volume):
+        """Paths with a library hold, and by path the ID of the clip version that was held."""
+        key = "held", volume
+        if key not in self.review.results:
+            from .library import held_rows
+
+            ids = defaultdict(set)
+            for path, uid in held_rows(self.review.db, volume):
+                ids[path].add(uid)
+            self.review.results[key] = Files(paths=ids), ids
+        return self.review.results[key]
+
+    def needed(self, volume):
+        """Files that an unfinished quarantine or purge of the volume still needs."""
+        key = "needed", volume
+        if key not in self.journal.results:
+            from .survivors import Survivors
+
+            prefix = json.dumps([volume])[:-1] + ","
+            with intact(volume, "recovery journal entry. Check its recovery history."):
+                rows = self.journal.rows(
+                    "SELECT data FROM operations WHERE substr(volume,1,?)=?", len(prefix), prefix
+                )
+                saved = Survivors(None, [json.loads(data) for (data,) in rows])
+                files = Files(
+                    [(path, list(state[1:])) for state, path in saved.identities.items()],
+                    saved.pinned | saved.unavailable,
+                )
+                _ = files.names  # Find a damaged path here, where the volume can be named.
+            self.journal.results[key] = files
+        return self.journal.results[key]
 
     def edited(self, volume, path, identity):
         """An edit in place keeps the file number and the name. So can a clip on another card."""
         base = catalog.side_key(Path(path).name)
+        _, files = self.recordings_of(volume)
         return any(
-            state[0] == identity[1] and catalog.side_key(Path(name).name) == base
-            for name, state in self.recordings_of(volume)
+            catalog.side_key(Path(name).name) == base
+            for name, _ in files.numbers.get(identity[1], ())
         )
+
+    def folders_of(self, volume, path):
+        """Folders where the volume recorded, holds or needs a file of this name."""
+        name = catalog.side_key(Path(path).name)
+        return {
+            saved.rpartition("/")[0]
+            for files in (self.recordings_of(volume)[1], self.held(volume)[0], self.needed(volume))
+            for saved in files.names.get(name, ())
+        }
+
+    def ties(self, volume):
+        """Pairs of equal folders. A file that both volumes recorded unchanged shows them.
+
+        They also show that both volumes are on one drive or on a copy of it. The value tells
+        whether such a file has stayed in its folder.
+        """
+        key = "ties", volume
+        if key not in self.catalog.results:
+            _, own = self.recordings_of(self.session.root["name"])
+            _, files = self.recordings_of(volume)
+            pairs = defaultdict(bool)
+            for number in own.numbers.keys() & files.numbers.keys():
+                for path, state in own.numbers[number]:
+                    for other, saved in files.unchanged(state):
+                        pair = path.rpartition("/")[0], other.rpartition("/")[0]
+                        pairs[pair] |= is_in_place(saved, state)
+            found = defaultdict(bool)
+            for pair, in_place in pairs.items():
+                found[tie(*pair)] |= in_place
+            self.catalog.results[key] = dict(found)
+        return self.catalog.results[key]
+
+    def place(self, folder):
+        if folder not in self.places:
+            self.places[folder] = catalog.numbers(folder)
+        return self.places[folder]
+
+    def shows(self, volume, folder, path, chain):
+        """Find the folder of the target inside a volume that is not among its parents.
+
+        This happens with a second mount of a subfolder. Read only folders where the volume
+        recorded, holds or needs a file of this name.
+        """
+        return any(
+            self.place(folder / parent) in chain
+            for parent in self.folders_of(volume, path)
+            if parent
+        )
+
+    def protected(self, root, path, files):
+        """Paths where a volume protects the target, even if its last scan does not list it.
+
+        A mark names the exact file. So does the clip ID of a library hold, while the full
+        stamp is known. A renamed folder or one that is not connected can also be recognized
+        by another file in it. Return with each path whether the file has stayed there. Then
+        its folder was renamed, or this is another mount of it.
+        """
+        volume = root["name"]
+        # An empty new folder and --confirm-root can release the marks of a deleted one.
+        found = [
+            (saved, inode == int(root["inode"]) and is_in_place(entry, list(state[1:])))
+            for inode, marked in self.marked(volume).items()
+            for _, state in files
+            for saved, entry in marked.unchanged(list(state[1:]))
+        ]
+        _, identity = files[0]
+        if len(identity) == 6:
+            from .library import clip_id
+
+            held, ids = self.held(volume)
+            stamp = json.dumps([root["device"], *identity[1:]])
+            found += [
+                (saved, True)
+                for saved in held.names.get(catalog.side_key(Path(path).name), ())
+                if clip_id(root, saved, stamp) in ids[saved]
+            ]
+        folder, _, name = str(path).rpartition("/")
+        for other in self.folders_of(volume, path):
+            in_place = self.ties(volume).get(tie(folder, other))
+            if in_place is not None:
+                found.append((f"{other}/{name}" if other else name, in_place))
+        return found
+
+    def has_left(self, root, path, chain):
+        """Check that the target is not in the folder where a volume saved it.
+
+        The volume must still be at its path. Otherwise that is the folder of something else.
+        """
+        drive = self.session.root["device"]
+        other = Path(root["path"])
+        if self.place(other) != (drive, int(root["inode"])):
+            return False
+        place = self.place((other / path).parent)
+        return place is not None and place[0] == drive and place not in chain
 
     def holds(self, volume, folder, fields=3):
         """Look for an unchanged recording that proves a folder still holds a volume."""
@@ -101,15 +368,9 @@ class CleanupGuards:
         if key not in self.folders:
             self.folders[key] = any(
                 is_unchanged(folder / name, state[:fields])
-                for name, state in self.recordings_of(volume)
+                for name, state in self.recordings_of(volume)[0]
             )
         return self.folders[key]
-
-    def recorded(self, volume, folder, identity):
-        state = list(identity[1:4])
-        return any(state == saved[:3] for _, saved in self.recordings_of(volume)) or self.holds(
-            volume, folder
-        )
 
     def is_connected(self, volume, path, device, inode):
         """Check for a drive in its own place. Then a match by number is a copy of it.
@@ -123,56 +384,95 @@ class CleanupGuards:
             return False
         return found == (device, int(inode)) and self.holds(volume, path, 4)
 
-    @cached_property
     def intervals(self):
-        # Scope the index to a single locked preview. Undo never needs this index.
-        root = self.session.root
-        holds = defaultdict(list)
-        with closing(
-            sqlite3.connect(self.session.store.path.as_uri() + "?mode=ro", uri=True)
-        ) as db:
-            for _, choice, data in active_marks(db, root["name"]):
-                if any(data["root"][k] != root[k] for k in ("name", "device", "inode")):
-                    continue
-                for i, card in enumerate(data["item"]["cards"]):
-                    if i == 0 and choice != "keep":
+        # Apply and purge check each recording again. Saved marks can change in between.
+        if "intervals" not in self.review.results:
+            root = self.session.root
+            holds = defaultdict(list)
+            with intact(root["name"], "review mark. Its protections cannot be checked."):
+                for saved, role, source, interval in protected_sides(self.review.db, root["name"]):
+                    if any(saved[k] != root[k] for k in ("name", "device", "inode")):
                         continue
-                    source = data["sources"][card["id"]]
                     # Moving to quarantine and Undo can change ctime. Use the same
                     # stable fields as recovery. This match can only block an action.
                     identity = (source["path"], *json.loads(source["stamp"])[:4])
-                    holds[identity].append(("reference" if i else "Keep", *card["interval"]))
-        return holds
+                    holds[identity].append((role, *interval))
+            self.review.results["intervals"] = holds
+        return self.review.results["intervals"]
 
-    def check(self, path, identity, cuts, *, purge=False):
+    def overlaps(self, root, path, files, chain):
+        """Check whether another volume can hold or protect the target."""
+        volume, other, device = root["name"], Path(root["path"]), root["device"]
+        drive = self.session.root["device"]
+        live = (self.session.directory / path).is_relative_to(other)
+        if not live:
+            place = self.place(other)
+            live = place in chain or (
+                place is not None and place[0] == drive and self.shows(volume, other, path, chain)
+            )
+        if device == drive and (live or root["inode"] == self.session.root["inode"]):
+            return True
+        # A returned drive can also be mounted at another path. Find the folder by number.
+        folder = chain.get((drive, int(root["inode"])))
+        names = [
+            saved
+            for _, state in files
+            for source in (self.recordings_of(volume)[1], self.needed(volume))
+            for saved, _ in source.unchanged(list(state[1:]))
+        ]
+        # A clip that moved to another folder leaves its marks and holds, as in one volume.
+        names += [
+            saved
+            for saved, in_place in self.protected(root, path, files)
+            if in_place or not self.has_left(root, saved, chain)
+        ]
+        if device == drive:
+            return bool(
+                names
+                or (folder is not None and self.holds(volume, folder))
+                # Another drive can have an equal file number and name. Look for a sign
+                # that both volumes are on this drive.
+                or any(self.edited(volume, file, state) for file, state in files)
+                and (folder is not None or self.ties(volume))
+            )
+        # A clip directly in the volume folder has that folder among its parents. For a clip
+        # in a subfolder, a second mount can hide it.
+        found = any("/" in saved for saved in names) or (
+            folder is not None and (names or self.holds(volume, folder))
+        )
+        return bool(
+            (live and (names or self.holds(volume, other)))
+            or (found and not self.is_connected(volume, other, device, root["inode"]))
+        )
+
+    def check(self, path, identity, cuts, *, lrf=None, purge=False):
         """Whole removals have no retained interval. A Keep also vetoes original purge."""
-        target = self.session.directory / path
+        for database in self.session.databases:
+            database.refresh()
+        files = [(path, identity)]
+        if lrf:
+            files.append((lrf["path"], json.loads(lrf["stamp"])))
         # Check the live folder and the saved identity. A replaced folder keeps its path, and
         # a renamed one keeps its identity. The next drive can reuse a device and folder
         # number, and a returned drive can get a new device number. Then only a recording
-        # shows that it is the same folder.
-        chain = catalog.folder_chain(target) if self.other_roots else {}
-        for name, other, device, inode in self.other_roots:
-            other = Path(other)
-            live = catalog.inside(target, other, chain)
-            # A returned drive can also be mounted at another path. Find the folder by number.
-            folder = chain.get((self.session.root["device"], int(inode)))
-            if device == self.session.root["device"]:
-                blocked = (
-                    live
-                    or inode == self.session.root["inode"]
-                    or folder is not None
-                    and (self.edited(name, path, identity) or self.recorded(name, folder, identity))
+        # shows that it is the same folder. A second mount of a folder has other parents,
+        # so the clip and its LRF must also be compared with everything the volume saved.
+        roots = self.other_roots()
+        chain = catalog.folder_chain(self.session.directory / path) if roots else {}
+        for root in roots:
+            if self.overlaps(root, path, files, chain):
+                # A scan does not see a file in quarantine, and would drop its card protection.
+                advice = (
+                    "Restore it first. Then scan that volume again and check it there."
+                    if purge
+                    else "Check it there. If the recording has moved, scan that volume again."
                 )
-            else:
-                blocked = (live and self.recorded(name, other, identity)) or (
-                    folder is not None
-                    and self.recorded(name, folder, identity)
-                    and not self.is_connected(name, other, device, inode)
+                raise Stale(
+                    f"Recording belongs to ambiguous volume roots. Volume {root['name']!r} can "
+                    f"hold or protect it too. {advice} If this message comes back, see "
+                    "'Overlapping folders and copied drives' in the cleanup guide."
                 )
-            if blocked:
-                raise Stale("Recording belongs to ambiguous volume roots. Check the named folders.")
-        for role, start, end in self.intervals.get((str(path), *identity[:4]), ()):
+        for role, start, end in self.intervals().get((str(path), *identity[:4]), ()):
             if (
                 not cuts
                 or (purge and role == "Keep")
@@ -369,6 +669,12 @@ class Session:
                 "queue": [],
             },
         )
+
+    @cached_property
+    def databases(self):
+        """Catalog, decisions and journal for the cleanup checks, which run for every file."""
+        names = ("catalog.sqlite", self.store.path.name, "cleanup.sqlite")
+        return [Database(self.home / name) for name in names]
 
     def check_volume(self):
         if not catalog.online(self.root):

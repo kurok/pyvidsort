@@ -129,18 +129,23 @@ def held(data):
     )
 
 
+def held_rows(db, volume):
+    """Return the path and clip ID of every hold. Before the first decision there is no table."""
+    if not db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='library'"
+    ).fetchall():
+        return []
+    sql = "SELECT path,id FROM library WHERE volume=? AND held=1"
+    return db.execute(sql, (volume,)).fetchall()
+
+
 def held_paths(home, volume, target=None):
     """Keep paths protected even when an older file version has been replaced."""
     store = home / "review.sqlite"
     if not store.exists():
         return set()
     with closing(sqlite3.connect(store.as_uri() + "?mode=ro", uri=True)) as db:
-        if not db.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='library'"
-        ).fetchone():
-            return set()
-        sql = "SELECT path FROM library WHERE volume=? AND held=1"
-        paths = {row[0] for row in db.execute(sql, (volume,))}
+        paths = {path for path, _ in held_rows(db, volume)}
     if target is None:
         return paths
     # A drive reformatted since the decision can return accents in another form.

@@ -598,13 +598,66 @@ the exact copy.
 ### Overlapping folders and copied drives
 
 Use one volume name for each folder tree. If the same file belongs to two
-registered folders, quarantine and purge stop. This is also true when the path is
-spelled differently. A sibling folder is fine. Restore always works with the
-original operation ID.
+registered folders, quarantine and purge stop and name the other volume:
+
+```text
+Error: Recording belongs to ambiguous volume roots. Volume 'INBOX' can hold or protect it too. ...
+```
+
+This is also true when the path is spelled differently, or when a folder is mounted at a
+second place, for example with a Linux bind mount or as a second mount of a container. macOS
+does something similar with a few system folders, such as `/usr/local` (a firmlink). A
+sibling folder is fine. Restore always works with the original operation ID.
+
+Cleanup also stops if you protected the clip under the other name, even if the last scan
+there no longer lists it. This counts Keep, Protected and Later decisions, favorites,
+project holds, saved ranges, passages that you marked as Keep or that are the reference of
+a match, and a copy that an unfinished quarantine needs.
+
+**If a purge stops with this message, restore the clip first.** A scan does not see a clip
+in quarantine. The other volume would forget the clip and its automatic protection as a
+camera card file.
+
+**If you moved clips from one registered folder to another,** the old volume still lists
+them. Scan the old folder again. If cleanup still stops, you probably moved a whole folder
+with a clip that you had protected. On a Mac OS Extended drive, a single protected clip has
+the same effect. Then follow these steps with the folder or the clip:
+
+1. Move it back to its old place and scan there again. If something new with the same name
+   is there now, rename the new one first. Otherwise a folder can land inside the new one,
+   and a clip can overwrite it.
+2. [Take back the hold](library.md#what-blocks-cleanup), or
+   [clear the mark](browser-review.md#mark-a-passage) of the passage.
+3. Move it again and scan both places.
+
+If you deleted the old main folder, create it again, with an empty folder of the old name
+inside. Scan it with `--confirm-root`, and keep both folders until you have purged the
+clip. Do this only if the folder is really gone, not if its drive is disconnected. The scan
+forgets all recordings of that volume, and its holds and marks can stop counting.
 
 **The check can miss an overlap in the cases below.** Holds in the other folder are then not
-seen. Before cleanup, scan every registered folder of the drive again.
+seen. Before cleanup, connect every registered folder of the drive and scan it again with
+`-r`.
 
+- **The other volume does not know the clip.** It has no recording of the clip and no
+  protection for it. The automatic protection of camera card files is part of the
+  recording.
+- **The other folder is not at its old place, and the clip changed.** The folder can be
+  disconnected, moved, renamed or replaced by a new one with the same name. A restore from
+  quarantine or a new Finder tag also counts as a change. Cleanup can then recognize the
+  overlap only from another unchanged file of the same folder that both volumes list. A
+  mark on a passage never counts for a clip that you edited or replaced.
+- **You scanned the other volume again with `--confirm-root`.** Its folder had a new path or
+  number. Holds and marks from before can stop counting, also for a clip that did not
+  change.
+- **An earlier version moved the clip to quarantine,** and the other folder is not at its
+  old place. Restore the clip, scan both folders and make a new plan.
+- **You use a FAT32 or exFAT drive on Linux.** Files can get new numbers each time you mount
+  it. Even an unchanged clip is then not recognized while the other folder is not mounted.
+- **You connected one network share twice.** Both places can show different device numbers.
+  Register only one of them.
+- **Both places are inside one scanned folder.** The scan lists each file twice, and
+  protection of one path does not cover the other. Leave one of them out with `--exclude`.
 - **A drive came back with a new device number or path.** An overlapping folder is
   recognized only while at least one of its recordings is unchanged. If you
   edited, replaced, moved or deleted all of them, scan that folder again with

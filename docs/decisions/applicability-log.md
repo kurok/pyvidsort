@@ -5,6 +5,35 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · Second mounts for
+  [#147](https://github.com/kurok/pyvidsort/issues/147): the guard in
+  [0009](0009-reversible-cleanup.md) and [0010](0010-permanent-purge.md) looked
+  for other volumes among the parents of the target only. A mount point has
+  other parents than the original folder. The guard now also compares the clip
+  and its LRF with everything that every other volume saved: its recordings,
+  segment marks, library holds, and the files that its unfinished operations
+  need. An equal file number, size and time blocks. If the saved device number
+  differs, this counts only for a path in a subfolder, or if the folder number
+  of the volume is among the parents, and not while the other drive is
+  connected in its own place. An equal file number and name counts as an edit
+  only if both volumes share an unchanged recording or that folder number is
+  among the parents, because another drive can have the same number and name.
+  A shared unchanged recording also shows which folders are equal. A clip of
+  the same name there blocks, even if it was replaced or the folder was
+  renamed. For a replaced clip the guard also reads the folders on the same
+  drive where the other volume recorded, holds or needs a file of that name.
+  A mark or hold does not follow a clip that moves to another folder. A move
+  gives a file a new change time on APFS and on Linux drives. If the change time
+  is the same, its folder was renamed or mounted elsewhere, and the protection
+  counts. HFS+, FAT32 and exFAT keep the time, so the guard also refuses a single
+  clip that was moved there. If the time differs,
+  the protection ends only if the other volume is still at its path and the old
+  folder there is a different one. A purge does not know the change time from
+  before the quarantine. Mount tables were not used, because they exist only on
+  Linux and do not show a folder that is not mounted. Record 0009 rebuilds the
+  guard before staging and before moving. The live folders are still read each
+  time. Saved data is read again only after another connection changed its
+  database.
 - 24 December 2026 · A scan compares its options with the
   [catalog](0001-local-catalog.md) before it changes anything, for
   [#198](https://github.com/kurok/pyvidsort/issues/198). A missing `-r` that

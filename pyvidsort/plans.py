@@ -418,7 +418,8 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
             row = index.execute(
                 "SELECT lrf FROM clips WHERE root=? AND path=?", (volume, path)
             ).fetchone()
-            guards.check(path, json.loads(item["stamp"]), [])
+            lrf = json.loads(row["lrf"] or "null")
+            guards.check(path, json.loads(item["stamp"]), [], lrf=lrf)
             p = inspect_whole(session, item, row, run)
         else:
             p = cleanup.recording(session, selected[path], keep[path], run, guards=guards)
@@ -588,7 +589,10 @@ def apply(index, session, pending, plan, *, stopped=None, progress=None):
                 if survivors.matches_archive(item["original"]) and not item["survivor"]:
                     raise Stale("A new quarantine requires a verified survivor. Rebuild the plan.")
                 CleanupGuards(session).check(
-                    item["path"], json.loads(item["original"]["stamp"]), item["cuts"]
+                    item["path"],
+                    json.loads(item["original"]["stamp"]),
+                    item["cuts"],
+                    lrf=item["companion"],
                 )
                 cleanup.check_path(session, Path(item["path"]), item["output"], item["lrf"])
                 with library.connect(session.home) as db:

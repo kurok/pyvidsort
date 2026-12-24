@@ -102,7 +102,7 @@ in the second column start with `tests.`.
 | Visual comparison | `test_change_regions`, `test_overlap`, `test_edit_windows`, `test_edit_cli`, `test_visual_edits`, `test_visual_adaptive`, `test_adaptive_cli`, `test_adaptive_generated` | `tools.benchmark_similarity`, `tools.benchmark_signals`, `tools.benchmark_regions`. On a Mac, the [VideoToolbox checks](#videotoolbox-checks). |
 | Quality, sound, ranking | `test_quality`, `test_evidence`, `test_segments`, `test_redundancy`, `test_audio`, `test_ranking`, `test_priority` | |
 | Web pages or server | `test_web`, `test_web_plans`, `test_web_sort`, `test_workspace`, `test_inspection`, `test_library` | `tools.check_web` |
-| Cleanup, restore, purge | `test_cleanup`, `test_plans`, `test_plan_refusals`, `test_purge`, `test_saved_holds`, `test_live_survivors`, `test_web_plans` | `tools.check_web`, the [purge benchmark](../results/test-history.md#measuring-recovery-and-purge) in Docker, `tools.benchmark_macos` on a Mac |
+| Cleanup, restore, purge | `test_cleanup`, `test_plans`, `test_plan_refusals`, `test_purge`, `test_saved_holds`, `test_second_mount`, `test_live_survivors`, `test_web_plans` | `tools.check_web`, the [purge benchmark](../results/test-history.md#measuring-recovery-and-purge) in Docker, `tools.benchmark_macos` on a Mac |
 | Library, keywords, offline frames | `test_library`, `test_exchange`, `test_references`, `test_reconnect_selection` | `tools.benchmark_library`, `tools.benchmark_reconnect` |
 | Batch jobs, archives, `organize` | `test_batch`, `test_archive`, `test_pyvidsort` | |
 | Embedded keywords | `test_embed` | The `metadata` Docker target |

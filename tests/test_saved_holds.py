@@ -390,6 +390,17 @@ class SavedHoldTests(ReviewFixture):
             self.db.execute("UPDATE roots SET path='/missing' WHERE name='Alias'")
         self.assertTrue(service.preview()["blocked"])
 
+    def test_lrf_recorded_by_another_volume_blocks_a_cut(self):
+        service = self.deletion()
+        catalog.begin(self.db, "Nested", self.home, False)
+        # The clip has another name there, so only the LRF shows that it is the same.
+        self.record("card/other.mp4", [1, 2, 3, 4, 5, 1])
+        self.assertTrue(service.preview()["files"])
+        lrf = {"path": "card/edit.LRF", "stamp": catalog.stamp(self.proxy.stat())}
+        with self.db:
+            self.db.execute("UPDATE clips SET lrf=? WHERE root='Nested'", (json.dumps(lrf),))
+        self.assertIn("'Nested'", service.preview()["blocked"][0]["reason"])
+
     def test_volume_with_an_old_device_number_blocks_purge(self):
         recovery, selection, _ = self.archived()
         purge = Purge(recovery)

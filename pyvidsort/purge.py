@@ -140,6 +140,8 @@ def verify_pair(session, record, db, paths):
         storage.check_proof(session, survivor)
         paths.files[live_path(survivor["path"])] = survivor["stamp"]
     if record is preview:
+        # Another volume can protect the master by its path. The LRF then stays too.
+        CleanupGuards(session).check(master["path"], master["original"], [], purge=True)
         with media.open_checked(session.directory, keeper["path"], keeper["stamp"]) as f:
             if storage.fingerprint(f)[-1] != master["original"][-1]:
                 raise Stale("Master survivor changed since its purge.")
@@ -164,7 +166,7 @@ def check_holds(session, record, prior, db):
     check_hold(session.home, session.root["name"], target)
     identity = record["original"] if prior == "applied" else record["edited"]
     cuts = record["cuts"] if prior == "applied" and record["output"] else []
-    CleanupGuards(session).check(target, identity, cuts, purge=True)
+    CleanupGuards(session).check(target, identity, cuts, lrf=record.get("companion"), purge=True)
     if not session.root["complete"]:
         raise Stale("Complete the scan before purging.")
     if prior == "applied":

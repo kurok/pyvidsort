@@ -118,6 +118,15 @@ def identity(path):
     return info.st_dev, info.st_ino
 
 
+def numbers(folder):
+    """Return the device and file number, or None for a folder that cannot be read."""
+    try:
+        info = folder.stat()
+    except OSError:
+        return None
+    return info.st_dev, info.st_ino
+
+
 DATA_VOLUME = Path("/System/Volumes/Data")
 
 
@@ -141,15 +150,12 @@ def folder_chain(path):
     return found
 
 
-def inside(path, folder, chain=None):
+def inside(path, folder):
     """Check whether a path is a folder or lies below it, under any spelling."""
     if path.is_relative_to(folder):
         return True
-    try:
-        info = folder.stat()
-    except OSError:
-        return False
-    return (info.st_dev, info.st_ino) in (folder_chain(path) if chain is None else chain)
+    found = numbers(folder)
+    return found is not None and found in folder_chain(path)
 
 
 def same_folder(first, second):

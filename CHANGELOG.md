@@ -70,6 +70,12 @@ Cleanup and protection:
   folder of the drive again before cleanup. After a change of the device number,
   use `pyvidsort scan … --confirm-root`. See
   [Overlapping folders and copied drives](docs/guide/cleanup.md#overlapping-folders-and-copied-drives).
+- Cleanup also recognizes a folder that is mounted at a second place, such as a
+  Linux bind mount or a second mount of a container. Before, a clip protected in
+  the outer volume could be planned, quarantined and purged through the second
+  mount. The protection also counts if the last scan of the outer volume no
+  longer lists the clip. Some cases can still be missed. The same guide section
+  lists them ([#147](https://github.com/kurok/pyvidsort/issues/147)).
 - Clips in Sony, Panasonic and Canon card folders are protected like clips in
   `DCIM` and AVCHD folders. Scan an existing volume again to get this protection.
   A card clip that is already in quarantine can still be purged, so restore it
