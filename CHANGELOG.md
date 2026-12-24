@@ -143,6 +143,16 @@ Copies and imports:
   not counted as a copy. The preview says that it does not compare content. A
   rerun over large clips takes longer
   ([#196](https://github.com/kurok/pyvidsort/issues/196)).
+- `organize` stops with an error if the source or the destination is disconnected
+  or replaced during the run, also if another card appears at the same path. The
+  message names the folder. Before, the remaining clips were skipped without a
+  message and the exit status was 0, or the next clips came from the other card or
+  went to the startup disk. After a disconnect, the last clips with a line
+  "Copied" can be missing on the drive. Run the same command again, also for an
+  earlier run, and compare all clips before you erase a card. A single clip that
+  disappears or cannot be checked is named, and the exit status is 1. A folder
+  without clips now gives the message "Nothing to copy"
+  ([#207](https://github.com/kurok/pyvidsort/issues/207)).
 - `archive --resume` works after you edit tags or notes, and an interrupted
   archive names its manifest and the unfinished file
   ([#131](https://github.com/kurok/pyvidsort/pull/131),

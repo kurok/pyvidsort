@@ -127,7 +127,7 @@ ls -A /Volumes/SHOOT/DCIM/100MEDIA | grep -ciE "\.(mp4|mov|m4v|mts|m2ts|mpg|mpeg
 Skipping existing ~/Videos/Footage/card-1/2026/07/clip.MP4 (same content)
 ```
 
-Count the lines. A missing line means a missed clip. If the card loses its connection between two clips, the tool can pass over the rest of the card without a message.
+Count the lines. A missing line means a missed clip. If the card loses its connection, the command stops with the message `The copy is not complete`. Connect the card again and repeat this step from the start.
 
 ## 7. Before you erase the card
 
@@ -152,11 +152,11 @@ You can now tag and search the clips. See [Find an old clip with the drive unplu
 
 ## If it looks different
 
-- **The command prints nothing**: there are no videos directly in this folder, or the card is not readable. Nothing was copied. Give the folder that holds the clips, not the card itself.
+- **`Nothing to copy. … holds no video file in a supported format.`**: there are no videos directly in this folder. Nothing was copied. Give the folder that holds the clips, not the card itself.
 - **`Would compare … (same size, content not compared)`**: a file with this name and size is already there. The preview does not compare. Step 6 does.
 - **`Not copied. … exists with the same size but different content.`** or **`… with a different size or type.`**: nothing was overwritten. It is another clip with the same name, or one of the two files is damaged. Play both. For another clip, use a new folder such as `~/Videos/Footage/card-1b`, and do step 6 for it too.
 - **`Not copied. … could not be compared`**: the message names the file that cannot be read. Solve this first, then repeat step 6.
-- **The copy stopped**: run the same command again. See [if the copy stops](../guide/organize-copies.md#if-the-copy-stops).
+- **`The copy is not complete.`**: read the other messages. `It stopped at clip …` means that a problem ended the command, and the last line names it, for example a disconnected card. The last copied clips can be missing too if the destination drive was lost. Solve the problem and run the same command again. It copies what is missing. `Some clips were not copied` means that each of these clips has its own line with `Not copied`. Do not erase the card. See [if the copy stops](../guide/organize-copies.md#if-the-copy-stops).
 - **You prefer folders by file type**: add `--by format`. You get `mp4`, `mov` and so on instead of dates.
 
 ## How to undo

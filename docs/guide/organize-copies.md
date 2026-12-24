@@ -58,8 +58,8 @@ file date of the original.
 ## What it copies
 
 - **Only one folder.** Files in subfolders are not copied. Run the command once for
-  each folder. If a folder holds only subfolders, the command prints nothing and copies
-  nothing. No output does not mean that the copy is done.
+  each folder. `Nothing to copy.` means that the folder itself holds no video in a
+  supported format. Its subfolders can still hold clips.
 - **Only these formats:** `.mp4`, `.mov`, `.mkv`, `.avi`, `.webm`, `.m4v`, `.wmv`,
   `.flv`, `.mpg`, `.mpeg`, `.3gp`, `.mts` and `.m2ts`.
 - **Not copied, and not mentioned:** other files, such as raw camera formats, LRF
@@ -92,8 +92,15 @@ folder and their names differ only in case, give one of them another name.
 ## Check the copies
 
 `organize` checks that each copy has the full length. It does not read the copy again.
-Before you erase a card or delete the source folder, compare the content. Scan both
-folders into a temporary catalog, then compare them byte by byte.
+
+**Eject an external drive normally before you unplug it, also after a run without
+errors.** After the line `Copied`, your computer can still be writing the last clips to
+the drive.
+
+**Do not erase a card or delete the source folder before you have compared everything.**
+If the copies are on an external drive, eject it and connect it again first. Then your
+computer reads the files from the drive and not from its memory. Scan both folders into a
+temporary catalog, then compare them byte by byte.
 
 ```sh
 pyvidsort scan /Volumes/SHOOT/Clips --volume CLIPS --work-dir ~/copy-check
@@ -130,18 +137,38 @@ you erase the source.
 A copy gets its final name only when it is complete. Run the same command again to
 copy the remaining files.
 
-- Ctrl-C removes the unfinished copy. If the program is killed or the computer loses
-  power, a hidden file such as `.pyvidsort-1a2b3c.part` can stay in the destination
-  folder. You can delete it when no copy is running.
+If a problem stops the run, the message `The copy is not complete.` names the clip where
+it stopped. Clips are copied in the order of their names.
+
+**If the destination drive was lost, the last clips with a line `Copied` can be missing
+too.** Your computer had not yet written them to the drive. Connect the drive and run the
+same command again. It compares the clips that are there and copies what is missing.
+
+- `The source folder ... was disconnected, moved or replaced during the run.` The same
+  message exists for the destination folder. Connect the right drive and run the command
+  again. The run also stops if the same card comes back, because pyvidsort cannot tell it
+  from another card.
+- `Not copied. ... disappeared during the run.` or `... is no longer a file.` Only this
+  clip is affected. The other clips are still copied. Look for the clip before you erase
+  the source.
+- `Not copied. ... could not be checked (Permission denied).` Your account cannot open the
+  file or its folder. Change the access rights and run the command again.
+- Ctrl-C removes the unfinished copy. If the destination drive is disconnected, the
+  program is killed or the computer loses power, a hidden file such as
+  `.pyvidsort-1a2b3c.part` can stay in the destination folder. You can delete it when no
+  copy is running.
+- Your computer refuses to eject a drive while `organize` uses it. Wait until the command
+  has finished, then eject the drive.
 - `... changed during the copy. Rerun to try again.` The source file changed. Wait
   until the recording or transfer is finished.
 - `Another media job is running. Wait and retry.` Only one pyvidsort command can read
   media at a time.
 
 In a script, use the exit status: `0` for success, `1` if at least one file was not
-copied because the existing file differs, could not be compared or is the source file
-itself, `2` for an error and `130` after Ctrl-C. A preview exits with `0` for separate
-files of the same size, because it does not compare their content.
+copied because it disappeared or could not be checked, or because the existing file
+differs, could not be compared or is the source file itself, `2` if an error stopped the
+run and `130` after Ctrl-C. A preview exits with `0` for separate files of the same size,
+because it does not compare their content. `Nothing to copy.` also exits with `0`.
 
 ## The older script
 

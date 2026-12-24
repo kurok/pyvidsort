@@ -165,9 +165,7 @@ class SortTests(unittest.TestCase):
             self.assertEqual(self.files(), ["clip.MOV"])
 
 
-class ExistingTargetTests(unittest.TestCase):
-    """A target counts as copied only if every byte is the same."""
-
+class CopyCase(unittest.TestCase):
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -196,6 +194,10 @@ class ExistingTargetTests(unittest.TestCase):
 
     def target(self, by="format", name="clip.mov"):
         return self.dest / ("2026/05" if by == "date" else "mov") / name
+
+
+class ExistingTargetTests(CopyCase):
+    """A target counts as copied only if every byte is the same."""
 
     def assert_conflict(self, result, reason, source, target):
         status, out, err = result
@@ -426,7 +428,7 @@ class ExistingTargetTests(unittest.TestCase):
         self.assertIn("later.mov (same content)", result[1])
         status, out, err = self.during_comparison(disconnect)
         self.assertEqual((status, out), (2, ""))
-        self.assertIn(f"No such file or directory: '{self.first}'", err)
+        self.assertIn(f"Error: The source folder {self.first.parent} was disconnected", err)
         self.assertEqual(self.target().read_bytes(), self.data)
 
     def test_rerun_after_an_interruption(self):
@@ -488,3 +490,590 @@ class ExistingTargetTests(unittest.TestCase):
         status, out, _ = self.run_main("link", "--apply")
         self.assertEqual(status, 0)
         self.assertIn("(same content)", out)
+
+
+class Trigger(io.StringIO):
+    """Run an action once, as soon as the command has printed a text."""
+
+    def __init__(self, text, action):
+        super().__init__()
+        self.text, self.action = text, action
+
+    def write(self, text):
+        count = super().write(text)
+        if self.action and self.text in self.getvalue():
+            action, self.action = self.action, None
+            action()
+        return count
+
+
+class LostFolderTests(CopyCase):
+    """No clip is passed over in silence when a drive, a card or a file disappears."""
+
+    def setUp(self):
+        super().setUp()
+        self.first.unlink()
+        self.card = self.first.parent
+        self.away = self.base / "away"
+        # The destination is a folder on a drive. Only the drive exists at the start.
+        self.drive = self.base / "drive"
+        self.drive.mkdir()
+        self.dest = self.drive / "sorted"
+        self.names = ("a.mov", "b.mov", "c.mov")
+        self.clips = [self.clip(f"card1/{name}", name.encode()) for name in self.names]
+
+    def run_with(self, action, moment, *extra):
+        """Act during the listing, before the first clip or between the first two."""
+        module = sys.modules["pyvidsort.organize"]
+        real = module.find_clips
+
+        def listed(source):
+            if moment == "during the listing":
+                action()
+            clips = real(source)
+            if moment == "before the first clip":
+                action()
+            return clips
+
+        between = moment == "between two clips"
+        out, err = Trigger("\n", action if between else None), io.StringIO()
+        args = ["organize", str(self.card), str(self.dest), "--by", "format", *extra]
+        with (
+            patch.object(module, "find_clips", listed),
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            status = main(args)
+        self.assertIsNone(out.action)
+        return status, out.getvalue(), err.getvalue()
+
+    def copied(self, folder=None):
+        folder = folder or self.dest
+        return sorted(p.name for p in folder.rglob("*") if p.is_file())
+
+    def assert_stopped(self, result, name, folder, number, extra):
+        status, out, err = result
+        self.assertEqual(status, 2)
+        self.assertEqual(len(out.splitlines()), number - 1)
+        state, error = err.splitlines()
+        self.assertIn(f"The {'copy' if extra else 'preview'} is not complete.", state)
+        self.assertIn(f"at clip {number} of 3, {self.clips[number - 1]}.", state)
+        self.assertIn("run the same command again", state)
+        self.assertEqual("the last copied clips can be missing too" in state, bool(extra))
+        self.assertEqual("It copies what is missing." in state, bool(extra))
+        self.assertTrue(
+            error.startswith(f"Error: The {name} folder {folder} was disconnected, moved or"), error
+        )
+
+    def cases(self):
+        for number, moment in enumerate(("before the first clip", "between two clips"), 1):
+            for extra in ([], ["--apply"]):
+                yield number, moment, extra
+
+    def test_lost_source_stops_with_one_message(self):
+        def gone():
+            self.card.rename(self.away)
+
+        def empty():
+            gone()
+            self.card.mkdir()
+
+        def another_card():
+            gone()
+            for name in self.names:
+                self.clip(f"card1/{name}", b"other")
+
+        for change in (gone, empty, another_card):
+            for number, moment, extra in self.cases():
+                with self.subTest(change=change.__name__, moment=moment, extra=extra):
+                    result = self.run_with(change, moment, *extra)
+                    self.assert_stopped(result, "source", self.card, number, extra)
+                    done = list(self.names[: number - 1]) if extra else []
+                    self.assertEqual(self.copied(), done)
+                    shutil.rmtree(self.card, ignore_errors=True)
+                    self.away.rename(self.card)
+                    # The same command completes the copy.
+                    self.assertEqual(self.run_main("card1", "--apply")[0], 0)
+                    for clip in self.clips:
+                        self.assertEqual(
+                            self.target(name=clip.name).read_bytes(), clip.read_bytes()
+                        )
+                    shutil.rmtree(self.dest)
+
+    def test_reconnected_drive_with_the_same_numbers(self):
+        # Two cards at one path had equal device and folder numbers on exFAT, FAT32 and
+        # APFS images. Only the folder that was open before failed, with this error.
+        real = os.fstat
+
+        def disconnected(fd):
+            info = real(fd)
+            if stat.S_ISDIR(info.st_mode):
+                raise OSError(errno.EBADF, "Bad file descriptor")
+            return info
+
+        for number, moment, extra in self.cases():
+            with self.subTest(moment=moment, extra=extra):
+                change = patch.object(os, "fstat", disconnected)
+                try:
+                    result = self.run_with(change.start, moment, *extra)
+                finally:
+                    change.stop()
+                self.assert_stopped(result, "source", self.card, number, extra)
+                shutil.rmtree(self.dest, ignore_errors=True)
+
+    def test_one_lost_or_replaced_file_is_named(self):
+        lost = self.clips[1]
+
+        def folder():
+            lost.unlink()
+            lost.mkdir()
+
+        def link():
+            lost.unlink()
+            lost.symlink_to(self.clips[0])
+
+        cases = {
+            "disappeared during the run": lost.unlink,
+            "is no longer a file": folder,
+            "is no longer a file.": link,
+        }
+        for problem, change in cases.items():
+            for _, moment, extra in self.cases():
+                with self.subTest(problem=problem, moment=moment, extra=extra):
+                    status, out, err = self.run_with(change, moment, *extra)
+                    self.assertEqual(status, 1)
+                    line, closing = err.splitlines()
+                    self.assertIn(f"Not copied. {lost} {problem}", line)
+                    self.assertIn("The copy is not complete.", closing)
+                    self.assertIn("run the same command again", closing)
+                    self.assertEqual(len(out.splitlines()), 2)
+                    self.assertEqual(self.copied(), ["a.mov", "c.mov"] if extra else [])
+                if lost.is_dir() and not lost.is_symlink():
+                    lost.rmdir()
+                lost.unlink(missing_ok=True)
+                self.clip("card1/b.mov", b"b.mov")
+                shutil.rmtree(self.dest, ignore_errors=True)
+
+    @unittest.skipIf(os.geteuid() == 0, "Root can check every file")
+    def test_files_that_cannot_be_checked_are_named(self):
+        self.card.chmod(0o444)
+        try:
+            for extra in ([], ["--apply"]):
+                with self.subTest(extra=extra):
+                    status, out, err = self.run_main("card1", *extra)
+                    self.assertEqual((status, out), (1, ""))
+                    *lines, closing = err.splitlines()
+                    self.assertEqual(
+                        lines,
+                        [
+                            f"Not copied. {clip} could not be checked (Permission denied)."
+                            for clip in self.clips
+                        ],
+                    )
+                    self.assertIn("The copy is not complete.", closing)
+        finally:
+            self.card.chmod(0o700)
+
+    def test_lost_destination_stops_the_run(self):
+        def gone():
+            self.drive.rename(self.away)
+
+        def empty_mount_point():
+            gone()
+            self.drive.mkdir()
+
+        def another_drive():
+            gone()
+            self.dest.mkdir(parents=True)
+
+        listing = [(1, "during the listing", extra) for extra in ([], ["--apply"])]
+        for existed in (True, False):
+            for change in (gone, empty_mount_point, another_drive):
+                for number, moment, extra in [*listing, *self.cases()]:
+                    case = {"existed": existed, "change": change.__name__, "extra": extra}
+                    with self.subTest(moment=moment, **case):
+                        if existed:
+                            self.dest.mkdir()
+                        result = self.run_with(change, moment, *extra)
+                        self.assert_stopped(result, "destination", self.dest, number, extra)
+                        # Nothing went to the place where the drive was, not even a folder.
+                        left = [self.dest] if change is another_drive else []
+                        self.assertEqual(list(self.drive.rglob("*")), left)
+                        done = ["a.mov"] if extra and number == 2 else []
+                        self.assertEqual(self.copied(self.away), done)
+                    shutil.rmtree(self.away)
+                    shutil.rmtree(self.drive, ignore_errors=True)
+                    self.drive.mkdir()
+
+    def test_rerun_notices_another_drive_with_the_same_files(self):
+        self.assertEqual(self.run_main("card1", "--apply")[0], 0)
+        cases = (("source", self.card, self.card), ("destination", self.drive, self.dest))
+        for name, drive, folder in cases:
+
+            def swap(drive=drive):
+                drive.rename(self.away)
+                shutil.copytree(self.away, drive)
+
+            for number, moment, extra in self.cases():
+                with self.subTest(lost=name, moment=moment, extra=extra):
+                    status, out, err = self.run_with(swap, moment, *extra)
+                    lines = err.splitlines(keepends=True)
+                    if extra and number == 2:
+                        self.assertIn("Comparing existing files", lines.pop(0))
+                    result = status, out, "".join(lines)
+                    self.assert_stopped(result, name, folder, number, extra)
+                shutil.rmtree(self.away)
+
+    def test_drive_lost_just_before_a_folder_is_created(self):
+        module = sys.modules["pyvidsort.organize"]
+        real = module.HeldFolder.make
+
+        def make(held, folder):
+            self.drive.rename(self.away)
+            self.drive.mkdir()
+            return real(held, folder)
+
+        for existed in (True, False):
+            with self.subTest(existed=existed):
+                if existed:
+                    self.dest.mkdir()
+                with patch.object(module.HeldFolder, "make", make):
+                    result = self.run_main("card1", "--apply")
+                self.assert_stopped(result, "destination", self.dest, 1, ["--apply"])
+                self.assertEqual(list(self.drive.iterdir()), [])
+                self.assertEqual(self.copied(self.away), [])
+            shutil.rmtree(self.away)
+
+    def test_another_drive_with_the_same_folders_is_not_written_to(self):
+        module = sys.modules["pyvidsort.organize"]
+
+        def swap():
+            self.drive.rename(self.away)
+            (self.dest / "mov").mkdir(parents=True)
+
+        for method in ("make", "_make"):
+            real = getattr(module.HeldFolder, method)
+
+            def make(held, folder, method=method, real=real):
+                # Lose the drive before a folder is created, or right after the destination was.
+                if method == "make":
+                    swap()
+                real(held, folder)
+                if method == "_make" and folder == self.dest:
+                    swap()
+
+            for existed in (True, False) if method == "make" else (False,):
+                with self.subTest(method=method, existed=existed):
+                    if existed:
+                        self.dest.mkdir()
+                    with (
+                        patch.object(module.HeldFolder, method, make),
+                        patch.object(shutil, "copyfileobj") as copy,
+                    ):
+                        result = self.run_main("card1", "--apply")
+                    self.assert_stopped(result, "destination", self.dest, 1, ["--apply"])
+                    copy.assert_not_called()
+                    self.assertEqual(self.copied(), [])
+                shutil.rmtree(self.away)
+                shutil.rmtree(self.dest)
+
+    def test_drive_lost_while_the_destination_is_opened(self):
+        module = sys.modules["pyvidsort.organize"]
+        real = {"search": os.stat, "open": module.open_folder}
+        owners = {"search": (os, "stat"), "open": (module, "open_folder")}
+        # The moment, the folder that is looked at, and what another drive has at this path.
+        cases = (
+            ("search", self.dest, self.drive),
+            ("open", self.drive, self.drive),
+            ("open", self.dest, self.dest),
+        )
+        for moment, at, other in cases:
+            for extra in ([], ["--apply"]):
+                with self.subTest(moment=moment, at=at.name, extra=extra):
+                    at.mkdir(exist_ok=True)
+
+                    def lose(path, *args, moment=moment, at=at, other=other, **options):
+                        if path == at and not os.path.lexists(self.away):
+                            self.drive.rename(self.away)
+                            other.mkdir(parents=True)
+                        return real[moment](path, *args, **options)
+
+                    before = len(os.listdir("/dev/fd"))
+                    with patch.object(*owners[moment], lose):
+                        status, out, err = self.run_main("card1", *extra)
+                    self.assertEqual(len(os.listdir("/dev/fd")), before)
+                    self.assertTrue(self.away.exists())
+                    self.assertEqual((status, out), (2, ""))
+                    self.assertIn(f"Error: The destination folder {self.dest} was disc", err)
+                    self.assertEqual(self.copied(self.drive), [])
+                shutil.rmtree(self.away)
+                shutil.rmtree(self.dest, ignore_errors=True)
+
+    def test_folder_with_the_name_of_a_clip_on_another_card(self):
+        def swap():
+            self.card.rename(self.away)
+            for name in self.names:
+                (self.card / name).mkdir(parents=True)
+
+        for number, moment, extra in self.cases():
+            with self.subTest(moment=moment, extra=extra):
+                result = self.run_with(swap, moment, *extra)
+                self.assert_stopped(result, "source", self.card, number, extra)
+            shutil.rmtree(self.card)
+            self.away.rename(self.card)
+            shutil.rmtree(self.dest, ignore_errors=True)
+
+    def test_drive_lost_after_the_last_rename(self):
+        module = sys.modules["pyvidsort.organize"]
+        real = module.publish
+        when = datetime(2020, 1, 1).timestamp()
+
+        def publish(partial, target):
+            real(partial, target)
+            if target.name == "c.mov":
+                self.drive.rename(self.away)
+                target.parent.mkdir(parents=True)
+                target.write_bytes(b"clip of another drive")
+                os.utime(target, (when, when))
+
+        with patch.object(module, "publish", publish):
+            result = self.run_main("card1", "--apply")
+        self.assert_stopped(result, "destination", self.dest, 3, ["--apply"])
+        self.assertEqual(self.copied(self.away), list(self.names))
+        other = self.target(name="c.mov")
+        self.assertEqual(other.read_bytes(), b"clip of another drive")
+        self.assertEqual(other.stat().st_mtime, when)
+
+    def test_error_on_closing_a_folder_does_not_hide_the_lost_drive(self):
+        # On exFAT and FAT32, closing a folder of a lost drive fails with this error.
+        real = os.close
+        failed = []
+
+        def close(fd):
+            folder = stat.S_ISDIR(os.fstat(fd).st_mode)
+            real(fd)
+            if folder:
+                failed.append(fd)
+                raise OSError(errno.ENXIO, "Device not configured")
+
+        cases = (("source", self.card, self.card), ("destination", self.drive, self.dest))
+        for name, drive, folder in cases:
+            for number, moment, extra in self.cases():
+                with self.subTest(lost=name, moment=moment, extra=extra):
+                    failed.clear()
+                    with patch.object(os, "close", close):
+                        result = self.run_with(lambda d=drive: d.rename(self.away), moment, *extra)
+                    self.assert_stopped(result, name, folder, number, extra)
+                    self.assertGreaterEqual(len(failed), 2)
+                self.away.rename(drive)
+                shutil.rmtree(self.dest, ignore_errors=True)
+        # Every clip is in place, so the error changes nothing.
+        with patch.object(os, "close", close):
+            status, _, err = self.run_main("card1", "--apply")
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(self.copied(), list(self.names))
+
+    def test_device_error_during_the_listing_names_the_card(self):
+        module = sys.modules["pyvidsort.organize"]
+        error = OSError(errno.ENXIO, "Device not configured")
+
+        def lost(source):
+            self.card.rename(self.away)
+            raise error
+
+        with patch.object(module, "find_clips", lost):
+            status, out, err = self.run_main("card1", "--apply")
+        self.assertEqual((status, out), (2, ""))
+        self.assertIn(f"Error: The source folder {self.card} was disconnected", err)
+        self.away.rename(self.card)
+        with patch.object(module, "find_clips", side_effect=error):
+            self.assertEqual(self.run_main("card1", "--apply"), (2, "", f"Error: {error}\n"))
+
+    @unittest.skipIf(os.geteuid() == 0, "Root can read every folder")
+    def test_destination_that_can_be_written_but_not_read(self):
+        for folder in (self.dest, self.drive):
+            shutil.rmtree(self.dest, ignore_errors=True)
+            folder.mkdir(exist_ok=True)
+            folder.chmod(0o300)
+            try:
+                for extra in ([], ["--apply"], [], ["--apply"]):
+                    with self.subTest(folder=folder.name, extra=extra):
+                        status, out, err = self.run_main("card1", *extra)
+                        self.assertEqual((status, len(out.splitlines())), (0, 3), err)
+                for clip in self.clips:
+                    copy = self.target(name=clip.name)
+                    self.assertEqual(copy.read_bytes(), clip.read_bytes())
+            finally:
+                folder.chmod(0o700)
+
+    def test_destination_that_is_a_file_is_refused(self):
+        self.dest.write_bytes(b"file")
+        cases = ((self.dest, "Not a directory"), (self.dest / "below", "Not a directory"))
+        for path, reason in cases:
+            for extra in ([], ["--apply"]):
+                with self.subTest(path=path.name, extra=extra):
+                    with patch.object(self, "dest", path):
+                        status, out, err = self.run_main("card1", *extra)
+                    self.assertEqual((status, out), (2, ""))
+                    self.assertIn(reason, err)
+        self.assertEqual(self.dest.read_bytes(), b"file")
+        self.dest.unlink()
+        self.dest.mkdir()
+        (self.dest / "mov").write_bytes(b"file")
+        status, out, err = self.run_main("card1", "--apply")
+        self.assertEqual((status, out), (2, ""))
+        self.assertIn(f"File exists: '{self.dest / 'mov'}'", err)
+
+    @unittest.skipIf(os.geteuid() == 0, "Root can write to every folder")
+    def test_folder_that_cannot_be_created_is_named(self):
+        self.dest.mkdir()
+        self.dest.chmod(0o500)
+        try:
+            status, out, err = self.run_main("card1", "--apply")
+        finally:
+            self.dest.chmod(0o700)
+        self.assertEqual((status, out), (2, ""))
+        self.assertIn(f"Permission denied: '{self.dest / 'mov'}'", err)
+
+    def test_no_folder_stays_open(self):
+        def opened():
+            return len(os.listdir("/dev/fd"))
+
+        empty = self.base / "empty"
+        empty.mkdir()
+        before = opened()
+        self.assertEqual(self.run_main("card1", "--apply")[0], 0)
+        self.assertEqual(self.run_main("card1", "--apply")[0], 0)
+        self.assertEqual(self.run_main("empty")[0], 0)
+        self.assertEqual(self.run_main("missing")[0], 2)
+        with patch.object(self, "dest", self.clips[0]):
+            self.assertEqual(self.run_main("card1")[0], 2)
+        self.run_with(lambda: self.card.rename(self.away), "between two clips")
+        self.assertEqual(opened(), before)
+
+    def test_folder_lost_during_a_copy_or_comparison(self):
+        from pyvidsort import duplicates
+
+        def swap(folder):
+            folder.rename(self.away)
+            folder.mkdir()
+
+        real = shutil.copyfileobj
+        for name, folder in (("source", self.card), ("destination", self.dest)):
+
+            def copy(original, partial, folder=folder):
+                real(original, partial)
+                swap(folder)
+
+            def fail(*args, folder=folder):
+                swap(folder)
+                raise OSError(errno.ENXIO, "Device not configured")
+
+            for how, action in (("noticed at the end", copy), ("device error", fail)):
+                with self.subTest(lost=name, during="copy", how=how):
+                    with patch.object(shutil, "copyfileobj", action):
+                        result = self.run_main("card1", "--apply")
+                    self.assert_stopped(result, name, folder, 1, ["--apply"])
+                    self.assertEqual(list(folder.iterdir()), [])
+                    kept = self.copied(self.away if name == "destination" else None)
+                    self.assertFalse([n for n in kept if not n.endswith(".part")])
+                    folder.rmdir()
+                    self.away.rename(folder)
+                shutil.rmtree(self.dest)
+            self.assertEqual(self.run_main("card1", "--apply")[0], 0)
+            with self.subTest(lost=name, during="comparison"):
+                with patch.object(duplicates, "read", side_effect=fail):
+                    status, out, err = self.run_main("card1", "--apply")
+                self.assertEqual((status, out), (2, ""))
+                self.assertNotIn("Not copied", err)
+                self.assertIn(f"Error: The {name} folder {folder} was disconnected", err)
+                self.assertEqual(list(folder.iterdir()), [])
+                folder.rmdir()
+                self.away.rename(folder)
+            shutil.rmtree(self.dest)
+
+    def test_destination_lost_while_looking_for_an_existing_file(self):
+        real = os.path.lexists
+
+        def lexists(path):
+            if self.dest in Path(path).parents and not self.away.exists():
+                self.dest.rename(self.away)
+                self.dest.mkdir()
+            return real(path)
+
+        for extra in ([], ["--apply"]):
+            with self.subTest(extra=extra):
+                self.assertEqual(self.run_main("card1", "--apply")[0], 0)
+                with patch.object(os.path, "lexists", lexists):
+                    result = self.run_main("card1", *extra)
+                self.assert_stopped(result, "destination", self.dest, 1, extra)
+                self.assertEqual(list(self.dest.iterdir()), [])
+            shutil.rmtree(self.away)
+            shutil.rmtree(self.dest)
+
+    def test_other_errors_say_that_the_copy_is_not_complete(self):
+        real = shutil.copyfileobj
+
+        def full(original, partial):
+            if original.name == str(self.clips[1]):
+                raise OSError(errno.ENOSPC, "No space left on device")
+            real(original, partial)
+
+        with patch.object(shutil, "copyfileobj", full):
+            status, _, err = self.run_main("card1", "--apply")
+        self.assertEqual(status, 2)
+        state, error = err.splitlines()
+        self.assertIn(f"It stopped at clip 2 of 3, {self.clips[1]}.", state)
+        self.assertEqual(error, "Error: [Errno 28] No space left on device")
+        self.assertEqual(self.copied(), ["a.mov"])
+
+    def test_folder_without_clips_says_so(self):
+        for clip in self.clips:
+            clip.unlink()
+        self.clip("card1/100MEDIA/clip.mov", b"video")
+        self.clip("card1/notes.txt", b"text")
+        for extra in ([], ["--apply"]):
+            with self.subTest(extra=extra):
+                status, out, err = self.run_main("card1", *extra)
+                self.assertEqual((status, out), (0, ""))
+                self.assertIn(f"Nothing to copy. {self.card} holds no video file", err)
+                self.assertIn("subfolders are not copied", err)
+                self.assertFalse(self.dest.exists())
+        # Without a clip, a lost destination changes nothing.
+        status, out, err = self.run_with(
+            lambda: self.drive.rename(self.away), "during the listing", "--apply"
+        )
+        self.assertEqual((status, out), (0, ""))
+        self.assertIn("Nothing to copy.", err)
+
+    def test_source_lost_during_the_listing_is_not_an_empty_folder(self):
+        def gone():
+            self.card.rename(self.away)
+
+        def empty():
+            gone()
+            self.card.mkdir()
+
+        def another_card():
+            gone()
+            self.clip("card1/d.mov", b"other")
+
+        for change in (gone, empty, another_card):
+            for extra in ([], ["--apply"]):
+                with self.subTest(change=change.__name__, extra=extra):
+                    status, out, err = self.run_with(change, "during the listing", *extra)
+                    self.assertEqual((status, out), (2, ""))
+                    self.assertNotIn("Nothing to copy", err)
+                    self.assertIn(f"Error: The source folder {self.card} was disconnected", err)
+                    self.assertFalse(self.dest.exists())
+                shutil.rmtree(self.card, ignore_errors=True)
+                self.away.rename(self.card)
+
+    def test_folders_links_and_other_formats_are_passed_over(self):
+        (self.card / "folder.mov").mkdir()
+        (self.card / "link.mov").symlink_to(self.clips[0])
+        self.clip("card1/raw.braw", b"raw")
+        status, out, err = self.run_main("card1", "--apply")
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(self.copied(), list(self.names))
+        self.assertEqual(len(out.splitlines()), 3)

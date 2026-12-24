@@ -5,6 +5,27 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · `organize` holds the source and the destination folder open
+  before it lists the clips, and checks that their paths still lead to them, for
+  [#207](https://github.com/kurok/pyvidsort/issues/207). Device and folder
+  numbers alone are not enough: on exFAT, FAT32 and APFS images, another card at
+  the same path had the same numbers. After a disconnect only the open folder
+  fails. `organize` therefore also stops if the same card comes back. The check
+  runs for each clip and before and after a copy gets its final name. If the
+  destination does not exist, the nearest existing folder above it is held, and
+  new folders are created below the open folder. A lost drive therefore leaves no
+  folder at its mount point. On exFAT and FAT32, closing the held folder of a lost
+  drive also fails. That error is ignored, so that it does not replace the message
+  about the drive. `Copied` does not mean that the drive has stored the clip.
+  In the review, copies of mounted test images were made after this line. On APFS
+  the clip was missing after 6 seconds and present after 12, on Mac OS Extended
+  missing after 25 and present after 40. The message and the guide say that the last
+  clips can be missing, and the same command copies them again. `organize` has no
+  decision record, and the drive checks of
+  [0011](0011-volume-capabilities.md) and
+  [0014](0014-verified-archives.md) are unchanged. A drive that is mounted on a
+  subfolder of the destination, or that is not connected at the start, is not
+  noticed.
 - 24 December 2026 · [Pair overlap](0019-pair-overlap.md) keeps a finished match
   when an optional later step fails, for
   [#156](https://github.com/kurok/pyvidsort/issues/156) and
