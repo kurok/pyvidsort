@@ -175,8 +175,8 @@ list was made, stops a batch with the same message.
 
 - **Protected since the review.** After you rejected or marked the clip, a scan found a
   reason to [protect](scanning.md#why-a-recording-is-protected) it. This can be a new
-  `.keep` file, or a Sony clip with its
-  [`C0001M01.XML` or `C0001R01.BIM` file](scanning.md#sony-metadata-files).
+  `.keep` file, or a Sony clip with a
+  [file such as `C0001M01.XML` or `C0001I01.PPN`](scanning.md#sony-metadata-files).
   - For a rejected clip, run the printed `decide` command. It takes back the reject.
   - For segment marks, start the workspace with the printed `web` command. Choose
     **Preview cleanup**, close that window, select the segment and press **Clear**.

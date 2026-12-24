@@ -20,16 +20,15 @@ from .review import Blocked
 RAW = {".braw", ".r3d", ".ari", ".arx", ".crm", ".mxf", ".cine", ".mlv", ".dng"}
 VIDEO = FORMATS | RAW | {".ts", ".m2v", ".vob", ".insv", ".lrv", ".mts", ".m2t", ".m2ts"}
 HOLD_MARKERS = {".keep", ".protect"}
-COMPANIONS = HOLD_MARKERS | {
+# The only list of companion types. Archives, quarantine and purge use it too.
+COMPANIONS = {*HOLD_MARKERS, *catalog.SONY} | {
     ".xmp",
-    ".xml",
     ".srt",
     ".thm",
     ".wav",
     ".aac",
     ".lrv",
     ".smi",
-    ".bim",
     ".cpi",
     ".json",
     ".lock",
@@ -40,8 +39,9 @@ COMPANIONS = HOLD_MARKERS | {
 SIDECARS = COMPANIONS - HOLD_MARKERS - {".lock", ".tmp", ".part"} | {".lrf"}
 # In a Sony name, this follows the clip name, before the words for a copy: C0001M01 Kopie.XML.
 # An XMP file can have the same name. A sound file such as Room12.wav is something else.
-TAG = re.compile(r"(?<=.)[mr][0-9]{2}(?![a-z0-9])")
-TAGGED = {*catalog.SONY, ".xmp"}
+# Only a PPN file has the letter I, so that mini12.xml is not a part of min.mp4.
+TAG = re.compile(r"(?<=.)[imr][0-9]{2}(?![a-z0-9])")
+TAGGED = {**dict.fromkeys((*catalog.SONY, ".xmp"), "mr"), ".ppn": "imr"}
 # Copies end in English words or, in every language, in a number.
 ENDING = re.compile(r"(?:(?: -)? copy| [0-9]+| \([0-9]+\))*$")
 # The next word of a title: "Harbour music" does not belong to "Harbour 2".
@@ -307,8 +307,8 @@ def unmatched(names, clips=None):
             continue
         key = catalog.side_key(path.stem)
         # C0001M01.XML is close to each copy of C0001.MP4, and the other way round.
-        tags = TAG.finditer(key) if path.suffix.casefold() in TAGGED else ()
-        sony = [key[: tag.start()] for tag in tags]
+        letters = TAGGED.get(path.suffix.casefold(), "")
+        sony = [key[: tag.start()] for tag in TAG.finditer(key) if tag[0][0] in letters]
         plain = ENDING.sub("", key)
         if (
             not stems.isdisjoint(heads(key))

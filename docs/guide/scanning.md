@@ -153,7 +153,7 @@ that you would be happy to delete.
 | Reason in the report | What it means |
 | --- | --- |
 | `camera structure or possible span` | The clip is inside a folder of a camera card, such as `DCIM`, `AVCHD` or the Sony `M4ROOT`, or of an [exported Blu-ray disc](#exported-blu-ray-folders). Or it has an extension such as `.mts` that cameras use for split recordings. |
-| `companion` | A file with the same name belongs to it, such as `.srt`, `.xmp`, `.xml`, `.thm` or `.wav`. The [Sony metadata files](#sony-metadata-files) `C0001M01.XML` and `C0001R01.BIM` also belong to `C0001.MP4`. |
+| `companion` | A file with the same name belongs to it, such as `.srt`, `.xmp`, `.xml`, `.thm` or `.wav`. The [Sony metadata files](#sony-metadata-files), such as `C0001M01.XML` and `C0001I01.PPN`, also belong to `C0001.MP4`. |
 | `camera original` | It is a raw camera format, such as BRAW or R3D. |
 | `hold marker` | You placed a [marker file](#hold-a-recording) next to it. |
 | `possible active recording` | A `.lock`, `.tmp` or `.part` file suggests that it is still being written. |
@@ -198,23 +198,31 @@ camera card folder. The clip is protected, and an
 
 | Clip | Files that belong to it |
 | --- | --- |
-| `C0001.MP4` | `C0001M01.XML` and `C0001R01.BIM` |
-| `C0001 2.MP4` | `C0001M01 2.XML` and `C0001R01 2.BIM` |
-| `C0001 copy.MP4` | `C0001M01 copy.XML` and `C0001R01 copy.BIM` |
-| `C0001 copy 2.MP4` | `C0001M01 copy 2.XML` and `C0001R01 copy 2.BIM` |
+| `C0001.MP4` or `C0001.MXF` | `C0001M01.XML`, `C0001R01.BIM`, `C0001I01.PPN` and `C0001M02.KLV` |
+| `C0001 2.MP4` | `C0001M01 2.XML`, `C0001R01 2.BIM`, `C0001I01 2.PPN` and `C0001M02 2.KLV` |
+| `C0001 copy.MP4` | `C0001M01 copy.XML`, `C0001R01 copy.BIM`, `C0001I01 copy.PPN` and `C0001M02 copy.KLV` |
+| `C0001 copy 2.MP4` | `C0001M01 copy 2.XML`, `C0001R01 copy 2.BIM`, `C0001I01 copy 2.PPN` and `C0001M02 copy 2.KLV` |
 
-- Upper and lower case do not matter. The number after `M` or `R` must be `01`.
+- The PPN file is called the picture pointer file, and the KLV file holds user metadata.
+  pyvidsort does not read them. It only keeps them together with the clip.
+- Upper and lower case do not matter. The letter and the number before the extension must be
+  the same as in the table. `C0001I02.PPN` does not belong to `C0001.MP4` and is
+  [only reported](#files-that-look-like-part-of-a-clip).
+- An archive refuses MXF clips. Copy `C0001.MXF` and its files yourself.
 - The last three rows are the names that Finder gives to copies when macOS runs in English.
   The ending must be the same: `C0001M01 2.XML` does not belong to `C0001.MP4`.
 - Copies with other words, such as `C0001 Kopie.MP4` with `C0001M01 Kopie.XML`, or
   `C0001 (2).MP4` with `C0001M01 (2).XML`, are
   [only reported](#files-that-look-like-part-of-a-clip).
 - If the folder also has a clip named `C0001M01.MP4`, the file `C0001M01.XML` protects both
-  clips. The same is true for `C0001R01.MP4` and `C0001R01.BIM`.
+  clips. The same is true for the other three types, for example for `C0001I01.MP4` and
+  `C0001I01.PPN`.
 
 **Did you scan such clips with an earlier version? Scan them again.** Earlier versions did not
 know these names. The new scan can protect a clip that you
-[rejected before](cleanup.md#why-a-plan-is-blocked).
+[rejected before](cleanup.md#why-a-plan-is-blocked). Until you scan again, `duplicates` can
+still count the clip as space to save. A cleanup looks into the folder first. It then stops
+with `Companion file or recording lock present. Rescan.` before it moves a file.
 
 ### Files that look like part of a clip
 
@@ -231,7 +239,7 @@ matching name, these files are reported:
 
 | Clip | Examples |
 | --- | --- |
-| `C0001.MP4` | `C0001M01 2.XML`, `C0001M02.XML`, `C0001 copy.xmp`, `C0001.en.srt` |
+| `C0001.MP4` | `C0001M01 2.XML`, `C0001M02.XML`, `C0001I02.PPN`, `C0001 copy.xmp`, `C0001.en.srt` |
 | `C0001 2.MP4` | `C0001M01.XML`, `C0001.xmp` |
 | `C0001 Kopie.MP4`, `C0001 (2).MP4` or `C0001 beach.MP4` | `C0001M01.XML` and `C0001M01 Kopie.XML` |
 

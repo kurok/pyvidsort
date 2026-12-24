@@ -14,7 +14,7 @@ from pyvidsort import catalog, plans, quarantine
 from pyvidsort.cli import main
 from pyvidsort.purge import Purge
 from pyvidsort.review import Session
-from tests.test_inventory import snapshot
+from tests.test_inventory import before_ppn_and_klv, snapshot
 from tests.test_purge import confirmation
 from tests.test_web import ReviewFixture
 
@@ -1019,7 +1019,7 @@ class PlanTests(ReviewFixture):
         self.invoke("scan", self.root, "--volume", "Test")
         (found,) = self.invoke("find", "--path", copy.name)["items"]
         self.invoke("decide", found["id"], "--reject")
-        for name in ("editM01 2.XML", "EDITr01 2.bim"):
+        for name in ("editM01 2.XML", "EDITr01 2.bim", "editi01 2.PPN", "editM02 2.klv"):
             with self.subTest(name=name):
                 self.file.unlink(missing_ok=True)
                 self.freeze()
@@ -1030,6 +1030,59 @@ class PlanTests(ReviewFixture):
                 self.assertIn("Companion", error["error"])
                 self.assertTrue(copy.exists())
                 side.unlink()
+
+    def test_plan_from_an_older_catalog_moves_nothing_beside_a_ppn_or_klv_file(self):
+        self.proxy.unlink()
+        self.reference.write_bytes(self.original)
+        (self.root / "a.mp4").write_bytes(self.original)
+        scan = ["scan", self.root, "--volume", "Test"]
+        plan = ["plan", "--volume", "Test", "--out", self.home / "second.json"]
+        for name in ("editI01.PPN", "editM02.KLV"):
+            with self.subTest(name=name):
+                side = self.root / name
+                side.write_bytes(b"picture pointers")
+                self.file.unlink(missing_ok=True)
+                with before_ppn_and_klv():
+                    self.assertEqual(self.invoke(*scan)["protected"], {})
+                    ids = {i["path"]: i["id"] for i in self.invoke("find")["items"]}
+                    for clip in ("a.mp4", "edit.mp4"):
+                        self.invoke("decide", ids[clip], "--reject")
+                    self.assertEqual(self.freeze()["files"], 2)
+                    self.approve(*self.q, "--approve")
+                before = snapshot(self.root)
+                # The catalog and the approved plan are from the older version.
+                for command in (plan, self.q):
+                    (error,) = self.invoke(*command, code=2)["errors"]
+                    self.assertIn("Companion file", error["error"])
+                (error,) = self.execute_plan(2)["errors"]
+                self.assertIn("Companion file", error["error"])
+                self.assertEqual(snapshot(self.root), before)
+                self.assertEqual(self.invoke(*scan)["protected"], {"edit.mp4": ["companion"]})
+                (error,) = self.invoke(*plan, code=2)["errors"]
+                self.assertIn("Protected since the review: 1 of 2", error["error"])
+                self.assertEqual(snapshot(self.root), before)
+                side.unlink()
+
+    def test_ppn_file_that_an_earlier_version_left_blocks_purge_but_not_restore(self):
+        self.proxy.unlink()
+        side = self.root / "editI01.PPN"
+        side.write_bytes(b"picture pointers")
+        self.reference.write_bytes(self.original)
+        with before_ppn_and_klv():
+            self.invoke("scan", self.root, "--volume", "Test")
+            (item,) = self.invoke("find", "--path", "edit.mp4")["items"]
+            self.invoke("decide", item["id"], "--reject")
+            self.freeze()
+            self.approve(*self.q, "--apply")
+        self.assertFalse(self.target.exists())
+        service = Purge(Session.recovery(self.db, self.home, "Test"))
+        (blocked,) = service.preview({"ids": [self.entry["id"]], "goal_bytes": 0})["blocked"]
+        self.assertIn("Companion or hold present at the former path.", blocked["error"])
+        self.approve(*self.undo, self.entry["id"], "--apply")
+        self.assertEqual(self.target.read_bytes(), self.original)
+        self.assertEqual(side.read_bytes(), b"picture pointers")
+        data = self.invoke("scan", self.root, "--volume", "Test")
+        self.assertEqual(data["protected"], {"edit.mp4": ["companion"]})
 
     def test_relative_selection_and_unexpected_companion(self):
         self.reject()

@@ -5,6 +5,30 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · The companion rule in the [inventory](0001-local-catalog.md) now
+  connects `C0001I01.PPN` and `C0001M02.KLV` to `C0001.MP4` and `C0001.MXF`, for
+  [#218](https://github.com/kurok/pyvidsort/issues/218). The public Adobe XMP Toolkit SDK
+  is the source for the PPN name. The comment in `XDCAMEX_Handler.cpp` lists
+  `709_001_01I01.PPN`, the picture pointer file, next to `709_001_01.MP4`.
+  `XDCAM_Handler.cpp` lists `C0001I01.PPN` for the clip `C0001` in a disc layout where the
+  picture is in `C0001V01.MXF`. No source was found that shows a PPN file next to
+  `C0001.MXF`, so that pair follows only from the clip name. No Sony document with a PPN
+  name was found. The Sony PDW-F800 manual lists `C*M02.KLV`, the user metadata file, next
+  to `C*.MXF` and `C*M01.XML` in the Clip directory. It does not describe MP4 clips. The
+  SDK also searches for `I02` to `I99`, and one of its lists has the pattern
+  `MIXXXX_YYINN.PPN`. Both examples with real numbers end in `I01`. So
+  only `I01.PPN` and `M02.KLV` match, and a file with another number is reported by name.
+  The clip format does not matter, as for the XML and BIM files. If `C0001I01.MP4` is in the
+  same folder, the file protects both clips and the
+  [archive](0014-verified-archives.md) refuses both. A clip never counts as the file of
+  another clip. `COMPANIONS` in `scan.py` is now the only list of types. It takes the Sony
+  types from the table of the name rule, and the archive leaves out only LRV, SMI and CPI
+  files. The live checks in [0009](0009-reversible-cleanup.md),
+  [0010](0010-permanent-purge.md) and [0025](0025-paired-recovery.md) use the same
+  function, so a plan from an older catalog stops before any file moves. The catalog schema
+  and the transfer log are unchanged. Rescan a volume to apply this. Checked with 2,000
+  random folders against a separate model of the names, and with a catalog, a plan and an
+  archive that the earlier code made from generated clips. No camera wrote these files.
 - 24 December 2026 · A tags file for a whole drive can be imported in parts, for
   [#184](https://github.com/kurok/pyvidsort/issues/184). The rule of
   [0013](0013-batches-and-exchange.md) stays: an ambiguous match is never applied. A clip

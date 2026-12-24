@@ -24,7 +24,7 @@ to the page that uses it most.
 | Offline | The drive of a volume is not connected. You can still search its clips. |
 | Incomplete | The last scan of a volume did not finish. Comparisons wait for a complete scan. |
 | Protected recording | A clip that pyvidsort never counts as space to save, for example because it belongs to a camera card folder. See [why a recording is protected](scanning.md#why-a-recording-is-protected). |
-| Sidecar file, companion | A small file that belongs to a clip and has the same name, such as `clip.srt` or `clip.xmp`. The Sony files `C0001M01.XML` and `C0001R01.BIM` belong to `C0001.MP4`. See [Sony metadata files](scanning.md#sony-metadata-files). |
+| Sidecar file, companion | A small file that belongs to a clip and has the same name, such as `clip.srt` or `clip.xmp`. Sony files such as `C0001M01.XML` and `C0001I01.PPN` belong to `C0001.MP4`. See [Sony metadata files](scanning.md#sony-metadata-files). |
 | LRF | The small preview video that some DJI cameras save beside a recording. Its quality is lower than the original. |
 | Original, master | The recording from the camera, not its preview and not an export. |
 

@@ -107,6 +107,18 @@ Cleanup and protection:
   without a message. Scan an existing volume again to get this
   ([#181](https://github.com/kurok/pyvidsort/issues/181),
   [#197](https://github.com/kurok/pyvidsort/issues/197)).
+- The Sony files `C0001I01.PPN` and `C0001M02.KLV` count as companions of `C0001.MP4`
+  and `C0001.MXF` in the same way. `archive` copies and verifies them with an MP4 clip.
+  Before, it left them behind without a message. Scan an existing volume again to get
+  this. If you already archived such clips, repeat the archive command with `--resume`
+  after the scan. If you copied such a file into the archive yourself, or if two clips
+  share one, see
+  [Continue an interrupted copy](docs/guide/batch-and-exchange.md#continue-an-interrupted-copy).
+  If you rejected such a clip before, set it to Undecided, or plan the
+  other clips with `--clip`. Without a new scan, a cleanup stops at such a clip before it
+  moves a file. If the clip is already in quarantine and the file is still at the old
+  path, the clip cannot be purged, so restore it
+  ([#218](https://github.com/kurok/pyvidsort/issues/218)).
 - `scan`, a cleanup plan and `archive` name sidecar files that look like part of a
   clip but do not match one, such as `C0001M01 2.XML` next to `C0001.MP4`, or
   `C0001M01 Kopie.XML` next to `C0001 Kopie.MP4`.

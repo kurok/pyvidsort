@@ -17,9 +17,10 @@ from . import catalog, flush, library, media
 from . import quarantine as storage
 from .library_cli import collection
 from .review import Stale
-from .scan import COMPANIONS, VIDEO, describe_unmatched, unmatched
+from .scan import COMPANIONS, SIDECARS, VIDEO, describe_unmatched, unmatched
 
-SUPPORTED = {".xmp", ".xml", ".bim", ".srt", ".json", ".wav", ".aac", ".thm", ".lrf"}
+# The others are previews, or need the other files of a camera card.
+SUPPORTED = SIDECARS - {".lrv", ".smi", ".cpi"}
 BLOCK = 1024 * 1024
 UNMATCHED = (
     " To copy such a file with its clip, give it the matching name, scan again and repeat the "

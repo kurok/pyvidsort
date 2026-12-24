@@ -625,6 +625,10 @@ class PurgeTests(ReviewFixture):
             ("C0001 2", "C0001M01 2.XML", "C0001M01.XML"),
             ("C0001 copy", "C0001R01 copy.BIM", "C0001R01 copy 2.BIM"),
             ("C0001", "C0001M01.XML", "C0001M01 2.XML"),
+            ("C0001", "c0001I01.PPN", "C0001I02.PPN"),
+            ("C0001 2", "C0001I01 2.PPN", "C0001I01.PPN"),
+            ("C0001", "C0001m02.KLV", "C0001M01.KLV"),
+            ("C0001 copy", "C0001M02 copy.KLV", "C0001M02.KLV"),
         ):
             with self.subTest(clip=clip, name=name):
                 moved = {**record, "path": clip + ".mp4"}

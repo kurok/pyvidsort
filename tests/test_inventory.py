@@ -16,7 +16,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from pyvidsort import catalog, duplicates, library, media, native, plans, references
+from pyvidsort import catalog, duplicates, library, media, native, plans, references, scan
 from pyvidsort.cli import main
 from pyvidsort.duplicates import Clip, report_group
 from pyvidsort.organize import is_helper
@@ -37,6 +37,18 @@ def snapshot(folder):
         for p in folder.rglob("*")
         if p.is_file()
     }
+
+
+@contextmanager
+def before_ppn_and_klv():
+    """Work like a version that did not know the PPN and KLV files of Sony."""
+    sony = {suffix: catalog.SONY[suffix] for suffix in (".xml", ".bim")}
+    with (
+        patch.object(catalog, "SONY", sony),
+        patch.object(scan, "COMPANIONS", scan.COMPANIONS - {".ppn", ".klv"}),
+        patch.object(scan, "SIDECARS", scan.SIDECARS - {".ppn", ".klv"}),
+    ):
+        yield
 
 
 class InventoryTests(unittest.TestCase):
@@ -319,6 +331,14 @@ class InventoryTests(unittest.TestCase):
             "m/C0002 copy 2.MP4": "C0002M01 copy 2.XML",
             "n/C0002 2.MP4": "C0002R01 2.BIM",
             f"o/{decomposed} 12.MP4": f"{composed}M01 12.XML",
+            "p/709_001_01.MP4": "709_001_01I01.PPN",
+            "q/c0001.mp4": "C0001i01.ppn",
+            f"r/{composed}.MP4": f"{decomposed}I01.PPN",
+            "s/C0001 2.MP4": "C0001I01 2.PPN",
+            "t/C0001.MP4": "C0001M02.KLV",
+            "u/C0001.MOV": "c0001m02.klv",
+            f"v/{decomposed}.MP4": f"{composed}M02.KLV",
+            "w/C0001 copy 2.MP4": "C0001M02 copy 2.KLV",
         }
         for path, name in pairs.items():
             self.video(path)
@@ -363,6 +383,30 @@ class InventoryTests(unittest.TestCase):
             "R01.BIM",
             "C0001M01 2.XML",
             "C0001R01 copy.BIM",
+            "C0011I01.PPN",
+            "AC0001I01.PPN",
+            "C0001I02.PPN",
+            "C0001I1.PPN",
+            "C0001I011.PPN",
+            "C0001-I01.PPN",
+            "C0001M01.PPN",
+            "C0001M02.PPN",
+            "C0001İ01.PPN",
+            "C0001ı01.PPN",
+            "C0001I01 2.PPN",
+            "C0001I01.PPN.txt",
+            "._C0001I01.PPN",
+            "I01.PPN",
+            "other/C0001I01.PPN",
+            "C0011M02.KLV",
+            "C0001M03.KLV",
+            "C0001M2.KLV",
+            "C0001I01.KLV",
+            "C0001M02 copy.KLV",
+            "M02.KLV",
+            "other/C0001M02.KLV",
+            "C0001I01.XML",
+            "C0001M02.BIM",
         ):
             self.video(name)
         self.assertEqual(self.scan()["protected"], {})
@@ -476,7 +520,7 @@ class InventoryTests(unittest.TestCase):
         )
         for form in forms:
             copy = form.format("C0002")
-            for tag in ("M01.XML", "R01.BIM", "m02.xml", "M01.XMP"):
+            for tag in ("M01.XML", "R01.BIM", "m02.xml", "M01.XMP", "I01.PPN", "M02.KLV"):
                 side = form.format("C0002" + tag[:3]) + tag[3:]
                 # A name that matches is a companion of the clip and is not in this report.
                 matches = catalog.side_key(copy) in catalog.companion_keys(side)
@@ -510,6 +554,8 @@ class InventoryTests(unittest.TestCase):
             (["C0001 beach.MP4"], ["C00011M01.XML", "C000M01.XML", "XC0001M01.XML", "M01.XML"]),
             (["A001_C003_0809AB.MOV"], ["A001_C004_0809AB.xml", "A001_R01.wav", "A001.wav"]),
             (["DJI_0001.MP4", "GX010001.MP4"], ["DJI_0002.SRT", "GX020001.THM", "GL010001.LRV"]),
+            # The letter I counts only in the name of a PPN file.
+            (["min.mp4", "tax.mp4"], ["mini12.xmp", "taxi01.xml", "mini01.klv", "minus01.ppn"]),
         ):
             with self.subTest(clips=clips):
                 self.assertEqual(unmatched([*clips, *others]), [])
@@ -545,6 +591,66 @@ class InventoryTests(unittest.TestCase):
                             check_neighbors(self.root / folder, Path(name), None)
                     else:
                         check_neighbors(self.root / folder, Path(name), None)
+
+    def test_clip_name_that_ends_like_a_ppn_or_klv_name(self):
+        for tag, suffix in (("I01", ".PPN"), ("M02", ".KLV")):
+            clip, other = "C0001.MP4", f"C0001{tag}.MP4"
+            file, longer = f"C0001{tag}{suffix}", f"C0001{tag}{tag}{suffix}"
+            cases = {
+                # Another clip is not a companion, whatever its name is.
+                "clips": {clip: [], other: [], "C0001 2.MP4": []},
+                "same": {other: [file]},
+                "both": {clip: [], other: [longer]},
+                "copy": {clip: [], other: [], "C0001 2.MP4": [f"C0001{tag} 2{suffix}"]},
+                # Nothing shows which clip owns the file here, so it protects both.
+                "shared": {clip: [file], other: [file]},
+            }
+            for folder, clips in cases.items():
+                for name in {*clips, *(c for found in clips.values() for c in found)}:
+                    self.video(f"{tag}/{folder}/{name}")
+            found = {c["path"]: c["companions"] for c in self.scan("--details")["clips"]}
+            for folder, clips in cases.items():
+                for name, companions in clips.items():
+                    with self.subTest(tag=tag, folder=folder, name=name):
+                        self.assertEqual(found[f"{tag}/{folder}/{name}"], companions)
+                        place = self.root / tag / folder
+                        if companions:
+                            with self.assertRaisesRegex(Stale, "Companion"):
+                                check_neighbors(place, Path(name), None)
+                        else:
+                            check_neighbors(place, Path(name), None)
+
+    def test_mxf_clip_lists_its_ppn_and_klv_files(self):
+        names = ["C0001I01.PPN", "C0001M01.XML", "C0001M02.KLV", "C0001R01.BIM"]
+        for name in ("C0001.MXF", *names, "C0002.MXF"):
+            self.video(name)
+        data = self.scan("--details")
+        self.assertEqual([c["companions"] for c in data["clips"]], [names, []])
+        self.assertEqual(data["protected"]["C0001.MXF"], ["companion", "camera original"])
+        self.assertEqual(data["protected"]["C0002.MXF"], ["camera original"])
+
+    def test_ppn_and_klv_files_that_are_only_close_to_a_clip_are_named(self):
+        close = ["C0001I01 2.PPN", "C0001I02.PPN", "C0001M01.KLV", "C0001M01.PPN"]
+        close.append("C0001M02 Kopie.KLV")
+        for name in ("C0001.MP4", "C0001I01.PPN", "C0001M02.KLV", "C0002I01.PPN", *close):
+            self.video(name)
+        data = self.scan("--details")
+        self.assertEqual(data["unmatched"], close)
+        (clip,) = data["clips"]
+        self.assertEqual(clip["companions"], ["C0001I01.PPN", "C0001M02.KLV"])
+
+    def test_new_scan_adds_ppn_and_klv_files_to_an_older_catalog(self):
+        for name in ("a/C0001.MP4", "a/C0001I01.PPN", "b/C0001.MP4", "b/C0001M02.KLV"):
+            self.video(name)
+        self.video("copy.mp4")
+        with before_ppn_and_klv():
+            data = self.scan()
+            self.assertEqual((data["protected"], data["unmatched"]), ({}, []))
+        self.assertEqual(self.duplicates()["logical_potential_bytes"], 8)
+        expected = {"a/C0001.MP4": ["companion"], "b/C0001.MP4": ["companion"]}
+        self.assertEqual(self.scan()["protected"], expected)
+        report = self.duplicates()
+        self.assertEqual((report["excluded"], report["groups"]), (expected, []))
 
     def test_recording_holds_reduce_savings_on_rescan(self):
         for name in ("a/take.mp4", "b/take.mp4", "copy.mp4", "original.mov"):

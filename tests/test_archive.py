@@ -11,7 +11,8 @@ from unittest.mock import patch
 from pyvidsort import archive, catalog, library
 from pyvidsort.cli import main
 from pyvidsort.review import Stale
-from tests.test_inventory import snapshot
+from pyvidsort.scan import SIDECARS
+from tests.test_inventory import before_ppn_and_klv, snapshot
 from tests.test_web import ReviewFixture
 
 
@@ -105,6 +106,68 @@ class ArchiveTests(ReviewFixture):
         self.assertEqual((data["verified"], data["warnings"]), (5, []))
         self.assertEqual({m["status"] for m in data["members"]}, {"verified"})
         self.assertEqual(self.archived(), {p.name: p.read_bytes() for p in self.trip.iterdir()})
+
+    def test_ppn_and_klv_files_are_copied_and_verified_with_their_clip(self):
+        clips = self.folder(
+            *("709_001_01.MP4", "709_001_01I01.PPN", "C0001.MP4", "c0001m02.klv"),
+            *("C0001 2.MP4", "C0001I01 2.PPN", "C0002.MP4", "C0002I01.MP4", "C0002M02.MP4"),
+        )
+        before = snapshot(self.trip)
+        data = self.copy(clips["709_001_01.MP4"])
+        self.assertEqual(
+            [(m["source"], m["status"]) for m in data["members"]],
+            [("709_001_01.MP4", "verified"), ("709_001_01I01.PPN", "verified")],
+        )
+        data = self.copy(*clips.values())
+        self.assertEqual((data["verified"], data["warnings"], data["unmatched"]), (9, [], []))
+        self.assertEqual(self.archived(), {p.name: p.read_bytes() for p in self.trip.iterdir()})
+        self.assertEqual(snapshot(self.trip), before)
+
+    def test_ppn_or_klv_file_that_fits_two_clips_is_refused_by_name(self):
+        clips = self.folder(
+            *("C0001.MP4", "C0001I01.MP4", "C0001I01.PPN"),
+            *("C0002.MP4", "C0002M02.MOV", "C0002M02.KLV"),
+        )
+        for name, other, file in (
+            ("C0001.MP4", "C0001I01.MP4", "C0001I01.PPN"),
+            ("C0002.MP4", "C0002M02.MOV", "C0002M02.KLV"),
+        ):
+            for clip in (name, other):
+                with self.subTest(clip=clip):
+                    (error,) = self.copy(clips[clip], code=1)
+                    self.assertIn(f"{file!r} can belong to {name!r} or {other!r}", error["error"])
+        self.assertEqual(self.archived(), {})
+
+    def test_archive_from_before_the_ppn_and_klv_rule_gets_the_missing_files(self):
+        with before_ppn_and_klv(), patch.object(archive, "COMPANIONS", {".xml", ".bim"}):
+            clips = self.folder("C0001.MP4", "C0001I01.PPN", "C0002.MP4", "C0002M02.KLV")
+            done, later = clips.values()
+            data = self.copy(done)
+            self.assertEqual((data["verified"], data["warnings"]), (1, []))
+        before = snapshot(self.dest)
+        for uid, name in ((done, "C0001I01.PPN"), (later, "C0002M02.KLV")):
+            (error,) = self.copy(uid, code=1)
+            self.assertIn(f"unsupported: {name!r}. Inspect and rescan.", error["error"])
+        self.assertEqual(snapshot(self.dest), before)
+        self.invoke("scan", self.trip, "--volume", "Trip")
+        self.assertEqual([m["action"] for m in self.copy(done)["members"]], ["verify", "new"])
+        self.assertEqual(self.copy(later)["verified"], 2)
+        self.assertEqual(self.archived(), {p.name: p.read_bytes() for p in self.trip.iterdir()})
+
+    def test_each_sidecar_type_is_copied_or_refused_by_name(self):
+        files = {f"{suffix[1:]}.mp4": suffix[1:] + suffix for suffix in SIDECARS}
+        clips = self.folder(*files, *files.values())
+        refused = set()
+        for clip, file in files.items():
+            args = ("archive", "--clip", clips[clip], "--dest", self.dest, "--preview")
+            if Path(file).suffix in (".lrv", ".smi", ".cpi"):
+                (error,) = self.invoke(*args, code=1)["errors"]
+                self.assertIn(f"unsupported: {file!r}.", error["error"])
+                refused.add(file)
+            else:
+                members = self.invoke(*args)["members"]
+                self.assertEqual({m["source"] for m in members}, {clip, file})
+        self.assertEqual(len(refused), 3)
 
     def test_copied_metadata_is_archived_with_its_copy_or_named(self):
         names = (

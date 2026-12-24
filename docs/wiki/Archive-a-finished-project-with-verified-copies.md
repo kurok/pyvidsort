@@ -61,7 +61,7 @@ new 'SHOOT/Interview/take-1.mp4'
 
 The first number is what will be copied. The second is the free space. Nothing has been written yet, and nothing has been compared.
 
-Small files that belong to a clip, such as `.LRF`, `.XMP`, `.SRT` or `.XML`, are copied with it. Check them for private data if somebody else gets the archive. Sony's `C0001M01.XML` and `C0001R01.BIM` go with `C0001.MP4`.
+Small files that belong to a clip, such as `.LRF`, `.XMP`, `.SRT` or `.XML`, are copied with it. Check them for private data if somebody else gets the archive. Sony's `C0001M01.XML`, `C0001R01.BIM`, `C0001I01.PPN` and `C0001M02.KLV` go with `C0001.MP4`.
 
 A file with only a similar name, such as `clip.en.srt`, is named, not copied, and the command ends with status 1. Not every file is found, so look at the folder yourself if you renamed or copied clips. The guide explains [what to do with such a file](../guide/batch-and-exchange.md#which-sidecar-files-are-copied).
 

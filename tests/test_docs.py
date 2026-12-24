@@ -6,6 +6,9 @@ from collections import Counter
 from pathlib import Path
 from urllib.parse import unquote
 
+from pyvidsort.archive import SUPPORTED
+from pyvidsort.catalog import SONY
+
 ROOT = Path(__file__).resolve().parents[1]
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,}).*?^ {0,3}\1[`~]*[ \t]*$", re.MULTILINE | re.DOTALL)
 CODE = re.compile(r"(`+)(?!`).+?(?<!`)\1(?!`)", re.DOTALL)
@@ -63,6 +66,17 @@ class DocumentationTests(unittest.TestCase):
         files = pages()
         self.assertGreater(len(files), 50)
         self.assertEqual(list(problems(ROOT, files)), [])
+
+    @unittest.skipUnless((ROOT / "docs").is_dir(), "Requires a source checkout")
+    def test_guides_name_every_file_type_that_belongs_to_a_clip(self):
+        guide = ROOT / "docs/guide"
+        text = (guide / "batch-and-exchange.md").read_text(encoding="utf-8")
+        (types,) = re.findall(r"The whole clip is copied, with its ([\w\s,]+?)\s+files\.", text)
+        self.assertEqual({"." + t.lower() for t in re.split(r",\s+|\s+and\s+", types)}, SUPPORTED)
+        rows = (guide / "scanning.md").read_text(encoding="utf-8")
+        for page in (text, rows):
+            for suffix, tag in SONY.items():
+                self.assertIn(f"`C0001{tag.upper()}{suffix.upper()}`", page)
 
     def test_anchors_follow_github_headings(self):
         text = '# One `two` & [three](x.md)\n## Same\n## Same\n```\n# code\n```\n<a id="own"></a>\n'

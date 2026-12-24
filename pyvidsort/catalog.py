@@ -39,8 +39,9 @@ def side_key(name):
     return name_key(unicodedata.normalize("NFD", name).casefold())
 
 
-# Sony writes the metadata of C0001.MP4 to C0001M01.XML and C0001R01.BIM.
-SONY = {".xml": "m01", ".bim": "r01"}
+# Sony writes more files for C0001.MP4 or C0001.MXF: C0001M01.XML, C0001R01.BIM, C0001I01.PPN
+# and C0001M02.KLV. Add only names from a public source, and write it to the applicability log.
+SONY = {".xml": "m01", ".bim": "r01", ".ppn": "i01", ".klv": "m02"}
 # Finder names a copy "clip 2", "clip copy" or "clip copy 2".
 COPIED = re.compile(r"(?: copy| [0-9]+)*$")
 

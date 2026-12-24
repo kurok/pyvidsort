@@ -21,7 +21,8 @@ Use the same companion extensions as quarantine and purge. Match a
 case-insensitive stem, full filename or paired LRF filename within one
 folder. An XML file also matches the stem without a final `M01`, and a BIM
 file the stem without a final `R01`, because Sony writes the metadata of
-`C0001.MP4` to `C0001M01.XML` and `C0001R01.BIM`. The endings that Finder
+`C0001.MP4` to `C0001M01.XML` and `C0001R01.BIM`. In the same way, a PPN file
+matches without `I01` and a KLV file without `M02`. The endings that Finder
 adds to a copy must be equal on both files. Report other sidecar files
 whose names are close to a clip name, but never use or touch them. A `.keep` or
 `.protect` marker excludes the master from exact savings, even when its

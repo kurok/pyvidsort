@@ -357,8 +357,8 @@ confirm that the destination drive has stored every file.` The status does not c
   repeat it.
 - Every selected clip needs a Keep decision, also if you saved ranges in it. One clip
   that does not qualify stops the whole first run.
-- The whole clip is copied, with its LRF, XMP, XML, BIM, SRT, JSON, WAV, AAC and THM
-  files. Check these files for private data.
+- The whole clip is copied, with its LRF, XMP, XML, BIM, PPN, KLV, SRT, JSON, WAV, AAC and
+  THM files. Check these files for private data.
 - Lock files, unknown sidecar files, linked files, name conflicts and camera card folders
   stop the copy. A card such as `DCIM` or Sony `M4ROOT` can keep data outside the clip, so
   copy the whole card yourself. The same is true for an
@@ -372,8 +372,8 @@ confirm that the destination drive has stored every file.` The status does not c
 | Clip | Copied with it, if the file is in the same folder |
 | --- | --- |
 | `clip.mp4` | `clip.xmp`, `clip.mp4.xmp`, and the other types above with the same name |
-| `C0001.MP4` | Also the [Sony metadata files](scanning.md#sony-metadata-files) `C0001M01.XML` and `C0001R01.BIM` |
-| `C0001 2.MP4` or `C0001 copy.MP4` | Also `C0001M01 2.XML` or `C0001M01 copy.XML`, and a BIM file with the same ending as the clip |
+| `C0001.MP4` | Also the [Sony metadata files](scanning.md#sony-metadata-files) `C0001M01.XML`, `C0001R01.BIM`, `C0001I01.PPN` and `C0001M02.KLV` |
+| `C0001 2.MP4` or `C0001 copy.MP4` | Also `C0001M01 2.XML` or `C0001M01 copy.XML`, and a BIM, PPN or KLV file with the same ending as the clip |
 
 **A file with a name that is only close to the clip is not copied.** The archive copies the
 clip, names the file and ends with status 1, because you may need it:
@@ -406,8 +406,8 @@ To get status 0, do one of these for each named file. Then repeat the command wi
 An editing project can lose a file that you rename or move. Check your projects first.
 
 If the folder also has a clip named `C0001M01.MP4`, the file `C0001M01.XML` could belong to
-either clip. The archive then refuses both clips and names the file. Copy these files
-yourself.
+either clip. The archive then refuses both clips and names the file. The same is true for
+`C0001I01.MP4` and `C0001I01.PPN`. Copy these files yourself.
 
 **Earlier versions did not know the Sony names and copied only the clip, without a message.**
 Scan the source again before you archive such clips. To add the missing files to an archive
@@ -448,6 +448,13 @@ Use `--resume` also to add clips to a finished archive. Repeat the command with 
 new clips. pyvidsort checks the copies that are already there and copies the new clips.
 Without `--resume`, you get `Tracked destination 'SHOOT/Camera/clip.mp4'. Repeat the command
 with --resume to check or complete this copy and to add new clips.`
+
+- `An untracked archive destination exists` also appears if you copied a sidecar file into
+  the archive yourself. Compare it with the file next to the source clip. If both are the
+  same, delete the copy in the archive and repeat the command with `--resume`. pyvidsort
+  then copies the file and verifies it.
+- `Overlapping archive names` appears if two clips share a sidecar file, such as `C0001.MP4`
+  and `C0001.MOV` with one `C0001M01.XML`. Archive each of these clips to its own folder.
 
 Connect both drives first. If the destination was lost during the copy, the message names it.
 If the source was lost, the message can also be `[Errno 5] Input/output error`. A resume works
