@@ -168,6 +168,14 @@ Scans and comparisons:
   [#133](https://github.com/kurok/pyvidsort/pull/133)).
 - `compare --overlap --audio` keeps the picture match when one soundtrack ends
   early ([#134](https://github.com/kurok/pyvidsort/pull/134)).
+- `compare --overlap` keeps the match when the extra check of its start or end
+  fails, and names the clip. A match that ends at the last frame of a clip with a
+  longer soundtrack no longer fails this check. With `--audition`, a missing or
+  failing ffplay no longer drops the report, and the sound is still compared. In
+  both cases the command exits with status 1. If a limit, a changed file or a lost
+  drive stops the comparison, the text says that it did not finish. Before, it
+  blamed the pictures ([#156](https://github.com/kurok/pyvidsort/issues/156),
+  [#159](https://github.com/kurok/pyvidsort/issues/159)).
 - A file that records no duration gets advice that can help, instead of another
   scan ([#137](https://github.com/kurok/pyvidsort/pull/137)).
 - An end mark in the browser stays inside the clip, so the range can be saved

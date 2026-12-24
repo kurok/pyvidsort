@@ -64,15 +64,36 @@ def boundary(f, size, start, budget):
     return samples
 
 
-def refine(pair, sources, budget):
+def refine(pair, sources, budget, errors):
     # Extend only by positively matched observations just outside a coarse boundary.
     for end in (0, 1):
         edge = [pair[k][end] for k in ("a", "b")]
         room = min(c["duration"] - t if end else t for c, t in zip(sources, edge))
         if room < 0.08:
             continue
-        delta = 0 if end else -min(room, 0.6)
-        a, b = [boundary(c["f"], c["size"], t + delta, budget) for c, t in zip(sources, edge)]
+        # An observed time is rounded and can be later than its frame. Begin early
+        # enough to decode that frame again, even if it is the last one.
+        delta = -0.01 if end else -min(room, 0.6)
+        samples = []
+        for c, t in zip(sources, edge):
+            try:
+                samples.append(boundary(c["f"], c["size"], round(t + delta, 4), budget))
+            except OSError as exc:
+                # The match stands without this extra step. Keep the observed edge.
+                # The caller still checks the budget, both files and the drive.
+                name = "end" if end else "start"
+                if not end:
+                    # The match can begin earlier by as much as this step can add.
+                    pair["start_slack"] = min(0.65, room)
+                errors.append(
+                    {
+                        "path": c["path"],
+                        "error": f"Could not refine the {name} of the match at {t:.3f} s. {exc}",
+                    }
+                )
+        if len(samples) < 2:
+            continue
+        a, b = samples
         hits = []
         for t, x in a:
             for u, y in b:
@@ -104,8 +125,10 @@ def describe(records, pairs):
             gaps[key].append([cursor, record["duration"]])
     for p in pairs:
         span = min(p[k][1] - p[k][0] for k in ("a", "b"))
+        slack = p.pop("start_slack", 0)
         intro = all(
-            p[k][0] <= 1 and r["duration"] - p[k][1] > 2 for k, r in zip(("a", "b"), records)
+            p[k][0] - slack <= 1 and r["duration"] - p[k][1] > 2
+            for k, r in zip(("a", "b"), records)
         )
         if p.get("ambiguous_offset"):
             reason = "Multiple plausible offsets. Check for repeated slates"
@@ -183,10 +206,12 @@ def soundtrack(pair, records, sources, budget, play, errors):
                     timeout=budget.timeout(6),
                     capture_output=True,
                 )
-            except (OSError, subprocess.SubprocessError) as exc:
-                raise ValueError(
-                    "Local audio playback failed. Check ffplay and audio output."
-                ) from exc
+            except (OSError, subprocess.SubprocessError):
+                # Listening is optional. The decoded samples can still be compared.
+                errors.append(
+                    {"error": "Local audio playback failed. Check ffplay and audio output."}
+                )
+                break
     if records[0]["audio"] != records[1]["audio"] or snippets[0].shape != snippets[1].shape:
         return "different audio layout"
     quiet = [np.max(np.abs(pcm)) < 0.001 for pcm in snippets]
@@ -260,7 +285,7 @@ def compare(
             media.open_checked(directory, b["path"], master(b)) as fb,
         ):
             sources = [
-                {"f": f, "size": r["size"], "duration": r["duration"]}
+                {"f": f, "path": r["path"], "size": r["size"], "duration": r["duration"]}
                 for f, r in zip((fa, fb), records)
             ]
             pairs = intervals(records, result, budget)
@@ -268,7 +293,8 @@ def compare(
                 p["audio"] = "unchecked"
                 if i < REFINE_RUNS:
                     trial = dict(p, a=p["a"][:], b=p["b"][:])
-                    refine(trial, sources, budget)
+                    refine(trial, sources, budget, result["errors"])
+                    p["start_slack"] = trial.pop("start_slack", 0)
                     if not any(
                         redundancy.overlap(trial[k], q[k])
                         for q in pairs
@@ -310,4 +336,9 @@ def display(data):
     for path, reason in data["skipped"].items():
         print("Skipped", repr(path), reason)
     if not data["matches"]:
-        print("Insufficient changing, ordered samples. Check both recordings manually.")
+        reason = (
+            "The comparison did not finish"
+            if data["errors"]
+            else "Insufficient changing, ordered samples"
+        )
+        print(f"{reason}. Check both recordings manually.")

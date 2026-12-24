@@ -390,6 +390,15 @@ If an audio track ends early or cannot be read, the picture match stays. The res
 names the side and the time, `--audition` plays nothing and the command exits with
 status 1.
 
+The match also stays, with an error and exit status 1, in two other cases:
+
+- ffplay is missing or fails. The two seconds of sound are still compared.
+- The extra pictures near the start or end of the match cannot be read. The error
+  names the clip and the time. That start or end is then less exact.
+
+If a limit is reached, a file changes or the drive disconnects, the comparison does
+not finish and reports no match.
+
 The command stops after 90 seconds or 128 GiB of charged reading. Change this with
 `--max-seconds` or `--max-bytes`. The [design decision](../decisions/0019-pair-overlap.md)
 explains the method. To compare two clips side by side in the browser, see the

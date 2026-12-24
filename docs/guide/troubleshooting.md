@@ -78,6 +78,8 @@ protected](scanning.md#why-a-recording-is-protected).
 | `Unknown catalog path. Use --clip with an exact relative path.` | The path is not in the catalog. | Use the path as `pyvidsort find --volume SHOOT` prints it, relative to the scanned folder. |
 | `--originals, --samples, --clip, --aligned and --force require --similar` | These options are not for exact copies. | Add `--similar`. |
 | `Choose distinct, non-overlapping scan roots for exact comparison.` | The two volume names stand for the same folder, or one folder is inside the other. | Compare two separate folders. |
+| `Could not refine the start of the match at 4.500 s.` or `Could not refine the end of the match at 12.000 s.` | `compare --overlap` found a match but could not read the extra pictures next to it. | If the report shows the match, you can use it. That start or end is less exact, so watch the clip there. |
+| `Local audio playback failed. Check ffplay and audio output.` | `--audition` could not play the sound. The rest of the report is complete. | Install FFmpeg with ffplay and check the sound output. Or leave out `--audition` and play both clips yourself. |
 | `Volume 'SHOOT' disconnected. Rescan before comparing.` | The drive went away during the comparison. The report is empty on purpose. | Reconnect, scan and compare again. |
 
 ### A copy is missing from the exact report

@@ -5,6 +5,17 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · [Pair overlap](0019-pair-overlap.md) keeps a finished match
+  when an optional later step fails, for
+  [#156](https://github.com/kurok/pyvidsort/issues/156) and
+  [#159](https://github.com/kurok/pyvidsort/issues/159). If the original pictures at
+  a start or end cannot be decoded, only that edge stays as first observed, and the
+  error names the clip. A possible shared opening then stays inconclusive. If ffplay
+  fails, the sound is still compared. The report is incomplete in both cases. The
+  decoder now begins 10 ms before a closing edge,
+  because the saved time is rounded and can be later than the last frame. The limit
+  of 650 ms and the other matching rules are unchanged. A spent budget, a changed
+  file or a lost drive still returns no match.
 - 24 December 2026 · Media commands keep saved reference frames, for
   [#200](https://github.com/kurok/pyvidsort/issues/200). The
   [amendment in 0029](0029-preview-eviction.md#amendment--saved-frames-stay)
