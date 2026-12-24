@@ -5,6 +5,14 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · `organize --apply` now compares an existing target of the
+  same size by content, for
+  [#196](https://github.com/kurok/pyvidsort/issues/196). It reuses the full byte
+  comparison of [0002](0002-comparison.md) and its checks for changed files. A
+  target that differs, cannot be read or is the source file itself is a conflict
+  with exit code 1. The preview does not compare content, because that can take
+  as long as the copy. No decision record changes. The command still uses no
+  catalog or work directory, so a `pause` file does not stop it.
 - 24 December 2026 · The documents are rewritten around what a user wants to do.
   The front page is short, each task has one guide, and commands, error messages
   and terms have reference pages. Measurements and detailed procedures moved to

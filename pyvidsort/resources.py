@@ -72,7 +72,7 @@ def usage():
 
 @dataclass
 class Budget:
-    home: Path
+    home: Path  # None for a command without a work directory
     max_bytes: int = None
     seconds: float = None
     reserve: int = 0
@@ -82,10 +82,10 @@ class Budget:
         self.start = time.monotonic()
         self.cpu = usage()[0]
         self.sampled = self.charged = self.read_bytes = self.probes = self.skipped = 0
-        self.pause = self.home / "pause"
+        self.pause = self.home and self.home / "pause"
 
     def check(self, amount=0):
-        if self.pause.exists():
+        if self.pause and self.pause.exists():
             raise BudgetReached("Paused. Remove the work directory's pause file and rerun.")
         if self.seconds is not None and time.monotonic() - self.start >= self.seconds:
             raise BudgetReached(TIME_REACHED)

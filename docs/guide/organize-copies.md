@@ -41,7 +41,8 @@ Do not use it in these cases:
    Copied /Volumes/SHOOT/Clips/clip.mp4 -> /Users/you/Videos/sorted/2024/07/clip.mp4
    ```
 
-You can run the command again later. Files that are already in place are skipped.
+You can run the command again later. Files that are already in place are
+compared, then skipped if they are the same.
 
 ## Choose the folders
 
@@ -68,18 +69,25 @@ file date of the original.
 
 ## When a file already exists
 
-`organize` never overwrites a file. It compares only the size and the type of the two
-files, not their content.
+`organize` never overwrites a file. The preview does not compare content. With
+`--apply`, it compares files of the same size byte by byte.
 
 | What it finds at the destination | What happens |
 | --- | --- |
-| A file with the same name and size | `Skipping existing ...` The file is not copied. |
-| A file with the same name and another size, or something that is not a file | `Not copied. ... exists with a different size or type.` Play or compare both files before you delete one. It can be another clip, or an incomplete copy from an old version of pyvidsort. |
+| Preview: a file with the same name and size | `Would compare ... (same size, content not compared)` |
+| `--apply`: the same content | `Skipping existing ... (same content)` |
+| `--apply`: the same size, other content | `Not copied. ... exists with the same size but different content.` It is another clip, or one of the files is damaged. |
+| `--apply`: a file that cannot be read or changes | `Not copied. ... exists but could not be compared (...)` Solve the named problem, then run the command again. |
+| Another size, or something that is not a file, for example a link or a folder | `Not copied. ... exists with a different size or type.` Play or compare both files before you delete one. It can be another clip, or an incomplete copy from an old version of pyvidsort. |
+| The source file itself, for example through a linked folder | `Not copied. ... the drive reports it as the source file itself, not a second copy.` Deleting one can delete both. Choose a destination folder that does not contain the source folder or link to it. |
 
-**Cameras reuse file names.** Two different clips can both be called `clip.mp4`. If
-they are from the same month and also have the same size, the second one is skipped
-as if it were already copied. Use a separate destination for each camera or card,
-for example `~/Videos/sorted/camera-a`.
+Equal files are read in full on every run. A rerun over large clips can take as long
+as the first copy.
+
+**Cameras reuse file names.** Two different clips can both be called `clip.mp4`. The
+second one is reported and not copied. Use a separate destination for each camera or
+card, for example `~/Videos/sorted/camera-a`. If both clips are in the same source
+folder and their names differ only in case, give one of them another name.
 
 ## Check the copies
 
@@ -131,7 +139,9 @@ copy the remaining files.
   media at a time.
 
 In a script, use the exit status: `0` for success, `1` if at least one file was not
-copied because of a different file, `2` for an error and `130` after Ctrl-C.
+copied because the existing file differs, could not be compared or is the source file
+itself, `2` for an error and `130` after Ctrl-C. A preview exits with `0` for separate
+files of the same size, because it does not compare their content.
 
 ## The older script
 

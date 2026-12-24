@@ -105,6 +105,15 @@ Copies and imports:
 
 - `organize` gives a copy its final name only when the copy is complete
   ([#110](https://github.com/kurok/pyvidsort/pull/110)).
+- `organize --apply` compares an existing file of the same size byte by byte
+  before it skips a clip. Before, a different clip with the same name, month and
+  size was skipped as if it were already copied. The wrong clip has the expected
+  name and size, so after such a run open the clips in the target folder and
+  compare them with the originals before you erase a card. A target that is the
+  source file itself, for example through a linked folder, is now reported and
+  not counted as a copy. The preview says that it does not compare content. A
+  rerun over large clips takes longer
+  ([#196](https://github.com/kurok/pyvidsort/issues/196)).
 - `archive --resume` works after you edit tags or notes, and an interrupted
   archive names its manifest and the unfinished file
   ([#131](https://github.com/kurok/pyvidsort/pull/131),
