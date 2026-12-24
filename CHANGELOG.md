@@ -116,6 +116,20 @@ Cleanup and protection:
   ([#195](https://github.com/kurok/pyvidsort/issues/195)). See
   [A damaged journal entry](docs/guide/cleanup.md#a-damaged-journal-entry).
 
+Saved pictures:
+
+- Commands that only read clips no longer delete saved reference frames. Before,
+  any scan, comparison or plan deleted frames above its own `--cache-mib`, 128 MiB
+  by default, and the terminal did not say so. Now this limit deletes only temporary
+  samples. If saved frames alone exceed it, a message says so, and a new frame is
+  refused instead of deleting an old one. `analyze --cache-samples` and the batch
+  stage `cache-samples` skip pictures without room, keep all results and count the
+  missing pictures (`missing_samples`). Only `cache prune` deletes frames. It takes
+  samples first and counts both kinds, and `catalog stats` shows the number and size
+  of saved frames. Save a lost frame again with the drive connected. An older
+  pyvidsort on the same work directory still deletes frames
+  ([#200](https://github.com/kurok/pyvidsort/issues/200)).
+
 Copies and imports:
 
 - `organize` gives a copy its final name only when the copy is complete

@@ -110,6 +110,9 @@ confuse](duplicates.md#what-the-comparison-can-miss-or-confuse).
 | `Paused. Remove the work directory's pause file and rerun.` | There is a file named `pause` in the work directory. | Run `rm ~/.pyvidsort/pause`, then repeat the command. |
 | `Time budget reached` or `Media byte budget reached` | The job hit your `--max-seconds` or `--max-bytes`. The result is incomplete. | Repeat the command with a higher limit. |
 | `Work disk free-space floor reached` | The disk with the work directory has less free space than `--min-free-mib`. | Free up space on that disk, or use a lower value. |
+| `Saved reference frames leave no room for another one.` | The frames you saved fill the limit. No saved frame was deleted. | Use the higher `--cache-mib` from the message. If you no longer need some frames, you can [delete frames](library.md#save-a-private-reference-frame) instead. |
+| `Saved reference frames use 135,266,304 bytes, more than the limit for saved pictures.` | Only a note. The job runs and the frames are kept. | Nothing to do. To free the space, [delete frames](library.md#save-a-private-reference-frame). |
+| `3 of 12 pictures were not kept` | `--cache-samples` found no room for some pictures. The results do not change. | Nothing to do, unless you want to reuse the pictures. Then run the command again with the `--cache-mib` from the message. In a batch job, set `cache_mib` in the job file. You do not need to delete saved frames. |
 | `Unsupported catalog version` | A newer pyvidsort wrote this catalog. | [Update pyvidsort](getting-started.md#update-pyvidsort). To go back, you need a [backup of the catalog](library.md#back-up-and-upgrade-the-catalog). |
 | `Unsafe local media worker lock.` | The empty file `/tmp/.pyvidsort-worker-...` was changed. | Stop all pyvidsort commands. Look at the file before you remove it. It must be empty and belong to you. |
 

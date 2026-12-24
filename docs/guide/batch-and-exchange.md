@@ -153,7 +153,10 @@ command.
 - `cache-samples` needs a positive `cache_mib` limit. Put it before `similar` so that
   both read the video only once, for example
   `stages = ["scan", "cache-samples", "similar"]`. A resume checks the pictures and
-  makes the missing ones again.
+  makes the missing ones again. Pictures that find no room are counted and do not stop
+  the job. The count and the suggested limit cover one volume, at the end of its stage.
+  The next volume can push these pictures out. For several volumes, set a `cache_mib`
+  that is enough for all of them together.
 - No stage runs a tagging model. A job cannot contain other commands, approvals or
   imports.
 

@@ -50,7 +50,9 @@ Preserve the working directory if detachment remains uncertain.
 
 Automatic thumbnails add decoder work, retain private pictures and grow
 the catalog. The explicit cache leaves some entries text-only. Versions
-can lose their preview on eviction. A portable hash requires a prior
+can lose their preview on eviction. The
+[amendment in 0029](0029-preview-eviction.md#amendment--saved-frames-stay)
+now limits this to an explicit prune. A portable hash requires a prior
 full recording read and cannot be recovered from an offline JPEG.
 
 ## Verification

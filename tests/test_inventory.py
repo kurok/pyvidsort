@@ -1072,7 +1072,18 @@ class InventoryTests(unittest.TestCase):
             record.assert_called_once()
         self.assertEqual(first.stat().st_mtime, 500)
         self.assertGreater(first.stat().st_atime, second.stat().st_atime)
-        self.assertEqual(catalog.cache(self.work, 4), {"cache_bytes": 4, "pruned_bytes": 4})
+        self.assertEqual(catalog.cache(self.work, 4)["pruned_bytes"], 0)
+        self.assertEqual(
+            catalog.cache(self.work, 4, frames=True),
+            {
+                "cache_bytes": 4,
+                "pruned_bytes": 4,
+                "saved_frames": 1,
+                "saved_frame_bytes": 4,
+                "pruned_frames": 1,
+                "pruned_samples": 0,
+            },
+        )
         self.assertTrue(first.exists())
         self.assertFalse(second.exists())
         with patch("os.utime", side_effect=PermissionError):
@@ -1080,7 +1091,7 @@ class InventoryTests(unittest.TestCase):
         outside = folder.rename(self.home / "elsewhere")
         folder.symlink_to(outside, target_is_directory=True)
         self.assertIsNone(references.read(self.work, uid))
-        self.assertEqual(catalog.cache(self.work, 0)["pruned_bytes"], 0)
+        self.assertEqual(catalog.cache(self.work, 0, frames=True)["pruned_bytes"], 0)
         self.assertTrue(first.exists())
 
     def test_cache_entry_replaced_before_prune(self):
@@ -1099,8 +1110,77 @@ class InventoryTests(unittest.TestCase):
             return info
 
         with patch("os.stat", swap), self.assertRaisesRegex(OSError, "changed during pruning"):
-            catalog.cache(self.work, 0)
+            catalog.cache(self.work, 0, frames=True)
         self.assertEqual(cached.read_bytes(), b"other")
+
+    def test_saved_frames_survive_the_cache_limit_until_an_explicit_prune(self):
+        self.video("clip.mp4")
+        self.scan()
+        folder = self.work / "previews"
+        folder.mkdir()
+        # Larger than the default limit of 128 MiB. The file has no blocks on disk.
+        frame = folder / references.filename("a" * 32)
+        with frame.open("wb") as f:
+            f.truncate(129 << 20)
+        sample = folder / ("sample-" + "b" * 64 + ".preview")
+
+        def terminal(*args):
+            # The sample is newer than the frame, and still goes first.
+            sample.write_bytes(b"sample")
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                self.assertEqual(main([*map(str, args), "--work-dir", str(self.work)]), 0)
+            return out.getvalue(), err.getvalue()
+
+        for command in (
+            ["scan", self.root, "-r", "--volume", "USB"],
+            ["duplicates", "--volume", "USB"],
+        ):
+            for limit in ([], ["--cache-mib", 0]):
+                with self.subTest(command=command[0], limit=limit):
+                    out, err = terminal(*command, *limit)
+                    self.assertTrue(frame.exists())
+                    self.assertFalse(sample.exists())
+                    self.assertIn("Saved reference frames use 135,266,304 bytes, more than", err)
+                    self.assertIn("than the limit for saved pictures. They are kept", err)
+                    # The job needs no deletion, so the note does not suggest one.
+                    self.assertNotIn("prune", err)
+                    self.assertNotIn("reference frames", out)
+                    # Nothing to say when the frames fit.
+                    self.assertNotIn("frames", "".join(terminal(*command, "--cache-mib", 200)))
+        redacted = self.invoke("duplicates", "--volume", "USB", "--redact")
+        self.assertEqual((redacted["saved_frames"], redacted["pruned_frames"]), (1, 0))
+        out, err = terminal("cache", "prune", "--max-mib", 200)
+        self.assertIn("Deleted 0 saved reference frames and 0 temporary samples, 0 bytes", out)
+        self.assertIn("Kept 1 saved reference frames, 135,266,304 of 135,266,310 bytes", out)
+        # Samples go first, although this one is newer than the frame.
+        out, err = terminal("cache", "prune", "--max-mib", 129)
+        self.assertIn("Deleted 0 saved reference frames and 1 temporary samples, 6 bytes", out)
+        # Only this command deletes saved frames, also with its default limit.
+        out, err = terminal("cache", "prune")
+        self.assertIn("Deleted 1 saved reference frames and 1 temporary samples, 135,266,310", out)
+        self.assertIn("Kept 0 saved reference frames, 0 of 0 bytes", out)
+        self.assertFalse(frame.exists())
+
+    def test_cache_reports_have_every_field_without_a_previews_folder(self):
+        self.video("clip.mp4")
+        self.scan()
+        self.assertFalse((self.work / "previews").exists())
+        for command in (
+            ["cache", "prune"],
+            ["catalog", "stats"],
+            ["duplicates", "--volume", "USB"],
+        ):
+            for form in ("--json", "--redact"):
+                with self.subTest(command=command[0], form=form):
+                    report = self.invoke(*command, form)
+                    self.assertEqual([report[k] for k in catalog.CACHE_FIELDS], [0] * 6)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(main(["cache", "prune", "--work-dir", str(self.work)]), 0)
+        self.assertIn(
+            "Deleted 0 saved reference frames and 0 temporary samples, 0 bytes", out.getvalue()
+        )
 
     def test_prune_and_catalog_version(self):
         self.video("clip.mp4")
@@ -1119,8 +1199,17 @@ class InventoryTests(unittest.TestCase):
         hard = folder / references.filename("d" * 32)
         os.link(target, hard)
         before = snapshot(self.root)
-        self.assertEqual(self.invoke("catalog", "stats")["cache_bytes"], 5)
+        stats = self.invoke("catalog", "stats")
+        self.assertEqual(
+            (stats["cache_bytes"], stats["saved_frames"], stats["saved_frame_bytes"]), (5, 1, 2)
+        )
+        # An interrupted write is temporary. Automatic trimming removes only that file.
+        trimmed = self.scan("--cache-mib", "0")
+        self.assertEqual((trimmed["pruned_samples"], trimmed["pruned_frames"]), (1, 0))
+        self.assertTrue(saved.exists())
+        staged.write_bytes(b"xxx")
         report = self.invoke("cache", "prune", "--max-mib", "0")
+        self.assertEqual((report["pruned_frames"], report["pruned_samples"]), (1, 1))
         self.assertEqual(report["pruned_bytes"], 5)
         self.assertEqual(report["cache_bytes"], 0)
         self.assertFalse(saved.exists())

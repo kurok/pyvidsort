@@ -196,8 +196,10 @@ pyvidsort analyze --volume SHOOT --samples 3 --cache-samples --cache-mib 32
 ```
 
 This saves private pictures of **every clip it samples**. Limit it with `--clip 'folder/clip.mp4'`.
-The pictures share one size limit with your saved offline frames, so new ones can push out older
-ones.
+The pictures share one size limit with your saved offline frames. New pictures push out older
+pictures, but never a saved frame. The pictures of the current job go last. If they do not all fit,
+the command keeps all results. At the end it says how many pictures are missing and which
+`--cache-mib` is enough. A later run with `--cache-samples` reads those clips again.
 
 Tagging then uses a saved picture if the clip has not changed, and counts it in `reused_frames`. Add
 `--max-bytes 0` to the tagging job to forbid any new reading of video. The job then stops at the

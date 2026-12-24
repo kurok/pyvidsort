@@ -26,6 +26,13 @@ def read(home, uid):
     return base64.b64encode(data).decode("ascii") if data else None
 
 
+def refuse(others, new):
+    raise Stale(
+        "Saved reference frames leave no room for another one. They are kept. "
+        f"To save this frame, {previews.enough(others + new)}."
+    )
+
+
 def save(index, item, home, at, budget, cap):
     if cap < 1:
         raise Stale("Preview cache disabled.")
@@ -40,6 +47,10 @@ def save(index, item, home, at, budget, cap):
         or not math.isfinite(at)
     ):
         raise Stale("Select a timestamp inside a recording with a known duration.")
+    # A full limit needs no decoding to refuse. The exact size is checked again below.
+    saved = catalog.cache(home)["saved_frame_bytes"]
+    if saved >= cap and not (home / "previews" / name).exists():
+        refuse(saved, MAX_JPEG)
     with media.open_checked(Path(root["path"]), item["path"], item["stamp"]) as f:
         pts, jpeg = picture(f, at, budget)
     if not (
@@ -60,8 +71,12 @@ def save(index, item, home, at, budget, cap):
             pass
         if current and (not stat.S_ISREG(current.st_mode) or current.st_nlink != 1):
             raise Stale("Unsafe reference entry.")
-        # Prune before staging so even temporary JPEG space fits the cap.
-        catalog.cache(home, cap - len(jpeg))
+        # Other saved frames stay, so refuse before touching anything if they fill the cap.
+        others = catalog.cache(home)["saved_frame_bytes"] - (current.st_size if current else 0)
+        if others + len(jpeg) > cap:
+            refuse(others, len(jpeg))
+        # Evict temporary pictures before staging the new frame.
+        trimmed = catalog.cache(home, cap - len(jpeg))
         temp = secrets.token_hex(16) + ".partial.preview"
         fd = os.open(
             temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory
@@ -84,6 +99,7 @@ def save(index, item, home, at, budget, cap):
         "encoded_bytes": len(jpeg),
         "reference": str(folder / name),
         **catalog.cache(home),
+        **{key: trimmed[key] for key in trimmed if key.startswith("pruned_")},
     }
 
 

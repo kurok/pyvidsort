@@ -3,10 +3,12 @@
 import base64
 import io
 import json
+import os
 import shutil
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
@@ -129,9 +131,36 @@ class ReferenceTests(unittest.TestCase):
         previews.mkdir()
         old = previews / references.filename("a" * 32)
         old.write_bytes(bytes(1 << 20))
+        sample = previews / ("sample-" + "b" * 64 + ".preview")
+        sample.write_bytes(b"sample")
+        # A full limit refuses the new frame. Neither the other frame nor the sample goes.
+        self.browser.session.reference_cap = 1 << 20
+        advice = r"To save this frame, use --cache-mib 2 or more\.$"
+        with patch("pyvidsort.references.picture", side_effect=AssertionError("decoded")):
+            self.cli("reference", self.uid, "--cache-mib", 1, code=2)
+            with self.assertRaisesRegex(Stale, "leave no room for another one.*" + advice):
+                self.browser.request({"action": "save-reference", "id": self.uid, "at": 0})
+        # With a few free bytes, only the finished picture shows that it does not fit.
+        old.write_bytes(bytes((1 << 20) - 100))
+        with self.assertRaisesRegex(Stale, "leave no room for another one.*" + advice):
+            self.browser.request({"action": "save-reference", "id": self.uid, "at": 0})
+        self.assertEqual(sorted(previews.iterdir()), [old, sample])
+        # A new frame evicts samples. Replacing the frame of the same clip needs no extra room.
+        self.cli("cache", "prune", "--max-mib", 0)
+        sample.write_bytes(bytes(1 << 20))
         result = self.cli("reference", self.uid, "--cache-mib", 1)
         self.assertLess(result["cache_bytes"], 1 << 20)
-        self.assertFalse(old.exists())
+        self.assertFalse(sample.exists())
+        self.assertEqual((result["pruned_samples"], result["pruned_bytes"]), (1, 1 << 20))
+        # The other figures describe the state after the save.
+        self.assertEqual(result["cache_bytes"], result["encoded_bytes"])
+        self.assertEqual(result["saved_frame_bytes"], result["encoded_bytes"])
+        self.assertEqual(result["saved_frames"], 1)
+        old.write_bytes(bytes((1 << 20) - result["encoded_bytes"]))
+        os.utime(old, (1000, 1000))
+        result = self.cli("reference", self.uid, "--cache-mib", 1)
+        self.assertEqual((result["cache_bytes"], result["saved_frames"]), (1 << 20, 2))
+        old.unlink()
         frame = Path(result["reference"])
         frame.unlink()
         frame.symlink_to(self.root / "a/001.mp4")
@@ -143,6 +172,59 @@ class ReferenceTests(unittest.TestCase):
         (self.root / "a/001.mp4").write_bytes(b"changed")
         self.cli("reference", self.uid, code=2)
         self.assertFalse(frame.exists())
+
+    def keep_frame(self, *commands):
+        """Save a frame, then run each command with no room for pictures."""
+        frame = Path(self.cli("reference", self.uid)["reference"])
+        saved = frame.read_bytes()
+        sample = frame.with_name("sample-" + "b" * 64 + ".preview")
+        for command in commands:
+            with self.subTest(command=command[:3]):
+                sample.write_bytes(b"sample")
+                limit = [] if command[0] == "batch" else ["--cache-mib", 0]
+                report = self.cli(*command, *limit)
+                self.assertEqual(frame.read_bytes(), saved)
+                self.assertFalse(sample.exists())
+                # The reports of a plan and of a batch have no cache figures at the top.
+                if command[0] not in ("batch", "plan"):
+                    self.assertEqual((report["pruned_frames"], report["pruned_samples"]), (0, 1))
+        self.assertIn("reference", self.cli("find", "--references")["items"][0])
+
+    def test_scans_and_comparisons_keep_saved_frames(self):
+        volume = ["--volume", "Old"]
+        self.keep_frame(
+            ["scan", self.root / "a", *volume, "--profile", "light"],
+            ["duplicates", *volume],
+            ["duplicates", *volume, "--similar"],
+            ["analyze", *volume],
+        )
+        self.cli("analyze", *volume, "--cache-samples", "--cache-mib", 1)
+        self.assertIn("reference", self.cli("find", "--references")["items"][0])
+
+    @unittest.skipUnless(
+        find_spec("numpy") and find_spec("silero_vad_lite"), "Requires the audio extra"
+    )
+    def test_plans_and_technical_checks_keep_saved_frames(self):
+        shutil.copyfile(self.root / "a/001.mp4", self.root / "a/002.mp4")
+        volume = ["--volume", "Old"]
+        self.cli("scan", self.root / "a", *volume, "--profile", "light")
+        job = self.home / "job.json"
+        root = {"name": "Old", "path": str(self.root / "a"), "profile": "light"}
+        stages = {"budget": {"cache_mib": 0}, "stages": ["scan", "quality"]}
+        job.write_text(json.dumps({"schema": 1, "roots": [root], **stages}))
+        self.keep_frame(
+            ["compare", "001.mp4", "002.mp4", *volume, "--overlap"],
+            ["quality", *volume],
+            ["redundancy", *volume],
+            ["rank", *volume],
+            ["plan", *volume],
+            ["inspect", self.uid, "--evidence"],
+            ["batch", "run", job],
+        )
+        web = ["web", *volume, "--cache-mib", "0", "--work-dir", str(self.home)]
+        with redirect_stderr(io.StringIO()):
+            run(parser().parse_args(web))
+        self.assertIn("reference", self.cli("find", "--references")["items"][0])
 
     def test_changed_mount_two_candidates_and_protected_destination(self):
         document = self.home / "tags.json"

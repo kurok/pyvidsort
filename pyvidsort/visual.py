@@ -531,6 +531,8 @@ def collect_features(
                 continue
             result["sources"][data["source"]] += 1
             result["reused"] += reused
+            if reused and sample_cache is not None:
+                sample_cache.use(data["frames"])
             if data["fallback"]:
                 result["fallbacks"][path] = data["fallback"]
             records.append(
@@ -604,7 +606,12 @@ def similar(
         preview_review_bytes=0,
     )
     if sample_cache is not None:
+        # Count at the end, because later pictures can push out earlier ones.
+        total = sum(len(item["frames"].get("previews", [])) for item in observations)
         result["cached_samples"] = sum(sample_cache.count(item["frames"]) for item in observations)
+        result["missing_samples"] = total - result["cached_samples"]
+        if result["missing_samples"]:
+            result["samples_advice"] = sample_cache.advice(result["missing_samples"], total)
     records = []
     streams = {}
     result["coverage"] = {}

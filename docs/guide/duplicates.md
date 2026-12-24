@@ -344,7 +344,7 @@ with `duplicates --similar`.
 If you plan to use [optional local tags](local-tags.md), add
 `--cache-samples --cache-mib 32` to the first `analyze` command. It also saves a
 small picture for each usable time. It never starts a model. These pictures share
-their space with saved reference frames and can replace older ones.
+one size limit with saved reference frames, and never replace a frame.
 
 ## Check which passages two recordings share
 

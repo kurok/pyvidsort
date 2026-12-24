@@ -5,6 +5,15 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · Media commands keep saved reference frames, for
+  [#200](https://github.com/kurok/pyvidsort/issues/200). The
+  [amendment in 0029](0029-preview-eviction.md#amendment--saved-frames-stay)
+  replaces the shared eviction order of [0023](0023-offline-reference.md) and
+  [0033](0033-shared-samples.md). Managed names, the check before each removal and
+  the 128 MiB default are the same. Tests save a frame before a scan, comparisons, a
+  plan, an inspection, a review session and a batch job, each with a limit of 0. An
+  analysis that finds no room for its samples keeps its fingerprints and counts the
+  missing pictures.
 - 24 December 2026 · One reader checks each entry of the cleanup journal before
   recovery, purge, a plan or a page uses it, for
   [#195](https://github.com/kurok/pyvidsort/issues/195). It replaces an entry by

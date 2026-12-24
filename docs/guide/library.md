@@ -186,16 +186,29 @@ Without `--at`, it uses the start of the first saved range, or 0. In the library
 pause the player and choose **Save offline frame**. **View saved frame** works with
 the drive unplugged. The second command adds the picture paths to the result.
 
-A frame can show private content. It stays in the work directory until it is
-replaced or removed to make room. It proves nothing about the source file and
-allows no cleanup.
+A frame can show private content. It stays in the work directory until you replace
+or delete it. It proves nothing about the source file and allows no cleanup.
 
-- `--cache-mib` is the size limit for all disposable previews together. The default
-  is 128 MiB. The least recently viewed pictures go first. In a library session,
-  `--cache-mib 0` turns off saving frames.
-- `pyvidsort cache prune --max-mib 0` removes all disposable previews. Tags, ranges
-  and times stay.
-- [Optional visual samples](local-tags.md#reuse-visual-samples) share this limit.
+- `--cache-mib` is the size limit for frames and
+  [temporary samples](local-tags.md#reuse-visual-samples) together. The default is
+  128 MiB. Above it, the samples you used least recently are deleted. No scan,
+  comparison or plan deletes a saved frame.
+- If the saved frames alone fill the limit, a new frame is refused. The message names
+  a `--cache-mib` that is high enough. In a library session, `--cache-mib 0` turns off
+  saving frames.
+- `pyvidsort catalog stats` shows how many frames you saved (`saved_frames`) and
+  their size (`saved_frame_bytes`).
+- `pyvidsort cache prune` is the only command that deletes saved frames. It keeps 128
+  MiB, or the space you set with `--max-mib`. Samples go first, then the frames you
+  viewed least recently. It says how many of each it deleted. `--max-mib 0` deletes
+  all of them. Tags, ranges and times stay. You can save a deleted frame again only
+  with the drive connected.
+- If a clip changes or leaves the catalog, you can no longer view its saved frame, but
+  the file still counts toward the limit. No command deletes only these frames. Use
+  `cache prune` with a `--max-mib` below the present size, then save the frames you
+  still need again.
+- An older pyvidsort still deletes saved frames above its own limit. Do not run it on
+  the same work directory.
 - Do not put your own files into the `previews` folder. The limit covers only
   regular files with reserved names: `reference-<id>.preview`,
   `<token>.partial.preview` and `sample-<checksum>.preview`. The ID and token have

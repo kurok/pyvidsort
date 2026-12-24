@@ -44,7 +44,7 @@ You can do the same in the browser with `pyvidsort web --volume SHOOT --library`
 pyvidsort reference CLIP_ID --at 6
 ```
 
-This saves a small picture of the clip at second 6. It stays on your computer. If all saved pictures together are larger than 128 MiB, the next scan or comparison deletes those that you have not looked at for the longest time, and does not tell you. So save the pictures last, before you unplug the drive.
+This saves a small picture of the clip at second 6. It stays on your computer. A scan or comparison never deletes it. Only `pyvidsort cache prune` does. If your saved pictures fill the limit of 128 MiB, the command refuses a new one and names a limit that is high enough. Save the pictures before you unplug the drive.
 
 ### 4. Save the labels in a file
 

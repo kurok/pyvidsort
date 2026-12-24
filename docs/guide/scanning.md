@@ -403,7 +403,7 @@ These options work on `scan`, `analyze`, `duplicates`, `compare`, `quality`,
 | `--max-bytes N` | no limit | Stops when the job has charged N bytes. |
 | `--duty 1-100` | `100` | Adds rest time. `50` rests about as long as it works. |
 | `--min-free-mib N` | `0` | Stops when the work disk has less free space than this. |
-| `--cache-mib N` | `128` | Sets the space for [saved pictures](#where-your-data-lives). |
+| `--cache-mib N` | `128` | Sets the space for [saved pictures](#where-your-data-lives). Saved reference frames are kept above it. |
 
 `compare` has its own defaults of 90 seconds and 128 GiB.
 
@@ -455,9 +455,11 @@ and the size of each database.
 
 A scan saves no pictures. Only [saved reference frames](library.md#save-a-private-reference-frame) and
 `analyze --cache-samples` keep small pictures for later. Browser review makes
-temporary previews. When the saved pictures exceed `--cache-mib`, the ones you
-used least recently are deleted first, including reference frames. A low value on any
-command can therefore delete reference frames. To delete all of them:
+temporary previews. When the saved pictures exceed `--cache-mib`, the temporary
+samples you used least recently are deleted. Reference frames are kept, and a
+message tells you if they alone need more space than the limit. `catalog stats`
+shows their number and size as `saved_frames` and `saved_frame_bytes`. To delete
+all saved pictures:
 
 ```sh
 pyvidsort cache prune --max-mib 0

@@ -57,7 +57,13 @@ def parser():
     controls.add_argument("--max-seconds", type=number)
     controls.add_argument("--min-free-mib", type=number, default=0)
     controls.add_argument("--duty", type=int, choices=range(1, 101), metavar="1-100", default=100)
-    controls.add_argument("--cache-mib", type=number, default=128)
+    controls.add_argument(
+        "--cache-mib",
+        type=number,
+        default=128,
+        help="space for saved pictures in MiB, default 128. Temporary samples above it are "
+        "deleted. Saved reference frames are kept",
+    )
     commands.add_parser("doctor", parents=[common], help="check local capabilities")
     inv = commands.add_parser("scan", parents=[controls], help="index a folder without changing it")
     inv.add_argument("root", type=Path)
@@ -296,9 +302,17 @@ def parser():
         command.add_argument("--force", action="store_true", help="replace saved measurements")
     stats = commands.add_parser("catalog", parents=[common], help="catalog size and drive status")
     stats.add_argument("operation", choices=["stats"])
-    cache = commands.add_parser("cache", parents=[common], help="limit disposable previews")
+    cache = commands.add_parser(
+        "cache", parents=[common], help="delete saved pictures above a limit"
+    )
     cache.add_argument("operation", choices=["prune"])
-    cache.add_argument("--max-mib", type=number, default=128)
+    cache.add_argument(
+        "--max-mib",
+        type=number,
+        default=128,
+        help="space to keep in MiB, default 128. Temporary samples go first, then the "
+        "reference frames that you viewed least recently. 0 deletes all",
+    )
     copy = commands.add_parser("organize", help="preview or copy videos into folders")
     copy.add_argument("source", type=Path)
     copy.add_argument("destination", type=Path)
@@ -392,7 +406,7 @@ def run(args):
         except BlockingIOError as exc:
             raise ValueError("This catalog is busy. Wait for the current job.") from exc
         if args.command == "cache":
-            return catalog.cache(home, args.max_mib << 20)
+            return catalog.cache(home, args.max_mib << 20, frames=True)
         with closing(catalog.connect(home)) as db:
             if getattr(args, "bound_session", None) is not None:
                 args.bound_session.check_volume()
@@ -455,6 +469,11 @@ def run(args):
                 raise ValueError("--cache-samples requires a positive --cache-mib limit.")
             if not retain:
                 cache = catalog.cache(home, args.cache_mib << 20)
+                if cache["cache_bytes"] > args.cache_mib << 20:
+                    progress(
+                        f"Saved reference frames use {cache['saved_frame_bytes']:,} bytes, more "
+                        "than the limit for saved pictures. They are kept, and the job continues."
+                    )
             if args.command == "inspect":
                 from . import evidence, library
 
@@ -777,8 +796,7 @@ def display(args, data, status):
                 "archive_bytes",
                 "journal_bytes",
                 "temp_bytes",
-                "cache_bytes",
-                "pruned_bytes",
+                *catalog.CACHE_FIELDS,
                 "metrics",
                 "sources",
                 "reused",
@@ -813,6 +831,7 @@ def display(args, data, status):
                 "truncated",
                 "lrf",
                 "cached_samples",
+                "missing_samples",
                 "preview_bytes_used",
                 "preview_review_bytes",
             )
@@ -946,6 +965,15 @@ def display(args, data, status):
     elif args.command == "reference":
         print("Saved local JPEG at", data["at"], "s", repr(data["reference"]))
         print(data["cache_bytes"], "bytes in preview cache")
+    elif args.command == "cache":
+        print(
+            f"Deleted {data['pruned_frames']} saved reference frames and "
+            f"{data['pruned_samples']} temporary samples, {data['pruned_bytes']:,} bytes"
+        )
+        print(
+            f"Kept {data['saved_frames']} saved reference frames, "
+            f"{data['saved_frame_bytes']:,} of {data['cache_bytes']:,} bytes in the preview cache"
+        )
     elif args.command == "inspect":
         from .evidence import display as explain
 
@@ -1026,6 +1054,8 @@ def display(args, data, status):
         print(data["reused"], "cached clips")
         if "cached_samples" in data:
             print(data["cached_samples"], "cached pictures,", data["cache_bytes"], "cache bytes")
+        if "samples_advice" in data:
+            print(data["samples_advice"])
     elif args.command == "duplicates" and args.similar:
         print(
             f"{data['eligible']} comparable clips, {len(data['insufficient'])} with insufficient frames, "
@@ -1152,6 +1182,8 @@ def main(argv=None, legacy=False):
                     )
                     for line in describe_unlisted(step.get("report", {})):
                         print(" ", line)
+                    if "samples_advice" in step.get("report", {}):
+                        print(" ", step["report"]["samples_advice"])
                 print(data["cpu_seconds"], "CPU seconds")
             return int(bool(data["errors"]))
         if args.command == "purge":

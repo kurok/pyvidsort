@@ -248,6 +248,11 @@ def managed_preview(name, info):
     return bool(PREVIEW.fullmatch(name) and stat.S_ISREG(info.st_mode) and info.st_nlink == 1)
 
 
+def saved_frame(name):
+    """A person saved this picture on purpose. All other managed names are temporary."""
+    return name.startswith("reference-")
+
+
 class PreviewIndex:
     """One eviction order per locked job, including any new samples."""
 
@@ -263,6 +268,7 @@ class PreviewIndex:
         self.entries = OrderedDict((name, info) for _, name, info in sorted(entries))
         self.size = sum(info.st_size for info in self.entries.values())
         self.removed = 0
+        self.evicted = {True: 0, False: 0}
 
     def evict(self, name):
         info = self.entries[name]
@@ -273,24 +279,49 @@ class PreviewIndex:
         del self.entries[name]
         self.size -= info.st_size
         self.removed += info.st_size
+        self.evicted[saved_frame(name)] += 1
 
-    def prune(self, maximum):
+    def prune(self, maximum, frames=False):
+        """Evict temporary pictures first. Saved frames follow only on explicit request."""
         while self.size > maximum and self.entries:
-            self.evict(next(iter(self.entries)))
+            name = next((n for n in self.entries if not saved_frame(n)), None)
+            if name is None and frames:
+                name = next(iter(self.entries))
+            if name is None:
+                break
+            self.evict(name)
 
     def report(self):
-        return {"cache_bytes": self.size, "pruned_bytes": self.removed}
+        frames = [info.st_size for name, info in self.entries.items() if saved_frame(name)]
+        return {
+            "cache_bytes": self.size,
+            "pruned_bytes": self.removed,
+            "saved_frames": len(frames),
+            "saved_frame_bytes": sum(frames),
+            "pruned_frames": self.evicted[True],
+            "pruned_samples": self.evicted[False],
+        }
 
 
-def cache(home, max_bytes=None):
+CACHE_FIELDS = (
+    "cache_bytes",
+    "pruned_bytes",
+    "saved_frames",
+    "saved_frame_bytes",
+    "pruned_frames",
+    "pruned_samples",
+)
+
+
+def cache(home, max_bytes=None, frames=False):
     folder = home / "previews"
     if not folder.is_dir() or folder.is_symlink():
-        return {"cache_bytes": 0, "pruned_bytes": 0}
+        return dict.fromkeys(CACHE_FIELDS, 0)
     directory = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         index = PreviewIndex(directory)
         if max_bytes is not None:
-            index.prune(max_bytes)
+            index.prune(max_bytes, frames)
         return index.report()
     finally:
         os.close(directory)

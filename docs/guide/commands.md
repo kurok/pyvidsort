@@ -81,7 +81,7 @@ These options limit the work of `scan`, `analyze`, `duplicates`, `compare`,
 | `--max-bytes N` | no limit, `compare` 128 GiB | Stops when N bytes are charged. A plain number of bytes. |
 | `--min-free-mib N` | `0` | Stops when the work disk has less free space. |
 | `--duty 1-100` | `100` | Adds rest time below 100. |
-| `--cache-mib N` | `128` | Space for saved pictures. Older ones above the limit are deleted. |
+| `--cache-mib N` | `128` | Space for saved pictures. Temporary samples above the limit are deleted. Saved reference frames are kept. |
 
 These options appear in several analysis commands.
 
@@ -144,10 +144,11 @@ pyvidsort catalog stats
 pyvidsort cache prune --max-mib 0
 ```
 
-`catalog stats` lists the volumes with their state, and the size of each database.
-`cache prune` deletes saved pictures above `--max-mib`, which is 128 by default. `0`
-deletes all of them, including saved reference frames. It does not touch recordings,
-tags or decisions.
+`catalog stats` lists the volumes with their state, the size of each database, and the
+number and size of saved reference frames. `cache prune` deletes saved pictures above
+`--max-mib`, which is 128 by default. Temporary samples go first, then the reference
+frames you viewed least recently. `0` deletes all of them. The output counts both. It
+does not touch recordings, tags or decisions.
 
 ## Find copies and versions
 

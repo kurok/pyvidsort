@@ -29,7 +29,9 @@ job. Extend [0029](0029-preview-eviction.md) with the reserved name
 its SHA-256 checksum. Prune before creating an exclusive private file.
 Count interrupted writes under the same cap. Offline references from
 [0023](0023-offline-reference.md) remain independently addressable.
-They can be evicted and never substitute for an analysis sample.
+They never substitute for an analysis sample. Since the
+[amendment in 0029](0029-preview-eviction.md#amendment--saved-frames-stay),
+samples no longer evict them.
 
 Store an ordered list of JPEG checksums in a separate signature row
 bound to the full visual cache key and serialized observations.

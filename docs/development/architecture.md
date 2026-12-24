@@ -243,7 +243,7 @@ the `.pyvidsort-quarantine` folder.
 | `plans.sqlite` | Digests of frozen plans | Saved plan files stop working. |
 | `batches.sqlite` | Checkpoints of batch jobs | Jobs start from the first stage. |
 | `archive.sqlite`, `archive-*.jsonl` | Archive transfers and their manifests | Unfinished copies cannot resume. |
-| `previews/` | Managed JPEGs, 128 MiB by default | Pictures are created again when needed. Save reference frames again. |
+| `previews/` | Managed JPEGs. The limit, 128 MiB by default, applies to samples. Saved frames can exceed it | Pictures are created again when needed. Save reference frames again. |
 | `worker.lock`, `batch.lock` | Locks for one catalog | Created again. Do not remove them while a job runs. |
 | `pause` | Created by you to pause budgeted work | Work continues. |
 
@@ -532,10 +532,11 @@ clip's local revisions for `find --origins` and the browser library. Ordinary
 search and tag exports do not replay history.
 
 [Offline visual recall](../decisions/0023-offline-reference.md) uses
-`references.py`, which saves an explicitly requested JPEG in the capped
-`previews` directory. `library_web.py` serves it from the cache by versioned
-clip ID. The CLI can include its private path in Find results. The catalog and
-storage monitor share the [managed preview
+`references.py`, which saves an explicitly requested JPEG in the `previews`
+directory. A new frame must fit the cap, but only `cache prune` evicts saved
+frames, so a lower cap does not shrink them. `library_web.py` serves it from
+the cache by versioned clip ID. The CLI can include its private path in Find
+results. The catalog and storage monitor share the [managed preview
 rules](../decisions/0029-preview-eviction.md). Viewing an image refreshes the
 access time on the open local descriptor.
 

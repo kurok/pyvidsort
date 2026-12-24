@@ -7,9 +7,14 @@ import re
 import time
 from contextlib import contextmanager, suppress
 
-from .catalog import PREVIEW, PreviewIndex, managed_preview
+from .catalog import PREVIEW, PreviewIndex, managed_preview, stamp
 
 MAX_JPEG = 512 * 1024
+
+
+def enough(size):
+    """Name a limit that holds this size. A higher limit never costs a saved frame."""
+    return f"use --cache-mib {-(-size >> 20)} or more"
 
 
 def valid(data):
@@ -67,13 +72,30 @@ class SampleCache(PreviewIndex):
     def __init__(self, directory, cap):
         super().__init__(directory)
         self.cap = cap
+        # Saved frames never make way. Only the rest is open to samples.
+        self.frames = self.report()["saved_frame_bytes"]
         self.prune(cap)
+        # The sizes of the pictures of this job, reused or new, with or without room for them.
+        self.wanted = {}
 
     def count(self, frames):
         return sum(sample_name(digest) in self.entries for digest in frames.get("previews", []))
 
     def available(self, frames):
         return self.count(frames) == len(frames["usable"])
+
+    def use(self, frames):
+        """Put reused samples behind all others, so that new ones do not push them out first."""
+        for name in map(sample_name, frames["previews"]):
+            info = self.entries.pop(name)
+            place = {"dir_fd": self.directory, "follow_symlinks": False}
+            with suppress(OSError, NotImplementedError):
+                # Never touch a replaced file. Its eviction then reports the change.
+                if stamp(os.stat(name, **place)) == stamp(info):
+                    os.utime(name, ns=(time.time_ns(), info.st_mtime_ns), **place)
+                    info = os.stat(name, **place)
+            self.entries[name] = info
+            self.wanted[name] = info.st_size
 
     def put(self, jpeg):
         if not valid(jpeg) or len(jpeg) > self.cap:
@@ -84,6 +106,10 @@ class SampleCache(PreviewIndex):
         # overwrite an unknown entry, symlink or multiply linked file.
         if name in self.entries:
             self.evict(name)
+        self.wanted[name] = len(jpeg)
+        if self.frames + len(jpeg) > self.cap:
+            # Samples only save work later. Do not fail, and leave the other samples alone.
+            return digest
         self.prune(self.cap - len(jpeg))
         fd = os.open(
             name, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_EXCL, 0o600, dir_fd=self.directory
@@ -99,6 +125,15 @@ class SampleCache(PreviewIndex):
                 self.entries[name] = info
                 self.size += info.st_size
         return digest
+
+    def advice(self, missing, total):
+        """Count pictures without room and those that later pictures pushed out."""
+        return (
+            f"{missing} of {total} pictures were not kept, because the limit for saved pictures is "
+            "full. This does not change the results. A later run that saves pictures reads these "
+            f"clips again. To keep their pictures, {enough(self.frames + sum(self.wanted.values()))} "
+            "(cache_mib in a batch job)."
+        )
 
 
 @contextmanager
