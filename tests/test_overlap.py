@@ -4,8 +4,10 @@ import importlib.util
 import io
 import json
 import os
+import shlex
 import shutil
 import subprocess
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -20,6 +22,10 @@ if redundancy:
     import numpy as np
 
     from pyvidsort import overlap
+
+    RATE = 48000
+    PCM = np.zeros((2 * RATE, 1), np.float32)
+    PLAYBACK = "Local audio playback failed. Check ffplay and audio output."
 
 
 @unittest.skipUnless(redundancy, "Requires quality extra")
@@ -636,6 +642,286 @@ class OverlapTests(unittest.TestCase):
                 patch.object(overlap.subprocess, "run", side_effect=lost),
             ):
                 self.assert_discarded(self.invoke(*command, "--audition", code=1), expected)
+
+    def player(self, body):
+        """Put a stand-in for ffplay first in PATH. It takes the sound and plays nothing."""
+        tools = self.base / "player"
+        tools.mkdir(exist_ok=True)
+        (tools / "ffplay").write_text(f"#!/bin/sh\n/bin/cat >/dev/null\n{body}\n")
+        (tools / "ffplay").chmod(0o755)
+        return patch.dict(os.environ, PATH=f"{tools}{os.pathsep}{os.environ['PATH']}")
+
+    def printed(self, *lines, status=0):
+        """Shell commands for a player that prints these lines and ends with this status."""
+        return "\n".join(f"printf '%s\\n' {shlex.quote(line)} >&2" for line in lines) + (
+            f"\nexit {status}"
+        )
+
+    def test_what_is_known_about_playback(self):
+        # Lines of ffplay 6.1.1 on Linux and 9.0.2 on macOS, with the paths replaced.
+        start = "    nan    :  0.000 fd=   0 aq=    0KB vq=    0KB sq=    0B \r"
+        clock = "{:7.2f} M-A:  0.000 fd=   0 aq=  103KB vq=    0KB sq=    0B \r".format
+        full = [start, clock(-0.01), clock(0.9), clock(1.91)]
+        refused = "SDL_OpenAudio (1 channels, {} Hz): {}".format
+        ends = [
+            "No more combinations to try, audio open failed",
+            "Failed to open file 'pipe:0' or configure filtergraph",
+        ]
+        busy = "ALSA: Couldn't open audio device: Device or resource busy"
+        lib = "ALSA lib confmisc.c:855:(parse_card) cannot find card '0'"
+        nosdl = "Could not initialize SDL - Could not setup connection to PulseAudio"
+        display = "(Did you set the DISPLAY variable?)"
+        unopened = PLAYBACK + " ffplay could not open the sound output"
+        for name, lines, status, expected in (
+            ("whole sample", full, 0, ("played", None)),
+            ("harmless messages", [lib, "Some hint", *full], 0, ("played", None)),
+            ("second try", [refused(48000, busy), *full], 0, ("played", None)),
+            ("only the final error", ends[:1], 0, ("failed", unopened + ".")),
+            ("only the last line", ends[1:], 0, ("failed", unopened + ".")),
+            (
+                "busy device",
+                [start, lib, refused(48000, busy), refused(44100, "Other"), *ends],
+                0,
+                ("failed", f"{unopened}: {busy}"),
+            ),
+            (
+                "no sound server",
+                [nosdl, display],
+                1,
+                ("failed", f"{unopened}: Could not setup connection to PulseAudio"),
+            ),
+            ("other failure", [*full, "Something else"], 1, ("failed", PLAYBACK)),
+            # The null device of ALSA takes everything at once, and the clock never runs.
+            ("no clock", [start, "    nan M-A:    nan fd=   0 \r"], 0, ("not known", None)),
+            ("clock not started", [start, clock(-0.01)], 0, ("not known", None)),
+            ("half a sample", full[:3], 0, ("not known", None)),
+            ("harmless message only", [lib], 0, ("not known", None)),
+            ("no output", [], 0, ("not known", None)),
+            # ffplay ends with 123 after Ctrl-C.
+            ("stopped", full[:3], 123, ("stopped early", None)),
+            ("stopped at once", [], 123, ("stopped early", None)),
+        ):
+            with self.subTest(name), self.player(self.printed(*lines, status=status)):
+                self.assertEqual(overlap.listen(PCM, RATE, Budget(self.base)), expected)
+        # A signal that comes before ffplay is ready ends it directly.
+        for number, expected in ((2, "stopped early"), (15, "stopped early"), (9, "failed")):
+            done = subprocess.CompletedProcess([], -number, b"", b"")
+            with (
+                self.subTest(signal=number),
+                patch.object(overlap.subprocess, "run", return_value=done),
+            ):
+                self.assertEqual(overlap.listen(PCM, RATE, Budget(self.base))[0], expected)
+
+    def test_reason_is_short_and_private(self):
+        line = "SDL_OpenAudio (2 channels, 48000 Hz): "
+        end = "No more combinations to try, audio open failed"
+        plain = PLAYBACK + " ffplay could not open the sound output"
+        for text, reason in (
+            ("Couldn't open /Users/Jane Doe/out.raw: No such file or directory", ""),
+            ("Couldn't open ~jane", ""),
+            ("Couldn't open Jane/out.raw", ""),
+            ("Couldn't open Input/output error.raw", ""),
+            ("Couldn't open JaneInput/output error", ""),
+            ("Couldn't open Jane/x: Input/output error", ""),
+            ("Input/output error", "Input/output error"),
+            ("ALSA: Input/output error", "ALSA: Input/output error"),
+            ("Couldn't open C:\\Users\\Jane", ""),
+            ("\x1b[1;31mbusy\x1b[0m\x07 \u202enow\t\u200bplease\x1b[0m", "busy now please"),
+            ("\x07 \x1b[0m", ""),
+            ("x" * 100, "x" * 100),
+            ("x" * 5000, "x" * 99 + "…"),
+        ):
+            stderr = f"{line}{text}\n{end}\n".encode()
+            done = subprocess.CompletedProcess([], 0, b"", stderr)
+            with (
+                self.subTest(text[:40]),
+                patch.object(overlap.subprocess, "run", return_value=done),
+            ):
+                state, problem = overlap.listen(PCM, RATE, Budget(self.base))
+                self.assertEqual(state, "failed")
+                self.assertEqual(problem, f"{plain}: {reason}" if reason else f"{plain}.")
+        done = subprocess.CompletedProcess(
+            [], 0, b"", line.encode() + b"\xff\xfe bad\n" + end.encode()
+        )
+        with patch.object(overlap.subprocess, "run", return_value=done):
+            problem = overlap.listen(PCM, RATE, Budget(self.base))[1]
+        self.assertEqual(problem, f"{plain}: \ufffd\ufffd bad")
+
+    def test_short_sample_needs_a_clock_too(self):
+        clock = "{:7.2f} M-A:  0.000 fd=   0 aq=    0KB vq=    0KB sq=    0B \r".format
+        for lines, state in (
+            ([], "not known"),
+            ([clock(-0.01)], "not known"),
+            ([clock(0.2)], "played"),
+        ):
+            with self.subTest(lines=lines), self.player(self.printed(*lines)):
+                short = PCM[: RATE // 4]
+                self.assertEqual(overlap.listen(short, RATE, Budget(self.base)), (state, None))
+
+    def test_player_gets_both_channels(self):
+        left, right = np.zeros(2 * RATE), np.full(2 * RATE, 0.5)
+        done = subprocess.CompletedProcess([], 0, b"", b"")
+        for channels, layout in (((left,), "mono"), ((left, right), "stereo")):
+            pcm = np.stack(channels, axis=1).astype(np.float32)
+            with (
+                self.subTest(layout),
+                patch.object(overlap.subprocess, "run", return_value=done) as run,
+            ):
+                overlap.listen(pcm, RATE, Budget(self.base))
+            args = run.call_args.args[0]
+            self.assertEqual(args[args.index("-ch_layout") + 1], layout)
+            self.assertEqual(args[args.index("-ar") + 1], str(RATE))
+            sent = np.frombuffer(run.call_args.kwargs["input"], "<f4")
+            np.testing.assert_array_equal(sent, pcm.ravel())
+
+    def test_player_has_a_time_limit(self):
+        done = subprocess.CompletedProcess([], 0, b"", b"")
+        for seconds, low, high in ((None, 6, 6), (90, 6, 6), (3, 1, 3)):
+            with (
+                self.subTest(seconds=seconds),
+                patch.object(overlap.subprocess, "run", return_value=done) as run,
+            ):
+                overlap.listen(PCM, RATE, Budget(self.base, seconds=seconds))
+            limit = run.call_args.kwargs["timeout"]
+            self.assertTrue(low <= limit <= high, limit)
+        # A player that hangs is ended.
+        with self.player("exec /bin/sleep 20"):
+            began = time.monotonic()
+            result = overlap.listen(PCM, RATE, Budget(self.base, seconds=1))
+            self.assertLess(time.monotonic() - began, 10)
+        self.assertEqual(result, ("failed", PLAYBACK + " It did not finish in time."))
+
+    def test_player_that_cannot_run_or_hangs(self):
+        for error, problem in (
+            (FileNotFoundError("ffplay"), PLAYBACK),
+            (PermissionError("ffplay"), PLAYBACK),
+            (subprocess.TimeoutExpired("ffplay", 6), PLAYBACK + " It did not finish in time."),
+        ):
+            with (
+                self.subTest(type(error).__name__),
+                patch.object(overlap.subprocess, "run", side_effect=error),
+            ):
+                self.assertEqual(overlap.listen(PCM, RATE, Budget(self.base)), ("failed", problem))
+
+    @unittest.skipUnless(shutil.which("ffplay"), "Requires ffplay")
+    def test_real_player_without_a_sound_device(self):
+        # These drivers of SDL play no sound. One writes to a file, one discards everything.
+        gone = str(self.base / "gone" / "out.raw")
+        unopened = PLAYBACK + " ffplay could not open the sound output"
+        for driver, file, state, start in (
+            ("disk", gone, "failed", unopened + "."),
+            ("disk", ".", "failed", unopened + ": Couldn't open ."),
+            ("nonexistent", gone, "failed", unopened + ": "),
+            ("dummy", gone, "played", ""),
+        ):
+            with (
+                self.subTest(driver, file=file),
+                patch.dict(
+                    os.environ,
+                    SDL_AUDIODRIVER=driver,
+                    SDL_DISKAUDIOFILE=file,
+                    SDL_VIDEODRIVER="dummy",
+                ),
+            ):
+                for channels in (1, 2):
+                    pcm = np.zeros((2 * RATE, channels), np.float32)
+                    result, problem = overlap.listen(pcm, RATE, Budget(self.base))
+                    self.assertEqual(result, state)
+                    self.assertTrue((problem or "").startswith(start), problem)
+                    self.assertNotIn(str(self.base), problem or "")
+
+    @unittest.skipUnless(
+        shutil.which("ffmpeg")
+        and shutil.which("ffprobe")
+        and importlib.util.find_spec("silero_vad_lite"),
+        "Requires FFmpeg and the audio extra",
+    )
+    def test_playback_state_in_the_report(self):
+        command = self.excerpt()
+        heard = self.invoke(*command, "--audio")
+        self.assertNotIn("playback", heard)
+        opened = "No more combinations to try, audio open failed"
+        reason = "ALSA: Couldn't open audio device: Device or resource busy"
+        clock = "   1.91 M-A:  0.000 fd=   0 aq=    0KB vq=    0KB sq=    0B \r"
+        log = self.base / "calls"
+        count = f"echo x >>'{log}'\n"
+        first = f"if [ $(/usr/bin/wc -l <'{log}') -lt 2 ]; then\n{{}}\nfi\n"
+        failure = self.printed(f"SDL_OpenAudio (1 channels, 48000 Hz): {reason}", opened)
+        problem = f"{PLAYBACK} ffplay could not open the sound output: {reason}"
+        for body, states, calls, error in (
+            (self.printed(clock), ("played", "played"), 2, None),
+            (failure, ("failed", "not played"), 1, problem),
+            (first.format(self.printed(clock)) + failure, ("played", "failed"), 2, problem),
+            (self.printed(clock, status=123), ("stopped early", "not played"), 1, None),
+            (first.format(self.printed()) + self.printed(clock), ("not known", "played"), 2, None),
+        ):
+            log.unlink(missing_ok=True)
+            with self.subTest(states=states), self.player(count + body):
+                report = self.invoke(*command, "--audition", code=int(bool(error)))
+                self.assertEqual(log.read_text().count("x"), calls)
+                self.assertEqual(report["playback"], dict(zip("ab", states)))
+                for key in ("matches", "unchecked", "conclusion"):
+                    self.assertEqual(report[key], heard[key])
+                self.assertEqual(report["errors"], [{"error": error}] if error else [])
+                self.assertEqual(report["complete"], not error)
+                log.unlink()
+                out, err = self.text(*command, "--audition", code=int(bool(error)))
+                self.assertIn(f"Playback · A {states[0]} · B {states[1]}\n", out)
+                self.assertIn("no strong spectral difference in two seconds", out)
+                self.assertEqual("playback failed" in err, bool(error))
+
+        # Ctrl-C in the terminal also reaches this command. It ends only the listening.
+        run, calls = subprocess.run, []
+
+        def interrupted(args, *rest, **options):
+            if args[0] != "ffplay":
+                return run(args, *rest, **options)
+            calls.append(args)
+            raise KeyboardInterrupt
+
+        with patch.object(overlap.subprocess, "run", side_effect=interrupted):
+            report = self.invoke(*command, "--audition")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(report["playback"], {"a": "stopped early", "b": "not played"})
+        self.assertEqual(report["matches"], heard["matches"])
+        self.assertTrue(report["complete"])
+
+        # Before and after the playback, it cancels the command as usual.
+        from pyvidsort import audio
+
+        for module, name in ((audio, "decode"), (overlap, "sound")):
+            out, err = io.StringIO(), io.StringIO()
+            with (
+                self.subTest(interrupted=name),
+                self.player(self.printed(clock)),
+                patch.object(module, name, side_effect=KeyboardInterrupt),
+                redirect_stdout(out),
+                redirect_stderr(err),
+            ):
+                work = str(self.base / "work")
+                code = main(
+                    [*command, "--audition", "--volume", "Test", "--work-dir", work, "--json"]
+                )
+            self.assertEqual(code, 130)
+            self.assertEqual(out.getvalue(), "")
+            self.assertIn("Canceled", err.getvalue())
+
+        # A pause during the first sample comes before the second one.
+        pause = self.base / "work" / "pause"
+        log.unlink(missing_ok=True)
+        with self.player(f"{count}/usr/bin/touch '{pause}'\n{self.printed(clock)}"):
+            report = self.invoke(*command, "--audition", code=1)
+        pause.unlink()
+        self.assertEqual(log.read_text().count("x"), 1)
+        self.assertEqual(report["playback"], {"a": "played", "b": "not played"})
+        self.assert_discarded(report, "Paused")
+
+        # Without sound there is nothing to play, and the report says so.
+        with patch.object(overlap, "soundtrack", return_value="no audio streams"):
+            self.assertEqual(
+                self.invoke(*command, "--audition")["playback"],
+                {"a": "not played", "b": "not played"},
+            )
 
     def test_empty_result_says_why(self):
         data = {"conclusion": "inconclusive", "sides": [], "unchecked": {}, "matches": []}

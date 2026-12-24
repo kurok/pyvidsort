@@ -1,6 +1,8 @@
 """Opt-in, two-recording overlap measurements. No decisions or storage estimates."""
 
 import base64
+import re
+import signal
 import subprocess
 import time
 from pathlib import Path
@@ -12,6 +14,14 @@ from .resources import BudgetReached
 
 MAX_RUNS = 8
 REFINE_RUNS = 2
+PLAYBACK_FAILED = "Local audio playback failed. Check ffplay and audio output."
+# ffplay ends with 123 after Ctrl-C or a request to end.
+STOPPED = (123, -signal.SIGINT, -signal.SIGTERM)
+# The sound clock in the status line of ffplay. It needs an open device, but runs on
+# without a message if the output fails later.
+CLOCK = re.compile(rb"(-?\d+\.\d+) M-A:")
+UNOPENED = re.compile(rb"audio open failed|Could not initialize SDL|Failed to open file")
+CAUSE = re.compile(rb"(?:SDL_OpenAudio \([^)\r\n]*\):|Could not initialize SDL -)([^\r\n]*)")
 
 
 def intervals(records, result, budget):
@@ -152,7 +162,69 @@ def sound(pcm):
     return spectrum / max(float(np.linalg.norm(spectrum)), 1e-12)
 
 
-def soundtrack(pair, records, sources, budget, play, errors):
+def plain(message):
+    """Shorten one line of another program. Return nothing if it can contain a path."""
+    text = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", message.decode("utf-8", "replace"))
+    text = " ".join("".join(c if c.isprintable() else " " for c in text).split())
+    # A relative path can look like two words with a slash, so only this text is known.
+    if re.search(r"[/\\~]", re.sub(r"(^|: )Input/output error$", "", text)):
+        return ""
+    return text if len(text) <= 100 else text[:99] + "…"
+
+
+def listen(pcm, rate, budget):
+    """Play one sample. Return what is known about it, and the problem if it failed."""
+    try:
+        done = subprocess.run(
+            [
+                "ffplay",
+                "-nodisp",
+                "-autoexit",
+                # The reason for a device that cannot be opened is only a warning.
+                "-v",
+                "warning",
+                "-stats",
+                "-f",
+                "f32le",
+                "-ar",
+                str(rate),
+                "-ch_layout",
+                "mono" if pcm.shape[1] == 1 else "stereo",
+                "-i",
+                "pipe:0",
+            ],
+            input=pcm.astype("<f4").tobytes(),
+            check=False,
+            timeout=budget.timeout(6),
+            capture_output=True,
+        )
+    except KeyboardInterrupt:
+        # The player has no window, so Ctrl-C is the way to stop listening.
+        return "stopped early", None
+    except subprocess.TimeoutExpired:
+        return "failed", PLAYBACK_FAILED + " It did not finish in time."
+    except (OSError, subprocess.SubprocessError):
+        return "failed", PLAYBACK_FAILED
+    if done.returncode in STOPPED:
+        return "stopped early", None
+    unopened = UNOPENED.search(done.stderr)
+    if not done.returncode:
+        # Status 0 also comes from a player that could not open the sound device.
+        clock = max(map(float, CLOCK.findall(done.stderr)), default=0)
+        # The last status line comes up to a few tenths of a second before the end.
+        if clock > 0 and clock >= len(pcm) / rate - 0.5:
+            return "played", None
+        if not unopened:
+            return "not known", None
+    if not unopened:
+        return "failed", PLAYBACK_FAILED
+    cause = CAUSE.search(done.stderr)
+    cause = plain(cause[1]) if cause else ""
+    problem = PLAYBACK_FAILED + " ffplay could not open the sound output"
+    return "failed", f"{problem}: {cause}" if cause else problem + "."
+
+
+def soundtrack(pair, records, sources, budget, playback, errors):
     from . import audio
 
     if not all(r["audio"] for r in records):
@@ -181,36 +253,14 @@ def soundtrack(pair, records, sources, budget, play, errors):
     if missing:
         return "not compared, could not read two seconds of sound in " + " and ".join(missing)
     pair["audition_starts"] = times
-    if play:
-        for pcm in snippets:
+    if playback:
+        for key, pcm in zip(("a", "b"), snippets):
             budget.check()
-            try:
-                subprocess.run(
-                    [
-                        "ffplay",
-                        "-nodisp",
-                        "-autoexit",
-                        "-v",
-                        "error",
-                        "-f",
-                        "f32le",
-                        "-ar",
-                        str(audio.RATE),
-                        "-ch_layout",
-                        "mono" if pcm.shape[1] == 1 else "stereo",
-                        "-i",
-                        "pipe:0",
-                    ],
-                    input=pcm.astype("<f4").tobytes(),
-                    check=True,
-                    timeout=budget.timeout(6),
-                    capture_output=True,
-                )
-            except (OSError, subprocess.SubprocessError):
+            playback[key], problem = listen(pcm, audio.RATE, budget)
+            if problem:
                 # Listening is optional. The decoded samples can still be compared.
-                errors.append(
-                    {"error": "Local audio playback failed. Check ffplay and audio output."}
-                )
+                errors.append({"error": problem})
+            if playback[key] in ("failed", "stopped early"):
                 break
     if records[0]["audio"] != records[1]["audio"] or snippets[0].shape != snippets[1].shape:
         return "different audio layout"
@@ -265,6 +315,8 @@ def compare(
             for r in records
         ],
     )
+    if audition:
+        result["playback"] = {"a": "not played", "b": "not played"}
     if len(records) != 2:
         result["complete"] = False
         result["warnings"].append("Need timed observations from both clips.")
@@ -303,7 +355,9 @@ def compare(
                     ):
                         p.update(trial)
                 if i == 0 and (audio or audition):
-                    p["audio"] = soundtrack(p, records, sources, budget, audition, result["errors"])
+                    p["audio"] = soundtrack(
+                        p, records, sources, budget, result.get("playback"), result["errors"]
+                    )
             gaps = describe(records, pairs)
             budget.check()
         if not catalog.online(root):
@@ -333,6 +387,8 @@ def display(data):
             f"A {pair['a']} · B {pair['b']} · B−A {pair['offset']:+.3f} s · {pair['hits']} samples · {pair['agreement']:.1%}"
         )
         print(pair["confidence"], "·", pair["caution"], "·", pair["audio"])
+    if "playback" in data:
+        print("Playback · A {a} · B {b}".format(**data["playback"]))
     for path, reason in data["skipped"].items():
         print("Skipped", repr(path), reason)
     if not data["matches"]:

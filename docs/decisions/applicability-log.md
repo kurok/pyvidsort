@@ -5,6 +5,22 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · `compare --audition` says what is known about the playback, for
+  [#221](https://github.com/kurok/pyvidsort/issues/221). ffplay 6.1.1 on Linux and
+  9.0.2 on macOS end with status 0 if they cannot open the sound device. The status is
+  no longer enough. A sample counts as played only if the sound clock in the status
+  line of ffplay comes within half a second of its end. In test runs without a
+  speaker, the last value was 0.06 to 0.10 seconds before the end. Played does not mean
+  heard: pyvidsort does not know the volume, and if the output fails during a sample,
+  the clock runs on and ffplay reports nothing. A message that the
+  device could not be opened is a failure. With status 0, no such message and no such
+  clock, the result is not known, which is not an error. The reason of ffplay is cut
+  to 100 printable characters and left out if it can contain a path. A slash counts as
+  a path, except in the text `Input/output error`. ffplay runs
+  without a window, so only a signal such as Ctrl-C ends it early. Ctrl-C then keeps
+  the report. The match, the sound comparison and the limits of
+  [pair overlap](0019-pair-overlap.md) are unchanged. A busy device was tested only
+  with a stand-in for ffplay, and no test used a speaker.
 - 24 December 2026 · Labels move to the new clip ID of the same recording, for
   [#179](https://github.com/kurok/pyvidsort/issues/179) and
   [#180](https://github.com/kurok/pyvidsort/issues/180). The rule is the new

@@ -99,7 +99,7 @@ These options appear in several analysis commands.
 | 0 | Everything succeeded. |
 | 1 | Partial result, with errors or warnings. `organize` also uses it if a clip disappears, cannot be checked or is not safe to copy, or if an existing file at the destination differs, cannot be compared or is the source file itself, and `purge` if you cancel at its prompt. |
 | 2 | The command could not run, or an error stopped it. The message says why. `quarantine` and `restore` also use it if you press Enter to cancel. |
-| 130 | You stopped it with Ctrl-C. |
+| 130 | You stopped it with Ctrl-C. If you do this while `compare --audition` plays a sample, only the playback ends. The report follows, with status 0 or 1. |
 
 If you cancel a cleanup command at its prompt, you see `Cancelled.` and nothing has
 changed.

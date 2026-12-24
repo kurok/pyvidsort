@@ -242,6 +242,11 @@ Scans and comparisons:
   drive stops the comparison, the text says that it did not finish. Before, it
   blamed the pictures ([#156](https://github.com/kurok/pyvidsort/issues/156),
   [#159](https://github.com/kurok/pyvidsort/issues/159)).
+- `compare --overlap --audition` reports an error and exits with status 1 if ffplay
+  cannot open the sound device, and gives the reason of ffplay. Before, the report
+  looked complete although nothing was heard. A new line, `playback` in JSON, says
+  what is known about each sample. Ctrl-C during playback now ends only the
+  listening and keeps the report ([#221](https://github.com/kurok/pyvidsort/issues/221)).
 - `python -m tools.benchmark_readonly FOLDER --rank` checks for the audio extra
   before the first scan and names the install command. Before, it ran all scans
   first and then printed no results. `python -m tools.evaluate_accuracy`

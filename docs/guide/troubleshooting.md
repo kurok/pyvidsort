@@ -23,7 +23,7 @@ files in the `.pyvidsort-quarantine` folder, and do not delete the work director
 | 0 | Success. |
 | 1 | A partial result. For example, one clip could not be read. The other results are usable. |
 | 2 | The command did not run, or it stopped with an error. The text after `Error:` says why. |
-| 130 | You stopped it with Ctrl-C. |
+| 130 | You stopped it with Ctrl-C. If you do this while `compare --audition` plays a sample, only the playback ends. The report follows, with status 0 or 1. |
 
 `Cancelled.` at a cleanup prompt means that nothing was changed. `purge` then ends with
 status 1, and `quarantine` and `restore` with status 2.
@@ -80,7 +80,7 @@ protected](scanning.md#why-a-recording-is-protected).
 | `--originals, --samples, --clip, --aligned and --force require --similar` | These options are not for exact copies. | Add `--similar`. |
 | `Choose distinct, non-overlapping scan roots for exact comparison.` | The two volume names stand for the same folder, or one folder is inside the other. | Compare two separate folders. |
 | `Could not refine the start of the match at 4.500 s.` or `Could not refine the end of the match at 12.000 s.` | `compare --overlap` found a match but could not read the extra pictures next to it. | If the report shows the match, you can use it. That start or end is less exact, so watch the clip there. |
-| `Local audio playback failed. Check ffplay and audio output.` | `--audition` could not play the sound. The rest of the report is complete. | Install FFmpeg with ffplay and check the sound output. Or leave out `--audition` and play both clips yourself. |
+| `Local audio playback failed. Check ffplay and audio output.` | `--audition` could not play the sound. A reason can follow, for example that ffplay could not open the sound output. The rest of the report is complete. | Install FFmpeg with ffplay and check the sound output. Close another program that may hold the sound device. Or leave out `--audition` and play both clips yourself. |
 | `Volume 'SHOOT' disconnected. Rescan before comparing.` | The drive went away during the comparison. The report is empty on purpose. | Reconnect, scan and compare again. |
 
 ### A copy is missing from the exact report

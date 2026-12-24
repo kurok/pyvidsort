@@ -390,9 +390,21 @@ If an audio track ends early or cannot be read, the picture match stays. The res
 names the side and the time, `--audition` plays nothing and the command exits with
 status 1.
 
+With `--audition`, a line such as `Playback · A played · B played` says what is known
+about each sample:
+
+| Text | Meaning |
+| --- | --- |
+| `played` | ffplay opened the sound output, ran to the end of the sample and reported no failure. pyvidsort cannot tell whether you heard it. The volume can be off, or the device can fail during the sample. |
+| `stopped early` | You pressed Ctrl-C while the sample played. The report still appears, and the next sample is not played. This is not an error. |
+| `failed` | You did not hear the sample, or not all of it. The error gives the reason if ffplay names one. |
+| `not known` | ffplay reported no failure, but also did not show that it played the sample to its end. Play the clip yourself. |
+| `not played` | pyvidsort did not start this sample, for example because a clip has no sound, no match was found or the first sample failed. |
+
 The match also stays, with an error and exit status 1, in two other cases:
 
-- ffplay is missing or fails. The two seconds of sound are still compared.
+- ffplay is missing, cannot open the sound device or fails in another way. The two
+  seconds of sound are still compared.
 - The extra pictures near the start or end of the match cannot be read. The error
   names the clip and the time. That start or end is then less exact.
 
