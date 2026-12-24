@@ -133,7 +133,8 @@ dialog.storageReview {
   color: #eac587;
 }
 
-.storageReview .storageNotes {
+.storageReview .storageNotes,
+.storageReview .storageCompare {
   margin-top: 10px;
   color: #eac587;
   font-size: 13px;
@@ -150,7 +151,8 @@ dialog.storageReview {
 }
 
 .storageReview .storageNotes strong,
-.storageReview .storageNotes code {
+.storageReview .storageNotes code,
+.storageReview .storageCompare code {
   color: var(--ink);
 }
 

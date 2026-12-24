@@ -166,8 +166,9 @@ that you would be happy to delete.
 | `generated review edit` | pyvidsort made this file, and you used `--include-edits`. |
 
 **Camera cards.** Everything inside a `DCIM` folder is protected. If you scan a
-camera card, or a drive with a full copy of one, `duplicates` finds no copies in
-that folder. [Visual comparison](duplicates.md#dji-previews-and-visual-comparison)
+camera card, or a drive with a full copy of one, `duplicates` never counts the clips in
+that folder as a saving. It only says [whether they have identical
+copies](duplicates.md#check-the-clips-of-a-camera-card). [Visual comparison](duplicates.md#dji-previews-and-visual-comparison)
 still includes those clips.
 
 ### Exported Blu-ray folders

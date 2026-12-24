@@ -88,8 +88,8 @@ macOS gave the drive a new internal number, or the drive is at another path. Che
 
 Usually for one of these reasons:
 
-- You marked one of the files Keep, Protected, Later or favorite, or saved a passage in it. Such clips are left out. The number after `excluded` counts them.
-- The clip is in a camera folder such as `DCIM`.
+- You marked one of the files Keep, Protected, Later or favorite, or saved a passage in it. Such clips never count as a saving. The report shows them first in their group, as `Keep … (excluded: creator hold)`.
+- The clip is in a camera folder such as `DCIM`. The report says how many of these clips have an identical copy.
 - The files look the same but have different content. An exported or resized version is a different file.
 - The copies are on two different drives. A normal search compares files on one drive. The guide shows how to [compare two drives](../guide/duplicates.md#prefer-a-keeper-on-another-volume).
 

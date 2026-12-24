@@ -116,6 +116,36 @@ class BatchTests(unittest.TestCase):
                 self.assertTrue(stage["resumed"])
             self.assertEqual(seek.call_count, 12)
 
+    def test_exact_checkpoint_of_an_earlier_version_is_not_used(self):
+        live = cli.run
+        self.spec["stages"] = ["scan", "exact", "quality"]
+
+        def previous_version(args):
+            if args.command == "quality":
+                return {"clips": [], "errors": [], "warnings": []}
+            result = live(args)
+            if args.command == "duplicates":
+                # An earlier version could list a clip with a Keep mark as a copy.
+                self.assertIsNotNone(result.pop("comparison_version", None))
+                result["groups"][0]["copies"] = ["held clip"]
+            return result
+
+        with (
+            patch.object(catalog, "coarse_stamp", return_value=False),
+            patch.object(cli, "run", side_effect=previous_version),
+        ):
+            self.assertIn("held clip", json.dumps(self.invoke()))
+            pending = self.invoke(mode="status", code=1)
+            self.assertEqual([s["state"] for s in pending["stages"]], ["ok", "pending", "ok"])
+            self.assertNotIn("held clip", json.dumps(pending))
+        with patch.object(catalog, "coarse_stamp", return_value=False):
+            resumed = self.invoke("--resume")["stages"]
+            self.assertNotIn("held clip", json.dumps(resumed))
+            self.assertEqual(resumed[1]["attempts"], 1)
+            # The other checkpoints stay, and the new one can be used again.
+            self.assertTrue(resumed[2]["resumed"])
+            self.assertTrue(self.invoke("--resume")["stages"][1]["resumed"])
+
     def test_resume_rechecks_roster_and_skips_unchanged_exact(self):
         before = snapshot(self.root)
         first = self.invoke()

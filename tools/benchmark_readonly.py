@@ -428,6 +428,7 @@ def measure(
         home,
         "duplicates",
         "--exact",
+        "--skip-excluded",
         "--max-bytes",
         str(exact_gib * GIB),
         seconds=exact_seconds,

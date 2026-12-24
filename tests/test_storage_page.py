@@ -174,6 +174,34 @@ class StoragePage(refusals.Commands, unittest.TestCase):
         self.assertIn("2 clips have a damaged catalog entry: 'b.mp4', 'c.mp4'.", text)
         self.assertIn("this queue can miss copies of them", text)
 
+    def keep(self, *names):
+        for name in names:
+            (item,) = self.report("find", "--volume", "Test", "--path", name)["items"]
+            self.terminal("decide", item["id"], "--keep")
+
+    def test_recordings_left_out_are_not_read(self):
+        self.copies()
+        self.keep("a.mp4", "b.mp4")
+        code, shown = self.storage("exact")
+        self.assertEqual((code, shown["metrics"]["measured_read_bytes"]), (200, 0))
+        rows = [{"path": name, "reason": "creator hold"} for name in ("a.mp4", "b.mp4")]
+        self.assertEqual(shown["excluded"], {"total": 2, "rows": rows})
+        self.assertEqual(shown["excluded_not_compared"], 2)
+        self.assertIn("Identical: 'c.mp4'", self.follow(shown["compare_command"], preview=False))
+
+    @browser_only
+    def test_page_names_the_command_for_recordings_left_out(self):
+        self.copies()
+        self.keep("a.mp4", "b.mp4")
+        page = self.open()
+        note = page.locator(".storageCompare")
+        self.assertEqual(
+            note.inner_text(),
+            "2 recordings left out were not compared with other files. "
+            "This command looks for identical copies of them: pyvidsort duplicates --volume Test",
+        )
+        self.assertEqual(note.locator("code").inner_text(), "pyvidsort duplicates --volume Test")
+
     def fake(self, **changes):
         report = {
             "volume": "Test",

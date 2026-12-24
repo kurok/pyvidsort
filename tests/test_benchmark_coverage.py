@@ -278,6 +278,16 @@ class CoverageTests(unittest.TestCase):
         self.assertNotIn("retry", exact)
         self.assertNotIn("verified_before_stop", exact)
 
+    def test_protected_copy_is_not_read(self):
+        # The estimate and the limits of the comparison are for the other clips only.
+        with (self.source / "held.mp4").open("wb") as f:
+            f.truncate(1 << 29)
+        (self.source / "held.keep").touch()
+        (self.source / self.master).unlink()
+        exact = self.compare_large_pair(exact_gib=2)["exact"]
+        self.assertEqual((exact["groups"], exact["protected_clips"]), (1, 1))
+        self.assertEqual(exact["metrics"]["charged_bytes"], exact["estimated_read_bytes"])
+
     def exact(self, reason, *limits, size=1 << 29, groups=()):
         data = self.stage(self.home, "duplicates")
         data.update(

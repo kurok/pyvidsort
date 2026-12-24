@@ -316,7 +316,7 @@ def measure(
         exclude = ["--exclude=" + glob.escape(p) for p in inventory if p not in labels]
         scan = invoke(home, "scan", root, "-r", "--profile", "light", *exclude, seconds=seconds)
         require(snapshot(home, initial) == selected and scan["files"] == len(labels))
-        exact = invoke(home, "duplicates", "--exact", seconds=seconds)
+        exact = invoke(home, "duplicates", "--exact", "--skip-excluded", seconds=seconds)
         sampling = ["--aligned"] if aligned else []
         if adaptive:
             sampling.append("--adaptive")

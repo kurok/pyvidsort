@@ -323,6 +323,43 @@ Scans and comparisons:
   by the next light or deep scan. Before, it stayed until you used `--force`. See
   [Scanning](docs/guide/troubleshooting.md#scanning)
   ([#226](https://github.com/kurok/pyvidsort/issues/226)).
+- `duplicates` says how many clips it excludes for each reason. A clip that you marked
+  Keep, or a clip in a camera folder, is shown with its identical copies. Before, the
+  report said "0 verified groups", as if no copy existed. Excluded clips still never
+  count as a saving, and the report never permits cleanup. This reads excluded clips if
+  another file has the same size, within `--max-bytes` and `--max-seconds`. **An excluded
+  clip that disappeared, changed since the scan or cannot be read, or a limit during this
+  reading, now ends the command with status 1.** The report names the clip. In a script,
+  `--skip-excluded` keeps the earlier reading and status, and batch jobs use it. The
+  storage review and its browser page read no more than before. They give the number of
+  excluded clips that they did not compare, and the command that does it. In JSON, look
+  for `exclusions`, `excluded_copies` and `excluded_check` ([#185](https://github.com/kurok/pyvidsort/issues/185)). See
+  [Copies of a clip that you keep](docs/guide/duplicates.md#copies-of-a-clip-that-you-keep).
+- `duplicates --keeper-volume` counts the videos of the checked volume that have an
+  identical copy on the other one, for example of a camera card. It names the videos
+  without a copy, and separately those that it could not compare. This covers every
+  video in the scan, also in `DCIM`. At the end, the command opens a video again before
+  it counts it as copied or as without a copy, and also opens the copy. If such a video
+  or its only copy disappeared or changed by then, the video does not count, and the
+  status is 1. Videos that are never compared, which are empty ones, possible active
+  recordings, paths of `--backup` and damaged catalog entries, are listed as not
+  compared without an error. With `--skip-excluded`, this also applies to excluded clips
+  that have a file of the same size on the other volume.
+  In JSON, look for `keeper_check`
+  ([#185](https://github.com/kurok/pyvidsort/issues/185)). See
+  [Check the clips of a camera card](docs/guide/duplicates.md#check-the-clips-of-a-camera-card).
+- `duplicates` and the storage review keep a marked clip out of the savings if only upper
+  and lower case of its path changed, unless the drive treats these as two names. Before,
+  such a clip could be listed as a copy to remove. Cleanup already refused it. A resumed
+  `batch` job repeats its `exact` stage once, because an earlier result can still list such
+  a clip.
+- If a limit stops the check for similar or repeated footage, the message names the clips,
+  says what was not tested and that the matches shown are still valid. It gives a command,
+  for example for one clip alone, only if that tests more. The exit status stays 1.
+  Clips with too few usable pictures are named with the cause, and `--aligned` is suggested
+  if it can help. The limits are unchanged
+  ([#190](https://github.com/kurok/pyvidsort/issues/190)). See
+  [The search reached its limit](docs/guide/troubleshooting.md#the-search-reached-its-limit).
 - A `batch` job that names the same folder twice in different spellings, such as
   `Case` and `CASE` on a Mac, is refused before the first scan. Before, it scanned the
   folder under two volume names, and every cleanup plan for these clips was refused. If

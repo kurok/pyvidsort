@@ -73,8 +73,13 @@ def shared_groups(groups, budget):
         if len({c.volume for c in bucket}) == 1:
             continue
         target = bucket[0].volume
-        for group in duplicates.candidates(bucket, budget, errors, target=target):
-            for matched in duplicates.partition(group, budget, errors, target=target):
+
+        def relevant(clips, target=target):
+            return any(c.volume == target for c in clips)
+
+        options = {"cross": True, "relevant": relevant}
+        for group in duplicates.candidates(bucket, budget, errors, **options):
+            for matched in duplicates.partition(group, budget, errors, **options):
                 shared += any(c.volume != target for c in matched)
     require(not errors)
     return shared

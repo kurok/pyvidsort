@@ -6,12 +6,25 @@ import json
 import os
 import sqlite3
 import sys
+from collections import Counter
 from contextlib import closing, nullcontext
 from pathlib import Path
 
-from . import archive, batch, catalog, exchange, library_cli, media, organize, plans, suggestions
-from .duplicates import duplicates
+from . import (
+    archive,
+    batch,
+    catalog,
+    exchange,
+    library_cli,
+    media,
+    organize,
+    plans,
+    suggestions,
+    visual,
+)
+from .duplicates import REASONS, check_copies, duplicates
 from .edit_windows import SOFTWARE, VIDEOTOOLBOX
+from .holds import brief
 from .resources import Budget, BudgetReached, media_job
 from .scan import describe_unlisted, describe_unmatched, scan
 from .visual import similar
@@ -169,6 +182,11 @@ def parser():
     )
     dup.add_argument("--prefer", action="append", default=[], metavar="GLOB")
     dup.add_argument("--backup", action="append", default=[], metavar="GLOB")
+    dup.add_argument(
+        "--skip-excluded",
+        action="store_true",
+        help="do not read excluded clips to find identical copies of them",
+    )
     pair = commands.add_parser(
         "compare",
         parents=[controls],
@@ -390,6 +408,8 @@ def run(args):
     if args.command == "duplicates":
         if args.similar and (args.prefer or args.backup or args.keeper_volume):
             raise ValueError("--prefer, --backup and --keeper-volume apply only to exact copies")
+        if args.similar and args.skip_excluded:
+            raise ValueError("--skip-excluded applies only to exact copies")
         if args.adaptive and not args.similar:
             raise ValueError("--adaptive requires --similar")
         if args.check_edits and not args.similar:
@@ -635,8 +655,174 @@ def run(args):
                     include_ids=args.json,
                     progress=progress,
                 )
+                check_copies(
+                    db,
+                    budget,
+                    data,
+                    excluded=not args.skip_excluded,
+                    prefer=args.prefer,
+                    progress=progress,
+                )
             data.update(cache, metrics=budget.metrics())
             return data
+
+
+def display_shortage(reasons):
+    """Name the clips with too few usable pictures and say why."""
+    for path, info in list(reasons.items())[: visual.NAMED]:
+        causes = ", ".join(info["causes"])
+        print(f"  {brief(path)} · {info['usable']} usable, {info['needed']} needed · {causes}")
+    if len(reasons) > visual.NAMED:
+        print(f"  {len(reasons) - visual.NAMED} more. --json lists all of them.")
+
+
+def display_insufficient(args, reasons):
+    """Suggest exact positions only for clips that can gain pictures from them."""
+    few = {path: info for path, info in reasons.items() if info["aligned_can_help"]}
+    rest = {path: info for path, info in reasons.items() if path not in few}
+    if few:
+        print("Not compared, because these clips have few complete pictures (keyframes):")
+        display_shortage(few)
+        print("  --aligned also uses the pictures between them. It needs more processor time.")
+        words = ["--similar", "--aligned"]
+        words += [f"--samples={args.samples}"] if args.samples else []
+        words += ["--originals"] if args.originals else []
+        if again := visual.command("duplicates", args.volume, *words, clips=args.clip):
+            print("  " + again)
+    if rest:
+        print("Not compared, because these clips have too few different pictures:")
+        display_shortage(rest)
+        print("  Another option seldom finds more. Compare these clips yourself.")
+
+
+def display_exact(args, data):
+    peers = args.keeper_volume
+    copies = data.get("excluded_copies", [])
+    grouped = {entry["group_id"]: entry for entry in copies if "group_id" in entry}
+
+    def name(item):
+        return (f"[{item['volume']}] " if peers else "") + brief(item["path"])
+
+    def why(item):
+        return "excluded: " + ", ".join(item["reasons"])
+
+    def show(entry, group):
+        def rank(item):
+            return peers.index(item["volume"]) if item.get("volume") in peers else len(peers)
+
+        # A copy on the volume that the person chose is the one to keep.
+        files = [*entry["excluded"], *entry["identical"]]
+        first = min(files, key=rank)
+        notes = ["preferred volume"] if rank(first) < len(peers) else []
+        notes += [why(first)] if "reasons" in first else []
+        print(f"Keep {name(first)} ({', '.join(notes)})")
+        for item in files:
+            if item is first:
+                continue
+            same = item.get("same_file_as")
+            label = f"Same file as {brief(same)}" if same else "Identical"
+            kept = group and "reasons" not in item and group["keeper"] == item["path"]
+            note = why(item) if "reasons" in item else f"kept, {group['reason']}" if kept else ""
+            print(f"  {label}: {name(item)}" + (f" ({note})" if note else ""))
+        counted = len(group["copies"]) if group else "none"
+        print(f"  Potential bytes count {counted} of these files.")
+
+    def show_reasons(exclusions):
+        for reason, count in exclusions.items():
+            print(f"  {count} excluded: {reason if reason in REASONS else brief(reason)}")
+
+    for group in data["groups"]:
+        entry = grouped.get(group["group_id"])
+        if entry and group.get("keeper_volume") not in peers:
+            show(entry, group)
+            continue
+        volume = f"[{group['keeper_volume']}] " if peers else ""
+        print(f"Keep {volume}{group['keeper']} ({group['reason']})")
+        for other in group.get("retained", ()):
+            print(f"  Also retained [{other['volume']}] {other['path']}")
+        for path in group["copies"]:
+            prefix = f"[{args.volume}] " if peers else ""
+            print(f"  Identical: {prefix}{path}")
+        for item in entry["excluded"] if entry else ():
+            print(f"  Also identical, not counted: {name(item)} ({why(item)})")
+    for entry in copies:
+        if "group_id" not in entry:
+            show(entry, None)
+    if peers:
+        print(
+            f"Read-only estimate for [{args.volume}] only. External keepers cannot authorize cleanup."
+        )
+        for peer, excluded in data["keeper_excluded"].items():
+            print(f"[{peer}] {len(excluded)} excluded")
+            show_reasons(data["keeper_exclusions"][peer])
+    print(
+        f"{len(data['groups'])} verified groups, {len(data['excluded'])} excluded, "
+        f"{data['logical_potential_bytes']:,} potential bytes"
+    )
+    show_reasons(data["exclusions"])
+    print(data["allocation"])
+    if data["excluded"]:
+        print("Excluded clips never count as potential bytes, also if they have copies.")
+    if peers:
+        display_keeper_check(args, data["keeper_check"])
+    elif data["excluded"]:
+        display_excluded(args, data)
+    if "possible active recording" in data["exclusions"]:
+        print("To compare active recordings, finish recording or copying and scan again.")
+    if "retained backup" in data["exclusions"]:
+        print("To compare the clips of --backup too, leave out this option.")
+
+
+def not_compared(unknown):
+    """Count the clips that were not compared, and say why."""
+    causes = Counter(unknown.values()).most_common()
+    return f"{len(unknown)} ({', '.join(f'{cause}: {count}' for cause, count in causes)})"
+
+
+def display_keeper_check(args, check):
+    """Say for each video of the checked volume whether another chosen volume has it too."""
+    target, peers = args.volume, args.keeper_volume
+    found, missing, unknown = check["with_copy"], check["without_copy"], check["not_compared"]
+    total = len(found) + len(missing) + len(unknown)
+    where = " or ".join(f"[{name}]" for name in peers)
+    print(f"Videos on [{target}] with an identical copy on {where}: {len(found)} of {total}")
+    if missing:
+        print(f"  Without one: {len(missing)} · {visual.names(missing)}")
+    if unknown:
+        listed = visual.names(list(unknown))
+        print(f"  Not compared, so a copy is not certain: {not_compared(unknown)} · {listed}")
+    if max(len(missing), len(unknown)) > visual.NAMED:
+        print("  --json lists all of them.")
+    print(
+        f"  This covers only the videos in the last scan of [{target}], no photos or other files. "
+        "It does not mean that you can erase a card."
+    )
+    print(f"  This says nothing about other videos on {where}.")
+    if again := visual.command("duplicates", peers[0], *visual.option("--keeper-volume", target)):
+        print(f"  To check those on [{peers[0]}]: {again}")
+
+
+def display_excluded(args, data):
+    """Say what is known about copies of the excluded clips, and what a person can do next."""
+    if args.skip_excluded:
+        print("  Not compared, because of --skip-excluded. They can have identical copies.")
+        return
+    check, excluded = data["excluded_check"], data["excluded"]
+    found, missing, unknown = check["with_copy"], check["without_copy"], check["not_compared"]
+    print(f"  With an identical copy on this volume: {len(found)} of {len(excluded)}")
+    if missing:
+        print(f"  Without one: {len(missing)}")
+    if unknown:
+        print(f"  Not compared, so they can have one: {not_compared(unknown)}")
+    if any("camera structure or possible span" in excluded[path] for path in missing):
+        print("To look for copies on another drive, scan it and add --keeper-volume with its name.")
+    for entry in data["excluded_copies"]:
+        # A copy of a clip that a person decided to keep is what they decide about next.
+        if entry["identical"] and "creator hold" in entry["excluded"][0]["reasons"]:
+            words = visual.option("--path", entry["identical"][0]["path"])
+            if find := visual.command("find", args.volume, *words):
+                print(f"To decide about a copy of a clip that you hold, look up its ID: {find}")
+                break
 
 
 def display_redundancy(data):
@@ -671,6 +857,10 @@ def display_redundancy(data):
         )
     else:
         print("Visual evidence only. Check the original action, edits and audio before trimming.")
+    if data.get("insufficient_reasons"):
+        print("Not checked for repeats, because these clips have too few usable pictures:")
+        display_shortage(data["insufficient_reasons"])
+        print("  Another option seldom finds more. Watch these clips yourself.")
     for path, reason in data["skipped"].items():
         print(f"Skipped: {path} — {reason}")
     for path, reason in data["fallbacks"].items():
@@ -878,10 +1068,19 @@ def display(args, data, status):
             }
             if "fallbacks" in edits:
                 summary["edit_checks"]["fallbacks_count"] = len(edits["fallbacks"])
+        if "exclusions" in data:
+            counts = Counter()
+            for reason, count in data["exclusions"].items():
+                counts[reason if reason in REASONS else "other"] += count
+            summary["exclusions"] = dict(counts)
+        for key in ("excluded_check", "keeper_check"):
+            if key in data:
+                summary[key] = {part: len(clips) for part, clips in data[key].items()}
         for key in (
             "protected",
             "blocked",
             "excluded",
+            "excluded_copies",
             "groups",
             "pairs",
             "matches",
@@ -1089,6 +1288,7 @@ def display(args, data, status):
         )
         if data.get("aligned"):
             print("Aligned timestamps · decoded forward from each seek")
+        display_insufficient(args, data.get("insufficient_reasons", {}))
         print(f"Sources: {dict(data['sources'])}. Visual candidates only. Audio is unverified.")
         adaptive = data.get("edit_checks", {}).get("adaptive", False)
         if "edit_checks" in data:
@@ -1155,25 +1355,7 @@ def display(args, data, status):
             print("  Differing fields", pair["differences"], pair["uncertainty"])
         print(f"{len(data['pairs'])} candidate pairs. No storage savings inferred.")
     elif args.command == "duplicates":
-        for group in data["groups"]:
-            volume = f"[{group['keeper_volume']}] " if args.keeper_volume else ""
-            print(f"Keep {volume}{group['keeper']} ({group['reason']})")
-            for other in group.get("retained", ()):
-                print(f"  Also retained [{other['volume']}] {other['path']}")
-            for path in group["copies"]:
-                prefix = f"[{args.volume}] " if args.keeper_volume else ""
-                print(f"  Identical: {prefix}{path}")
-        if args.keeper_volume:
-            print(
-                f"Read-only estimate for [{args.volume}] only. External keepers cannot authorize cleanup."
-            )
-            for name, excluded in data["keeper_excluded"].items():
-                print(f"[{name}] {len(excluded)} excluded")
-        print(
-            f"{len(data['groups'])} verified groups, {len(data['excluded'])} excluded, "
-            f"{data['logical_potential_bytes']:,} potential bytes"
-        )
-        print(data["allocation"])
+        display_exact(args, data)
     else:
         print(json.dumps(data, indent=2, ensure_ascii=False))
     for warning in data.get("warnings", []):

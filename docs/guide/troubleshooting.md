@@ -89,11 +89,14 @@ protected](scanning.md#why-a-recording-is-protected).
 No error, but the list is empty or too short? Check these causes:
 
 - **The copy is protected.** Files in camera card folders such as `DCIM`, files with
-  sidecar files and raw formats are left out. The report shows the number as
-  `excluded`. Add `--json` to see the names and reasons.
+  sidecar files and raw formats form no group and count for nothing. The report shows how
+  many clips are `excluded` for each reason, and how many of them have an identical copy.
+  Add `--json` to see all names.
 - **You put a clip on hold.** A clip that you marked as Keep, Protected, Later or
-  favorite is left out too. If a pair has one such clip, the whole pair disappears
-  from the report. The JSON reason is `creator hold`.
+  favorite is excluded too, with the reason `creator hold`. The report shows it as the
+  file to keep, with [its copies](duplicates.md#copies-of-a-clip-that-you-keep).
+- **An excluded clip was not compared.** The report gives the number and the cause, for
+  example a limit, `--backup` or `--skip-excluded`. Such a clip can have a copy.
 - **The files are not identical.** A re-export, or a copy with changed metadata, has
   other bytes. Try [`duplicates --similar`](duplicates.md#dji-previews-and-visual-comparison).
 - **The copy is on another volume.** Use
@@ -102,8 +105,20 @@ No error, but the list is empty or too short? Check these causes:
 ### Similar takes are missing or wrong
 
 `with insufficient frames` counts clips that are too short, too dark or too even for
-a comparison. Other causes are in [what the comparison can miss or
+a comparison, or that have few complete pictures (keyframes). The report names them. If it
+suggests `--aligned`, run that command. Otherwise compare these clips by eye. Other causes
+are in [what the comparison can miss or
 confuse](duplicates.md#what-the-comparison-can-miss-or-confuse).
+
+### The search reached its limit
+
+| What you see | Cause | What to do |
+| --- | --- | --- |
+| `Candidate cap reached.` in `redundancy` or `rank` | A clip has very many similar passages, for example a loop or a repeated movement. For each clip, only the 128 time shifts with the most similar pictures are tested. The message names the clips and how many time shifts were not tested. | The matches shown are valid. Other clips in the same check take room below the limit. If fewer clips test more, the message names the clips and gives a command for one clip or two. Run it, and do the same for the other named clips. Not every pair is tried, so another pair can test more. No option raises the limit for a clip that reaches it alone. Shorter parts do not help either: in a test, more time shifts went untested. Watch such a clip for repeats. |
+| `Candidate window exceeded 64.` in `duplicates --similar` | More than 64 clips have a similar length. | The pairs shown are valid. Compare two of the named clips directly with the command in the message. |
+
+Both end with [status 1](commands.md#exit-status), because the result is not complete. The
+limits keep the time and the memory small, and no option raises them.
 
 ## Busy, paused and limited jobs
 

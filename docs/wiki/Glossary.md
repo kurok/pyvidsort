@@ -12,7 +12,7 @@ Short explanations of the words on these pages. The [glossary in the guide](../g
 | Collection | A saved search with a name. It always shows the clips that match now. |
 | Decision | Your note on a whole clip: Keep, Protected, Later, Reject or undecided. It does not change the file. |
 | Exact copy | A file with the same content as another file, checked byte by byte. The name can differ. |
-| Excluded | Left out of a search for copies, because the clip is protected, on hold or unreadable. |
+| Excluded | Never counted or suggested as a copy to remove, because the clip is protected, on hold or unreadable. The report gives the reason. |
 | FFmpeg | A free program that reads video files. The tool uses it for durations, pictures and sound. |
 | Fingerprint | A short code that the tool calculates from a picture. Similar pictures have similar codes. |
 | Handles | Extra seconds before and after a passage. |

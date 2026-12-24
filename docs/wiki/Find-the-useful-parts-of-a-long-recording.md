@@ -52,7 +52,7 @@ pyvidsort rank --volume SHOOT --clip Long/clip.mp4 --limit 0
 
 The useful parts are often what is left over. The guide explains [how the list is made](../guide/finding-moments.md#rank-segments-for-cleanup-review). Here that is the start, seconds 90 to 106, and the end.
 
-You may also see `Candidate cap reached. Some offsets went untested.` The list is still valid, but the tool did not try every comparison.
+You may also see `Candidate cap reached.` The list is still valid, but a repeat can be missing. The message names the clip and says how many time shifts the tool did not test. If it finds a check of fewer clips that tests more, it gives the command. Otherwise watch the clip for repeats yourself. The guide explains [this limit](../guide/troubleshooting.md#the-search-reached-its-limit).
 
 ## 4. Watch the passages
 
@@ -66,7 +66,7 @@ Press Ctrl-C in the terminal when you are done. Until then, the terminal is busy
 
 ## 5. Save the good passages
 
-A saved passage puts a [hold](../guide/library.md#what-blocks-cleanup) on the recording. Cleanup leaves the whole recording alone, and it disappears from the lists of copies. If you also want to remove copies, do [Free space on a USB drive](Free-space-on-a-USB-drive.md) first.
+A saved passage puts a [hold](../guide/library.md#what-blocks-cleanup) on the recording. Cleanup leaves the whole recording alone, and it never counts as a copy to remove. If you also want to remove copies, do [Free space on a USB drive](Free-space-on-a-USB-drive.md) first.
 
 In the terminal, get the clip ID, which is the long code at the start of the line. Then save the start and end in seconds.
 

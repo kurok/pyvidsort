@@ -9,7 +9,7 @@ The archive command copies. It never moves or deletes the originals. After each 
 - The second drive must have the format APFS on macOS. In Finder, select it and choose **File > Get Info**. exFAT and FAT32 are refused.
 - Do not scan the archive folder, or the whole second drive, with the tool, neither before nor after. See [If it looks different](#if-it-looks-different).
 - The second drive needs room for the copies plus 64 MiB.
-- If you also want to look for exact copies on SHOOT, do [Free space on a USB drive](Free-space-on-a-USB-drive.md) first. Clips that you mark Keep are left out of that search.
+- If you also want to look for exact copies on SHOOT, do [Free space on a USB drive](Free-space-on-a-USB-drive.md) first. Clips that you mark Keep never count as copies to remove there.
 
 ## 1. Mark the clips you want to keep
 

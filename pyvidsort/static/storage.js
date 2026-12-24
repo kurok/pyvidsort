@@ -195,7 +195,19 @@
         [report.excluded, "recording left out", "recordings left out", 0],
       ].filter(([list]) => list.total).map((group) => listNotes(...group)),
     );
+    if (report.excluded_not_compared) leftOut.append(compareNote(report.excluded_not_compared));
     renderPage();
+  }
+
+  // The queue does not read a recording that it leaves out. Name the command that does.
+  function compareNote(count) {
+    const [recordings, them] =
+      count === 1 ? ["1 recording left out was", "it"] : [count.toLocaleString() + " recordings left out were", "them"];
+    const note = element("p", recordings + " not compared with other files.", "storageCompare");
+    if (report.compare_command) {
+      note.append(" This command looks for identical copies of " + them + ": ", element("code", report.compare_command));
+    }
+    return note;
   }
 
   // Say what the queue does not cover. A closed list still shows its total.

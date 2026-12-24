@@ -16,7 +16,7 @@ The model runs on your computer. The tool does not send pictures to an online se
 
 ## 1. Mark the clips
 
-The model only sees clips with the decision Keep. Such clips disappear from the lists of exact copies, so do [Free space on a USB drive](Free-space-on-a-USB-drive.md) first if you also want to remove copies. Watch the clips, then mark them:
+The model only sees clips with the decision Keep. Such clips never count as copies to remove, and with one other copy nothing is left to count. So do [Free space on a USB drive](Free-space-on-a-USB-drive.md) first if you also want to remove copies. Watch the clips, then mark them:
 
 ```sh
 pyvidsort find --volume SHOOT --search Camera

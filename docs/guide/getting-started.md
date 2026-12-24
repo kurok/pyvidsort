@@ -170,6 +170,9 @@ FFmpeg. Stay in the `pyvidsort` folder.
      Identical: a/001.mp4
      Identical: b/001.mp4
    1 verified groups, 2 excluded, 217,180 potential bytes
+     1 excluded: probe failed or changed
+     1 excluded: empty
+   ...
    ```
 
    Three files have the same content. "Keep" is only a suggestion, here the first

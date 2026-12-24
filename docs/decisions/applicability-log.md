@@ -5,6 +5,46 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · `duplicates` explains what it excludes and what it did not find, for
+  [#185](https://github.com/kurok/pyvidsort/issues/185). The rules of
+  [comparison](0002-comparison.md), [storage review](0017-storage-review.md) and [named
+  keepers](0028-named-keepers.md) stay the same. Holds, camera folders and backup patterns
+  stay out of every group, and no saving counts them. A second pass after the groups
+  compares excluded clips with files of the same size, and its result has fields of its
+  own without bytes. It uses what is left of the limits, so a limit there takes no group
+  away. It skips pairs that the first pass found different. Clips that are empty or can
+  still be recording, and backup patterns, are not read. An excluded clip that
+  disappeared, changed or cannot be read is an error with status 1, because the report now
+  makes a statement about it. The storage review, the batch stage `exact` and the
+  measuring tools `benchmark_readonly` and `evaluate_accuracy` leave this pass out, so the
+  limits and costs under [0013](0013-batches-and-exchange.md) and
+  [0051](0051-trial-coverage.md) do not change. The review gives the number of clips that
+  it did not compare and the command for them. With named keepers, a check covers every
+  video of the target, excluded or not: with a copy on another volume, without one, or not
+  compared, with the cause. A person can read a list of matches as permission to erase a
+  card, so a video without a match must be named. After the last read, the command opens
+  every listed file again: first the videos without a match, then the members of each
+  match. This is the rule of 0002 for groups, and it now also covers the time of the
+  second pass. A match counts for a video only if the video and a copy of it are both
+  unchanged. A path that failed can stand for other paths of its file or for a group, so
+  files of this size without a match are then not compared. As for visual results in 0013,
+  a saved `exact` result now needs the current comparison version, because an older one
+  can list a held clip. A hold now counts for each spelling that leads the drive to the
+  same file, as in cleanup since [#199](https://github.com/kurok/pyvidsort/issues/199).
+  Before, a report could list such a clip as a copy. Cleanup refused it already.
+- 24 December 2026 · Reports name the clips that a limit of the visual search affects, for
+  [#190](https://github.com/kurok/pyvidsort/issues/190). The limits in
+  [0002](0002-comparison.md) and [0005](0005-redundancy.md) are unchanged, and so is the
+  partial report with status 1: a match can be missing, and a script must be able to see
+  that. It can tell a limit from a failure, because `errors` is empty and `truncated` or
+  `dropped_offsets` is more than 0. Clips with too few usable pictures keep status 0, as
+  before. A check of fewer clips is suggested only after the vote for time shifts was
+  repeated for one clip or two, from the same pictures, and gave shifts that were not
+  tested. Not every pair is tried, because this can take longer than the search, and the
+  message says so. Of three generated clips of 100, 110 and 120 seconds, the second one
+  alone tests more, although no pair does. For one generated clip of 180 seconds, 110 of
+  238 time shifts were not tested. Split into parts of 90, 60, 45 and 30 seconds, 252,
+  377, 472 and 584 were not tested, so the guide does not advise to split a clip.
 - 24 December 2026 · The companion rule in the [inventory](0001-local-catalog.md) now
   connects `C0001I01.PPN` and `C0001M02.KLV` to `C0001.MP4` and `C0001.MXF`, for
   [#218](https://github.com/kurok/pyvidsort/issues/218). The public Adobe XMP Toolkit SDK

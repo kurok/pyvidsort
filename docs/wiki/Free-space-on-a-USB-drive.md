@@ -56,7 +56,7 @@ Logical estimate only. Shared or compressed storage may free less.
 
 Put the folder you want to keep in `--prefer`. The names are relative to the drive, so write `Camera/*` and not `/Volumes/SHOOT/Camera/*`.
 
-If the list is empty although you know of copies, look at the number of excluded files. The tool leaves out clips that you marked Keep, Protected or Later, favorites, and clips in camera folders such as `DCIM`. **If you already marked the good file Keep, its copies disappear from this list too.** So do this page first and mark keepers afterwards. The guide lists [more reasons](../guide/troubleshooting.md#a-copy-is-missing-from-the-exact-report).
+If the total is lower than you expect, look at the lines with `excluded`. The tool never counts clips that you marked Keep, Protected or Later, favorites, and clips in camera folders such as `DCIM`. **If you already marked the good file Keep, the list still shows its copies, but one of them stays too.** With one other copy, nothing is left to count. So do this page first and mark keepers afterwards. The guide lists [more reasons](../guide/troubleshooting.md#a-copy-is-missing-from-the-exact-report).
 
 ## 4. Choose what may go
 

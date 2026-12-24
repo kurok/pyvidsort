@@ -2,7 +2,7 @@
 
 **Your situation.** You filmed the same scene three times. The files are in `Interview` on `/Volumes/SHOOT`. You want to see them side by side, pick the best one and be able to find it later.
 
-> **Do you also want to remove copies from this drive?** Then do [Free space on a USB drive](Free-space-on-a-USB-drive.md) first. A clip that you mark Keep, Later or favorite disappears from the lists of exact copies.
+> **Do you also want to remove copies from this drive?** Then do [Free space on a USB drive](Free-space-on-a-USB-drive.md) first. A clip that you mark Keep, Later or favorite never counts as a copy to remove.
 
 You need FFmpeg and the quality extra. The [getting started guide](../guide/getting-started.md) shows how to install it.
 
@@ -118,7 +118,7 @@ You can add `--acknowledge-unique` to mark a unique take as rejected. You can th
 ## If it looks different
 
 - **`Weak resemblance … These may be separate takes`**: the background matches, but the movement does not. This is common for takes.
-- **`insufficient frames`**: the clip is too short, too dark or too even, or the file has few complete pictures (keyframes). Compare these clips by eye.
+- **`insufficient frames`**: the clip is too short, too dark or too even, or the file has few complete pictures (keyframes). The report names the clip and the cause. If it suggests a command with `--aligned`, run that. Otherwise compare these clips by eye.
 - **A take is missing from the list**: compare the lengths first. Then check the spelling with `find`, and scan again if you added files. The guide lists [what the comparison can miss](../guide/duplicates.md#what-the-comparison-can-miss-or-confuse).
 
 ## How to undo

@@ -105,6 +105,19 @@ These options appear in several analysis commands.
 If you cancel a cleanup command at its prompt, you see `Cancelled.` and nothing has
 changed.
 
+`duplicates --similar`, `redundancy` and `rank` also end with status 1 if they reach a
+[limit of the search](troubleshooting.md#the-search-reached-its-limit). The matches in the
+report are valid, but some can be missing. A script can tell this case from a failed clip:
+`errors` is empty, and `truncated` or `dropped_offsets` is more than 0. Clips with too few
+usable pictures are named in the report and do not change the status.
+
+`duplicates` ends with status 1 if a file that it has to compare disappeared, changed since
+the scan or cannot be read. This includes
+[excluded clips](duplicates.md#copies-of-a-clip-that-you-keep), unless you add
+`--skip-excluded`. With `--keeper-volume`, it also includes each video that would count as
+without a copy, even with `--skip-excluded`. `errors` names the file. A video without a
+copy does not change the status, so look at `without_copy` in `keeper_check`.
+
 ## Scan and look after the catalog
 
 ### doctor
@@ -174,6 +187,7 @@ With `--exact`:
 | --- | --- |
 | `--prefer GLOB` | Suggests keeping copies in this folder. Repeatable. |
 | `--backup GLOB` | Leaves these paths out. Repeatable. |
+| `--skip-excluded` | Does not read [excluded clips](duplicates.md#copies-of-a-clip-that-you-keep) to find identical copies of them. |
 | `--keeper-volume NAME` | Looks for the copy to keep on another drive. For reports only. Repeatable, in order of preference. |
 
 With `--similar`:

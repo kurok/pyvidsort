@@ -380,8 +380,17 @@ scan(catalog.connect(home), root, "Trial", Budget(home), recursive=True, progres
                         report["protected"], {"a/take.mp4": ["probe failed or changed"]}
                     )
                     self.assertEqual([c["metadata"] for c in report["clips"]], [None, found])
-                    compared = self.invoke("duplicates", "--volume", "Trial")
+                    compared = self.invoke("duplicates", "--volume", "Trial", "--skip-excluded")
                     self.assertEqual((compared["groups"], len(compared["excluded"])), ([], 1))
+                    self.assertEqual(compared["errors"], [])
+                    # The other clip has the same size, so the denied clip is opened and named.
+                    compared = self.invoke("duplicates", "--volume", "Trial", code=1)
+                    self.assertEqual((compared["groups"], len(compared["excluded"])), ([], 1))
+                    self.assertEqual([e["path"] for e in compared["errors"]], ["a/take.mp4"])
+                    self.assertEqual(
+                        compared["excluded_check"]["not_compared"],
+                        {"a/take.mp4": "could not be read"},
+                    )
         finally:
             denied.chmod(mode)
         with (

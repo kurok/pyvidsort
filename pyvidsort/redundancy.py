@@ -46,6 +46,7 @@ BANDS = 10
 BUCKET_LIMIT = 32
 OFFSET_LIMIT = 128
 MIN_REPEAT = 6.0
+MIN_HITS = 7
 
 
 def distance(a, b):
@@ -63,8 +64,12 @@ def bands(frames):
     return (packed[:, :, 0].astype(np.uint16) * 256 + packed[:, :, 1]).tolist()
 
 
-def candidates(timelines, budget):
-    """Vote for time offsets, not individual coincident stills."""
+def candidates(timelines, budget, capped=None):
+    """Vote for time offsets, not individual coincident stills.
+
+    Above the limit, the offsets with the fewest votes are left out. For such a timeline, add to
+    the given mapping the offsets that are tested and the ones that are left out.
+    """
     buckets = defaultdict(list)
     saturated = 0
     for i, frames in enumerate(timelines):
@@ -96,6 +101,8 @@ def candidates(timelines, budget):
                 if distance(code, other) <= 0.13:
                     votes[(j, round((t - u) * 2))] += 1
         offsets = [pair for pair, count in votes.most_common() if count >= 4]
+        if capped is not None and len(offsets) > OFFSET_LIMIT:
+            capped[i] = offsets[:OFFSET_LIMIT], offsets[OFFSET_LIMIT:]
         yield i, offsets[:OFFSET_LIMIT], max(0, len(offsets) - OFFSET_LIMIT), saturated
         saturated = 0
 
@@ -126,9 +133,9 @@ def aligned(left, right, offset):
         yield run
 
 
-def repeated(timelines, budget, result):
+def repeated(timelines, budget, result, capped=None):
     matches = []
-    for i, offsets, dropped, saturated in candidates(timelines, budget):
+    for i, offsets, dropped, saturated in candidates(timelines, budget, capped):
         result["dropped_offsets"] += dropped
         result["bucket_evictions"] += saturated
         for j, half_offset in offsets:
@@ -138,7 +145,7 @@ def repeated(timelines, budget, result):
                     # A loop can repeat three or more times. Stop at the second copy.
                     run = [hit for hit in run if hit[0] < run[0][1]]
                 start, end = run[0], run[-1]
-                if len(run) < 7 or min(end[0] - start[0], end[1] - start[1]) < MIN_REPEAT:
+                if len(run) < MIN_HITS or min(end[0] - start[0], end[1] - start[1]) < MIN_REPEAT:
                     continue
                 mean = sum(hit[2] for hit in run) / len(run)
                 # A static composition alone is not evidence of a replay.
@@ -178,6 +185,88 @@ def overlap(a, b):
     return a[0] < b[1] and b[0] < a[1]
 
 
+def more_shifts(timelines, chosen, before, budget):
+    """Return how many new offsets a check of only the chosen clips tests for the last of them."""
+    *_, (_, offsets, _, _) = candidates([timelines[i] for i in chosen], budget)
+    return len({(chosen[j], offset) for j, offset in offsets} - set(before))
+
+
+def fewer_clips(timelines, i, tested, left_out, budget):
+    """Return the clips of a check that tests more offsets of one clip, or None if none is known.
+
+    Other clips take room below the limit, and their pictures replace older ones in the search. So
+    try the clip alone, and with the clip that leaves the most room.
+    """
+    used, left = (Counter(j for j, _ in offsets) for offsets in (tested, left_out))
+
+    def room(j):
+        return min(OFFSET_LIMIT - used[i] - used[j], left[i] + left[j])
+
+    options = [(i,)] if len(timelines) > 1 else []
+    if others := [j for j in used | left if j != i and room(j) > 0]:
+        options.append((max(others, key=room), i))
+    gains = {chosen: more_shifts(timelines, chosen, tested, budget) for chosen in options}
+    best = max(gains, key=gains.get, default=None)
+    return best if best and gains[best] else None
+
+
+def describe_cap(records, timelines, capped, result, budget):
+    """Name the clips with untested offsets. Suggest a check only if it tests more of them."""
+    untested = result["untested_offsets"]
+    title = (
+        "Candidate cap reached. The matches shown are still valid, but a repeat can be missing. "
+        f"Only the {OFFSET_LIMIT} time shifts with the most similar pictures were tested for each clip."
+    )
+    lines = [title]
+    order = sorted(capped, key=lambda i: -untested[records[i]["path"]])
+    shown = order[: visual.NAMED]
+    for i in shown:
+        path = records[i]["path"]
+        count = sum(map(len, capped[i]))
+        lines.append(f"  {visual.names([path])}: {untested[path]} of {count} not tested")
+    if len(order) > visual.NAMED:
+        lines.append(f"  {len(order) - visual.NAMED} more clips")
+    try:
+        better = {i: fewer_clips(timelines, i, *capped[i], budget) for i in shown}
+    except BudgetReached:
+        # The matches are complete. Only the advice is missing.
+        return "\n".join(lines)
+    words = ["--originals"] if result.get("mode") == "original" else []
+    commands = [
+        visual.command(
+            "redundancy", result["volume"], *words, clips=[records[j]["path"] for j in chosen]
+        )
+        for chosen in better.values()
+        if chosen
+    ]
+    if helped := [records[i]["path"] for i, chosen in better.items() if chosen]:
+        example = next(filter(None, commands), None)
+        lines.append(
+            f"A check of fewer clips tests more time shifts for {visual.names(helped)}"
+            + (f", for example: {example}" if example else ". Choose them with --clip.")
+        )
+    if alone := [records[i]["path"] for i, chosen in better.items() if not chosen]:
+        lines.append(
+            f"No option raises the limit of {OFFSET_LIMIT}. "
+            f"Watch for repeats in {visual.names(alone)} yourself."
+        )
+    if len(records) > 2:
+        lines.append("Not every pair of clips was tried here, so another pair can test more.")
+    return "\n".join(lines)
+
+
+def shortage(record, usable):
+    """Say why a clip has too few usable pictures for a repeat."""
+    causes = []
+    if record["duration"] < MIN_REPEAT:
+        causes.append(f"shorter than {MIN_REPEAT:.0f} seconds")
+    elif len(record["frames"]) < MIN_HITS:
+        causes.append("few complete pictures (keyframes)")
+    if usable < len(record["frames"]):
+        causes.append("too dark or too even")
+    return {"usable": usable, "needed": MIN_HITS, "causes": causes}
+
+
 def summarize(records, result, budget):
     timelines = [
         [(t, int.from_bytes(base64.b64decode(s), "big")) for t, s in c["frames"] if s]
@@ -189,8 +278,12 @@ def summarize(records, result, budget):
         matches=[],
         unmatched={},
         holds=[],
-        insufficient=[c["path"] for c, t in zip(records, timelines) if len(t) < 7],
+        insufficient_reasons={
+            c["path"]: shortage(c, len(t)) for c, t in zip(records, timelines) if len(t) < MIN_HITS
+        },
+        untested_offsets={},
     )
+    result["insufficient"] = list(result["insufficient_reasons"])
     occupied = [[] for _ in records]
 
     def details(i, span):
@@ -221,7 +314,8 @@ def summarize(records, result, budget):
         c = records[i]
         return (c["protected"], bool(c["audio"]), c["duration"])
 
-    matches = repeated(timelines, budget, result)
+    capped = {}
+    matches = repeated(timelines, budget, result, capped)
     for j, i, left, right, similarity, hits in sorted(
         matches, key=lambda m: -(m[2][1] - m[2][0]) * m[4]
     ):
@@ -268,7 +362,10 @@ def summarize(records, result, budget):
         result[key + "_seconds"] = round(sum(item["potential_seconds"] for item in result[key]), 4)
     if result["dropped_offsets"]:
         result["complete"] = False
-        result["warnings"].append("Candidate cap reached. Some offsets went untested.")
+        result["untested_offsets"] = {
+            records[i]["path"]: len(left_out) for i, (_, left_out) in capped.items()
+        }
+        result["warnings"].append(describe_cap(records, timelines, capped, result, budget))
     return result
 
 

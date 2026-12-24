@@ -10,7 +10,7 @@ import zlib
 from contextlib import closing
 from pathlib import Path
 
-from . import catalog, edit_windows, visual
+from . import catalog, duplicates, edit_windows, visual
 from .exchange import read_file
 from .library import held_paths
 from .resources import BudgetReached, usage
@@ -18,7 +18,8 @@ from .resources import BudgetReached, usage
 STAGES = {
     "scan": ["scan"],
     "cache-samples": ["analyze", "--cache-samples"],
-    "exact": ["duplicates", "--exact"],
+    # Copies of excluded clips only explain a report. Reading them could use up the job's limits.
+    "exact": ["duplicates", "--exact", "--skip-excluded"],
     "similar": ["duplicates", "--similar"],
     "aligned": ["duplicates", "--similar", "--aligned"],
     "check-edits": ["duplicates", "--similar", "--check-edits"],
@@ -161,11 +162,13 @@ def status(db, job):
         "SELECT root,stage,version,data FROM steps WHERE job=? ORDER BY rowid", (job,)
     ):
         result = json.loads(zlib.decompress(payload))
-        # Match policy can change independently of the stored frame fingerprints.
+        # Match policy can change independently of the stored frame fingerprints. An older exact
+        # report could list a clip with a hold as a copy.
         if (
-            stage in ("similar", "aligned", "check-edits", "adaptive")
+            stage in ("exact", "similar", "aligned", "check-edits", "adaptive")
             and "report" in result
-            and result["report"].get("comparison_version") != visual.COMPARISON_VERSION
+            and result["report"].get("comparison_version")
+            != (duplicates if stage == "exact" else visual).COMPARISON_VERSION
         ):
             continue
         if stage == "adaptive" and "report" in result:

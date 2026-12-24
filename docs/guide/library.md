@@ -533,7 +533,10 @@ footage to look at, not a promise. If most of your footage is unique, the goal s
 out of reach. Quarantine, compression and shared storage also reduce the gain.
 
 1. Look at identical files first. Locked files, marked backups, failed files and
-   clips with a hold are left out. Keep one file of each group.
+   clips with a hold are left out. Keep one file of each group. The review does not
+   compare the clips that are left out. It gives their number and the
+   [`duplicates` command](duplicates.md#copies-of-a-clip-that-you-keep) that looks for
+   copies of them.
 2. Compare probable versions at the shown times. Watch and listen if resolution,
    duration, frame rate, language or sound differ. The proposed reference can have
    the lower resolution.

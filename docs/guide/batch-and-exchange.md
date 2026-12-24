@@ -131,7 +131,7 @@ command.
 | Stage | What it does | Needs a light or deep scan |
 | --- | --- | --- |
 | `scan` | Updates the list of clips | |
-| `exact` | Finds identical files | |
+| `exact` | Finds identical files. Does not compare [excluded clips](duplicates.md#copies-of-a-clip-that-you-keep). | |
 | `similar` | Finds similar takes | Yes |
 | `aligned` | The same, with aligned pictures. Uses more CPU. Useful when exports have different keyframe intervals. | Yes |
 | `check-edits` | Includes `aligned` and checks candidates 16 times per second. Look at `weak_pairs` for possible edits, and at `errors` before you resume. | Yes |
@@ -174,8 +174,8 @@ the same. These things force a new check:
 
 - a scan with `--force`, or a confirmed change of the drive
 - files or LRF previews whose time stamps are too coarse to trust
-- results of `similar`, `aligned`, `check-edits` or `adaptive` from an older version of
-  the comparison. `batch status` shows them as pending.
+- results of `exact`, `similar`, `aligned`, `check-edits` or `adaptive` from an older
+  version of the comparison. `batch status` shows them as pending.
 
 A resumed result describes an earlier state. Run without `--resume` for fresh results.
 Progress and errors stay in `batches.sqlite` in the work directory, and

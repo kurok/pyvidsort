@@ -145,19 +145,20 @@ pyvidsort duplicates --volume CLIPS --keeper-volume SORTED --exact --work-dir ~/
 ```text
 Keep [SORTED] 2024/07/clip.mp4 (preferred volume, first path alphabetically)
   Identical: [CLIPS] clip.mp4
+...
+Videos on [CLIPS] with an identical copy on [SORTED]: 1 of 2
+  Without one: 1 · 'new.mp4'
 ```
 
-A source file has a verified copy only if both of these are true:
-
-- It has its own line `Identical: [CLIPS] ...`.
-- The `Keep` line above it starts with `Keep [SORTED]`.
+Look at the line that starts with `Videos on [CLIPS]`. Every video in the scan of the
+source folder has a verified copy only if both numbers are the same. The next lines name
+the videos `Without one` and those that were `Not compared`, with the cause. Do not delete
+any of these source files before you have checked them in another way. [More about these
+lines](duplicates.md#check-the-clips-of-a-camera-card).
 
 **A group that starts with `Keep [CLIPS]` proves nothing about the copies.** It only
-says that the source folder contains the same file twice. If a file has no `Identical`
-line at all, it has no verified copy, or pyvidsort left it out of the comparison. Files
-from camera card folders such as `DCIM` are always left out. See [why a recording is
-protected](scanning.md#why-a-recording-is-protected). Do not delete any of these source
-files before you have checked them in another way.
+says that the source folder contains the same file twice. The report does not look at
+photos or other files.
 
 When you have read the result, delete the temporary catalog with
 `rm -r ~/copy-check`. It keeps this check apart from your normal catalog. There, two

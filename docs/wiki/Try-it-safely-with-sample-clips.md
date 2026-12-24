@@ -49,6 +49,9 @@ Keep a/001.mp4 (preferred path)
   Identical: -renamed copy.MP4
   Identical: b/001.mp4
 1 verified groups, 2 excluded, 217,180 potential bytes
+  1 excluded: probe failed or changed
+  1 excluded: empty
+…
 ```
 
 The tool compared every byte of these files. `--prefer 'a/*'` says which folder holds the file you want to keep. Without it, the first name in the alphabet wins, which here is `-renamed copy.MP4`.

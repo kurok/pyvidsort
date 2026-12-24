@@ -274,7 +274,7 @@ pyvidsort redundancy --volume SHOOT --clip 'Camera/clip.mp4' --clip 'Exports/cli
 | **Repeated sequences** (`matches`) | Two passages that look alike, with at least seven matching pictures in order over at least six seconds. The percentage describes the pictures only. |
 | **Outside reported matches** (`unmatched`) | The parts before, between and after the matches. They can hold unique footage or a match pyvidsort missed. |
 | **Low-change shots** (`holds`) | At least ten seconds with little visual change. An interview or a distant subject can still be important. |
-| `insufficient`, `skipped`, `fallbacks` | Clips with fewer than seven usable pictures, clips that could not be checked, and clips where pyvidsort read the original because the preview failed. |
+| `insufficient`, `skipped`, `fallbacks` | Clips with fewer than seven usable pictures, named with the cause, clips that could not be checked, and clips where pyvidsort read the original because the preview failed. |
 
 **Reference** is only the side used for comparison. pyvidsort prefers a protected
 file, then one with sound, then the longer one. It does not know which version is
@@ -296,8 +296,15 @@ number depends on the encoding, the cut points and the drive.
 ### What it can miss
 
 Shared intros and similar backgrounds can look like a repeat. Fast cuts, few
-stored pictures, cropping, speed changes and flat scenes can hide one. If the
-report says that the search reached its limit, check the pair on its own. The
+stored pictures, cropping, speed changes and flat scenes can hide one.
+
+`Candidate cap reached.` means that a clip has more similar passages than the search
+tests. The matches shown are still valid, but a repeat can be missing, so the command ends
+with status 1. The message names each clip and the number of time shifts that were not
+tested. If it finds a check of fewer clips that tests more, it names those clips and gives
+a command. It does not try every pair, so name two clips yourself if you suspect a repeat.
+For a clip that reaches the limit alone, no option raises the limit, and splitting the
+clip does not help. Watch it for repeats. [More about this limit](troubleshooting.md#the-search-reached-its-limit). The
 [design decision](../decisions/0005-redundancy.md) lists the thresholds. To line up
 two known versions, use [`compare --overlap`](duplicates.md#check-which-passages-two-recordings-share).
 

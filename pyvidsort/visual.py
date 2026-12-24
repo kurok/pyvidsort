@@ -4,10 +4,12 @@ import json
 import math
 import os
 import re
+import shlex
 import subprocess
 import time
 from collections import Counter, deque
 from contextlib import ExitStack
+from fractions import Fraction
 from functools import partial
 from pathlib import Path
 
@@ -361,6 +363,56 @@ def change_regions(aligned):
     return shared, "disjoint_changes" if disjoint else "separate_regions", evidence
 
 
+# A report names this many clips and counts the others.
+NAMED = 10
+
+
+def names(paths):
+    """List clips safely, the first ones by name."""
+    from .holds import brief
+
+    shown = ", ".join(map(brief, paths[:NAMED]))
+    return shown + (f" and {len(paths) - NAMED} more" if len(paths) > NAMED else "")
+
+
+def option(flag, value):
+    return [f"{flag}={value}"] if value.startswith("-") else [flag, value]
+
+
+def command(name, volume, *words, clips=()):
+    """Quote a command for the terminal, or return None if a name in it cannot be typed."""
+    parts = ["pyvidsort", name, *option("--volume", volume), *words]
+    parts += [word for path in clips for word in option("--clip", path)]
+    return shlex.join(parts) if all(map(str.isprintable, parts)) else None
+
+
+CAUSES = {
+    "repeated timestamp": "few complete pictures (keyframes)",
+    "low detail": "too dark or too even",
+    "repeated fingerprint": "the picture does not change",
+    "outside duration": "no picture at the checked time",
+    "before target": "no picture at the checked time",
+}
+
+
+def shortage(samples, duration, rate, needed, *, aligned):
+    """Say why a clip has too few different pictures, and whether --aligned can find more."""
+    states = Counter(sample["state"] for sample in samples)
+    used = states.pop("used", 0)
+    try:
+        pictures = duration * Fraction(rate or 0)
+    except (ValueError, ZeroDivisionError):
+        pictures = 0
+    # Exact positions find another picture only if the clip has one after each position.
+    more = states["repeated timestamp"] if pictures >= 2 * len(samples) else 0
+    return {
+        "usable": used,
+        "needed": needed,
+        "causes": list(dict.fromkeys(CAUSES[state] for state, _ in states.most_common())),
+        "aligned_can_help": not aligned and used + more >= needed,
+    }
+
+
 def minimum_matches(samples, check_edits):
     # One anchor can fall inside an edit or become unusable. The extra
     # candidates require a second pass and can only appear in review.
@@ -388,8 +440,11 @@ def _python_matches(previous, frames, length, tolerance, minimum):
             yield index, hits
 
 
-def match_pairs(records, samples, *, check_edits=False):
-    """Use a sliding duration window with bounded work, never a dense pair matrix."""
+def match_pairs(records, samples, *, check_edits=False, untested=None):
+    """Use a sliding duration window with bounded work, never a dense pair matrix.
+
+    Add one pair that was not tested to the given list for each clip with too many neighbors.
+    """
     from . import native
 
     window = native.backend.Window() if native.backend is not None else None
@@ -403,6 +458,8 @@ def match_pairs(records, samples, *, check_edits=False):
             previous.popleft()
         if len(previous) > 64:
             truncated += 1
+            if untested is not None:
+                untested.append((previous[0][1], path))
             previous.popleft()
         tested += len(previous)
         frames = [(t, t / length, int(code, 16)) for t, code in frames]
@@ -607,6 +664,7 @@ def similar(
         samples=samples,
         aligned=aligned,
         insufficient=[],
+        insufficient_reasons={},
         preview_bytes_used=0,
         preview_review_bytes=0,
     )
@@ -667,8 +725,16 @@ def similar(
             # Logical upper bound only. Never count previews with another link.
             if json.loads(lrf["stamp"])[-1] == 1:
                 result["preview_review_bytes"] += lrf["size"]
-        if len(item["frames"]) < minimum_matches(samples, check_edits):
-            result["insufficient"].append(item["path"])
+        needed = minimum_matches(samples, check_edits)
+        if len(item["frames"]) < needed:
+            result["insufficient"].append(path)
+            result["insufficient_reasons"][path] = shortage(
+                info["coverage"],
+                item["duration"],
+                video.get("avg_frame_rate"),
+                needed,
+                aligned=aligned,
+            )
         else:
             records.append(
                 (item["duration"], item["path"], item["frames"], item["audio"], item["source"])
@@ -677,8 +743,9 @@ def similar(
     if not compare:
         return result
     result["comparison_version"] = COMPARISON_VERSION
+    untested = []
     result["pairs"], result["comparisons"], result["truncated"] = match_pairs(
-        records, samples, check_edits=check_edits
+        records, samples, check_edits=check_edits, untested=untested
     )
     for pair in result["pairs"]:
         a, b = [streams[path] for path in pair["paths"]]
@@ -701,5 +768,17 @@ def similar(
 
         edits.check(db, name, budget, result, force=force, progress=progress)
     if result["truncated"]:
-        result["warnings"].append("Candidate window exceeded 64. Some pairs were not tested.")
+        result["untested_clips"] = [path for _, path in untested]
+        text = (
+            "Candidate window exceeded 64. The pairs shown are still valid. These clips were not "
+            f"compared with every clip of similar length: {names(result['untested_clips'])}."
+        )
+        checks = "--adaptive" if adaptive else "--check-edits" if check_edits else "--aligned"
+        words = ["--similar", *([checks] if aligned else [])]
+        words += [f"--samples={samples}"] if samples != 3 else []
+        words += ["--originals"] if originals else []
+        # The limit counts clips, so two clips on their own never reach it.
+        if direct := command("duplicates", name, *words, clips=untested[0]):
+            text += f" To compare two of them directly, name both, for example: {direct}"
+        result["warnings"].append(text)
     return result

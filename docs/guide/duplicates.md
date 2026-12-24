@@ -29,8 +29,13 @@ of generated clips:
 ```text
 Keep Backup/clip.mp4 (first path alphabetically)
   Identical: Camera/clip.mp4
-1 verified groups, 2 excluded, 703,870 potential bytes
+1 verified groups, 2 excluded, 793,839 potential bytes
+  2 excluded: camera structure or possible span
 Logical estimate only. Shared or compressed storage may free less.
+Excluded clips never count as potential bytes, also if they have copies.
+  With an identical copy on this volume: 0 of 2
+  Without one: 2
+To look for copies on another drive, scan it and add --keeper-volume with its name.
 ```
 
 The first file in a group is the **keeper**, the copy the report suggests to
@@ -47,8 +52,36 @@ plays.
 
 **Excluded** files never count. These are [protected recordings](scanning.md#why-a-recording-is-protected),
 clips you put on hold in the [library](library.md) and paths you name with
-`--backup`. Everything inside a camera's `DCIM` folder is protected, so a copy
-there is not reported.
+`--backup`. Everything inside a camera's `DCIM` folder is protected. The report
+counts the clips for each reason. A clip can have more than one reason.
+
+### Copies of a clip that you keep
+
+A clip that you mark Keep, Protected, Later or favorite is excluded. It is never a
+copy to remove, and its bytes never count. The report still shows its identical
+copies, with your clip first:
+
+```text
+Keep 'Camera/clip.mp4' (excluded: creator hold)
+  Identical: 'Backup/clip.mp4'
+  Potential bytes count none of these files.
+0 verified groups, 3 excluded, 0 potential bytes
+  2 excluded: camera structure or possible span
+  1 excluded: creator hold
+```
+
+Potential bytes compare only the files that are not excluded, and one of them always
+stays. Here only `Backup/clip.mp4` is left, so nothing counts. To decide about that copy
+yourself, look up its clip ID with the `find` command at the end of the report and use
+[`decide`](library.md#terminal-review).
+
+pyvidsort reads an excluded clip only if another file has the same size. This comes
+after the normal comparison and counts toward `--max-bytes` and `--max-seconds`. If a
+limit stops it, the groups stay valid, and the report says how many clips were not
+compared. Clips that are empty or may still be recording, and paths of `--backup`, are
+never compared. If an excluded clip or its copy disappeared, changed since the scan or
+cannot be read, the report names the file and ends with status 1. To save the reading, add
+`--skip-excluded`. The report then says that excluded clips can have copies.
 
 ### Choose which copy to keep
 
@@ -89,8 +122,13 @@ Keep [VAULT] clip.mp4 (preferred volume, first path alphabetically)
   Identical: [SHOOT] Camera/clip.mp4
 Read-only estimate for [SHOOT] only. External keepers cannot authorize cleanup.
 [VAULT] 0 excluded
-1 verified groups, 3 excluded, 1,407,740 potential bytes
+1 verified groups, 2 excluded, 1,587,678 potential bytes
+  2 excluded: camera structure or possible span
+...
 ```
+
+The last lines count the videos on SHOOT that VAULT has too, and name the others. The
+[card example](#check-the-clips-of-a-camera-card) explains them.
 
 Both drives must be connected and completely scanned. The two folders must not
 overlap. To name several drives, repeat `--keeper-volume` in order of preference.
@@ -117,6 +155,49 @@ and [batch jobs](batch-and-exchange.md) look for the surviving copy inside the
 selected volume. A copy on another drive never gives permission to remove the
 last local one.
 
+### Check the clips of a camera card
+
+With `--keeper-volume`, the report covers every video of the volume in `--volume`. It
+counts the videos that have an identical copy on the other volume, and names the ones
+that have none. It makes no difference whether a clip is protected, as in `DCIM`, or not.
+Put the card in `--volume`:
+
+```sh
+pyvidsort scan /Volumes/CARD -r --volume CARD
+pyvidsort duplicates --exact --volume CARD --keeper-volume VAULT
+```
+
+```text
+Keep [VAULT] 'clip.mp4' (preferred volume)
+  Identical: [CARD] 'DCIM/clip.mp4' (excluded: camera structure or possible span)
+  Potential bytes count none of these files.
+...
+Videos on [CARD] with an identical copy on [VAULT]: 1 of 3
+  Without one: 2 · 'DCIM/new.mp4', 'loose.mp4'
+  This covers only the videos in the last scan of [CARD], no photos or other files. It does not mean that you can erase a card.
+  This says nothing about other videos on [VAULT].
+  To check those on [VAULT]: pyvidsort duplicates --volume VAULT --keeper-volume CARD
+```
+
+- **`Without one`** names up to ten videos and counts the others. `--json` lists all of
+  them.
+- **`Not compared, so a copy is not certain`** names the videos for which the report has
+  no answer, with the cause. For example, a file cannot be read or changed since the
+  scan, a limit stopped the comparison, or a clip may still be recording. Such a video
+  never counts as copied. Remove the cause, scan again and repeat the command.
+- **A file can change while the command compares others.** So at the end, the command
+  opens a video again before it counts it as copied or names it under `Without one`, and
+  it also opens the copy. If such a video or its only copy is no longer the same file,
+  the video is under `Not compared`, and the command ends with status 1.
+- **The report answers only for the volume in `--volume`.** With VAULT there and CARD in
+  `--keeper-volume`, it says which videos on VAULT are also on the card. It does not say
+  which videos exist only on the card.
+
+**The report never permits cleanup, and it is not enough to erase a card.** It does not
+look at photos, sidecar files or files that the scan did not list. To compare the whole
+card, use [the steps in the
+wiki](../wiki/Copy-a-camera-card-into-dated-folders.md#2-compare-the-whole-copy-with-the-card).
+
 <details>
 <summary>Read the JSON report</summary>
 
@@ -125,6 +206,18 @@ to SHOOT. Other identical files outside SHOOT are listed under `retained`.
 Excluded files are listed under `excluded` for SHOOT and `keeper_excluded` for
 the other volumes. The total is in `logical_potential_bytes`. Use `--redact` for
 totals without names.
+
+`exclusions` counts the clips for each reason, and `keeper_exclusions` does this for the
+other volumes. `excluded_copies` lists files that are identical to an excluded clip. Each
+entry has `excluded`, with the reasons, and `identical` for the files that are not
+excluded. `group_id` links it to a group. `same_file_as` marks a second path of one file,
+which is no copy. No entry contains a saving.
+
+`keeper_check` sorts every video on SHOOT into `with_copy`, `without_copy` and
+`not_compared`, with the cause. Only a copy on another volume counts. Without
+`--keeper-volume`, the field is `excluded_check` and sorts only the excluded clips.
+`--skip-excluded` leaves out `excluded_copies` and `excluded_check`. In `keeper_check`, the
+clips that it did not read are then under `not_compared`.
 
 A report for one volume, made with `--exact --json`, also has a private
 `member_ids` map in each group. It links each path to its clip ID. The
@@ -275,8 +368,11 @@ Measured costs and limits are in the results for
 
 ### What the comparison can miss or confuse
 
-- **Too little evidence.** Short clips, still scenes and dark or flat pictures
-  can give too few usable samples. The report counts them as "insufficient".
+- **Too little evidence.** Short clips, still scenes, dark or flat pictures and files
+  with few complete pictures (keyframes) can give too few usable samples. The report
+  names these clips with the cause. If keyframes are the cause, it suggests `--aligned`,
+  which also uses the pictures between them. For the other causes, compare the clips by
+  eye. The exit status stays 0.
 - **Different lengths.** Only clips of almost the same length are compared. The
   difference can be up to 3% or 0.35 seconds, whichever is larger. A shorter take or a
   trimmed version is not found. If you know both clips, use
@@ -290,7 +386,9 @@ Measured costs and limits are in the results for
   and left out of the suggestions and the storage queue.
 - **Skipped clips.** Files that could not be read or have no duration are skipped.
 - **Large groups.** Each clip is compared with up to 64 others of similar length.
-  A warning tells you when some pairs were not tested.
+  If there are more, a warning names the clips that were not compared with all of them,
+  and the command ends with status 1. The pairs in the report are still valid. To compare
+  two clips directly, name both with `--clip`.
 
 The figure for "LRF storage" is the size of the previews that were read. pyvidsort
 never offers to remove them. Your camera or editor may need them for playback.

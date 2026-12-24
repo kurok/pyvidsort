@@ -7,7 +7,7 @@ import shutil
 from pathlib import Path
 
 from . import catalog, evidence, library, media, plans, visual
-from .duplicates import duplicates
+from .duplicates import duplicates, not_final
 from .exchange import to_cell
 from .resources import Budget
 from .review import Stale
@@ -223,6 +223,13 @@ def failures(errors):
     return {error.get("path") for error in errors}
 
 
+def compare_command(volume, excluded):
+    """Name the command that compares the excluded clips, or None if it cannot compare any."""
+    # The command has no --backup option, so it can compare a retained backup too.
+    causes = (not_final(r for r in own if r != "retained backup") for own in excluded.values())
+    return visual.command("duplicates", volume) if None in causes else None
+
+
 def run(index, db, home, args, filters):
     if (
         not args.volume
@@ -345,6 +352,9 @@ def run(index, db, home, args, filters):
         "files": len(rows),
         "available_rows": total_rows,
         "excluded": excluded,
+        # To compare them can need much reading, so the queue only says that it does not.
+        "excluded_not_compared": len(exact["excluded"]),
+        "compare_command": compare_command(args.volume, exact["excluded"]),
         "errors": errors,
         "warnings": warnings,
         "metrics": budget.metrics(),
@@ -445,3 +455,11 @@ def display(data):
         print(data["shortfall"])
     for name, reasons in data["excluded"].items():
         print("Excluded", repr(name), ", ".join(reasons))
+    if count := data["excluded_not_compared"]:
+        clips, them = ("clip was", "it") if count == 1 else ("clips were", "them")
+        print(
+            f"{count} excluded {clips} not compared with other files. "
+            f"This list shows no copies of {them}."
+        )
+        if data["compare_command"]:
+            print(f"To look for identical copies of {them}:", data["compare_command"])
