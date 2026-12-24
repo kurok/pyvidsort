@@ -27,6 +27,7 @@ COUNTS = {
     "eligible_logical_bytes": "Bytes in copies that can go",
 }
 SIZES = {"minimum_copies_to_goal", "minimum_keepers_to_goal", "eligible_logical_bytes"}
+CLOSED = "The labeling window was closed or the browser stopped. Nothing was saved."
 
 
 class Unfinished(ValueError):
@@ -110,10 +111,20 @@ def wait(page, expression, timeout, late):
         page.wait_for_function(expression, timeout=timeout * 1000, polling=50)
     except Exception as exc:
         if page.is_closed():
-            raise Unfinished("The labeling window was closed. Nothing was saved.") from None
+            raise Unfinished(CLOSED) from None
         if type(exc).__name__ == "TimeoutError":
             raise Unfinished(late + " Nothing was saved.") from None
         raise
+
+
+def stopped(exc):
+    """Give a reason if the page or the browser is gone. Return None for any other error."""
+    kind, text = type(exc).__name__, str(exc)
+    if kind == "TargetClosedError":
+        return CLOSED
+    if kind == "Error" and ("Target crashed" in text or "Page crashed" in text):
+        return "The labeling page stopped unexpectedly. Nothing was saved."
+    return None
 
 
 def listed(value):
@@ -121,7 +132,10 @@ def listed(value):
 
 
 def correction(result):
-    """Name every count that differs, or return None if both sets match."""
+    """Name every count that differs, or return None if both sets match.
+
+    The page shows this text until the next save, also after the labels change.
+    """
     differ = set(result["mismatches"])
     if not differ:
         return None
@@ -129,7 +143,7 @@ def correction(result):
     require(differ <= COUNTS.keys())
     first, second = (result[mode] for mode in MODES)
     lines = [
-        f"{name}: set 1 has {listed(first[key])}, this set has {listed(second[key])}."
+        f"{name}: set 1 has {listed(first[key])}, this set had {listed(second[key])}."
         for key, name in COUNTS.items()
         if key in differ
     ]
@@ -138,7 +152,7 @@ def correction(result):
     if differ <= SIZES:
         lines.append("Hold copies in other groups.")
     lines.append("Correct this set and save again. Your labels are still here.")
-    return " ".join(["The sets do not match yet.", *lines])
+    return " ".join(["The sets did not match at your last save.", *lines])
 
 
 def removable(labels):
@@ -206,7 +220,10 @@ def check_holds(sets, goal, tolerance):
 
 
 def check_first(labels, sets, goal, tolerance):
-    """Explain why set 2 cannot match the holds of set 1, or return None if it can."""
+    """Explain why set 2 cannot match the holds of set 1, or return None if it can.
+
+    The page shows this text until the next save, also after the holds change.
+    """
     left, right = (holds(sets[mode], goal) for mode in MODES)
     copies = removable(labels)
     sizes = [group["size"] for group in sets[MODES[0]]["exact"]["groups"]]
@@ -219,7 +236,7 @@ def check_first(labels, sets, goal, tolerance):
         return ", ".join(f"group {i}: {n}" for i, n in enumerate(values, 1))
 
     return (
-        f"Set 2 cannot match these holds. Copies that can go now: {shown(copies)}. "
+        f"Set 2 cannot match the holds of your last save. Copies that could go then: {shown(copies)}. "
         f"Set 2 can match, for example: {shown(example)}. Change the holds and save again. "
         "Your labels are still here."
     )
@@ -483,9 +500,11 @@ def main():
                 publish(labels)
     except Unfinished as exc:
         raise SystemExit(str(exc)) from None
-    except Exception:  # noqa: BLE001 - keep study clips and session URLs private
+    except Exception as exc:  # noqa: BLE001 - keep study clips and session URLs private
+        # The worksheet is written after the browser is closed, so a lost page saved nothing.
         raise SystemExit(
-            "Labeling did not finish cleanly. Check the private folder for a saved worksheet "
+            stopped(exc)
+            or "Labeling did not finish cleanly. Check the private folder for a saved worksheet "
             "or temporary file before retrying. Verify the sets and playback."
         ) from None
     print("Organizer check passed." if args.check else "Private worksheet saved.")

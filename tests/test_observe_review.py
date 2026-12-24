@@ -20,6 +20,7 @@ from tools import observe_review as study
 from tools.evaluate_review import evaluate
 
 try:
+    from playwright.sync_api import Error as PlaywrightError
     from playwright.sync_api import sync_playwright
 except ImportError:
     sync_playwright = None
@@ -634,12 +635,137 @@ class TimedReviewTests(unittest.TestCase):
             finally:
                 browser.close()
         self.assertEqual(len(waits), 3)
-        self.assertIn("Marked moments: set 1 has 1, this set has 2.", statuses[0])
+        self.assertIn("Marked moments: set 1 has 1, this set had 2.", statuses[0])
         marks = [
             sum(len(clip["good_seconds"]) for clip in result[mode]["clips"].values())
             for mode in study.MODES
         ]
         self.assertEqual(marks, [1, 1])
+
+    @unittest.skipUnless(
+        sync_playwright and os.environ.get("CHROME_PATH") and shutil.which("ffmpeg"),
+        "Chrome, Playwright and FFmpeg required",
+    )
+    def test_browser_organizer_reads_old_counts_as_those_of_the_last_save(self):
+        saved, shown = [], []
+
+        def choose(page, i, choice):
+            page.click(f"#clip{i}")
+            page.wait_for_function("i => current === i && player.readyState >= 2", arg=i)
+            page.click(f"button[data-choice={choice}]")
+
+        def mark(page):
+            for t, button in ((0.5, "markIn"), (1.5, "markOut")):
+                page.evaluate("t => { player.currentTime = t; }", t)
+                page.wait_for_function("() => !player.seeking")
+                page.click("#" + button)
+
+        def organizer(page, expression, timeout, late):
+            if "started" in expression:
+                page.click("#start")
+                return
+            rows, status = page.locator("#list small"), page.locator("#labelStatus")
+            if len(saved) == len(shown):
+                groups = [text.split(" · ")[0] for text in rows.all_inner_texts()]
+                for i, group in enumerate(groups):
+                    choose(page, i, "later" if group in groups[:i] else "keep")
+                choose(page, 0, "keep")
+                mark(page)
+                saved.append(rows.all_inner_texts())
+            else:
+                self.assertEqual(rows.all_inner_texts(), saved[-1])
+                texts = [status.inner_text()]
+                choose(page, 1, "protected")
+                texts.append(status.inner_text())
+                mark(page)
+                texts.append(status.inner_text())
+                shown.append(texts)
+            page.click("#claim")
+
+        with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
+            base = Path(folder).resolve()
+            patterns = base / "patterns"
+            study.generate(patterns)
+            roots = {mode: base / mode for mode in study.MODES}
+            for (mode, root), sizes in zip(roots.items(), ((4, 2), (3, 3))):
+                root.mkdir()
+                for group, copies in enumerate(sizes):
+                    take = patterns / f"take-{2 * group + study.MODES.index(mode)}.LRF"
+                    for n in range(copies):
+                        shutil.copyfile(take, root / f"{'ab'[group]}{n}.mp4")
+            browser = pw.chromium.launch(headless=True, executable_path=os.environ["CHROME_PATH"])
+            try:
+                with patch.object(label_review, "wait", organizer):
+                    result = label_review.trial(base / "work", browser, roots, 1, 10**9, 0)
+            finally:
+                browser.close()
+        self.assertEqual(len(shown), 2)
+        for texts, counts in zip(
+            shown,
+            (
+                ["Copies that could go then: group 1: 3, group 2: 1."],
+                [
+                    "Marked moments: set 1 has 2, this set had 1.",
+                    "highest first: set 1 has 2 and 1, this set had 2 and 2.",
+                ],
+            ),
+        ):
+            # The advice stays, and its counts belong to the last save after each change.
+            self.assertEqual(texts, texts[:1] * 3)
+            self.assertIn("your last save", texts[0])
+            for count in counts:
+                self.assertIn(count, texts[0])
+            self.assertNotRegex(texts[0], r"\bnow\b|this set has")
+        for mode in study.MODES:
+            clips = result[mode]["clips"].values()
+            self.assertEqual(sorted(label_review.removable(result[mode])), [1, 2])
+            self.assertEqual(sum(len(clip["good_seconds"]) for clip in clips), 2)
+
+    @unittest.skipUnless(
+        sync_playwright and os.environ.get("CHROME_PATH") and shutil.which("ffmpeg"),
+        "Chrome, Playwright and FFmpeg required",
+    )
+    def test_browser_labeling_gives_a_reason_when_the_page_or_browser_stops(self):
+        label, summary = label_review.exercise, label_review.summary
+        pages = []
+
+        def crash(page):
+            with self.assertRaises(PlaywrightError):
+                page.goto("chrome://crash")
+
+        def close(page):
+            page.context.browser.new_browser_cdp_session().send("Browser.close")
+
+        def between(labels):
+            close(pages[-1])
+            return summary(labels)
+
+        stopped = "The labeling page stopped unexpectedly. Nothing was saved."
+        closed = "The labeling window was closed or the browser stopped. Nothing was saved."
+        for name, number, end, reason in (
+            ("page crashes in set 1", 1, crash, stopped),
+            ("page crashes in set 2", 2, crash, stopped),
+            ("browser ends in set 1", 1, close, closed),
+            ("browser ends between the sets", 3, None, closed),
+        ):
+            pages.clear()
+
+            def exercise(page, clips, number=number, end=end):
+                pages.append(page)
+                if len(pages) == number:
+                    end(page)
+                else:
+                    label(page, clips)
+
+            with (
+                self.subTest(name),
+                patch("sys.argv", ["label_review", "--check"]),
+                patch.object(label_review, "exercise", exercise),
+                patch.object(label_review, "summary", between if end is None else summary),
+            ):
+                with self.assertRaises(SystemExit) as error:
+                    label_review.main()
+                self.assertEqual(str(error.exception), reason)
 
     @unittest.skipUnless(
         sync_playwright and os.environ.get("CHROME_PATH") and shutil.which("ffmpeg"),

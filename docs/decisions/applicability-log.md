@@ -5,6 +5,15 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · The labeling page of the [timed review](0037-timed-review.md)
+  says that the counts in a correction message are from the last save, for
+  [#167](https://github.com/kurok/pyvidsort/issues/167). The page does not count
+  again after each change, because the matching rules exist only in Python. The
+  rules of [0053](0053-review-comparisons.md) and the worksheet are unchanged. A
+  crashed page and a lost browser now give their own reason, for
+  [#170](https://github.com/kurok/pyvidsort/issues/170). A crash still loses all
+  labels of the session. Browser tests with generated clips change labels after a
+  refused save, crash the page and close the browser.
 - 24 December 2026 · Two paths of one file for
   [#178](https://github.com/kurok/pyvidsort/issues/178): a folder that is
   mounted twice below the scan folder shows each file under two paths of one

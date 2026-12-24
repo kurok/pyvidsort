@@ -214,4 +214,13 @@ Scans and comparisons:
 - An end mark in the browser stays inside the clip, so the range can be saved
   ([#135](https://github.com/kurok/pyvidsort/pull/135)).
 
+Creator trial tools:
+
+- If two label sets do not match, the labeling page says that the counts in its
+  message are from your last save. Before, it still called them current after you
+  changed a hold or a range ([#167](https://github.com/kurok/pyvidsort/issues/167)).
+- If the labeling page crashes, or the browser stops, the tool says so and that
+  nothing was saved. Before, a crash gave only general advice to look for a saved
+  worksheet ([#170](https://github.com/kurok/pyvidsort/issues/170)).
+
 [Unreleased]: https://github.com/kurok/pyvidsort/commits/main

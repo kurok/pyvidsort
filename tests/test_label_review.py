@@ -161,8 +161,8 @@ class OrganizerTests(unittest.TestCase):
         self.assertEqual(page.evaluate.call_args_list[0].args[1]["note"][:6], "Set 1:")
         revise = page.evaluate.call_args_list[3].args
         self.assertIn("revise", revise[0])
-        self.assertIn("Marked moments: set 1 has 1, this set has 2.", revise[1])
-        self.assertIn("outside the numbered groups: set 1 has 1, this set has 2.", revise[1])
+        self.assertIn("Marked moments: set 1 has 1, this set had 2.", revise[1])
+        self.assertIn("outside the numbered groups: set 1 has 1, this set had 2.", revise[1])
         self.assertNotIn("Copies", revise[1])
         self.assertNotIn("Bytes", revise[1])
         self.assertNotIn(".mp4", revise[1])
@@ -193,7 +193,7 @@ class OrganizerTests(unittest.TestCase):
             shown = [organizer.listed(value) for value in (first, second)]
             with self.subTest(key=key):
                 self.assertNotEqual(*shown)
-                self.assertIn(f"{name}: set 1 has {shown[0]}, this set has {shown[1]}.", text)
+                self.assertIn(f"{name}: set 1 has {shown[0]}, this set had {shown[1]}.", text)
                 self.assertEqual(text.count("set 1 has"), 1)
                 self.assertEqual("Hold copies in other groups" in text, key in organizer.SIZES)
                 self.assertEqual("difference is 500 bytes" in text, key.endswith("_bytes"))
@@ -245,7 +245,7 @@ class OrganizerTests(unittest.TestCase):
             return {"clips": clips, "expected_exact": groups}
 
         text = organizer.check_first(labels(3, 1), sets, 20, 0)
-        self.assertIn("Copies that can go now: group 1: 3, group 2: 1.", text)
+        self.assertIn("Copies that could go then: group 1: 3, group 2: 1.", text)
         self.assertIn("Set 2 can match, for example: group 1: 2, group 2: 1.", text)
         self.assertIsNone(organizer.check_first(labels(2, 1), sets, 20, 0))
 
@@ -503,6 +503,13 @@ class OrganizerTests(unittest.TestCase):
             self.assertEqual(list(base.iterdir()), [staged])
 
     def test_cli_defaults_and_generated_check_publishes_nothing(self):
+        # Playwright raises errors with these class names.
+        class Error(Exception):
+            pass
+
+        class TargetClosedError(Error):
+            pass
+
         playwright = ModuleType("playwright")
         sync_api = ModuleType("playwright.sync_api")
         pw = Mock()
@@ -530,7 +537,22 @@ class OrganizerTests(unittest.TestCase):
                 target.unlink()
                 for failure, shown in (
                     (organizer.Unfinished("Labeling was canceled."), "Labeling was canceled."),
+                    (
+                        Error("Page.wait_for_function: Target crashed private.mp4"),
+                        "The labeling page stopped unexpectedly. Nothing was saved.",
+                    ),
+                    (
+                        Error("Page crashed private.mp4"),
+                        "The labeling page stopped unexpectedly. Nothing was saved.",
+                    ),
+                    (
+                        TargetClosedError("Browser.new_page: private.mp4"),
+                        "The labeling window was closed or the browser stopped. Nothing was saved.",
+                    ),
+                    # Anything else can have left a file, so the text asks to check the folder.
                     (ValueError("private.mp4"), "did not finish cleanly"),
+                    (Error("Page.evaluate: private.mp4"), "did not finish cleanly"),
+                    (OSError("Target crashed/private.mp4"), "did not finish cleanly"),
                 ):
                     trial.side_effect = failure
                     with self.subTest(shown=shown), self.assertRaises(SystemExit) as error:

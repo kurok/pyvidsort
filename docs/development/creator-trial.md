@@ -156,7 +156,8 @@ differ from set 1, the page stays open with every label, names the counts
 that differ and lets you correct set 2. The tool refuses the sets before
 labeling if no choice of holds can make them match. If set 2 cannot match
 the holds of set 1, the page of set 1 stays open and gives an example that
-works.
+works. In both messages, the counts of the open set are from your last save.
+They stay the same while you correct the set. Save again to check the change.
 
 1. Watch every recording with audio. Pin a reference if needed.
    The copies in a numbered group are identical. Choose **Preferred
@@ -180,7 +181,8 @@ after both passes validate. Use a new filename each time in a private
 folder on a local filesystem that supports hard links, such as APFS.
 Keep the worksheet off a FAT32 or exFAT source drive. Existing files
 remain untouched. Closing the browser cancels the study and discards
-both sets. **Cancel** does the same after a second click. The tool then
+both sets. **Cancel** does the same after a second click. If the page or
+the browser crashes, both sets are lost too. In each case the tool
 gives the reason and says that nothing was saved. If it reports another
 error, inspect the private folder before retrying. A cleanup failure can
 leave a complete worksheet and a private temporary file.

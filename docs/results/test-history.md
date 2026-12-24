@@ -2012,7 +2012,9 @@ The [browser rehearsal](../../tests/test_observe_review.py) uses the generated
 organizer answers for the two timed passes, then checks the legacy
 worksheet on an early stop. The comparison must omit clip names and
 versions. Another browser test marks one moment too many in set 2 and
-corrects it without losing a label. The [real study](../development/creator-trial.md#label-both-sets-in-the-browser)
+corrects it without losing a label. One more changes a hold and a range after
+a refused save of each set and checks that the counts belong to the last save.
+Another crashes the page, or closes the browser, and checks the reason. The [real study](../development/creator-trial.md#label-both-sets-in-the-browser)
 requires separate people.
 
 ## Matched creator review
