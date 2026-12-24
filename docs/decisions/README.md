@@ -65,6 +65,17 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 24 December 2026 · The companion rule in the
+  [inventory](0001-local-catalog.md) now connects `C0001M01.XML` to
+  `C0001.MP4`, for [#148](https://github.com/kurok/pyvidsort/issues/148).
+  The Sony PDW-HR1 and PDW-F800 manuals list only `C*M01.XML` and `C*M02.KLV`
+  as clip metadata, so other numbers and extensions do not match. Both
+  manuals describe MXF clips, not MP4. The scan,
+  [archives](0014-verified-archives.md) and the live checks in 0009, 0010 and
+  0025 share one function. If `C0001M01.MP4` is in the same folder, the file
+  protects both clips and the archive refuses both. The catalog schema and
+  the transfer log are unchanged. Rescan a volume to apply this. A resumed
+  archive then adds the XML file.
 - 24 December 2026 · A separate CI job runs the browser and audio tests with the
   Google Chrome of the runner image and fails if one of them is skipped, for
   [#149](https://github.com/kurok/pyvidsort/issues/149). Before, all 27 were

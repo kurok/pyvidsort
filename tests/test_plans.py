@@ -547,6 +547,37 @@ class PlanTests(ReviewFixture):
         self.assertTrue((self.root / "edit.LRF.keep").exists())
         self.assertEqual(self.target.read_bytes(), self.original)
 
+    def test_sony_metadata_added_between_moves_keeps_the_lrf(self):
+        self.prepare_pair()
+        self.freeze()
+        self.approve(*self.q, "--approve")
+        move = quarantine.move
+
+        def add_metadata(*args):
+            move(*args)
+            (self.root / "editM01.XML").touch()
+
+        with patch.object(quarantine, "move", add_metadata):
+            self.assertTrue(self.execute_plan(1)["errors"])
+        self.assertFalse(self.target.exists())
+        self.assertEqual(self.proxy.read_bytes(), b"preview")
+        self.approve(*self.undo, "--batch", self.rev, "--apply")
+        self.assertEqual(self.target.read_bytes(), self.original)
+
+    def test_sony_metadata_blocks_the_purge_of_a_pair(self):
+        self.prepare_pair()
+        self.freeze()
+        self.approve(*self.q, "--apply")
+        xml = self.root / "editM01.XML"
+        service = Purge(Session.recovery(self.db, self.home, "Test"))
+        for uid in (self.entry["id"], self.entry["paired_lrf"]["id"]):
+            selection = {"ids": [uid], "goal_bytes": 0}
+            xml.touch()
+            (blocked,) = service.preview(selection)["blocked"]
+            self.assertIn("Companion", blocked["error"])
+            xml.unlink()
+            self.assertFalse(service.commit(confirmation(service.preview(selection)))["errors"])
+
     def test_pair_late_change_preserves_both_archives(self):
         self.prepare_pair()
         self.freeze()
@@ -888,6 +919,30 @@ class PlanTests(ReviewFixture):
         self.approve(*self.undo, "--batch", self.rev, "--apply")
         self.assertEqual(other.read_bytes(), self.original)
         self.assertEqual(self.reference.read_bytes(), self.original)
+
+    def test_sony_metadata_blocks_planning_and_an_approved_plan(self):
+        self.reject()
+        self.freeze()
+        self.approve(*self.q, "--approve")
+        xml = self.root / "editM01.XML"
+        xml.write_text("<NonRealTimeMeta/>")
+        before = snapshot(self.root)
+        (error,) = self.execute_plan(2)["errors"]
+        self.assertIn("Companion", error["error"])
+        self.assertEqual(snapshot(self.root), before)
+        # The catalog still has the scan from before the file appeared.
+        plan = ["plan", "--volume", "Test", "--out", self.home / "second.json"]
+        (error,) = self.invoke(*plan, code=2)["errors"]
+        self.assertIn("Companion", error["error"])
+        self.invoke("scan", self.root, "--volume", "Test")
+        (error,) = self.invoke(*plan, code=2)["errors"]
+        self.assertIn("protected", error["error"])
+        self.invoke("decide", self.uid, "--undecided")
+        self.invoke("decide", self.uid, "--reject", code=2)
+        xml.unlink()
+        self.invoke("scan", self.root, "--volume", "Test")
+        self.invoke("decide", self.uid, "--reject")
+        self.invoke(*plan)
 
     def test_relative_selection_and_unexpected_companion(self):
         self.reject()

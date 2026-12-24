@@ -538,6 +538,33 @@ class PurgeTests(ReviewFixture):
                     purge.check_holds(self.session, accented, "applied", self.db)
                 hold.unlink()
 
+    def test_sony_metadata_at_the_former_path_blocks_purge(self):
+        (self.root / "edit2M01.XML").touch()
+        (self.root / "editM02.XML").touch()
+        self.assertFalse(self.preview()["blocked"])
+        body = confirmation(self.preview())
+        xml = self.root / "EDITm01.xml"
+        xml.touch()
+        self.assertTrue(self.purge.commit(body)["errors"])
+        (blocked,) = self.preview()["blocked"]
+        self.assertIn("former path", blocked["error"])
+        self.assertEqual(self.stored.read_bytes(), self.original)
+        xml.unlink()
+        self.assertFalse(self.purge.commit(confirmation(self.preview()))["errors"])
+
+    def test_late_sony_metadata_blocks_purge_in_either_unicode_form(self):
+        composed, decomposed = (unicodedata.normalize(f, "é") for f in ("NFC", "NFD"))
+        (record,) = self.purge.journal.records()
+        for clip, name in ((composed, decomposed), (decomposed, composed)):
+            with self.subTest(clip=ascii(clip)):
+                accented = {**record, "path": clip + ".mp4"}
+                purge.check_holds(self.session, accented, "applied", self.db)
+                xml = self.root / (name + "M01.XML")
+                xml.touch()
+                with self.assertRaisesRegex(Stale, "former path"):
+                    purge.check_holds(self.session, accented, "applied", self.db)
+                xml.unlink()
+
     def test_unavailable_moves_leave_purge_and_restore_recoverable(self):
         body = confirmation(self.preview())
         with patch.object(quarantine, "require_moves", side_effect=Stale("Review only")):

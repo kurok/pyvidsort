@@ -214,6 +214,16 @@ files require separate investigation. A structured card such as `DCIM` or
 Sony `M4ROOT` keeps metadata outside the clip, so copy the whole card. The
 destination needs room for pending bytes plus a 64 MiB reserve.
 
+In a normal folder, the Sony metadata file `C0001M01.XML` is a companion of
+`C0001.MP4` and is copied with it. If the folder also has a clip named
+`C0001M01.MP4`, the file could belong to either clip. The archive then refuses
+both clips and names the file. Copy these files yourself.
+
+Earlier versions did not recognize this name and copied only the clip. Scan
+the source again before you archive or clean up such clips. To add the missing
+file to an existing archive, scan again and repeat the same archive command
+with `--resume`.
+
 For browser handoff, open a new session with a fixed destination.
 
 ```sh

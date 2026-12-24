@@ -322,6 +322,10 @@ The card test builds empty Sony, Panasonic and Canon folder layouts with
 placeholder clips. Every clip in them must be protected, and a clip in a
 plain `CLIP` folder must not be. `tests.test_archive` checks that an archive
 refuses a Sony card clip and copies nothing. No camera wrote these folders.
+Other tests put `C0001M01.XML` beside `C0001.MP4` in a normal folder. The scan,
+the plan, the last check before a move and purge must all protect the clip,
+and an archive must copy both files. Similar names, such as `C0011M01.XML`,
+and clips whose own name ends in `M01` are included.
 The inventory tests cover mixed case, repeated names in different
 folders, AppleDouble metadata, paired LRF locks and adding or removing
 markers without editing the video. Plan and purge checks still inspect

@@ -61,6 +61,129 @@ class ArchiveTests(ReviewFixture):
         self.assertIn("Unsupported camera structure", error["error"])
         self.assertEqual(list(self.dest.iterdir()), [])
 
+    def folder(self, *names):
+        """Scan a normal folder with these files and mark each clip Keep. Return their IDs."""
+        self.trip = self.home.parent / "Trip"
+        self.trip.mkdir()
+        for name in names:
+            (self.trip / name).write_bytes(b"content of " + name.encode())
+        self.invoke("scan", self.trip, "--volume", "Trip")
+        items = self.invoke("find", "--volume", "Trip")["items"]
+        for item in items:
+            self.invoke("decide", item["id"], "--keep")
+        return {item["path"]: item["id"] for item in items}
+
+    def copy(self, *ids, code=0):
+        clips = [arg for uid in ids for arg in ("--clip", uid)]
+        data = self.invoke("archive", *clips, "--dest", self.dest, "--resume", "--apply", code=code)
+        return data if not code else data["errors"]
+
+    def archived(self):
+        return {p.name: p.read_bytes() for p in self.dest.rglob("*") if p.is_file()}
+
+    def test_sony_metadata_is_copied_and_verified_with_its_clip(self):
+        clips = self.folder("C0001.MP4", "C0001M01.XML", "C0011.MP4", "C0011M01.XML")
+        before = snapshot(self.trip)
+        data = self.copy(clips["C0001.MP4"])
+        self.assertEqual(
+            [(m["source"], m["status"]) for m in data["members"]],
+            [("C0001.MP4", "verified"), ("C0001M01.XML", "verified")],
+        )
+        self.assertEqual(
+            self.archived(),
+            {n: (self.trip / n).read_bytes() for n in ("C0001.MP4", "C0001M01.XML")},
+        )
+        self.assertEqual(self.copy(*clips.values())["verified"], 4)
+        self.assertEqual(self.archived(), {p.name: p.read_bytes() for p in self.trip.iterdir()})
+        self.assertEqual(snapshot(self.trip), before)
+
+    def test_archive_from_before_the_sony_rule_gets_the_missing_metadata(self):
+        def stop(src, out, already):
+            out.write(src.read(4))
+            raise OSError("simulated disconnect")
+
+        def earlier(name):
+            return {catalog.side_key(Path(name).stem)}
+
+        with patch.object(catalog, "companion_keys", earlier):
+            clips = self.folder("C0001.MP4", "C0001M01.XML", "C0002.MP4", "C0002M01.XML")
+            done, cut = clips.values()
+            self.assertEqual(self.copy(done)["verified"], 1)
+            with patch.object(archive, "copy_stream", stop):
+                self.copy(cut, code=1)
+        before = snapshot(self.dest)
+        for uid, name in ((done, "C0001M01.XML"), (cut, "C0002M01.XML")):
+            (error,) = self.copy(uid, code=1)
+            self.assertIn("rescan", error["error"])
+            self.assertIn(name, error["error"])
+        self.assertEqual(snapshot(self.dest), before)
+        self.invoke("scan", self.trip, "--volume", "Trip")
+        # Never replace a file that someone added to the archive by hand.
+        added = self.dest / "Trip" / "C0001M01.XML"
+        added.write_bytes(b"mine")
+        (error,) = self.copy(done, code=1)
+        self.assertIn("C0001M01.XML", error["error"])
+        self.assertEqual(added.read_bytes(), b"mine")
+        added.unlink()
+        self.assertEqual([m["action"] for m in self.copy(done)["members"]], ["verify", "new"])
+        self.assertEqual([m["action"] for m in self.copy(cut)["members"]], ["resume", "new"])
+        self.assertEqual(self.archived(), {p.name: p.read_bytes() for p in self.trip.iterdir()})
+
+    def test_metadata_that_fits_two_clips_is_refused_by_name(self):
+        clips = self.folder("C0001.MP4", "C0001M01.MP4", "C0001M01.XML", "C0001M01M01.XML")
+        for uid in clips.values():
+            (error,) = self.copy(uid, code=1)
+            self.assertIn(
+                "'C0001M01.XML' can belong to 'C0001.MP4' or 'C0001M01.MP4'", error["error"]
+            )
+        self.assertEqual(self.archived(), {})
+        # Without the other clip, both files follow the clip that ends in M01.
+        (self.trip / "C0001.MP4").rename(self.home.parent / "C0001.MP4")
+        self.assertEqual(self.copy(clips["C0001M01.MP4"])["verified"], 3)
+
+    def test_metadata_that_fits_a_clip_in_another_format_is_refused(self):
+        clips = self.folder(
+            *("C0001.MP4", "C0001M01.MOV", "C0001M01.XML"),
+            *("C0002.MOV", "C0002M01.MP4", "C0002M01.XML"),
+            *("C0003.MP4", "C0003M01.MXF", "C0003M01.XML"),
+        )
+        for name, other in (
+            ("C0001.MP4", "C0001M01.MOV"),
+            ("C0002.MOV", "C0002M01.MP4"),
+            ("C0003.MP4", "C0003M01.MXF"),
+        ):
+            with self.subTest(name=name):
+                (error,) = self.copy(clips[name], code=1)
+                self.assertIn(f"can belong to {name!r} or {other!r}", error["error"])
+        self.assertEqual(self.archived(), {})
+
+    def test_companion_that_disappeared_after_the_scan_is_named(self):
+        clips = self.folder("C0001.MP4", "C0001M01.XML")
+        (self.trip / "C0001M01.XML").unlink()
+        (error,) = self.copy(clips["C0001.MP4"], code=1)
+        self.assertIn("Companion set changed or unsupported: 'C0001M01.XML'", error["error"])
+        self.assertEqual(self.archived(), {})
+
+    def test_unsupported_companion_is_named(self):
+        clips = self.folder("C0001.MP4", "C0001.SMI", "C0001M01.XML")
+        (error,) = self.copy(clips["C0001.MP4"], code=1)
+        self.assertIn("Companion set changed or unsupported: 'C0001.SMI'.", error["error"])
+        self.assertEqual(self.archived(), {})
+
+    def test_refused_metadata_is_named(self):
+        clips = self.folder("C0001.MP4", "C0001.MOV", "C0001M01.XML")
+        errors = self.copy(*clips.values(), code=1)
+        self.assertIn("C0001M01.XML", errors[0]["error"])
+        self.assertEqual(self.archived(), {})
+        # The MP4 and the MOV have one name, so each can take the file along.
+        self.assertEqual(self.copy(clips["C0001.MOV"])["verified"], 2)
+        (error,) = self.copy(clips["C0001.MP4"], code=1)
+        self.assertIn("C0001M01.XML", error["error"])
+        os.link(self.trip / "C0001M01.XML", self.home.parent / "linked")
+        (error,) = self.copy(clips["C0001.MP4"], code=1)
+        self.assertIn("linked or cross-device member: 'C0001M01.XML'", error["error"])
+        self.assertEqual(set(self.archived()), {"C0001.MOV", "C0001M01.XML"})
+
     def test_new_companion_is_noticed_in_either_unicode_form(self):
         composed, decomposed = (unicodedata.normalize(f, "é") for f in ("NFC", "NFD"))
         self.proxy.unlink()

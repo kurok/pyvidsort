@@ -217,7 +217,7 @@ def check_holds(session, record, prior, db):
             names.add(catalog.side_key(Path(record["companion"]["path"]).name))
         for name in os.listdir(folder):
             side = Path(name)
-            if catalog.side_key(side.stem) not in names:
+            if names.isdisjoint(catalog.companion_keys(name)):
                 continue
             if side.suffix.casefold() in COMPANIONS:
                 raise Stale("Companion or hold present at the former path.")

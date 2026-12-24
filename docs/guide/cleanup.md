@@ -71,6 +71,10 @@ Keep it private. A changed or foreign file is rejected before interpreting
 its contents. Recheck with the same work directory after reconnecting.
 A rescan or changed decision requires a fresh revision and filename.
 
+A new scan can protect a clip that you rejected before, such as a Sony clip
+with its `C0001M01.XML` file. A plan for the whole volume then stops. Set that
+clip to Undecided, or plan the other clips with `--clip` and their path.
+
 A complete duplicate needs a distinct verified survivor on this volume.
 Keep an independent backup. A unique rejection requires
 `decide --reject --acknowledge-unique` after review. Its separate
@@ -296,6 +300,11 @@ pyvidsort purge --volume Trial "$run" --apply
 The permanent command requires fresh interactive confirmation. Purging
 a trimmed original requires individual loss acknowledgment. A completed
 purge has no Undo. Check the measured free-space change on the drive.
+
+A companion file at the old path of a recording also blocks purge. This
+includes a Sony file such as `C0001M01.XML` for `C0001.MP4`. An earlier
+version could quarantine the clip and leave that file behind. Restore the
+clip to keep both files together.
 
 A rejected recording cannot qualify as a keeper. When there is no
 frozen keeper, preview can find another verified copy. Check its path.

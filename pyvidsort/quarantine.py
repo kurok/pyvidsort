@@ -348,14 +348,14 @@ def check_neighbors(parent, path, lrf):
     # Companions and recording locks can appear after the initial inventory.
     for name in os.listdir(parent):
         entry = Path(name)
-        stem = catalog.side_key(entry.stem)
+        keys = catalog.companion_keys(name)
         if (
             lrf
-            and stem == catalog.side_key(Path(lrf).name)
+            and catalog.side_key(Path(lrf).name) in keys
             and entry.suffix.casefold() in COMPANIONS
         ):
             raise Stale("Hold or companion on the paired LRF.")
-        if stem not in {catalog.side_key(path.name), catalog.side_key(path.stem)}:
+        if keys.isdisjoint({catalog.side_key(path.name), catalog.side_key(path.stem)}):
             continue
         if lrf and name != path.name and entry.suffix.casefold() in {".mp4", ".mov"}:
             raise Stale("Another master could use this LRF. Rescan.")

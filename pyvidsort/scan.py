@@ -147,7 +147,8 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
                     previews["files"] += 1
                     previews["bytes"] += info.st_size
             if p.suffix.lower() in COMPANIONS:
-                sidecars[catalog.side_key(p.stem)].append(name)
+                for key in catalog.companion_keys(name):
+                    sidecars[key].append(name)
         card = any(p.casefold() in CARD for p in folder.parts)
         for name in sorted(files):
             path = local / name

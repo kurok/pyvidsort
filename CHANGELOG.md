@@ -73,6 +73,17 @@ Cleanup and protection:
   `DCIM` and AVCHD folders. Scan an existing volume again to get this protection.
   A card clip that is already in quarantine can still be purged, so restore it
   first ([#127](https://github.com/kurok/pyvidsort/pull/127)).
+- The Sony metadata file `C0001M01.XML` counts as a companion of `C0001.MP4` in
+  the same folder, also outside a card folder. Such a clip is protected and
+  does not count as a duplicate.
+  `archive` copies and verifies the file with the clip. Before, it copied only
+  the clip and did not mention the file. Scan an existing volume again to get
+  this. If you already archived such clips, repeat the archive command with
+  `--resume` after the scan. If you rejected such a clip before, a plan for the
+  whole volume stops after the new scan. Set that clip to Undecided, or plan the
+  other clips with `--clip`. A clip that is already in quarantine cannot be
+  purged while its XML file is at the old path, so restore it
+  ([#148](https://github.com/kurok/pyvidsort/issues/148)).
 - Accented file names match on exFAT, FAT32 and HFS+ drives. Before, a backup
   excluded by such a name could count as reclaimable space
   ([#112](https://github.com/kurok/pyvidsort/pull/112)).

@@ -37,6 +37,19 @@ def side_key(name):
     return name_key(unicodedata.normalize("NFD", name).casefold())
 
 
+def companion_keys(name):
+    """Return the side keys of the recordings that a neighboring file can belong to.
+
+    The scan, archives, quarantine and purge must all use this rule.
+    """
+    path = Path(name)
+    key = side_key(path.stem)
+    # Sony writes the metadata of C0001.MP4 to C0001M01.XML. The number is always 01.
+    if path.suffix.casefold() == ".xml" and key.endswith("m01"):
+        return {key, key[:-3]}
+    return {key}
+
+
 def match_rank(path, patterns):
     """Return 0 for the exact spelling, 1 for the same text in another form, 2 for no match."""
     if any(fnmatchcase(path, pattern) for pattern in patterns):

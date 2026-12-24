@@ -15,7 +15,7 @@ from . import catalog, library, media
 from . import quarantine as storage
 from .library_cli import collection
 from .review import Stale
-from .scan import COMPANIONS
+from .scan import COMPANIONS, VIDEO
 
 SUPPORTED = {".xmp", ".xml", ".srt", ".json", ".wav", ".aac", ".thm", ".lrf"}
 BLOCK = 1024 * 1024
@@ -83,6 +83,18 @@ def archive_prefix(item, path, layout):
     return prefix
 
 
+def check_owner(name, names):
+    """Refuse a file that differently named recordings can claim, such as C0001M01.XML."""
+    keys = catalog.companion_keys(name)
+    videos = [v for v in names if Path(v).suffix.casefold() in VIDEO]
+    videos = [v for v in videos if catalog.side_key(Path(v).stem) in keys]
+    if len({catalog.side_key(Path(v).stem) for v in videos}) > 1:
+        raise Stale(
+            f"{name!r} can belong to {' or '.join(map(repr, sorted(videos)))}. "
+            "Copy these files yourself."
+        )
+
+
 def members(index, item, layout="source"):
     if item["data"]["choice"] != "keep":
         raise Stale("Archive needs an explicit whole-clip Keep decision.")
@@ -101,16 +113,23 @@ def members(index, item, layout="source"):
         expected.add(Path(proxy["path"]).name)
     files = []
     with storage.directory(source, path.parent) as folder:
+        names = os.listdir(folder)
+        keys = {catalog.side_key(path.stem), catalog.side_key(path.name)}
         found = {
             s
-            for s in os.listdir(folder)
+            for s in names
             if s != path.name
-            and catalog.side_key(Path(s).stem)
-            in {catalog.side_key(path.stem), catalog.side_key(path.name)}
+            and not keys.isdisjoint(catalog.companion_keys(s))
             and Path(s).suffix.casefold() in COMPANIONS | {".lrf"}
         }
-        if found != expected or any(Path(s).suffix.casefold() not in SUPPORTED for s in found):
-            raise Stale("Companion set changed or unsupported. Inspect and rescan.")
+        wrong = found ^ expected | {s for s in found if Path(s).suffix.casefold() not in SUPPORTED}
+        if wrong:
+            raise Stale(
+                f"Companion set changed or unsupported: {', '.join(map(repr, sorted(wrong)))}. "
+                "Inspect and rescan."
+            )
+        for name in sorted(found):
+            check_owner(name, names)
         for name in [path.name, *sorted(found)]:
             info = storage.info_at(folder, name)
             if (
@@ -119,7 +138,7 @@ def members(index, item, layout="source"):
                 or info.st_nlink != 1
                 or info.st_dev != root["device"]
             ):
-                raise Stale("Missing, linked or cross-device member.")
+                raise Stale(f"Missing, linked or cross-device member: {name!r}.")
             relative = path.parent / name
             stamp = catalog.stamp(info)
             if (
@@ -180,11 +199,12 @@ def existing(db, dest, entry, resume):
             info = storage.info_at(folder, target.name)
             if record is None:
                 if info:
-                    raise Stale("An untracked archive destination exists.")
+                    raise Stale(f"An untracked archive destination exists: {entry['output']!r}.")
                 return "new", 0
             if not resume or not same_transfer(record["entry"], entry):
                 raise Stale(
-                    "Tracked destination. Resume requires the original selection and sources."
+                    f"Tracked destination {entry['output']!r}. "
+                    "Resume requires the original selection and sources."
                 )
             temp = storage.info_at(folder, record["temp"])
             if bool(temp) == bool(info):
@@ -222,7 +242,7 @@ def prepare(index, home, items, dest, resume, *, layout="source"):
                 for entry in members(index, item, layout):
                     normalized = library.key(entry["output"])
                     if normalized in seen:
-                        raise Stale("Overlapping archive names.")
+                        raise Stale(f"Overlapping archive names: {entry['output']!r}.")
                     seen.add(normalized)
                     state, done = existing(db, dest, entry, resume)
                     files.append({**entry, "action": state, "copied_bytes": done})

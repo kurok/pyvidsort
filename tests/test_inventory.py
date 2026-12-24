@@ -271,11 +271,87 @@ class InventoryTests(unittest.TestCase):
         self.video("sony/PRIVATE/M4ROOT/CLIP/C0001M01.XML")
         self.video("sony/PRIVATE/M4ROOT/MEDIAPRO.XML")
         data = self.scan()
-        self.assertEqual(
-            data["protected"], {p: ["camera structure or possible span"] for p in cards}
-        )
+        expected = {p: ["camera structure or possible span"] for p in cards}
+        expected["sony/PRIVATE/M4ROOT/CLIP/C0001.MP4"].insert(0, "companion")
+        self.assertEqual(data["protected"], expected)
         (group,) = self.duplicates("--prefer", "copy.mp4")["groups"]
         self.assertEqual(group["copies"], ["edit/CLIP/C0001.MP4"])
+
+    def test_sony_metadata_protects_a_clip_outside_a_card(self):
+        composed, decomposed = (unicodedata.normalize(f, "Café") for f in ("NFC", "NFD"))
+        pairs = {
+            "a/C0001.MP4": "C0001M01.XML",
+            "b/c0002.mp4": "C0002M01.xml",
+            "c/C0003.MP4": "c0003m01.XML",
+            "d/709_001_01.MP4": "709_001_01M01.XML",
+            f"e/{composed}.MP4": f"{decomposed}M01.XML",
+            f"f/{decomposed}.MP4": f"{composed}M01.XML",
+        }
+        for path, name in pairs.items():
+            self.video(path)
+            self.video(f"{path[0]}/{name}", b"<NonRealTimeMeta/>")
+        self.video("g/C0001.MP4")
+        self.video("g/copy.mp4")
+        before = snapshot(self.root)
+        data = self.scan("--details")
+        self.assertEqual(data["protected"], {path: ["companion"] for path in pairs})
+        self.assertEqual(
+            {c["path"]: c["companions"] for c in data["clips"] if c["companions"]},
+            {path: [name] for path, name in pairs.items()},
+        )
+        report = self.duplicates()
+        self.assertEqual(report["excluded"], data["protected"])
+        (group,) = report["groups"]
+        self.assertEqual([group["keeper"], *group["copies"]], ["g/C0001.MP4", "g/copy.mp4"])
+        for path in pairs:
+            with self.subTest(path=ascii(path)), self.assertRaisesRegex(Stale, "Companion"):
+                check_neighbors(self.root / path[0], Path(path), None)
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_metadata_of_another_clip_does_not_protect(self):
+        self.video("C0001.MP4")
+        for name in (
+            "C0011M01.XML",
+            "AC0001M01.XML",
+            "C0001M02.XML",
+            "C0001M1.XML",
+            "C0001M011.XML",
+            "C0001-M01.XML",
+            "C0001M01.KLV",
+            "C0001M01.JSON",
+            "C0001M01.XML.txt",
+            "._C0001M01.XML",
+            "M01.XML",
+            "other/C0001M01.XML",
+        ):
+            self.video(name)
+        self.assertEqual(self.scan()["protected"], {})
+        check_neighbors(self.root, Path("C0001.MP4"), None)
+
+    def test_clip_name_that_ends_like_sony_metadata(self):
+        clip, other = "C0001.MP4", "C0001M01.MP4"
+        cases = {
+            "none": {clip: [], other: []},
+            "same": {other: ["C0001M01.XML"]},
+            "sony": {other: ["C0001M01M01.XML"]},
+            "both": {clip: [], other: ["C0001M01M01.XML"]},
+            # Nothing shows which clip owns C0001M01.XML here, so it protects both.
+            "shared": {clip: ["C0001M01.XML"], other: ["C0001M01.XML"]},
+            "all": {clip: ["C0001M01.XML"], other: ["C0001M01.XML", "C0001M01M01.XML"]},
+        }
+        for folder, clips in cases.items():
+            for name in {*clips, *(c for companions in clips.values() for c in companions)}:
+                self.video(f"{folder}/{name}")
+        found = {c["path"]: c["companions"] for c in self.scan("--details")["clips"]}
+        for folder, clips in cases.items():
+            for name, companions in clips.items():
+                with self.subTest(folder=folder, name=name):
+                    self.assertEqual(found[f"{folder}/{name}"], companions)
+                    if companions:
+                        with self.assertRaisesRegex(Stale, "Companion"):
+                            check_neighbors(self.root / folder, Path(name), None)
+                    else:
+                        check_neighbors(self.root / folder, Path(name), None)
 
     def test_recording_holds_reduce_savings_on_rescan(self):
         for name in ("a/take.mp4", "b/take.mp4", "copy.mp4", "original.mov"):
@@ -470,6 +546,18 @@ class InventoryTests(unittest.TestCase):
         self.assertIn("possible active recording", scan["protected"]["B/take.mov"])
         self.assertEqual(scan["clips"][0]["companions"], ["take.lrf.keep"])
         self.assertEqual(self.duplicates()["groups"], [])
+
+    def test_preview_companions_follow_one_rule_in_the_scan_and_before_a_move(self):
+        for folder, name in (("a", "C0001.LRF.keep"), ("b", "c0001.lrfm01.XML")):
+            self.video(f"{folder}/C0001.MP4")
+            self.video(f"{folder}/C0001.LRF", b"low")
+            self.video(f"{folder}/{name}", b"")
+            (clip,) = [
+                c for c in self.scan("--details")["clips"] if c["path"] == f"{folder}/C0001.MP4"
+            ]
+            self.assertEqual(clip["companions"], [name])
+            with self.assertRaisesRegex(Stale, "paired LRF"):
+                check_neighbors(self.root / folder, Path("C0001.MP4"), "C0001.LRF")
 
     def test_duplicate_middle_and_replaced_file(self):
         edge = b"a" * 32768

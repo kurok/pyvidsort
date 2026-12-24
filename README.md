@@ -198,6 +198,9 @@ pyvidsort duplicates --volume Travel --prefer 'Originals/*' --backup 'Backup/*'
   sidecars, recording lock files, empty clips, hard links and failed
   probes are conservatively excluded from savings. These are heuristics.
   Finish recording or transferring clips before scanning.
+- A sidecar has the same name as its clip. The Sony metadata file
+  `C0001M01.XML` also belongs to `C0001.MP4` in the same folder. If you
+  scanned such clips with an earlier version, scan them again.
 - To hold a recording, place an empty `take.keep` or `take.mp4.protect`
   beside `take.mp4` and rescan. Either suffix also works on a paired
   preview such as `take.LRF.keep`. The scanner only reads the names.
