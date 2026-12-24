@@ -169,8 +169,9 @@ Change these decisions. Or plan only other recordings with --clip PATH. A rescan
 
 The message shows up to five entries and the total. `--json` lists all of them. If you use
 `--work-dir`, add it to the printed command. A plan file that you made earlier is refused
-with the same message. In the browser, a protected clip shows `Protected or held`, and you
-can select the others. The other two causes stop a batch with the same message.
+with the same message. In the browser, a protected clip shows the reason and the same
+command, and you can select the others. An interrupted operation, or a change after the
+list was made, stops a batch with the same message.
 
 - **Protected since the review.** After you rejected or marked the clip, a scan found a
   reason to [protect](scanning.md#why-a-recording-is-protected) it. This can be a new
@@ -560,11 +561,15 @@ saved decisions of the whole volume, from the terminal and the browser. Nothing
 is selected at the start. In the [drive workspace](library.md#drive-workspace),
 **Preview cleanup** lets you verify a batch without permission to move files. To
 apply it, start a session with `--allow-cleanup` and verify again. The button is then
-called **Open cleanup**. The line with "0 pending" does not count whole-clip rejects.
+called **Open cleanup**. The page counts rejected clips apart from cuts, and shows what is
+in quarantine. That space becomes free only after a purge.
 
-1. Select up to 32 recordings. Protected clips and conflicting decisions can be
-   unavailable. Choose **Verify selected**. Full reads can take time. If one check
-   fails, you get no approval.
+1. Select up to 32 recordings. You cannot select a clip that is protected, held, missing
+   or changed since the scan, or that has conflicting decisions. The list shows the
+   reason and the next step. If the last scan is incomplete, or if the page names a
+   [damaged catalog entry](troubleshooting.md#scanning), scan again first. Then choose
+   **Verify selected**. Full reads can take time. If one check fails, you get no
+   approval.
 2. Read each path, its place in quarantine, the ranges that stay and the
    surviving file. A possible last copy needs its own `ISOLATE` phrase and can
    only be restored later.

@@ -9,8 +9,8 @@ import threading
 from collections import Counter
 from contextlib import closing, contextmanager
 
-from . import archive, catalog, library, plans
-from .quarantine import FINISHED, Journal
+from . import archive, catalog, cleanup, library, plans
+from .quarantine import Journal
 from .resources import BudgetReached
 from .review import Session, Stale
 from .scan import describe_unlisted, describe_unmatched
@@ -71,7 +71,10 @@ class Workspace:
                     plans.bind_marks(index, session, db)
                 except Stale:
                     # Never use a partially rebuilt queue for an edit.
-                    self.error = "Some saved marks could not be matched. Analyze segments again."
+                    if not cleanup.damaged_entries(index, db, self.volume).stops:
+                        self.error = (
+                            "Some saved marks could not be matched. Analyze segments again."
+                        )
                     session.items.clear()
                     session.sources.clear()
                     return session
@@ -108,7 +111,8 @@ class Workspace:
     def counts(self):
         session = self.current
         choices = Counter()
-        files = size = held = marks = quarantined = 0
+        damage = cleanup.Damage([], False, set())
+        files = size = held = rejected = cuts = quarantined = 0
         free = total = None
         state = "new"
         if not session and self.folder:
@@ -130,6 +134,10 @@ class Workspace:
                 free, total = usage.free, usage.total
             with closing(catalog.connect(self.home)) as index, library.connect(self.home) as review:
                 session.check_generation()
+                records = Journal(session).records()
+                done = cleanup.carried_out(records)
+                damage = cleanup.damaged_entries(index, review, self.volume)
+                damaged = set(damage.paths)
                 # Stream metadata only. No video opens, thumbnails or measurements.
                 decisions = {
                     row["id"]: (json.loads(row["data"])["choice"], row["held"])
@@ -145,13 +153,25 @@ class Workspace:
                     uid = library.clip_id(root, row["path"], row["stamp"])
                     choice, hold = decisions.get(uid, ("undecided", False))
                     choices[choice] += 1
-                    held += bool(hold or catalog.saved_protections(row["protections"]))
-            marks = sum(
-                d["choice"] in ("trim", "delete")
-                for d in session.store.read(session.items).values()
-            )
-            quarantined = sum(r["state"] not in FINISHED for r in Journal(session).records())
+                    rejected += choice == "reject" and uid not in done
+                    held += bool(
+                        hold
+                        or row["path"] in damaged
+                        or catalog.saved_protections(row["protections"])
+                    )
+                try:
+                    cuts = cleanup.count_cuts(index, review, root, done)
+                except Stale:
+                    # Unknown is not zero. The cleanup page gives the reason.
+                    cuts = None
+            quarantined = cleanup.quarantined(records)["files"]
+        # Unknown is not zero, and a number without the damaged clips could be too low.
+        choices = {
+            name: None if name in damage.unknown else choices[name]
+            for name in ("keep", "reject", "later", "undecided")
+        }
         return {
+            **choices,
             "volume": self.volume,
             "state": state,
             "can_scan": bool(self.folder),
@@ -161,13 +181,11 @@ class Workspace:
             "bytes": size,
             "free": free,
             "total": total,
-            "keep": choices["keep"],
-            "reject": choices["reject"],
             "held": held,
-            "later": choices["later"],
-            "undecided": choices["undecided"],
-            "marks": marks,
+            "rejected": None if "reject" in damage.unknown else rejected,
+            "cuts": cuts,
             "quarantined": quarantined,
+            "damaged": cleanup.describe_blocked(damage),
             "ranked": self.ranked,
             "segments": len(session.items) if session else 0,
         }

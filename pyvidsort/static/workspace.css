@@ -359,6 +359,13 @@ code {
   font-size: 12px;
 }
 
+.damaged {
+  margin-top: 8px;
+  color: var(--amber);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
 .counts {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));

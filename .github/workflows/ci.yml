@@ -111,6 +111,7 @@ jobs:
           "$CHROME_PATH" --version
           python -m tools.require_tests \
             tests.test_audio \
+            tests.test_cleanup_page \
             tests.test_damaged_journal \
             tests.test_evidence \
             tests.test_label_player \
@@ -121,7 +122,8 @@ jobs:
             tests.test_overlap \
             tests.test_ranking \
             tests.test_references \
-            tests.test_rehearse_review
+            tests.test_rehearse_review \
+            tests.test_storage_page
 
   wheel:
     name: Install and check wheel

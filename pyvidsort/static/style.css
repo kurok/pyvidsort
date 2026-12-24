@@ -1052,6 +1052,20 @@ dialog .line {
   font-size: 22px;
   font-variant-numeric: tabular-nums;
 }
+.planMetrics strong + .muted {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+}
+.planMetrics + button {
+  margin-top: 14px;
+}
+.planList {
+  margin: 8px 0;
+  padding-left: 20px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
 .planCopy {
   font-size: 13px;
   line-height: 1.5;
@@ -1073,7 +1087,8 @@ dialog .line {
   align-items: center;
 }
 .planCard .amount {
-  white-space: nowrap;
+  max-width: 50%;
+  text-align: right;
   color: var(--accent);
 }
 .planCard .muted,

@@ -99,8 +99,7 @@ This frees no space yet. **Undo cleanup** moves a clip back to its place.
 pyvidsort web --workspace --volume SHOOT --allow-cleanup
 ```
 
-1. Click **Open cleanup**. The page can say "0 pending", because that number does not
-   count rejected clips.
+1. Click **Open cleanup**. The page shows how many rejected clips wait.
 2. Click **Review batch and whole-clip rejects**, select the clips and click
    **Verify selected**.
 3. Check which copy stays. Type the `QUARANTINE` code that the page shows and click

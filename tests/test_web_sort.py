@@ -62,15 +62,37 @@ class LibrarySortTests(ReviewFixture):
         payload = {"action": "storage", "goal": "1MiB", "evidence": "exact"}
         private = str(self.root)
         report = {
-            "errors": [private],
+            "errors": [
+                {"path": "a.mp4", "error": f"[Errno 5] Input/output error: '{private}/a.mp4'"},
+                {"error": f"No space left on device: '{self.home}'"},
+            ],
             "warnings": [private],
-            "excluded": {private: []},
+            "excluded": {f"{n:03}.mp4": ["locked", "hold marker"] for n in range(120)},
             "queue": [],
         }
         with patch("pyvidsort.priority.run", return_value=report) as run:
+            shown = browser.request(payload)
+            self.assertNotIn(str(self.home.parent), json.dumps(shown))
             self.assertEqual(
-                browser.request(payload), {"errors": 1, "warnings": 1, "excluded": 1, "queue": []}
+                shown["errors"],
+                {
+                    "total": 2,
+                    "rows": [
+                        {"path": "a.mp4", "reason": "[Errno 5] Input/output error: 'a.mp4'"},
+                        {"path": None, "reason": "No space left on device: 'the folder'"},
+                    ],
+                },
             )
+            self.assertEqual(shown["warnings"], {"total": 1, "rows": ["the folder"]})
+            self.assertEqual(
+                (shown["excluded"]["total"], len(shown["excluded"]["rows"])), (120, 50)
+            )
+            self.assertEqual(
+                shown["excluded"]["rows"][0], {"path": "000.mp4", "reason": "locked, hold marker"}
+            )
+            self.assertEqual(shown["queue"], [])
+            command = "pyvidsort review --volume Test --list --goal 1MiB --evidence exact"
+            self.assertEqual(shown["command"], command)
             args = run.call_args.args[3]
             self.assertEqual((args.volume, args.goal, args.evidence), ("Test", "1MiB", "exact"))
             self.assertEqual((args.list, args.limit, args.max_seconds), (True, 500, 120))

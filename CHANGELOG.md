@@ -151,6 +151,29 @@ Cleanup and protection:
   ([#195](https://github.com/kurok/pyvidsort/issues/195)). See
   [A damaged journal entry](docs/guide/cleanup.md#a-damaged-journal-entry).
 
+Cleanup and storage pages:
+
+- The cleanup page in the browser counts rejected clips, clips with cuts and files in
+  quarantine, with their size. Before, it said "0 pending" and "0 B" while clips were
+  rejected or in quarantine. It names up to five rejected clips that cannot move now,
+  with the reason and the next step, and says that quarantined files still use the drive
+  and that a possible last copy cannot be purged. The workspace shows the same three
+  numbers ([#186](https://github.com/kurok/pyvidsort/issues/186)).
+- A number that cannot be read is shown as "Unknown" and never as 0. This includes the
+  numbers of decisions in the workspace if a catalog entry is damaged. The workspace, the
+  cleanup page and the storage page name the clips with a damaged entry and say that a new
+  scan repairs them.
+- The batch list in the browser no longer offers a rejected clip that is missing or
+  changed since the scan, a clip that was purged, or a clip that a hold of an earlier
+  file protects. It names the command that ends such a hold. After an incomplete scan it
+  says so. Before, it was empty.
+- The storage page names each clip that could not be checked and each recording that
+  was left out, with the reason, and shows the text of each warning. Before, it showed
+  only their numbers. It shows at most 50 entries of a list, the total and the command
+  that lists all of them ([#158](https://github.com/kurok/pyvidsort/issues/158)).
+- Both pages show control characters and marks that reverse text in a file name as
+  codes, such as `\u000a`.
+
 Saved pictures:
 
 - Commands that only read clips no longer delete saved reference frames. Before,

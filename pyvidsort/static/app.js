@@ -48,7 +48,7 @@ document.querySelectorAll("[data-icon]").forEach((i) => i.append(icon(i.dataset.
 function el(tag, cls, text) {
   const n = document.createElement(tag);
   if (cls) n.className = cls;
-  if (text !== undefined) n.textContent = text;
+  if (text !== undefined) n.textContent = visibleText(text);
   return n;
 }
 function time(t, fraction = false) {
@@ -63,7 +63,15 @@ function time(t, fraction = false) {
   );
 }
 const bytes = (n) =>
-  n >= 1e9 ? (n / 1e9).toFixed(2) + " GB" : n ? (n / 1e6).toFixed(1) + " MB" : "0 B";
+  n >= 1e9
+    ? (n / 1e9).toFixed(2) + " GB"
+    : n >= 5e4
+      ? (n / 1e6).toFixed(1) + " MB"
+      : n
+        ? "< 0.1 MB"
+        : "0 B";
+const about = (n) => (n < 5e4 ? "" : "About ") + bytes(n);
+const amount = (n, one, many = one + "s") => n.toLocaleString() + " " + (n === 1 ? one : many);
 const filename = (c) => c.path.split("/").pop();
 const shortname = (c) => filename(c).replace(/^DJI_\d{14}_/, "");
 const labels = {
@@ -958,7 +966,7 @@ function filePanel(row) {
   top.append(
     el("h3", null, row.path),
     el("span", "spacer"),
-    el("strong", "amount", bytes(row.potential_bytes)),
+    el("strong", "amount", about(row.potential_bytes) + " less after a purge"),
   );
   card.append(top);
   const bar = el("div", "cutBar");
@@ -1022,6 +1030,138 @@ function filePanel(row) {
     card.append(planButton(row.output ? "Apply cuts" : "Quarantine recording", row, "APPLY"));
   return card;
 }
+function planTile(label, value, detail) {
+  const cell = el("div");
+  cell.append(el("span", "muted", label), el("strong", null, value), el("span", "muted", detail));
+  return cell;
+}
+function quarantineTile(q) {
+  const plain = !q.edits && !q.previews;
+  const size =
+    q.damaged === q.files
+      ? "Size unknown"
+      : bytes(q.bytes) +
+        (q.damaged ? " without " + amount(q.damaged, "damaged entry", "damaged entries") : "");
+  return planTile(
+    "In quarantine",
+    amount(q.files, plain ? "clip" : "file"),
+    q.files ? size + " · this space is not free yet" : "Nothing to restore",
+  );
+}
+function planTiles(plan) {
+  const totals = el("div", "planMetrics");
+  if (plan.restore_only) {
+    totals.append(quarantineTile(plan.quarantine));
+    return totals;
+  }
+  const { rejected, cuts } = plan;
+  totals.append(
+    planTile(
+      "Rejected clips",
+      rejected ? amount(rejected.files, "clip") : "Unknown",
+      !rejected
+        ? "Could not be counted"
+        : rejected.files
+          ? bytes(rejected.bytes) + " · not in quarantine yet"
+          : "None waiting",
+    ),
+    planTile(
+      "Cuts inside clips",
+      cuts === null ? "Unknown" : amount(cuts, "clip"),
+      cuts === null
+        ? "Could not be counted"
+        : plan.files.length
+          ? about(plan.potential_bytes) +
+            " less, only after a purge · needs " +
+            bytes(plan.extra_bytes) +
+            " more until then"
+          : cuts
+            ? "None can be applied now"
+            : "None waiting",
+    ),
+    quarantineTile(plan.quarantine),
+  );
+  return totals;
+}
+function planSteps(plan) {
+  const steps = [];
+  const note = (text, cls = "modeNote") => steps.push(el("p", cls, text));
+  const { rejected, cuts, trouble = [], quarantine: q } = plan;
+  for (const text of trouble) note(text);
+  if (q.interrupted)
+    note(
+      amount(q.interrupted, "earlier operation") +
+        " did not finish. A file can be missing from quarantine, and no other file can move there until this is solved. See Recovery history below.",
+    );
+  if (q.damaged)
+    note(
+      amount(q.damaged, "entry", "entries") +
+        " under Recovery history cannot be read in full. Follow the note there.",
+    );
+  if (rejected?.blocked_files) {
+    note(amount(rejected.blocked_files, "rejected clip") + " cannot move to quarantine now:");
+    const list = el("ul", "planList");
+    for (const row of rejected.blocked) list.append(el("li", null, row.path + " · " + row.blocked));
+    const more = rejected.blocked_files - rejected.blocked.length;
+    if (more) list.append(el("li", null, "And " + more.toLocaleString() + " more"));
+    steps.push(list);
+  }
+  const ready = rejected ? rejected.files - rejected.blocked_files : 0;
+  const batch = plan.enabled || ["/cleanup", "/review"].includes(location.pathname);
+  // The notes above say what to do first. Nearly all of these stop every batch.
+  if (ready && !trouble.length && !q.interrupted && !q.damaged)
+    note(
+      amount(ready, "rejected clip") +
+        (ready === 1 ? " waits" : " wait") +
+        " for your check. " +
+        (!batch
+          ? "This session cannot check or move whole clips."
+          : plan.enabled
+            ? "Use the button below, then move to quarantine what you approve."
+            : "Use the button below to see what would move. This session moves nothing."),
+      "planCopy",
+    );
+  if (cuts > plan.files.length + plan.blocked.length)
+    note(
+      "Some saved cuts belong to clips outside this review. " +
+        (batch ? "The button below lists them too." : "They are not listed here."),
+      "planCopy",
+    );
+  if (batch) steps.push(batchButton());
+  if (q.files) {
+    const text = ["Files in quarantine still use the drive."];
+    if (q.previews) text.unshift("The files include " + amount(q.previews, "LRF preview") + ".");
+    if (q.edits)
+      text.unshift(
+        amount(q.edits, "edited copy", "edited copies") + " of restored clips stayed in quarantine.",
+      );
+    if (plan.enabled && q.files > q.edits + q.damaged)
+      text.push("To get a clip back, choose Undo cleanup under Recovery history.");
+    // A damaged entry stops every purge on the volume, and a last copy cannot be purged.
+    const last = q.last_copies;
+    if (plan.enabled && !q.damaged && q.files > last.length)
+      text.push(
+        "To remove " +
+          (last.length ? "the other files" : "files") +
+          " for good and free the space, stop this session and start web with --allow-purge instead.",
+      );
+    if (last.length)
+      text.push(
+        amount(last.length, "clip") +
+          (last.length === 1 ? " was" : " were") +
+          " moved as a possible last copy and cannot be purged: " +
+          last.slice(0, 5).join(", ") +
+          (last.length > 5 ? " and " + (last.length - 5).toLocaleString() + " more" : "") +
+          ". To free that space, first restore the clip and put an exact copy of it on this drive. Then scan, reject it again and move it to quarantine again.",
+      );
+    note(text.join(" "), "planCopy");
+  }
+  if (!plan.enabled)
+    note(
+      "Preview only. Start web with --allow-cleanup for individually approved edits or reviewed batches.",
+    );
+  return steps;
+}
 function displayPlan(plan) {
   const area = $("basketBody");
   area.replaceChildren();
@@ -1029,63 +1169,53 @@ function displayPlan(plan) {
     plan.volume +
     " / " +
     (plan.restore_only ? "Restore only" : plan.enabled ? "Writes enabled" : "Dry run");
+  area.append(planTiles(plan));
   if (!plan.restore_only) {
-    const totals = el("div", "planMetrics");
-    for (const [label, value] of [
-      ["Potential savings", bytes(plan.potential_bytes)],
-      ["Extra for edits", bytes(plan.extra_bytes)],
-      ["Freed now", bytes(plan.immediate_bytes)],
-    ]) {
-      const cell = el("div");
-      cell.append(el("span", "muted", label), el("strong", null, value));
-      totals.append(cell);
+    area.append(...planSteps(plan));
+    if (plan.files.length || plan.blocked.length) {
+      const overview = el("div", "line overview");
+      overview.append(
+        el(
+          "h3",
+          null,
+          amount(plan.files.length, "clip") +
+            " to cut · " +
+            time(plan.removed_seconds, true) +
+            " to remove",
+        ),
+      );
+      area.append(overview);
     }
-    area.append(totals);
-    area.append(
-      el(
-        "p",
-        "planCopy",
-        "Originals stay in quarantine for Undo. Savings assume their eventual removal and are estimated from duration. Edited copies use the first original video and audio tracks, re-encoded as H.264/AAC. Color and metadata may change.",
-      ),
-    );
-    if (plan.enabled || ["/cleanup", "/review"].includes(location.pathname)) area.append(batchButton());
-    if (!plan.enabled)
+    if (plan.files.length)
       area.append(
         el(
           "p",
-          "modeNote",
-          "Preview only. Start web with --allow-cleanup for individually approved edits or reviewed batches.",
+          "planCopy",
+          "Originals stay in quarantine for Undo. Sizes are estimated from duration. Edited copies use the first original video and audio tracks, re-encoded as H.264/AAC. Color and metadata may change.",
         ),
       );
-    const overview = el("div", "line overview");
-    overview.append(
-      el(
-        "h3",
-        null,
-        plan.files.length + " pending · " + time(plan.removed_seconds, true) + " of proposed cuts",
-      ),
-      el("span", "spacer"),
-      el("span", "muted", bytes(plan.free_bytes) + " free"),
-    );
-    area.append(overview);
-    if (!plan.files.length && !plan.blocked.length)
+    else if (
+      plan.rejected?.files === 0 &&
+      plan.cuts === 0 &&
+      !plan.blocked.length &&
+      !plan.trouble.length
+    )
       area.append(
         el(
           "p",
           "muted",
-          "No pending cuts. Mark a segment Trim or Delete to preview it here. Keep marks never schedule a change.",
+          "Nothing waits for cleanup. Reject a clip, or mark a segment Trim or Delete, and it appears here. Keep marks never schedule a change.",
         ),
       );
     for (const row of plan.files) area.append(filePanel(row));
     for (const blocked of plan.blocked)
       area.append(el("p", "modeNote", blocked.path + " · " + blocked.reason));
-    area.append(
-      el(
-        "p",
-        "muted",
-        plan.excluded + " ranges excluded by ranking · " + plan.skipped + " skipped recordings",
-      ),
-    );
+    const left = [
+      plan.excluded ? amount(plan.excluded, "range") + " excluded by ranking" : "",
+      plan.skipped ? amount(plan.skipped, "skipped recording") : "",
+      bytes(plan.free_bytes) + " free on this drive now",
+    ];
+    area.append(el("p", "muted", left.filter(Boolean).join(" · ")));
   }
   if (plan.history.length || plan.restore_only) {
     area.append(el("h3", null, "Recovery history"));

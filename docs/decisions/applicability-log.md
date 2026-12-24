@@ -5,6 +5,25 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · The browser pages for cleanup and storage show what they left out
+  before, for [#186](https://github.com/kurok/pyvidsort/issues/186) and
+  [#158](https://github.com/kurok/pyvidsort/issues/158). The rules of
+  [reversible cleanup](0009-reversible-cleanup.md) stay the same. The page takes the
+  number of rejected clips from the same function as the batch list, and the figures of
+  the quarantine from the cleanup journal. It does not look into the quarantine folder.
+  A decision no longer waits if a journal entry has carried it out and was not restored.
+  The entry names the clip ID or the key of the mark, and both include the change time of
+  the file. A copy from a backup is another clip, even if ext4 gives it the old file
+  number. A damaged entry names no decision, so its clip waits until the next scan. The
+  batch list now refuses a clip that is missing or changed since the scan before a person
+  can select it. The checks before a move are unchanged and still decide. A companion file
+  that appeared after the scan is found only there. Marks, decisions or a catalog that
+  cannot be read give no number, never 0. If the saved state of a file is damaged, its
+  clip ID leads to no decision. Then each choice that was ever saved for its path has no
+  number, and the others stay exact. The pages name such clips. The batch list stays
+  closed until a scan if a damaged state of a file or its LRF preview stops the volume, as
+  in a plan. The storage page gets at most 50 entries of each list, without the folder of
+  the volume in error texts.
 - 24 December 2026 · A person can end the holds of one earlier clip version, for
   [#199](https://github.com/kurok/pyvidsort/issues/199). The rule is the new record
   [0056](0056-release-earlier-holds.md). The path holds in

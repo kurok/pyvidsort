@@ -70,13 +70,17 @@ view brings you back. **Refresh** checks the connection and the latest decisions
 5. **Preview cleanup** shows what your rejects and marks would do, and the recovery
    history. It moves nothing. In a session with
    [`--allow-cleanup`](#enable-only-the-operations-you-need), the button is called
-   **Open cleanup**. The page can say "0 pending" although you rejected clips, because
-   that number does not count them. Choose **Review batch and whole-clip rejects** to see
+   **Open cleanup**. The page counts rejected clips, clips with cuts and files in
+   quarantine. Choose **Review batch and whole-clip rejects** to see
    [the rejected clips](cleanup.md#review-a-batch-in-the-browser).
 
 One clip can count in more than one place, for example under **Held** and
 **Keep**. If you already have a catalog, leave out `--scan-folder`. Scanning is
 then off.
+
+If a number says **Unknown**, pyvidsort cannot read something that it saved. The cleanup
+page gives the reason. If the page names a clip with a damaged entry, scan the drive again
+to [repair the entry](troubleshooting.md#scanning). A scan does not repair saved marks.
 
 ### Enable only the operations you need
 
@@ -520,7 +524,8 @@ In a CSV, the columns for both files, reasons and evidence contain JSON.
 A clip that cannot be read is listed under `errors` and skipped in later checks. The
 command then ends with status 1. With `--interactive`, failed clips are shown before
 the first question. A reached limit, a pause or a missing drive ends the later checks
-for all clips.
+for all clips. The browser page also names the failed clips and the recordings that were
+left out, and shows the warnings. Each list has a total and at most 50 entries.
 
 The report permits no cleanup. After your review, make a [cleanup plan](cleanup.md).
 

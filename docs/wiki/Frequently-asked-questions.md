@@ -139,9 +139,9 @@ source .venv/bin/activate
 
 To start, yes. After `pyvidsort web --volume SHOOT --library`, you can search, tag, compare and decide in the browser. The terminal stays busy until you press Ctrl-C. The [library guide](../guide/library.md) describes the page.
 
-### Why does the cleanup page in the browser show "0 pending" although I rejected clips?
+### Where are my rejected clips on the cleanup page in the browser?
 
-That number counts cuts inside recordings. Whole clips that you rejected are behind the button **Review batch and whole-clip rejects** on the same page. Select the clips there and choose **Verify selected**. The next steps are in [review a batch in the browser](../guide/cleanup.md#review-a-batch-in-the-browser).
+The page shows their number and size under **Rejected clips**. The clips are behind the button **Review batch and whole-clip rejects** on the same page. Select them there and choose **Verify selected**. The next steps are in [review a batch in the browser](../guide/cleanup.md#review-a-batch-in-the-browser).
 
 ### What is a clip ID and where do I find it?
 

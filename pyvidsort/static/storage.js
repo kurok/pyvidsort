@@ -2,6 +2,8 @@
 
 (() => {
   const pageSize = 12;
+  // A longer list of problems starts closed, so that the queue stays in view.
+  const openRows = 10;
   const modes = {
     exact: ["Exact copies", "Compare bytes to verify identical files."],
     auto: ["Automatic", "Check exact copies first. If they fall short, sample picture matches and technical concerns."],
@@ -18,7 +20,7 @@
 
   function element(tag, text, className) {
     const node = document.createElement(tag);
-    if (text !== undefined) node.textContent = text;
+    if (text !== undefined) node.textContent = window.visibleText(text);
     if (className) node.className = className;
     return node;
   }
@@ -110,6 +112,7 @@
   const updated = element("p", "Choices updated. Rebuild the queue to update its ranking and totals.", "storageProgress");
   updated.hidden = true;
   const limits = element("p", "", "storageLimits");
+  const leftOut = element("div");
   const queueTitle = element("h3", "Review queue");
   queueTitle.id = "storageQueueTitle";
   queueTitle.tabIndex = -1;
@@ -122,7 +125,7 @@
   const previous = button("Previous", () => movePage(-1));
   const next = button("Next", () => movePage(1));
   pager.append(pageLabel, previous, next);
-  results.append(figures, meter, progressCopy, limits, updated, queueTitle, empty, rows, pager);
+  results.append(figures, meter, progressCopy, limits, leftOut, updated, queueTitle, empty, rows, pager);
   modal.append(heading, form, feedback, results);
   document.body.append(modal);
 
@@ -183,18 +186,40 @@
     meter.value = Math.min(report.verified_bytes, report.goal_bytes);
     progressCopy.textContent =
       "Goal " + bytes(report.goal_bytes) + " · Only verified copies count toward the goal. Actual disk savings may differ.";
-    const counts = [
-      report.available_rows > report.files ? report.files + " of " + report.available_rows + " candidates shown" : "",
+    limits.hidden = report.available_rows <= report.files;
+    limits.textContent = report.files + " of " + report.available_rows + " candidates shown";
+    leftOut.replaceChildren(
       ...[
-        [report.excluded, "recording excluded", "recordings excluded"],
-        [report.errors, "scan error", "scan errors"],
-        [report.warnings, "warning", "warnings"],
-      ].filter(([count]) => count).map(([count, singular, plural]) =>
-        count.toLocaleString() + " " + (count === 1 ? singular : plural)),
-    ].filter(Boolean);
-    limits.hidden = !counts.length;
-    limits.textContent = counts.join(" · ");
+        [report.errors, "problem during the check", "problems during the check", openRows],
+        [report.warnings, "warning", "warnings", openRows],
+        [report.excluded, "recording left out", "recordings left out", 0],
+      ].filter(([list]) => list.total).map((group) => listNotes(...group)),
+    );
     renderPage();
+  }
+
+  // Say what the queue does not cover. A closed list still shows its total.
+  function listNotes({ total, rows }, singular, plural, limit) {
+    const notes = element("details", undefined, "storageNotes");
+    notes.open = total <= limit;
+    notes.append(element("summary", total.toLocaleString() + " " + (total === 1 ? singular : plural)));
+    const list = element("ul");
+    for (const row of rows) {
+      const entry = element("li");
+      if (typeof row === "string") entry.textContent = window.visibleText(row);
+      else {
+        // An error without a clip ended the check of all others.
+        entry.append(element("strong", row.path ?? "Checks incomplete"), " · " + window.visibleText(row.reason));
+      }
+      list.append(entry);
+    }
+    notes.append(list);
+    if (total > rows.length) {
+      const more = element("p", "Showing " + rows.length + " of " + total.toLocaleString() + ". This command lists all of them: ");
+      more.append(element("code", report.command));
+      notes.append(more);
+    }
+    return notes;
   }
 
   function movePage(delta) {

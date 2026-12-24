@@ -189,7 +189,7 @@ operation and release it while idle.
 | --- | --- |
 | [web.py](../../pyvidsort/web.py) | Serve private loopback sessions, checked media ranges and temporary previews. |
 | [workspace.py](../../pyvidsort/workspace.py) | Run the drive workspace: scan and rank jobs in a background thread, counts and links to the other views. |
-| [web_plans.py](../../pyvidsort/web_plans.py) | Hold one expiring, single-use approval for a reviewed browser batch. |
+| [web_plans.py](../../pyvidsort/web_plans.py) | Count what waits for cleanup, and hold one expiring, single-use approval for a reviewed browser batch. |
 | [static/](../../pyvidsort/static/) | Render the pages below. There is no build step and no external script. |
 
 | Page | Files | Opened by |
@@ -198,7 +198,7 @@ operation and release it while idle.
 | Quarantine purge | `index.html` with `purge.js` | `web --allow-purge` |
 | Library and storage review | `library.html`, `library.css`, `library.js`, `storage.js`, `storage.css` | `web --library`, `/library` and `/storage` in the workspace |
 | Drive workspace | `workspace.html`, `workspace.css`, `workspace.js` | `web --workspace` |
-| Shared parts | `inspect.js` and `inspect.css` (full timelines, two recordings), `workspace-nav.js` (link back to the workspace) | Review and library pages |
+| Shared parts | `inspect.js` and `inspect.css` (full timelines, two recordings, control characters in names), `workspace-nav.js` (link back to the workspace) | Review and library pages |
 
 ### Cleanup and recovery
 

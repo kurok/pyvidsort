@@ -11,13 +11,19 @@ import time
 from collections import defaultdict
 from contextlib import contextmanager
 from pathlib import Path
+from typing import NamedTuple
 
-from . import media
+from . import catalog, media
 from . import quarantine as storage
 from .library import check_hold
 from .resources import media_job
-from .review import CleanupGuards, Stale
+from .review import CleanupGuards, Stale, active_marks
 from .survivors import Survivors
+
+RESCAN = (
+    "First scan the whole folder again, with Rescan drive in the workspace or pyvidsort scan in "
+    "the terminal."
+)
 
 
 @contextmanager
@@ -148,6 +154,136 @@ def groups(session):
     return selected, keep, revisions
 
 
+def carried_out(records):
+    """Return the clip IDs and mark keys that an entry of the journal has carried out.
+
+    The catalog lists such a clip until the next scan. An ID or a key belongs to one version of
+    a file and includes its change time. A copy from a backup is another clip, even if it gets
+    the old file number. A damaged entry names no decision, so its clip still counts as waiting.
+    """
+    done = set()
+    for record in records:
+        # An LRF entry names the ID of its recording, which can be back already.
+        if record.get("damaged") or record["state"] == "restored" or "master_id" in record:
+            continue
+        # The purge of an edited copy leaves the restored original in place.
+        if "purge" in record and record["purge"].get("prior") != "applied":
+            continue
+        done.update(record.get("decisions") or ())
+        if record.get("whole"):
+            done.add(record["whole"]["id"])
+    return done
+
+
+class Damage(NamedTuple):
+    """What damaged catalog entries hide until a scan repairs them."""
+
+    paths: list  # Every clip with a damaged entry. It counts as protected.
+    stops: bool  # Any clip can be the same file as one of these, so no clip can move.
+    unknown: set  # The choices that nobody can count.
+
+
+def damaged_entries(index, review, volume):
+    """Find the clips with a damaged catalog entry.
+
+    The ID of a clip includes its stamp. If that is damaged, the ID leads to no decision. Then
+    each choice that was ever saved for this path can be the current one, or none of them.
+    """
+    paths, stops, unknown = [], False, set()
+    for row in index.execute("SELECT * FROM clips WHERE root=? ORDER BY path", (volume,)):
+        if catalog.DAMAGED not in catalog.saved_clip(row)[0]:
+            continue
+        paths.append(row["path"])
+        if catalog.saved_stamp(row["stamp"]) is None:
+            stops = True
+            saved = review.execute(
+                "SELECT data FROM library WHERE volume=? AND path=?", (volume, row["path"])
+            )
+            choices = {json.loads(data)["choice"] for (data,) in saved}
+            if choices - {"undecided"}:
+                unknown |= choices | {"undecided"}
+        else:
+            try:
+                catalog.saved_lrf(row["lrf"])
+            except ValueError:
+                stops = True
+    return Damage(paths, stops, unknown)
+
+
+def describe_damage(paths, effect):
+    """Name the clips with a damaged catalog entry, what follows from it, and the way out."""
+    count = "1 clip has" if len(paths) == 1 else f"{len(paths):,} clips have"
+    names = ", ".join(map(repr, paths[:5]))
+    more = f" and {len(paths) - 5:,} more" if len(paths) > 5 else ""
+    return (
+        f"{count} a damaged catalog entry: {names}{more}. Your files and saved decisions are not "
+        f"affected, but {effect}. {RESCAN}"
+    )
+
+
+def describe_blocked(damage):
+    """Describe the damage for the cleanup page and the workspace. Empty when there is none."""
+    if not damage.paths:
+        return ""
+    clips = "this clip" if len(damage.paths) == 1 else "these clips"
+    effect = f"{clips} cannot move to quarantine now"
+    if damage.stops:
+        effect = "no clip can move to quarantine now, and a number can be unknown"
+    return describe_damage(damage.paths, effect)
+
+
+def count_cuts(index, review, root, done):
+    """Count the clips with a saved Trim or Delete that is current and not carried out.
+
+    Return None if a damaged catalog entry hides whether such a clip has changed.
+    """
+    waiting, gone, hidden = set(), set(), False
+    for key, choice, data in active_marks(review, root["name"]):
+        if choice == "keep" or any(root[k] != v for k, v in data["root"].items()):
+            continue
+        source = data["sources"][data["item"]["cards"][0]["id"]]
+        clip = source["path"], source["stamp"]
+        row = index.execute(
+            "SELECT stamp FROM clips WHERE root=? AND path=?", (root["name"], clip[0])
+        ).fetchone()
+        if key in done:
+            gone.add(clip)
+        elif row and row[0] == clip[1]:
+            waiting.add(clip)
+        elif row and catalog.saved_stamp(row[0]) is None:
+            hidden = True
+    return None if hidden else len(waiting - gone)
+
+
+def quarantined(records):
+    """Add up what the journal still has in quarantine. All of it uses space on the drive.
+
+    A damaged entry has no known size. The file of an interrupted one can be at its old place.
+    """
+    total = dict.fromkeys(("files", "bytes", "previews", "edits", "interrupted", "damaged"), 0)
+    total["last_copies"] = []
+    for record in records:
+        state, damaged = record["state"], bool(record.get("damaged"))
+        # A restore puts the original back and leaves the edited copy in quarantine.
+        edit = not damaged and (
+            state == "restored"
+            and record["output"] is not None
+            or state == "purging"
+            and record["purge"]["prior"] == "restored"
+        )
+        if state in storage.FINISHED and not edit:
+            continue
+        total["files"] += 1
+        total["damaged"] += damaged
+        total["edits"] += edit
+        if not damaged:
+            total["bytes"] += record["edited" if edit else "original"][2]
+            total["previews"] += "master_id" in record
+            total["last_copies"] += [record["path"]] if record.get("last_copy") else []
+            total["interrupted"] += state not in ("applied", "restored")
+    return total
+
+
 class Cleanup:
     def __init__(self, session, enabled=False, restore_only=False):
         self.session = session
@@ -168,7 +304,10 @@ class Cleanup:
             return {"busy": self.progress or "Refreshing the plan"}
         try:
             with exclusive(self.session):
-                return self.preview_locked()
+                # This module cannot import the batches at its top, because they import it.
+                from .web_plans import overview
+
+                return {**self.preview_locked(), **overview(self)}
         finally:
             self.lock.release()
 

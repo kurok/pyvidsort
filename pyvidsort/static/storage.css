@@ -133,6 +133,27 @@ dialog.storageReview {
   color: #eac587;
 }
 
+.storageReview .storageNotes {
+  margin-top: 10px;
+  color: #eac587;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.storageReview .storageNotes summary {
+  cursor: pointer;
+}
+
+.storageReview .storageNotes ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+.storageReview .storageNotes strong,
+.storageReview .storageNotes code {
+  color: var(--ink);
+}
+
 .storageReview h3 {
   margin: 20px 0 9px;
 }

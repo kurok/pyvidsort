@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from . import (
     archive,
     catalog,
+    cleanup,
     exchange,
     inspection,
     library,
@@ -51,6 +52,14 @@ SORTS = {
     "top-rated": (lambda item: item["data"]["rating"] or None, True),
     "undecided": (lambda item: item["data"]["choice"] == "undecided", True),
 }
+
+
+# The storage page shows this many rows of a list, and always the total.
+SHOWN = 50
+
+
+def shortened(rows):
+    return {"total": len(rows), "rows": rows[:SHOWN]}
 
 
 class Library:
@@ -416,7 +425,32 @@ class Library:
         args.duty = limits.get("duty")
         report = priority.run(index, db, self.home, args, {"volume": volume})
         self.session.check_volume()
-        return {**report, **{key: len(report[key]) for key in ("errors", "warnings", "excluded")}}
+
+        def public(text):
+            # A system error can contain a full path. The page needs only the part in the folder.
+            for folder in (self.session.directory, self.home):
+                text = text.replace(f"{folder}/", "").replace(str(folder), "the folder")
+            return text
+
+        errors = [{"path": e.get("path"), "reason": public(e["error"])} for e in report["errors"]]
+        excluded = [
+            {"path": path, "reason": ", ".join(reasons)}
+            for path, reasons in sorted(report["excluded"].items())
+        ]
+        warnings = [public(text) for text in report["warnings"]]
+        damaged = [p for p, r in sorted(report["excluded"].items()) if catalog.DAMAGED in r]
+        if damaged:
+            effect = f"this queue can miss copies of {'it' if len(damaged) == 1 else 'them'}"
+            warnings.insert(0, cleanup.describe_damage(damaged, effect))
+        return {
+            **report,
+            "errors": shortened(errors),
+            "warnings": shortened(warnings),
+            "excluded": shortened(excluded),
+            "command": plans.suggested(
+                self.session, "review", "--list", "--goal", goal, "--evidence", mode
+            ),
+        }
 
     def selection(self, index, db, ids):
         items = library.records(index, db, {"volume": self.session.root["name"]}, ids)

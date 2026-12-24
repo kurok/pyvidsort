@@ -94,9 +94,11 @@ function render() {
   }
   setText("footage", size(data.bytes));
   setText("files", `${numbers.format(data.files)} ${data.files === 1 ? "clip" : "clips"}`);
-  for (const id of ["keep", "reject", "undecided", "held", "later", "marks", "quarantined"]) {
-    setText(id, numbers.format(data[id]));
+  for (const id of ["keep", "reject", "undecided", "held", "later", "rejected", "cuts", "quarantined"]) {
+    setText(id, data[id] === null ? "Unknown" : numbers.format(data[id]));
   }
+
+  message("damaged", data.damaged);
 
   setText("nextTitle", title);
   message("nextHint", hint);
@@ -120,7 +122,7 @@ function render() {
   setText("cleanupLabel", data.allow_cleanup ? "Open cleanup" : "Preview cleanup");
   enableLink("library", idle && data.state !== "new");
   enableLink("storage", editable && data.files > 0);
-  enableLink("cleanup", editable && (data.files > 0 || data.quarantined > 0 || data.marks > 0));
+  enableLink("cleanup", editable && (data.files > 0 || data.quarantined > 0 || data.cuts !== 0));
 
   const activity = data.busy || (loading && requested);
   $("progress").hidden = !activity;

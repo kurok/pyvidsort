@@ -83,6 +83,7 @@
       <section class="inventory" aria-labelledby="inventoryTitle">
         <h2 id="inventoryTitle">Clip decisions</h2>
         <p class="held-hint">Held clips can also appear under another decision.</p>
+        <p id="damaged" class="damaged" role="status" hidden></p>
         <dl class="counts">
           <div><dt>Keep</dt><dd id="keep">—</dd></div>
           <div><dt>Reject</dt><dd id="reject">—</dd></div>
@@ -109,8 +110,9 @@
         <section class="destination" aria-labelledby="cleanupTitle">
           <h2 id="cleanupTitle">Cleanup &amp; recovery</h2>
           <dl class="cleanup-counts">
-            <div><dt>Pending edits</dt><dd id="marks">—</dd></div>
-            <div><dt>In quarantine</dt><dd id="quarantined">—</dd></div>
+            <div><dt>Rejected clips waiting</dt><dd id="rejected">—</dd></div>
+            <div><dt>Clips with cuts waiting</dt><dd id="cuts">—</dd></div>
+            <div><dt>Files in quarantine</dt><dd id="quarantined">—</dd></div>
           </dl>
           <p class="permission" id="cleanupHelp" hidden>
             Start web with <code>--allow-cleanup</code> to apply reviewed edits.

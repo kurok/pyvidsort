@@ -1,14 +1,163 @@
-"""In-memory, single-use approvals for reviewed browser batches."""
+"""Counts for the cleanup page, and in-memory, single-use approvals for reviewed batches."""
 
+import os
 import secrets
 import shutil
+import sqlite3
 import threading
 import time
+from collections import defaultdict
 from contextlib import closing
 
 from . import catalog, cleanup, library, plans
+from .holds import holders, release_command, told
 from .quarantine import FINISHED
-from .review import Session, Stale
+from .review import Session, Stale, is_unchanged
+
+WHOLE = "Whole recording"
+# The page names this many blocked clips. The batch list has all of them.
+NAMED = 5
+INCOMPLETE = (
+    f"Incomplete scan. No file can move to quarantine now. {cleanup.RESCAN} Then open this page "
+    "again."
+)
+
+
+def own_holds(data):
+    """Name what holds a clip, in the words of the library guide."""
+    names = {"favorite": "favorite", "project_hold": "project hold", "range_hold": "saved range"}
+    found = [name for key, name in names.items() if data[key]]
+    return ", ".join(found) or f"the decision {data['choice']}"
+
+
+def earlier_holds(index, review, volume, *paths):
+    """Name the newest hold that an earlier file at these paths has left, and how to end it."""
+    found = [h for h in holders(index, review, volume, *paths) if h["is"] != "listed"]
+    if not found:
+        return "An earlier file with this name has a hold. To list it, run: pyvidsort history"
+    what = ", ".join(map(told, found[0]["holds"]))
+    more = f" This is 1 of {len(found):,} such holds." if len(found) > 1 else ""
+    return (
+        f"Held by an earlier file with this name: {what}.{more} To look at this hold and end it, "
+        f"run: {release_command(found[0]['id'])}"
+    )
+
+
+def reviewed(index, review, session, records):
+    """One row for each reviewed clip outside quarantine, with the reason if a batch refuses it."""
+    done = cleanup.carried_out(records)
+    # A restore needs the place of the original and of its edited copy.
+    active = [r for r in records if r["state"] not in FINISHED]
+    needed = {r[k] for r in active if not r.get("damaged") for k in ("path", "output")}
+    damaged = {r["path"] for r in active if r.get("damaged")}
+    selected, keep, _ = cleanup.groups(session)
+    volume = session.root["name"]
+    held = defaultdict(set)
+    for path, *_ in library.held_rows(review, volume):
+        held[catalog.side_key(path)].add(path)
+    rows = []
+    filters = {"volume": volume, "include_offline": True}
+    for item in library.records(index, review, filters):
+        path = item["path"]
+        reject = item["data"]["choice"] == "reject"
+        # A drive that ignores case finds the clip under the held name too, as check_hold does.
+        same = held.get(catalog.side_key(path), ())
+        same = [name for name in same if catalog.same_place(session.directory, path, name)]
+        used = {item["id"]} if reject else {mark["key"] for mark in selected.get(path, ())}
+        if not used or used & done:
+            continue
+        live = session.directory / path
+        blocked = ""
+        # The library page can undo only the last choice, so name the command. It ends the text,
+        # because a full stop after it would be copied too.
+        undo = "To keep it, " + (
+            f"run: pyvidsort decide {item['id']} --undecided"
+            if reject
+            else "clear its marks in the segment review."
+        )
+        if catalog.DAMAGED in item["protections"]:
+            # Nobody can change the decision before the scan, and the scan can change the ID.
+            blocked = "Damaged catalog entry. Scan again."
+        elif item["protections"]:
+            reasons = ", ".join(item["protections"])
+            blocked = f"Protected: {reasons}. If the cause is gone, scan again. {undo}"
+        elif library.held(item["data"]):
+            blocked = f"Held by {own_holds(item['data'])}. To clean it up, end the hold. {undo}"
+        elif same:
+            blocked = earlier_holds(index, review, volume, *same)
+        elif reject and (path in keep or path in selected):
+            blocked = (
+                "Conflicting marks or reference. To clean it up, clear the marks that use this clip "
+                f"in the segment review. {undo}"
+            )
+        elif path in damaged:
+            blocked = "Recovery history has a damaged entry for this file name. Follow its note."
+        elif path in needed:
+            blocked = "A clip in quarantine needs this file name. Restore or purge that clip first."
+        elif not is_unchanged(live, catalog.saved_stamp(item["stamp"])[1:5]):
+            blocked = (
+                "Changed since the scan. Scan again, then review it again."
+                if os.path.lexists(live)
+                else "Missing or no access. Scan again."
+            )
+        rows.append(
+            {
+                "path": path,
+                "blocked": blocked,
+                "bytes": item["bytes"],
+                "action": WHOLE if reject else "Segment edits",
+            }
+        )
+    # A lost drive must not look like missing files.
+    session.check_volume()
+    return rows
+
+
+def overview(service):
+    """Count what waits for cleanup and what is in quarantine, for the first view of the page.
+
+    A part that cannot be read is None and has a reason in "trouble". It is never shown as 0.
+    """
+    home, root = service.session.home, service.session.root
+    records = service.journal.records()
+    report = {"quarantine": cleanup.quarantined(records)}
+    if service.restore_only:
+        return report
+    report.update(rejected=None, cuts=None, trouble=[])
+    try:
+        with closing(catalog.connect(home)) as index, library.connect(home) as review:
+            session = Session.recovery(index, home, root["name"])
+            if not root["complete"]:
+                report["trouble"].append(INCOMPLETE)
+            damage = cleanup.damaged_entries(index, review, root["name"])
+            if damage.paths:
+                report["trouble"].append(cleanup.describe_blocked(damage))
+            try:
+                done = cleanup.carried_out(records)
+                report["cuts"] = cleanup.count_cuts(index, review, root, done)
+                plans.bind_marks(index, session, review)
+            except Stale as exc:
+                # A batch refuses for the same reason. The rejected clips are still known.
+                if not damage.stops:
+                    report["trouble"].append(str(exc))
+            if "reject" in damage.unknown:
+                return report
+            rows = [r for r in reviewed(index, review, session, records) if r["action"] == WHOLE]
+    except (LookupError, TypeError, ValueError, OSError, sqlite3.Error) as exc:
+        report["trouble"].append(
+            str(exc)
+            if isinstance(exc, Stale)
+            else "The catalog or the saved decisions cannot be read."
+        )
+        return report
+    blocked = [{k: r[k] for k in ("path", "blocked")} for r in rows if r["blocked"]]
+    report["rejected"] = {
+        "files": len(rows),
+        "bytes": sum(r["bytes"] for r in rows),
+        "blocked_files": len(blocked),
+        "blocked": blocked[:NAMED],
+    }
+    return report
 
 
 class Basket:
@@ -64,36 +213,20 @@ class Basket:
         root = self.session.root
         volume = root["name"]
         session = Session.recovery(index, self.session.home, volume)
+        if not session.root["complete"]:
+            raise Stale(INCOMPLETE)
         with library.connect(self.session.home) as review:
+            damage = cleanup.damaged_entries(index, review, volume)
+            if damage.stops:
+                raise Stale(cleanup.describe_blocked(damage))
             plans.bind_marks(index, session, review)
-            assets = library.records(index, review, {"volume": volume})
+            rows = reviewed(index, review, session, self.service.journal.records())
             snapshot = plans.snapshot(index, session, review)
-        selected, keep, _ = cleanup.groups(session)
-        active = {r["path"] for r in self.service.journal.records() if r["state"] not in FINISHED}
         choices = {}
-        rows = []
-        for item in assets:
-            path = item["path"]
-            reject = item["data"]["choice"] == "reject"
-            if path in active or (not reject and path not in selected):
-                continue
-            blocked = ""
-            if item["protections"] or library.held(item["data"]):
-                blocked = "Protected or held"
-            elif reject and (path in keep or path in selected):
-                blocked = "Conflicting marks or reference"
-            key = secrets.token_urlsafe(16)
-            if not blocked:
-                choices[key] = path
-            rows.append(
-                {
-                    "id": key,
-                    "path": path,
-                    "blocked": blocked,
-                    "bytes": item["bytes"],
-                    "action": "Whole recording" if reject else "Segment edits",
-                }
-            )
+        for row in rows:
+            row["id"] = secrets.token_urlsafe(16)
+            if not row["blocked"]:
+                choices[row["id"]] = row["path"]
         self.offer = (time.monotonic() + plans.TTL, choices, snapshot)
         return {"volume": volume, "rows": rows}
 

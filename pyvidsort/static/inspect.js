@@ -1,5 +1,12 @@
 "use strict";
 
+// A file name can hold line breaks and marks that reverse the text after them. Show their codes.
+window.visibleText = (text) =>
+  String(text ?? "").replace(
+    /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}\u200b\u2060\ufeff]/gu,
+    (mark) => "\\u" + mark.charCodeAt(0).toString(16).padStart(4, "0"),
+  );
+
 // Numbered tracks are one-based audio ordinals in the checked original.
 window.trackSelector = function (card, side, change) {
   if (card.tracks.length < 2) return null;
