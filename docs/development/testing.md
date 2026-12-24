@@ -258,7 +258,8 @@ The benchmark only reads the drive. Its catalog stays in a temporary folder on t
 
 2. Copy that folder to a **new** folder on the drive. Mount the drive read-only if you can, and stop
    other transfers.
-3. Measure the scans. Then measure comparison and ranking, which need the audio extra.
+3. Measure the scans. Then measure comparison and ranking, which need the audio extra. Without it,
+   `--rank` stops before the first scan and names the install command.
 
    ```sh
    python -m tools.benchmark_readonly /Volumes/SHOOT/pyvidsort-usb-sample --usb-trial --sample-storage
@@ -375,7 +376,7 @@ request. Runs on `main` always finish.
 
 | Job | What it does |
 | --- | --- |
-| Tests (Python 3.14) | Installs FFmpeg and the quality extra, runs the unit suite, then `ruff check` and `ruff format --check`. It has no Playwright, `CHROME_PATH` or audio extra, so it shows the browser and audio tests as skipped. |
+| Tests (Python 3.14) | Installs FFmpeg and the quality extra, fails if NumPy cannot be imported, runs the unit suite, then `ruff check` and `ruff format --check`. It has no Playwright, `CHROME_PATH` or audio extra, so it shows the browser and audio tests as skipped. |
 | Browser and audio tests | Runs every test module that needs a browser or the audio extra, and fails if one of their tests is [skipped](#browser-and-audio-tests-in-ci). |
 | Install and check wheel | Builds the source archive and the wheel, installs the wheel without other packages, starts it, and compares the license and all web files with the source. |
 

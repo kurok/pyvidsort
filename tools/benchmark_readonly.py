@@ -13,6 +13,7 @@ import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, redirect_stderr
+from importlib.util import find_spec
 from pathlib import Path
 
 from pyvidsort import catalog, media
@@ -502,6 +503,13 @@ def main():
         EXACT_SECONDS,
     ):
         p.error("exact limits need a comparison")
+    # Ranking runs late, so a missing package would discard the results of the stages before it.
+    # Only look for the packages. Importing them here would hide that cost from the rank stage.
+    if args.rank and not all(map(find_spec, ("numpy", "silero_vad_lite"))):
+        raise SystemExit(
+            "--rank needs the audio extra. No scan was started. "
+            "Install it with pip install -e '.[audio]'"
+        )
     try:
         source = args.input.expanduser()
         root = source.resolve(strict=True)

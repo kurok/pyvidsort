@@ -412,6 +412,83 @@ class WorksheetTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             trial.measure(self.root, self.path)
 
+    def run_main(self, *flags):
+        """Return the exit status or message. Nothing may be printed without a score."""
+        with (
+            patch("sys.argv", ["accuracy", str(self.root), str(self.path), *flags]),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+            contextlib.redirect_stderr(io.StringIO()) as err,
+            self.assertRaises(SystemExit) as stop,
+        ):
+            trial.main()
+        self.assertEqual(out.getvalue() + err.getvalue(), "")
+        return stop.exception.code
+
+    def test_unfilled_labels_are_counted_before_the_scan(self):
+        advice = "Fill in exact and picture for each clip, or remove the clip."
+        self.path.unlink()
+        trial.measure(self.root, self.path, create=True)
+        fresh = self.path.read_text()
+        first, second = json.loads(fresh)["clips"]
+        filled = group("copy", "same")
+        for labels, count in (
+            ({}, "4 unfilled labels"),
+            ({first: filled}, "2 unfilled labels"),
+            ({first: filled, second: {**filled, "picture": ""}}, "1 unfilled label"),
+            ({first: filled, second: {**filled, "exact": None}}, "1 unfilled label"),
+        ):
+            doc = json.loads(fresh)
+            for name, values in labels.items():
+                doc["clips"][name].update(values)
+            self.path.write_text(json.dumps(doc))
+            with (
+                self.subTest(count=count, labels=labels),
+                patch.object(trial, "roster", side_effect=AssertionError("listed")),
+                patch.object(trial, "invoke", side_effect=AssertionError("scanned")),
+            ):
+                # The whole message is compared, so it cannot contain a name, path or label.
+                self.assertEqual(self.run_main(), f"No score. The worksheet has {count}. {advice}")
+
+    def test_filled_worksheet_with_unknown_flags_is_accepted(self):
+        for clip in self.sheet["clips"].values():
+            clip["flags"] = dict.fromkeys(trial.SIGNALS)
+        self.path.write_text(json.dumps(self.sheet))
+        # Reaching the first stage after the inventory means that every label was accepted.
+        stage = self.stop_after_scout(trial.Interrupted("labels accepted"))
+        with patch.object(trial, "invoke", side_effect=stage):
+            self.assertEqual(self.run_main(), "No score. labels accepted")
+
+    def test_other_worksheet_faults_keep_the_general_message(self):
+        clip = self.sheet["clips"][self.source.name]
+        for change in (
+            {"exact": " "},
+            {"picture": "x" * 81},
+            {"exact": 0},
+            {"picture": "contradiction"},
+            {"flags": {"possible shake": 0}},
+            {"version": "older"},
+            {"note": None},
+        ):
+            with self.subTest(change=change), patch.dict(clip, change):
+                self.path.write_text(json.dumps(self.sheet))
+                self.assertEqual(
+                    self.run_main(),
+                    "No score. Check the worksheet, input versions, budgets and decoder "
+                    "support privately. ValueError",
+                )
+
+    def test_worksheet_needs_two_to_64_clips(self):
+        version = {"version": "v", "bytes": 1}
+        clips = {str(i): {**version, **group(str(i), "same")} for i in range(65)}
+        inventory = dict.fromkeys(clips, version)
+        for count, accepted in ((1, False), (2, True), (64, True), (65, False)):
+            some = dict(list(clips.items())[:count])
+            with self.subTest(count=count):
+                if accepted:
+                    self.assertEqual(trial.read_labels(some, inventory), some)
+                else:
+                    self.assertRaises(ValueError, trial.read_labels, some, inventory)
+
     def test_incomplete_stage_never_scores_or_leaks(self):
         with (
             patch.object(

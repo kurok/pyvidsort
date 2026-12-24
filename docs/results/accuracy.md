@@ -562,8 +562,9 @@ python -m tools.evaluate_accuracy "$root" "$sheet" --aligned
 python -m tools.evaluate_accuracy "$root" "$sheet" --originals --max-seconds 240
 ```
 
-If the output starts with `No score`, first check that every label in the
-worksheet is filled in. The message does not name a missing label.
+If `exact` or `picture` is still empty in a row, the run stops before it scans
+the folder. The message starts with `No score` and gives the number of unfilled
+labels, but not the clip names. A flag can stay `null`.
 
 Each run uses a fresh temporary catalog, rescans the folder, compares
 the selected recordings and checks source versions again at the end.

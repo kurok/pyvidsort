@@ -67,6 +67,13 @@ jobs:
             --constraint .github/requirements-tests.txt \
             --build-constraint .github/requirements-tests.txt \
             ruff '.[quality]'
+      # pip only warns about an extra that does not exist, and the suite skips tests without NumPy.
+      - name: Check that the quality extra installed NumPy
+        run: |
+          python -c "import numpy" || {
+            echo "::error::NumPy cannot be imported. Check the quality extra in pyproject.toml."
+            exit 1
+          }
       - name: Run synthetic test suite
         run: python -m unittest -v
       - name: Check lint and formatting

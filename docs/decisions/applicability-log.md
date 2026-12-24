@@ -37,6 +37,22 @@ entries can differ from the current state.
   a file with the same content and does not change it. It cannot tell an interrupted
   copy of an older version from a date that a person set. `organize` has no decision
   record.
+- 24 December 2026 · A missing extra or an unfilled worksheet is reported before
+  the work that needs it. The extras stay optional as in [0003](0003-quality.md)
+  and [0006](0006-audio.md), and no decision record changes.
+  - `tools.benchmark_readonly --rank` looks for the packages of the audio extra
+    before the first scan, for
+    [#152](https://github.com/kurok/pyvidsort/issues/152). It does not import
+    them, because the rank stage measures that cost. A package that is installed
+    but cannot be imported still stops the run at the rank stage, without results.
+  - `tools.evaluate_accuracy` counts empty `exact` and `picture` labels before it
+    scans the folder, also for #152. The message has only the count, because the
+    worksheet of [0035](0035-aligned-comparison.md) is private. A flag can stay
+    `null` for unknown. Other faults keep the general message.
+  - The CI test job imports NumPy after it installs the quality extra and fails if
+    it cannot, for [#169](https://github.com/kurok/pyvidsort/issues/169). Before,
+    a renamed or empty extra only led to more skipped tests. Tests for parts that
+    this job does not install are still skipped.
 - 24 December 2026 · [Local suggestions](0018-local-proposals.md) and
   [selective Gemma review](0042-gemma-routing.md) still apply after the fix for
   [#202](https://github.com/kurok/pyvidsort/issues/202). One place now ends a job

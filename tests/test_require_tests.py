@@ -1,10 +1,12 @@
-"""CI runs the browser and audio tests, and a skipped one makes its job fail."""
+"""CI fails if a browser or audio test is skipped, or if NumPy is missing for the test suite."""
 
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -114,6 +116,78 @@ class RequiredTests(unittest.TestCase):
         job, modules = found[0]
         self.assertEqual(needed - set(re.findall(r"tests\.test_\w+", modules)), set())
         self.assertNotRegex(job, r"(?m)^[ -]*(if|continue-on-error):")
+
+
+@unittest.skipUnless(WORKFLOW.is_file(), "Requires a source checkout")
+class QualityExtraTests(unittest.TestCase):
+    """Without NumPy the suite skips tests and still passes, so its job must check for NumPy."""
+
+    def setUp(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        jobs = re.split(r"\n(?=  [\w-]+:\n)", workflow)
+        (self.job,) = (job for job in jobs if "\n    name: Tests (Python 3.14)\n" in job)
+        # Drop comments, so that a disabled step does not count.
+        text = re.sub(r"(?m)^ *#.*\n", "", self.job)
+        self.steps = re.split(r"\n(?=      - )", text)[1:]
+
+    def only(self, text):
+        found = [i for i, step in enumerate(self.steps) if text in step]
+        self.assertEqual(len(found), 1, f"Expected one step with: {text}")
+        return found[0]
+
+    def run_check(self, numpy):
+        """Run the step like the CI runner, with a stand-in for NumPy that comes first."""
+        script = textwrap.dedent(self.steps[self.only("import numpy")].split("run: |\n")[1])
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "numpy.py").write_text(numpy, encoding="utf-8")
+            python = Path(folder) / "python"
+            python.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n')
+            python.chmod(0o755)
+            return subprocess.run(
+                ["bash", "-e", "-c", script],
+                check=False,
+                cwd=ROOT,
+                env={
+                    **os.environ,
+                    "PATH": folder + os.pathsep + os.environ["PATH"],
+                    "PYTHONPATH": folder,
+                    "PYTHONDONTWRITEBYTECODE": "1",
+                },
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+
+    def test_missing_numpy_stops_the_job_with_a_clear_message(self):
+        done = self.run_check("raise ModuleNotFoundError(\"No module named 'numpy'\")\n")
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertEqual(
+            done.stdout,
+            "::error::NumPy cannot be imported. Check the quality extra in pyproject.toml.\n",
+        )
+
+    def test_installed_numpy_passes(self):
+        done = self.run_check("")
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
+
+    def test_check_comes_between_the_installation_and_the_suite(self):
+        install, check = self.only("pip install"), self.only("import numpy")
+        suite = self.only("python -m unittest")
+        self.assertLess(install, check)
+        self.assertLess(check, suite)
+        for step in (self.job.split("    steps:\n")[0], self.steps[check], self.steps[suite]):
+            self.assertNotRegex(step, r"(?m)^[ -]*(if|continue-on-error):")
+
+    def test_numpy_comes_only_from_the_quality_extra(self):
+        install = self.steps[self.only("pip install")]
+        self.assertIn("'.[quality]'", install)
+        self.assertNotRegex(install, r"(?i)numpy|\s(-r|--requirement)\b")
+        named = [i for i, step in enumerate(self.steps) if re.search("(?i)numpy", step)]
+        self.assertEqual(named, [self.only("import numpy")])
+
+    def test_a_failed_suite_fails_the_job(self):
+        suite = self.steps[self.only("python -m unittest")]
+        self.assertRegex(suite, r"(?m)^        run: python -m unittest -v$")
 
 
 if __name__ == "__main__":

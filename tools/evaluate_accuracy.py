@@ -209,14 +209,31 @@ def prepare(path, inventory):
     return {"prepared": len(clips)}
 
 
-def read_labels(path, inventory):
+class Unfilled(ValueError):
+    """Safe diagnostic for a worksheet with blank groups. Contains only their count."""
+
+
+def read_sheet(path):
+    """Read a worksheet before the scan and refuse blank groups. Blank flags mean unknown."""
     doc = read_json(path)
     require(doc.keys() == {"schema", "clips"} and type(doc["schema"]) is int and doc["schema"] == 1)
     clips = doc["clips"]
-    require(isinstance(clips, dict) and 2 <= len(clips) <= 64 and clips.keys() <= inventory.keys())
+    require(isinstance(clips, dict))
+    for clip in clips.values():
+        require(clip.keys() == {"version", "bytes", "exact", "picture", "flags"})
+    blank = sum(c[key] in (None, "") for c in clips.values() for key in ("exact", "picture"))
+    if blank:
+        raise Unfilled(
+            f"The worksheet has {blank} unfilled label{'s' if blank > 1 else ''}. "
+            "Fill in exact and picture for each clip, or remove the clip."
+        )
+    return clips
+
+
+def read_labels(clips, inventory):
+    require(2 <= len(clips) <= 64 and clips.keys() <= inventory.keys())
     groups = {}
     for name, clip in clips.items():
-        require(clip.keys() == {"version", "bytes", "exact", "picture", "flags"})
         require(type(clip["bytes"]) is int and clip["bytes"] > 0)
         require(all(clip[k] == v for k, v in inventory[name].items()))
         for key in ("exact", "picture"):
@@ -275,6 +292,7 @@ def measure(
     require(root.is_dir() and not within_source(root, path.parent))
     with trial_directory(root) as tmp:
         base = Path(tmp)
+        sheet = None if create else read_sheet(path)
         scout = base / "scout"
         initial = roster(root)
         invoke(scout, "scan", root, "-r", seconds=seconds)
@@ -291,7 +309,7 @@ def measure(
                 inventory = {p: inventory[p] for p in names}
             return prepare(path, inventory)
 
-        labels = read_labels(path, inventory)
+        labels = read_labels(sheet, inventory)
         selected = {p: inventory[p] for p in labels}
         options = ["--originals"] if originals else []
         home = base / "trial"
@@ -413,7 +431,7 @@ def main():
             seconds=args.max_seconds,
             limit=args.limit,
         )
-    except (Interrupted, TrialDirectoryError) as exc:
+    except (Interrupted, TrialDirectoryError, Unfilled) as exc:
         raise SystemExit(f"No score. {exc}") from None
     except Exception as exc:  # noqa: BLE001 - keep paths, labels and decoder diagnostics private.
         raise SystemExit(

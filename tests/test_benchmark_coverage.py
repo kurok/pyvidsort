@@ -2,6 +2,7 @@
 
 import io
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -11,6 +12,8 @@ from unittest.mock import patch
 
 from pyvidsort import duplicates
 from tools import benchmark_readonly as benchmark
+
+PROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 
 
 class CoverageTests(unittest.TestCase):
@@ -145,6 +148,67 @@ class CoverageTests(unittest.TestCase):
             benchmark.main()
         self.assertEqual(stop.exception.code, 2)
         self.assertNotIn(self.master, err.getvalue())
+
+    def audio_packages(self):
+        extra = re.search(r"(?m)^audio = \[(.+)\]$", PROJECT.read_text(encoding="utf-8"))[1]
+        names = [name.replace("-", "_") for name in re.findall(r'"([\w-]+)', extra)]
+        self.assertIn("numpy", names)
+        self.assertGreater(len(names), 1)
+        return names
+
+    def run_main(self, *flags, missing=()):
+        """Run the tool with stub stages and stand-ins for the packages of the audio extra."""
+        folder = self.home / "packages"
+        folder.mkdir(exist_ok=True)
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            patch.dict(sys.modules),
+            patch.object(sys, "path", [str(folder), *sys.path]),
+            patch.object(sys, "argv", ["trial", str(self.source), *flags]),
+            patch.object(benchmark, "execute", side_effect=self.stage) as execute,
+            patch.object(benchmark, "roster", wraps=benchmark.roster) as roster,
+            patch.object(benchmark, "first_preview", return_value={"source": "master"}),
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            for name in self.audio_packages():
+                # An import before the rank stage would hide its cost from the measurement.
+                (folder / f"{name}.py").write_text("raise AssertionError('imported')\n")
+                sys.modules.pop(name, None)
+                if name in missing:
+                    sys.modules[name] = None
+            try:
+                benchmark.main()
+                status = 0
+            except SystemExit as stop:
+                status = stop.code
+        return status, out.getvalue(), err.getvalue(), execute, roster
+
+    @unittest.skipUnless(PROJECT.is_file(), "Requires a source checkout")
+    def test_ranking_without_the_audio_extra_stops_before_the_first_scan(self):
+        packages = self.audio_packages()
+        for missing in (*([name] for name in packages), packages):
+            with self.subTest(missing=missing):
+                status, out, err, execute, roster = self.run_main("--rank", missing=missing)
+                self.assertEqual(
+                    status,
+                    "--rank needs the audio extra. No scan was started. "
+                    "Install it with pip install -e '.[audio]'",
+                )
+                self.assertEqual((out, err), ("", ""))
+                execute.assert_not_called()
+                roster.assert_not_called()
+
+    @unittest.skipUnless(PROJECT.is_file(), "Requires a source checkout")
+    def test_only_ranking_needs_the_audio_extra(self):
+        ranked = {"rank_cold", "rank_warm"}
+        for flags, missing in (([], self.audio_packages()), (["--rank"], ())):
+            with self.subTest(flags=flags):
+                status, out, _, _, _ = self.run_main(*flags, missing=missing)
+                self.assertEqual(status, 0)
+                report = json.loads(out)
+                self.assertTrue(report["complete"])
+                self.assertEqual(ranked & report.keys(), ranked if flags else set())
 
     def test_warning_only_metadata_downgrade_is_not_a_successful_scan_trial(self):
         def downgrade(home, command, *args, **kwargs):

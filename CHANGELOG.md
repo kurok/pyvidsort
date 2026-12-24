@@ -228,6 +228,11 @@ Scans and comparisons:
   drive stops the comparison, the text says that it did not finish. Before, it
   blamed the pictures ([#156](https://github.com/kurok/pyvidsort/issues/156),
   [#159](https://github.com/kurok/pyvidsort/issues/159)).
+- `python -m tools.benchmark_readonly FOLDER --rank` checks for the audio extra
+  before the first scan and names the install command. Before, it ran all scans
+  first and then printed no results. `python -m tools.evaluate_accuracy`
+  gives the number of unfilled labels in a worksheet. Before, it showed only a
+  general message ([#152](https://github.com/kurok/pyvidsort/issues/152)).
 - A file that records no duration gets advice that can help, instead of another
   scan ([#137](https://github.com/kurok/pyvidsort/pull/137)).
 - An end mark in the browser stays inside the clip, so the range can be saved
