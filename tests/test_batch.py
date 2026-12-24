@@ -1,15 +1,29 @@
 import io
 import json
 import sys
+import unicodedata
 import unittest
 from contextlib import closing, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from pyvidsort import catalog, cli, quarantine
+from pyvidsort import batch, catalog, cli, quarantine
 from pyvidsort.review import Session
 from tests.test_inventory import snapshot
+
+
+def spelled(alias):
+    """Keep the typed path of a link, as macOS keeps the typed letter case of a folder.
+
+    So a link stands for a second spelling, also on a drive that respects case.
+    """
+    resolve = Path.resolve
+
+    def keep(path, strict=False):
+        return path.absolute() if alias in (path, *path.parents) else resolve(path, strict)
+
+    return patch.object(Path, "resolve", keep)
 
 
 class BatchTests(unittest.TestCase):
@@ -209,6 +223,75 @@ class BatchTests(unittest.TestCase):
             self.invoke(code=2)
             self.assertFalse(self.work.exists())
             self.spec = good
+
+    def refused_as_repeated(self, *paths):
+        self.spec["roots"] = [{"name": f"V{n}", "path": str(p)} for n, p in enumerate(paths)]
+        for mode in ("run", "status"):
+            data = self.invoke(code=2, mode=mode)
+            self.assertEqual(data["errors"], [{"error": "Use distinct real roots."}])
+        self.assertFalse(self.work.exists())
+
+    def test_same_folder_under_another_spelling_is_refused_before_scan(self):
+        alias = self.base / "again"
+        alias.symlink_to(self.base, target_is_directory=True)
+        other = self.base / "other"
+        other.mkdir()
+        for paths in (
+            (self.root.name, f"again/{self.root.name}"),
+            (f"again/{self.root.name}", self.root.name),
+            (self.root, "other", f"again/other/../{self.root.name}"),
+        ):
+            with self.subTest(paths=paths), spelled(alias):
+                self.refused_as_repeated(*paths)
+        # Without the stand-in, resolve() already follows the link.
+        self.refused_as_repeated(self.root.name, f"again/{self.root.name}")
+        # A link is no real folder, also when it is alone in the job.
+        self.refused_as_repeated("again")
+
+    def test_letter_case_and_accents_follow_the_drive(self):
+        name = unicodedata.normalize("NFC", "Café")
+        (self.base / name).mkdir()
+        (self.base / name / "c.mp4").write_bytes(b"other")
+        for other in (unicodedata.normalize("NFD", name), name.upper()):
+            with self.subTest(other=other):
+                if (self.base / other).exists():
+                    self.refused_as_repeated(name, other)
+                    continue
+                # This drive keeps both names apart, so they are two folders.
+                (self.base / other).mkdir()
+                self.spec["roots"] = [{"name": n, "path": n} for n in (name, other)]
+                self.assertEqual(self.invoke()["status"], "ok")
+
+    def test_different_folders_with_similar_names_are_accepted(self):
+        names = [self.root.name, self.root.name + " 2", self.root.name + "/" + self.root.name]
+        for name in names[1:]:
+            (self.base / name).mkdir()
+            (self.base / name / "a.mp4").write_bytes(b"identical")
+        self.spec["roots"] = [{"name": f"V{n}", "path": p} for n, p in enumerate(names)]
+        result = self.invoke()
+        self.assertEqual([r["state"] for r in result["stages"]], ["ok"] * 9)
+
+    def test_folders_with_one_number_on_two_drives_are_accepted(self):
+        """Two cards that were formatted in the same way give their folders the same numbers."""
+        (self.base / "other").mkdir()
+        self.spec["roots"] = [{"name": n, "path": n} for n in (self.root.name, "other")]
+        self.job.write_text(json.dumps(self.spec))
+        with patch.object(catalog, "numbers", side_effect=[(1, 5), (2, 5)]):
+            self.assertEqual(len(batch.load(self.job)["roots"]), 2)
+        with (
+            patch.object(catalog, "numbers", side_effect=[(1, 5), (1, 5)]),
+            self.assertRaisesRegex(ValueError, "Use distinct real roots."),
+        ):
+            batch.load(self.job)
+
+    def test_missing_folders_are_compared_by_their_text(self):
+        self.refused_as_repeated("gone", "gone")
+        self.refused_as_repeated(self.root.name, "gone", f"{self.root.name}/../gone")
+        # Nothing shows that these are the same folder. Each one fails when it is scanned.
+        self.spec["roots"] = [{"name": n, "path": n} for n in ("gone", "GONE", self.root.name)]
+        result = self.invoke(code=1)
+        states = [r["state"] for r in result["stages"] if r["stage"] == "scan"]
+        self.assertEqual(states, ["error", "error", "ok"])
 
     def test_interrupt_pause_and_budget(self):
         run = cli.run

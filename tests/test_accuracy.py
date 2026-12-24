@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from tests.test_batch import spelled
 from tools import evaluate_accuracy as trial
 
 
@@ -309,6 +310,33 @@ class WorksheetTests(unittest.TestCase):
         self.assertFalse((self.root / "other.json").exists())
         self.assertEqual(self.source.read_bytes(), b"sample")
         self.assertEqual(json.loads(self.path.read_text()), self.sheet)
+
+    def test_worksheet_stays_outside_the_checkout_under_any_spelling(self):
+        checkout = self.base / "Checkout"
+        (checkout / "private").mkdir(parents=True)
+        (checkout / "tools").mkdir()
+        (self.base / "Checkout 2").mkdir()
+        alias = self.base / "again"
+        alias.symlink_to(self.base, target_is_directory=True)
+        inside = [checkout, checkout / "private", alias / "Checkout", alias / "Checkout/private"]
+        # On a drive that ignores case, this is the same folder too.
+        if (self.base / "CHECKOUT").exists():
+            inside += [self.base / "CHECKOUT", self.base / "CHECKOUT/PRIVATE"]
+        with patch.object(trial, "__file__", str(checkout / "tools/evaluate_accuracy.py")):
+            for folder in inside:
+                with (
+                    self.subTest(folder=folder.relative_to(self.base)),
+                    spelled(alias),
+                    self.assertRaisesRegex(ValueError, "Missing or inconsistent"),
+                ):
+                    trial.measure(self.root, folder / "labels.json", create=True)
+            self.assertEqual(list(checkout.rglob("*.json")), [])
+            # A folder next to the checkout, with a similar name, stays allowed.
+            for folder in (self.base / "Checkout 2", self.base, alias):
+                sheet = folder / "labels.json"
+                with self.subTest(folder=folder.relative_to(self.base)), spelled(alias):
+                    trial.measure(self.root, sheet, create=True)
+                sheet.unlink()
 
     def test_changed_preview_and_master_fail_before_any_probe(self):
         for path in (self.proxy, self.source):

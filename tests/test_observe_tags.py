@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from tests.test_auto_scores import PAIR, routed_reports
+from tests.test_batch import spelled
 from tools import observe_tags as trial
 
 
@@ -170,6 +171,37 @@ class ReferenceTests(unittest.TestCase):
             self.assertEqual(failure.exception.code, 2)
             self.assertIn(diagnostic, err.getvalue())
             self.assertNotIn("secret", err.getvalue())
+
+    def test_cli_keeps_the_worksheet_out_of_a_clip_folder_under_any_spelling(self):
+        base = self.base.resolve()
+        alias = base / "again"
+        alias.symlink_to(base, target_is_directory=True)
+        # The clips can come from several folders. Each one stays free of the worksheet.
+        first, clips = base / "First", base / "Clips"
+        first.mkdir()
+        clips.mkdir()
+        files = [str(shutil.copy(self.files[0], first))]
+        files += [str(shutil.copy(path, clips)) for path in self.files[1:]]
+        refused = [first, clips, alias / "First", alias / "Clips"]
+        if (base / "CLIPS").exists():
+            refused.append(base / "CLIPS")
+        playwright = SimpleNamespace(sync_playwright=MagicMock())
+        for folder in (*refused, base, alias):
+            with (
+                self.subTest(folder=folder.relative_to(base)),
+                spelled(alias),
+                patch("sys.argv", ["observe_tags", "--label", str(folder / "key.json"), *files]),
+                patch.dict("sys.modules", {"playwright.sync_api": playwright}),
+                patch.object(trial, "trial", return_value={}) as started,
+                redirect_stdout(io.StringIO()),
+            ):
+                if folder in refused:
+                    with self.assertRaisesRegex(SystemExit, "No result"):
+                        trial.main()
+                    started.assert_not_called()
+                else:
+                    trial.main()
+                    started.assert_called_once()
 
     def test_cli_passes_explicit_auto_policy_to_check_and_compare(self):
         for options, files in ((["--check"], []), (["--compare", "key"], self.files)):

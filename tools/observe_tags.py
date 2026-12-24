@@ -367,9 +367,9 @@ def main():
 
         if args.label:
             require(not args.label.exists() and not args.label.is_symlink())
-            require(
-                all(args.label.resolve().parent != path.resolve().parent for path in args.files)
-            )
+            target = args.label.resolve().parent
+            # Compare the folders themselves. The same folder can have another spelling.
+            require(not any(os.path.samefile(target, p.resolve().parent) for p in args.files))
         with tempfile.TemporaryDirectory(
             prefix="pyvidsort-tags-", dir="/private/tmp" if sys.platform == "darwin" else "/tmp"
         ) as folder:

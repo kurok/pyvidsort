@@ -301,7 +301,7 @@ def measure(
             require(
                 not originals
                 and not aligned
-                and not path.is_relative_to(Path(__file__).resolve().parents[1])
+                and not within_source(Path(__file__).resolve().parents[1], path.parent)
             )
             require(roster(root) == initial)
             if limit is not None:

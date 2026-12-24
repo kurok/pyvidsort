@@ -253,6 +253,12 @@ Scans and comparisons:
   by the next light or deep scan. Before, it stayed until you used `--force`. See
   [Scanning](docs/guide/troubleshooting.md#scanning)
   ([#226](https://github.com/kurok/pyvidsort/issues/226)).
+- A `batch` job that names the same folder twice in different spellings, such as
+  `Case` and `CASE` on a Mac, is refused before the first scan. Before, it scanned the
+  folder under two volume names, and every cleanup plan for these clips was refused. If
+  you already ran such a job, both names stay in the catalog and keep blocking cleanup
+  ([#154](https://github.com/kurok/pyvidsort/issues/154)). A command that removes one of
+  them is planned in [#160](https://github.com/kurok/pyvidsort/issues/160).
 - Ctrl-C while pyvidsort opens a subfolder ends the command with status 130. Before,
   the message could be "Bad file descriptor", and `analyze` could go on with the next
   clip ([#168](https://github.com/kurok/pyvidsort/issues/168)).

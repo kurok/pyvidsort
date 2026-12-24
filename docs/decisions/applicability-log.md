@@ -5,6 +5,15 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · Three checks compare folders by device and file number, no longer by
+  text alone, for [#154](https://github.com/kurok/pyvidsort/issues/154). A job under
+  [0013](0013-batches-and-exchange.md) with the same folder in two spellings is refused
+  before the first scan, also by `batch status`. A folder that is missing has no number,
+  so its text still counts. A folder inside another one is still accepted.
+  `tools.evaluate_accuracy --prepare` refuses a worksheet inside the checkout, and
+  `tools.observe_tags --label` under [0030](0030-tag-trials.md) refuses one next to the
+  clips, under any spelling. Two connections of one network share can have different
+  device numbers and still count as two folders.
 - 24 December 2026 · `organize`, `archive`, quarantine, restore and purge ask the drive
   to store the files, for [#222](https://github.com/kurok/pyvidsort/issues/222).
   Before, an APFS or Mac OS Extended image that was copied directly after the success

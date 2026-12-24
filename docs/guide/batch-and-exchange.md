@@ -58,8 +58,9 @@ and types.
 
 - `path` can be a full path, or a path relative to the job file. `~` does not work
   here.
-- Add one `[[roots]]` block per folder, from 1 to 100. Each needs its own name and a
-  real folder.
+- Add one `[[roots]]` block per folder, from 1 to 100. Each needs its own name and its own
+  real folder. If two blocks name the same folder, also in another spelling, the job stops
+  with `Use distinct real roots.`
 - `profile` is `inventory`, `light` or `deep`. If you leave it out, the job uses
   `inventory`. If you leave out `stages`, it runs `scan` and `exact`.
 - With `recursive = false`, clips in subfolders leave the list. The job does not stop for

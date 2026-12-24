@@ -113,10 +113,14 @@ def load(path):
             if stage in stages and entry.get("profile", "inventory") == "inventory":
                 raise ValueError(f"Use light or deep inventory for the {stage} stage.")
         media = path.parent / entry["path"]
-        if media.is_symlink() or media.resolve() in locations:
+        if media.is_symlink():
+            raise ValueError("Use distinct real roots.")
+        # Another spelling has the same number. A folder that is missing has only its text.
+        places = {media.resolve(), catalog.numbers(media)} - {None}
+        if places & locations:
             raise ValueError("Use distinct real roots.")
         names.add(name)
-        locations.add(media.resolve())
+        locations |= places
         entry["path"] = str(media.absolute())
     spec["stages"] = stages
     return spec
