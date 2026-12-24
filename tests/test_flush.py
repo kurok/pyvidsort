@@ -713,6 +713,7 @@ class ArchiveTests(ReviewFixture):
                 (self.home / "archive.sqlite").unlink()
 
 
+STORE = flush.store
 HERE = ["edit.m", "master", "recove"]
 MOVED = ["master", "origin", "recove"]
 
@@ -812,7 +813,9 @@ class CleanupTests(ReviewFixture):
         self.session = Session(self.db, self.home, self.result)
         key = next(iter(self.session.items))
         revision = self.session.snapshot()["items"][0]["decision"]["revision"]
-        self.session.mark(dict(self.body, key=key, revision=revision, choice="delete"))
+        # The mark is stored too, but these tests are about the journal and the clips.
+        with patch.object(flush, "store", STORE):
+            self.session.mark(dict(self.body, key=key, revision=revision, choice="delete"))
         cleanup = Cleanup(self.session, True)
         row = cleanup.preview()["files"][0]
         cleanup.commit({"ticket": row["ticket"], "confirm": "APPLY"})
@@ -920,7 +923,7 @@ class CleanupTests(ReviewFixture):
                 db.execute(f"PRAGMA {name}").fetchone()[0]
                 for name in ("synchronous", "fullfsync", "journal_mode")
             ]
-        # 2 is FULL. A database in WAL mode would also need checkpoint_fullfsync.
+        # 2 is FULL. fullfsync covers every sync of SQLite.
         self.assertEqual(values, [2, 1, "delete"])
 
     def test_every_journal_write_keeps_its_order(self):

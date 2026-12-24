@@ -224,9 +224,7 @@ def members(index, item, layout="source", folders=None, listings=None, live=True
 
 
 def journal(home):
-    db = sqlite3.connect(home / "archive.sqlite")
-    # A power loss can damage a database that is written without this. No archive could resume.
-    db.execute("PRAGMA fullfsync=ON")
+    db = flush.connect(home / "archive.sqlite")
     db.execute("CREATE TABLE IF NOT EXISTS transfers (target TEXT PRIMARY KEY, data TEXT)")
     return db
 

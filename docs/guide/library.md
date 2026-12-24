@@ -839,6 +839,20 @@ The work directory holds your tags, ratings, ranges and decisions. `catalog.sqli
 is the list of clips and `review.sqlite` holds what you wrote. Back up the whole
 directory, together with any quarantine folder on the drive.
 
+Before you put a file such as `review.sqlite` back from a backup, stop all jobs. Move the
+current file out of the work directory, and `review.sqlite-journal` too if it exists. The
+second file belongs to an interrupted change and would damage the file from the backup.
+
+> **Do not run a cleanup while `review.sqlite` is missing or empty.** pyvidsort then knows no
+> favorites, holds or decisions, says nothing about it, and protects no clip by them. First
+> put the file back from your backup, or protect the clips again. An older backup lacks the
+> newest holds.
+
+pyvidsort asks the drive to store each change of your labels and decisions before it
+reports success. A power loss should then take back only a change that was not reported
+yet. This was checked with disk images and not with a real power loss, and some drives
+ignore the request. So it does not replace a backup.
+
 Before you install a new version of pyvidsort, stop all jobs and make that backup.
 The first command that opens an older catalog upgrades it to schema 3. To go back to
 an older version, you need the matching backup. Never replace a current recovery

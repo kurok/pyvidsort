@@ -5,6 +5,47 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · A power loss on a Mac no longer damages the saved labels, for
+  [#238](https://github.com/kurok/pyvidsort/issues/238). The labels in
+  [0012](0012-creator-library.md) and the marks in [0008](0008-web-review.md)
+  are the work of a person, and no scan can make them again. No schema or record changes.
+  - The code before this change failed the new check: `python -m tools.check_labels` copies a disk
+    image during and directly after each change. 1 of 33 copies on APFS and 4 of 27 on Mac
+    OS Extended had a readable `review.sqlite` with every reported change. With the fix it
+    was 40 of 40 on both, and the catalog in the same folder opened too.
+  - Apple's manual page for `fsync` says that the drive can keep the data and write it in
+    another order, and that `F_FULLFSYNC` is for databases that need a strict order. SQLite
+    uses it only with `PRAGMA fullfsync`, which is off by default. So every private
+    database is now opened with it, as the first statement.
+  - The order alone is not enough for the last change. SQLite commits by deleting its
+    rollback journal and does not store that step. In 12 of 12 changes, the copy directly
+    after the commit had lost the last one, also with `synchronous=EXTRA`. So a commit to
+    `review.sqlite` ends with a full flush of the work folder, like the recovery journal
+    since #222.
+  - `catalog.sqlite`, `plans.sqlite` and `batches.sqlite` get the order but no flush after
+    each commit. A scan, a new plan or a repeated stage makes the last change again. The
+    order is needed: a damaged catalog stops nearly every command, and a scan needs drives
+    that can be offline. `archive.sqlite` and `cleanup.sqlite` keep their rules from #222.
+  - `journal_mode=TRUNCATE` also passed on the images, but Apple's own SQLite seems to
+    treat `fullfsync` as a request for the order only. In the WAL mode, a backup
+    of the one file could lack changes.
+  - If only the flush fails, SQLite has already saved the change. The message says so. A scan
+    still reports the labels that it moved, with the error and status 1. Nobody should put
+    back an older file then.
+  - SQLite does not name a damaged file, and a damaged journal stops a scan like a damaged
+    catalog. So the message now names each damaged database.
+  - A connection that only reads cannot undo an interrupted write, so `duplicates` failed
+    until another command wrote. Each command now undoes it first.
+  - `restore` does not read `review.sqlite`, because the hold on a clip cannot forbid its
+    return. All commands that must know the holds still refuse a file that they cannot read.
+  - Measured on the internal drive with generated clips, with two Python versions. One
+    label took 29 to 34 instead of 15 to 19 ms. One label on each of 5,000 clips took 1.2 to
+    1.5 instead of 1.0 to 1.5 seconds, because it is one commit. A scan of 5,000 clips
+    commits every 200 files. It took about 0.6 instead of 0.1 seconds, and up to 2.8 on a
+    busy Mac.
+  - A copy of an image shows in which order macOS hands the writes over. It says nothing
+    about the cache of a real drive, a USB adapter or a drive that ignores the request. No
+    real power loss was tested.
 - 24 December 2026 · An option that selects or protects clips, or names a folder or
   file, is refused without a value, for
   [#254](https://github.com/kurok/pyvidsort/issues/254). The selections of the

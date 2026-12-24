@@ -15,6 +15,7 @@ from . import (
     batch,
     catalog,
     exchange,
+    flush,
     library_cli,
     media,
     organize,
@@ -454,6 +455,8 @@ def run(args):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise ValueError("This catalog is busy. Wait for the current job.") from exc
+        for name in ("review.sqlite", "cleanup.sqlite"):
+            flush.settle(home / name)
         if args.command == "cache":
             return catalog.cache(home, args.max_mib << 20, frames=True)
         with closing(catalog.connect(home)) as db:
@@ -488,7 +491,9 @@ def run(args):
             ):
                 from .review import Session
 
-                session = Session.recovery(db, home, args.volume)
+                session = Session.recovery(
+                    db, home, args.volume, marks=args.command == "purge" or not args.restore_only
+                )
                 if args.command == "web" and args.library:
                     from .workspace import configure_library
 
@@ -1456,9 +1461,10 @@ def main(argv=None, legacy=False):
         )
         return 130
     except (OSError, ValueError, sqlite3.Error, BudgetReached) as exc:
+        text = flush.explain(exc, getattr(args, "work_dir", None))
         if getattr(args, "json", False) or getattr(args, "redact", False):
             details = getattr(exc, "details", {})
-            display(args, {"errors": [{"error": str(exc), **details}]}, "error")
+            display(args, {"errors": [{"error": text, **details}]}, "error")
         else:
-            print(f"Error: {exc}", file=sys.stderr)
+            print(f"Error: {text}", file=sys.stderr)
         return 2

@@ -12,7 +12,7 @@ from contextlib import ExitStack, closing, contextmanager
 from functools import cached_property
 from pathlib import Path
 
-from . import catalog, media
+from . import catalog, flush, media
 
 
 class Stale(ValueError):
@@ -768,9 +768,11 @@ class CleanupGuards:
 
 
 class Decisions:
-    def __init__(self, home):
+    def __init__(self, home, create=True):
         self.path = home / "review.sqlite"
-        with closing(sqlite3.connect(self.path)) as db:
+        if not create:
+            return
+        with closing(flush.connect(self.path)) as db:
             db.execute("""CREATE TABLE IF NOT EXISTS marks (
                 segment TEXT NOT NULL, revision INTEGER NOT NULL, choice TEXT,
                 start REAL, end REAL, created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -793,11 +795,13 @@ class Decisions:
         }
 
     def read(self, keys):
-        with closing(sqlite3.connect(self.path)) as db:
+        if not keys:
+            return {}
+        with closing(flush.connect(self.path)) as db:
             return {key: self.latest(db, key) for key in keys}
 
     def save(self, key, revision, choice, trim, context=None):
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with closing(flush.connect(self.path, stored=True)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             if self.latest(db, key)["revision"] != revision:
                 raise Stale("This decision changed in another tab. Reload to review it.")
@@ -823,7 +827,7 @@ class Session:
             raise Stale("Unknown volume. Check the name and work directory.")
         self.root = dict(root)
         self.directory = Path(self.root["path"])
-        self.store = Decisions(home)
+        self.store = Decisions(home, result.get("marks", True))
         self.sources = {}
         self.items = {}
         self.summary = {
@@ -919,7 +923,7 @@ class Session:
 
         # Bind legacy decisions only when we can reconstruct their exact evidence key.
         if self.items:
-            with closing(sqlite3.connect(self.store.path)) as review, review:
+            with closing(flush.connect(self.store.path, stored=True)) as review, review:
                 pending = review.execute("""SELECT DISTINCT segment FROM marks
                     WHERE segment NOT IN (SELECT segment FROM mark_context)""")
                 for (key,) in pending.fetchall():
@@ -938,12 +942,18 @@ class Session:
         }
 
     @classmethod
-    def recovery(cls, db, home, volume):
+    def recovery(cls, db, home, volume, *, marks=True):
+        """Open a volume without a ranking.
+
+        A restore needs no saved marks or labels. With marks=False, it also works if review.sqlite
+        is damaged. Purge and new plans must read them, so they still refuse then.
+        """
         return cls(
             db,
             home,
             {
                 "volume": volume,
+                "marks": marks,
                 "analyzed": 0,
                 "potential_bytes": 0,
                 "version_bytes": 0,

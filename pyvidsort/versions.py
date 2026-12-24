@@ -23,12 +23,11 @@ import hashlib
 import json
 import secrets
 import shlex
-import sqlite3
 from collections import Counter, defaultdict, namedtuple
 from contextlib import closing
 from pathlib import Path
 
-from . import catalog, library, media
+from . import catalog, flush, library, media
 from .duplicates import read
 from .resources import Budget, BudgetReached
 
@@ -104,7 +103,7 @@ def used(home):
     store = home / "review.sqlite"
     if not store.exists():
         return False
-    with closing(sqlite3.connect(store.as_uri() + "?mode=rw", uri=True)) as db:
+    with closing(flush.connect(store, create=False)) as db:
         sql = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='library'"
         return bool(db.execute(sql).fetchall())
 
@@ -188,15 +187,16 @@ def listed(index, root, path):
     return (library.clip_id(root, path, clip["stamp"]), clip["stamp"]) if clip else (None, None)
 
 
-def note(home, index, root):
+def note(home, index, root, unstored):
     """Save the file stamps of the listed clips with labels before a scan replaces the list.
 
     Labels of an earlier pyvidsort have no saved stamp yet. A scan can report again what it said
-    about a version before it was back in the list.
+    about a version before it was back in the list. A change that the drive did not confirm adds to
+    the list of unstored ones.
     """
     if not root or not used(home):
         return
-    with library.connect(home) as db, db:
+    with library.connect(home) as db, flush.noting(unstored), db:
         for row, _ in live(db, root["name"]):
             if catalog.saved_stamp(row["stamp"]) is None or row["reported"]:
                 uid, stamp = listed(index, root, row["path"])
@@ -403,15 +403,19 @@ def may_reject(same, joined, left, log):
     )
 
 
-def carry(home, index, volume, budget, fill):
-    """Join the versions of each listed recording. Return the report, and a reached budget."""
+def carry(home, index, volume, budget, fill, unstored):
+    """Join the versions of each listed recording. Return the report, and a reached budget.
+
+    The report also counts changes that the drive did not confirm. Those add to the list of
+    unstored ones.
+    """
     counts = {"moved": 0, "rejects": 0, **dict.fromkeys(LEFT, 0)}
     report = {"labels": counts, "rejects_to_review": [], "holds_to_review": []}
     stopped = None
     if not used(home):
         return report, stopped
     root = index.execute("SELECT * FROM roots WHERE name=?", (volume,)).fetchone()
-    with library.connect(home) as db, db:
+    with library.connect(home) as db, flush.noting(unstored), db:
         paths = defaultdict(dict)
         for row, labels in live(db, volume):
             paths[row["path"]][row["id"]] = Version(row, labels, "untouched", True)

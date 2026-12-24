@@ -13,7 +13,7 @@ from collections import Counter
 from contextlib import closing
 from pathlib import Path
 
-from . import catalog, cleanup, library, purge
+from . import catalog, cleanup, flush, library, purge
 from . import quarantine as storage
 from .exchange import MAX_FILE
 from .resources import Budget
@@ -94,7 +94,7 @@ def commands(plan, parsers, common):
 
 
 def database(home):
-    db = sqlite3.connect(home / "plans.sqlite")
+    db = flush.connect(home / "plans.sqlite")
     db.execute("PRAGMA synchronous=FULL")
     db.execute("""CREATE TABLE IF NOT EXISTS plans (
         digest TEXT PRIMARY KEY, revision TEXT UNIQUE, approved REAL, used INTEGER NOT NULL
@@ -772,7 +772,7 @@ def restore(index, home, args):
     if args.history:
         if args.keep_both or args.at_root or args.ids or args.batch:
             raise Stale("Use --history with a volume name only.")
-        session = Session.recovery(index, home, args.volume)
+        session = Session.recovery(index, home, args.volume, marks=False)
         journal = storage.Journal(session)
         events = journal.events()
         return {
@@ -789,13 +789,13 @@ def restore(index, home, args):
     if args.keep_both and (len(args.ids) != 1 or args.batch):
         raise Stale("Resolve a conflict for one explicit operation ID at a time.")
     if args.at_root is not None:
-        session = RemountedRecovery.recovery(index, home, args.volume)
+        session = RemountedRecovery.recovery(index, home, args.volume, marks=False)
         journal = storage.Journal(session)
         session.attach(args.at_root.expanduser().absolute())
         if catalog.inside(session.directory, home) or catalog.inside(home, session.directory):
             raise Stale("Recovery and private work directories must be separate.")
     else:
-        session = Session.recovery(index, home, args.volume)
+        session = Session.recovery(index, home, args.volume, marks=False)
         journal = storage.Journal(session)
     renumbered = args.at_root is not None and session.renumbered
     session.check_volume()

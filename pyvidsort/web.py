@@ -18,7 +18,7 @@ from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import inspection
+from . import flush, inspection
 from .cleanup import Cleanup
 from .library_web import Library
 from .purge import Purge
@@ -518,9 +518,11 @@ class Handler(BaseHTTPRequestHandler):
         except MediaBusy as exc:
             if not self.started:
                 self.respond(409, {"error": str(exc)})
-        except sqlite3.Error:
+        except sqlite3.Error as exc:
             if not self.started:
-                self.respond(503, {"error": "Local catalog or decision store unavailable."})
+                unstored = isinstance(exc, flush.Unstored)
+                text = str(exc) if unstored else "Local catalog or decision store unavailable."
+                self.respond(503, {"error": text})
         except (OSError, Stale) as exc:
             if not self.started:
                 self.respond(

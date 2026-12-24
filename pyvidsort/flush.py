@@ -1,8 +1,10 @@
-"""Ask a drive to store files before a command reports success."""
+"""Ask a drive to store files and saved changes before a command reports success."""
 
 import errno
 import fcntl
 import os
+import sqlite3
+from contextlib import closing, contextmanager, suppress
 
 # What a drive or system reports that has no such call, or a drive that is read-only. Any
 # other error can be a lost drive. macOS then reports EBADF for F_FULLFSYNC, but no error
@@ -24,6 +26,13 @@ UNCONFIRMED = (
     "pyvidsort could not confirm that the destination drive has stored every file. "
     "Eject an external drive before you unplug it."
 )
+UNSTORED = (
+    "The change was saved, but the drive with the work directory did not confirm that it stored "
+    "it. A power loss could still undo it. Check the drive, then look whether the change is there. "
+    "Do not put back an older file."
+)
+# What SQLite says about a file that it cannot use
+DAMAGED = "disk image is malformed", "file is not a database"
 
 
 def whole_volume():
@@ -72,3 +81,123 @@ def store_folder(path):
         return store(fd) and synced
     finally:
         os.close(fd)
+
+
+class Unstored(sqlite3.OperationalError):
+    """The change was saved, but the drive did not confirm it. This is no failed change."""
+
+
+@contextmanager
+def noting(problems):
+    """Go on after such a change, and add the message to the list of problems."""
+    try:
+        yield
+    except Unstored as exc:
+        problems.append(str(exc))
+
+
+class Stored(sqlite3.Connection):
+    """A database with the work of a person. A commit ends after the drive has stored it.
+
+    SQLite commits by deleting its rollback journal and does not store that step, also with
+    PRAGMA synchronous=EXTRA on macOS. After a power loss the file can be back, and then it
+    undoes the change.
+    """
+
+    folder = None
+
+    def store(self):
+        try:
+            store_folder(self.folder)
+        except OSError as exc:
+            raise Unstored(UNSTORED) from exc
+
+    def commit(self):
+        changed = self.in_transaction
+        super().commit()
+        if changed:
+            self.store()
+
+    # A COMMIT as a statement does not call commit().
+    def execute(self, *args):
+        open_before = self.in_transaction
+        cursor = super().execute(*args)
+        if open_before and not self.in_transaction:
+            self.store()
+        return cursor
+
+    def executescript(self, script):
+        # The script can commit an earlier transaction, or make its own changes.
+        open_before, changes = self.in_transaction, self.total_changes
+        cursor = super().executescript(script)
+        if not self.in_transaction and (open_before or self.total_changes != changes):
+            self.store()
+        return cursor
+
+    def __exit__(self, kind, value, trace):
+        # Since Python 3.10, the method of sqlite3 does not call commit().
+        if kind is None:
+            try:
+                self.commit()
+            except BaseException:
+                self.rollback()
+                raise
+        else:
+            self.rollback()
+        return False
+
+
+def connect(path, *, stored=False, create=True, timeout=5):
+    """Open a private database so that a power loss cannot damage it.
+
+    Every connection that can write needs this, also one that only reads, because it undoes a
+    write that was interrupted. A power loss can still take back the last change. With stored, it
+    cannot. Without create, a missing file is an error and not an empty database.
+    """
+    name = path if create else path.as_uri() + "?mode=rw"
+    kind = Stored if stored else sqlite3.Connection
+    db = sqlite3.connect(name, timeout=timeout, uri=not create, factory=kind)
+    if stored:
+        # SQLite keeps its rollback journal beside the real file, not beside a link to it.
+        db.folder = path.resolve().parent
+    # macOS otherwise lets the drive reorder the writes of a commit. This must come first: other
+    # statements read the file, and that already undoes an interrupted write. It covers every
+    # sync of SQLite, so checkpoint_fullfsync would add nothing.
+    db.execute("PRAGMA fullfsync=ON")
+    return db
+
+
+def settle(path):
+    """Undo a write that a power loss or a killed process interrupted.
+
+    A connection for reading only cannot do that, so SQLite refuses to read until then.
+    """
+    if interrupted(path):
+        # The command that needs a damaged or locked file says so itself. A lock means that the
+        # write still runs, so there is nothing to wait for.
+        with suppress(sqlite3.Error), closing(connect(path, create=False, timeout=0)) as db:
+            db.execute("SELECT count(*) FROM sqlite_master").fetchall()
+
+
+def interrupted(path):
+    """Say if a rollback journal is beside a database. For a link, it is beside the real file."""
+    path = path.resolve()
+    return path.with_name(path.name + "-journal").exists()
+
+
+def explain(exc, home):
+    """Return the text of an error. If a database is damaged, add which one."""
+    text = str(exc)
+    if home is None or not isinstance(exc, sqlite3.Error) or not text.endswith(DAMAGED):
+        return text
+    names = []
+    for path in sorted(home.expanduser().glob("*.sqlite")):
+        try:
+            uri = path.resolve().as_uri() + "?mode=ro"
+            with closing(sqlite3.connect(uri, timeout=0, uri=True)) as db:
+                if db.execute("PRAGMA quick_check(1)").fetchone()[0] != "ok":
+                    names.append(path.name)
+        except sqlite3.Error as problem:
+            if str(problem).endswith(DAMAGED):
+                names.append(path.name)
+    return f"{text}. Damaged in the work directory: {', '.join(names)}" if names else text

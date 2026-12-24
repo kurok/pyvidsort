@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 
-from . import catalog, library, media, mlx_runtime, previews, routing, visual
+from . import catalog, flush, library, media, mlx_runtime, previews, routing, visual
 from . import local_model as model
 from .commands import work_dir
 from .resources import TIME_REACHED, Budget, BudgetReached
@@ -651,7 +651,7 @@ def infer(index, db, home, args, review_before):
             single_infer(index, db, home, args, items, budget, report, mlx)
     except (model.Unavailable, OSError, sqlite3.Error, BudgetReached) as exc:
         report["skipped"] = str(exc)
-        if isinstance(exc, BudgetReached):
+        if isinstance(exc, (BudgetReached, flush.Unstored)):
             report["errors"].append({"error": str(exc)})
         elif time.monotonic() - budget.start >= args.max_seconds:
             # The deadline also ends a running request, which then reports a failed runtime.

@@ -12,6 +12,8 @@ from collections import OrderedDict, defaultdict
 from fnmatch import fnmatchcase
 from pathlib import Path
 
+from . import flush
+
 SCHEMA = """
 CREATE TABLE roots (
     name TEXT PRIMARY KEY, path TEXT NOT NULL, device INTEGER NOT NULL,
@@ -88,7 +90,7 @@ def resolve_paths(db, volume, paths):
 
 def connect(home):
     home.mkdir(parents=True, mode=0o700, exist_ok=True)
-    db = sqlite3.connect(home / "catalog.sqlite")
+    db = flush.connect(home / "catalog.sqlite")
     db.row_factory = sqlite3.Row
     version = db.execute("PRAGMA user_version").fetchone()[0]
     if version == 0:

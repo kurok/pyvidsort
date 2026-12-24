@@ -62,21 +62,26 @@ class Drive:
         self.fs, self.image.fs = fs, DRIVES[fs]
         self.image.attach()
         self.root = self.image.mount
-        self.clones = {}
+        self.clones, self.expected = {}, {}
 
-    def pull(self, name):
-        """Keep the state of the image now. Reading the files first would give it time."""
+    def clone(self, name):
+        """Keep the state of the image now, as a power loss would leave it."""
         clone = self.image.path.with_name(f"{self.fs}-{name}.dmg")
         library = ctypes.CDLL(None, use_errno=True)
         if library.clonefile(os.fsencode(self.image.path), os.fsencode(clone), 0):
             raise OSError(ctypes.get_errno(), "The image file cannot be cloned.")
-        self.clones[name] = clone, files(self.root, self.prefix)
+        self.clones[name] = clone
+
+    def pull(self, name):
+        """Reading the files before the clone would give the image time."""
+        self.clone(name)
+        self.expected[name] = files(self.root, self.prefix)
 
     def compare(self):
         """Attach each clone in place of the image. A journal can need a writable drive."""
         self.image.detach()
-        for name, (clone, expected) in self.clones.items():
-            self.image.path = clone
+        for name, expected in self.expected.items():
+            self.image.path = self.clones[name]
             self.image.attach(readonly=self.fs != "HFS+J")
             found = files(self.root, self.prefix)
             self.image.detach()

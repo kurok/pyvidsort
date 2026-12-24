@@ -276,6 +276,22 @@ Copies and imports:
   stored on its own drive before the next file is moved or removed. On the internal drive
   of a Mac, this takes about 20 to 30 ms more for each clip, and 50 ms in `archive`
   ([#222](https://github.com/kurok/pyvidsort/issues/222)).
+- A power loss on a Mac can no longer damage the saved labels and decisions, as far as
+  the drive follows the requests of macOS. Before, most copies of a disk image that were
+  made during or directly after a change had a damaged or older `review.sqlite`. Each
+  label, decision, hold, range, saved search and undo is now stored on the drive before
+  pyvidsort reports success. If the drive reports an error at this moment, a message
+  says that the change was saved but not confirmed. `scan` then ends with status 1 and
+  still reports the labels that it moved. Other commands end with status 2. The catalog, the plans and the batch queue stay
+  readable too, but can lack their last change. One label takes about 10 to 20 ms more on
+  the internal drive of a Mac. A power loss was not tested on a real drive, so keep a
+  backup ([#238](https://github.com/kurok/pyvidsort/issues/238)).
+- `restore` and `web --restore-only` work if `review.sqlite` is damaged or cannot be
+  opened. Plans, quarantine, purge and `duplicates` still refuse then, because they must
+  know your holds. After a killed command or a power loss, commands that only read, such
+  as `duplicates`, no longer fail with `attempt to write a readonly database`. If a
+  database is damaged, the message names the file
+  ([#238](https://github.com/kurok/pyvidsort/issues/238)).
 - `archive --resume` works after you edit tags or notes, and an interrupted
   archive names its manifest and the unfinished file
   ([#131](https://github.com/kurok/pyvidsort/pull/131),

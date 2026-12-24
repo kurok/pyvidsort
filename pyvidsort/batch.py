@@ -10,7 +10,7 @@ import zlib
 from contextlib import closing
 from pathlib import Path
 
-from . import catalog, duplicates, edit_windows, visual
+from . import catalog, duplicates, edit_windows, flush, visual
 from .exchange import read_file
 from .library import held_paths
 from .resources import BudgetReached, usage
@@ -265,7 +265,7 @@ def perform(db, job, spec, home, args, parser, run):
                         if isinstance(exc, OSError) and attempt < spec.get("retries", 0):
                             time.sleep(0.1 * (attempt + 1))
                             continue
-                        result.update(state="error", error=str(exc))
+                        result.update(state="error", error=flush.explain(exc, home))
                         ready = False
                         break
                     except KeyboardInterrupt:
@@ -296,7 +296,7 @@ def execute(args, home, parser, run):
     cpu = usage()[0]
     with (
         (home / "batch.lock").open("a") as lock,
-        closing(sqlite3.connect(home / "batches.sqlite")) as db,
+        closing(flush.connect(home / "batches.sqlite")) as db,
     ):
         if args.operation == "run":
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

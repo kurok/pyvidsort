@@ -571,8 +571,9 @@ def scan(
         )
     except catalog.Moved as exc:
         raise moved_volume(budget.home, db, old, exc) from exc
+    unstored = []
     try:
-        versions.note(budget.home, db, old)
+        versions.note(budget.home, db, old, unstored)
     except UNREADABLE:
         pass  # The labels are read again after the scan, and it reports a second failure.
     edits = set()
@@ -824,7 +825,7 @@ def scan(
             stopped = None
             try:
                 labels, stopped = versions.carry(
-                    budget.home, db, name, budget, profile != "inventory"
+                    budget.home, db, name, budget, profile != "inventory", unstored
                 )
                 result.update(labels)
             except UNREADABLE:
@@ -839,6 +840,7 @@ def scan(
         errors.append({"path": str(root), "error": str(exc)})
     finally:
         errors.extend(traversal_errors)
+        errors.extend({"path": str(root), "error": text} for text in dict.fromkeys(unstored))
         try:
             db.commit()
             if details:

@@ -288,8 +288,8 @@ def read_journal(path):
     A process that was killed, or a power loss, during a write leaves the rollback journal of
     SQLite behind. SQLite then refuses to read until a writable connection has undone the write.
     """
-    if path.with_name(path.name + "-journal").exists():
-        with closing(sqlite3.connect(path)) as db:
+    if flush.interrupted(path):
+        with closing(flush.connect(path, create=False)) as db:
             db.execute("SELECT count(*) FROM sqlite_master").fetchone()
     return sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
 
@@ -572,11 +572,8 @@ class Journal:
 
     def connect(self):
         """Open the journal for a write that keeps its order, even in the memory of a drive."""
-        db = sqlite3.connect(self.path)
+        db = flush.connect(self.path)
         db.execute("PRAGMA synchronous=FULL")
-        # Without this, a power loss can damage the only record of every quarantined file. On
-        # disk images that were copied after some writes, 9 of 12 databases were damaged.
-        db.execute("PRAGMA fullfsync=ON")
         return db
 
     def failure(self, run, reason, action="purge"):
@@ -630,7 +627,7 @@ class Journal:
                 db.execute("INSERT INTO events(id,state) VALUES(?,?)", (record["id"], state))
         # SQLite commits by deleting its rollback journal, and does not store that step. After
         # a power loss, the file can be back and undo the commit.
-        flush.store_folder(self.path.parent)
+        flush.store_folder(self.path.resolve().parent)
 
 
 def check_neighbors(parent, path, lrf):

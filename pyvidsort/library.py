@@ -12,7 +12,7 @@ from collections import Counter
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-from . import catalog, media
+from . import catalog, flush, media
 from .commands import command
 from .resources import Budget, BudgetReached
 from .review import Stale, damaged_entry
@@ -84,7 +84,7 @@ class Later(Stale):
 
 @contextmanager
 def connect(home):
-    with closing(sqlite3.connect(home / "review.sqlite")) as db:
+    with closing(flush.connect(home / "review.sqlite", stored=True)) as db:
         db.row_factory = sqlite3.Row
         db.executescript(SCHEMA)
         yield db
@@ -245,7 +245,7 @@ def labeled(home, root, rows):
     if not rows or not store.exists():
         return set()
     # connect() would add the library tables, and mode=ro can fail after an interrupted edit.
-    with closing(sqlite3.connect(store.as_uri() + "?mode=rw", uri=True)) as db:
+    with closing(flush.connect(store, create=False)) as db:
         if not db.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='library'"
         ).fetchone():

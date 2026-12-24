@@ -505,11 +505,41 @@ of the work folder does. `fullfsync` is set too, because without it the drive ca
 the writes of a commit, and a power loss can then damage the whole database. If a write was
 interrupted, the next command undoes it before it reads.
 
-The transfer log of `archive` also uses `fullfsync`. A full flush follows only for the record
-that the part file is verified, before the final name. Without this record, a file with the
-final name blocks every later run. The other records can get lost without harm. The plans,
-the catalog, the labels and the batch queue do not have this protection. No database uses
-the WAL mode of SQLite. One that does would also need `checkpoint_fullfsync`.
+Every connection that can write is made by `flush.connect`, which sets `fullfsync` before
+SQLite reads the file. What differs is the last change:
+
+| Database | After a power loss | Reason |
+| --- | --- | --- |
+| `review.sqlite` | It has every change that was reported as saved | Nobody can make the decisions, holds, labels and undos of a person again |
+| `cleanup.sqlite` | It has every state that was saved | It is the only record of the files in quarantine |
+| `archive.sqlite` | It can lack the last records, except that a part file is verified | Without this record, a file with the final name blocks every later run |
+| `catalog.sqlite` | It can lack the last changes | A scan makes them again. But a scan needs the drive, and a damaged catalog stops nearly every command |
+| `plans.sqlite`, `batches.sqlite` | They can lack the last change | You can make a plan again, and a job repeats a stage. The flush before the first move of a file also stores that its plan is used |
+
+For `review.sqlite`, the commit itself makes the full flush of the work folder
+(`flush.Stored`), so no command can forget it. If the drive reports an error then, SQLite has
+already saved the change. The error is `flush.Unstored`, and its text says so. Code that catches
+SQLite errors must not report such a change as failed. A scan still reports the labels that it
+moved, and adds the error. If the drive or system does not support
+the request, nothing says so. A flush also stores all earlier writes in the same folder.
+`PRAGMA synchronous=EXTRA` is no replacement on macOS: SQLite then syncs the folder, but the
+last change was still missing on a copied image.
+
+The SQLite of Apple, which the Python of the Command Line Tools uses, treats `fullfsync` in
+another way. One commit took 1 ms with it, and 14 ms with the original SQLite code in
+another Python. This fits `F_BARRIERFSYNC`, which keeps the order of the writes but does not
+wait for them. So pyvidsort makes the full flush after the commit itself.
+
+A connection that only reads cannot undo an interrupted write. So each command first opens
+`review.sqlite` and `cleanup.sqlite` for writing if SQLite left a rollback journal beside them.
+No database uses the WAL mode of SQLite, because a copy of the single file could then lack the
+last changes.
+
+If SQLite finds a damaged file, its message does not name it. The command then checks each
+database in the work directory and adds the names (`flush.explain`).
+
+`restore` does not open `review.sqlite`, so it also works if that file is damaged. Purge, new
+plans, exact comparison and the library must know the holds, so they refuse then.
 
 If a drive refuses `F_FULLFSYNC`, the copy commands say that they could not confirm the
 result. Any other error stops the command. For a lost drive, macOS reports an error only

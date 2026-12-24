@@ -9,7 +9,7 @@ import threading
 from collections import Counter
 from contextlib import closing, contextmanager
 
-from . import archive, catalog, cleanup, library, plans
+from . import archive, catalog, cleanup, flush, library, plans
 from .commands import work_dir
 from .quarantine import Journal
 from .resources import BudgetReached
@@ -260,6 +260,8 @@ class Workspace:
                 )
                 for line in describe_unmatched(result["unmatched"]) + describe_unlisted(result):
                     self.message += " " + line
+                if any(e["error"] == flush.UNSTORED for e in result["errors"]):
+                    self.error = flush.UNSTORED
                 if not result["complete"]:
                     self.error = "Scan incomplete. Reconnect the drive and repeat the scan."
             else:
@@ -283,6 +285,8 @@ class Workspace:
             self.error = (
                 "Install the audio extra to analyze segments."
                 if "audio extra" in str(exc)
+                else str(exc)
+                if isinstance(exc, flush.Unstored)
                 else "Job stopped. Check the drive, available space, limits and other running jobs."
             )
         finally:
