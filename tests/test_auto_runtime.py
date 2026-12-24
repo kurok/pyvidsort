@@ -8,14 +8,15 @@ import shutil
 import signal
 import subprocess
 import sys
-from contextlib import contextmanager, redirect_stderr
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from pyvidsort import catalog, local_model, mlx_runtime, routing, suggestions
-from pyvidsort.cli import parser, run
+from pyvidsort.cli import main, parser, run
+from pyvidsort.resources import BYTES_REACHED, TIME_REACHED
 from tests.test_mlx_runtime import STAND_IN
 from tests.test_web import ReviewFixture
 
@@ -731,6 +732,57 @@ class AutoTests(ReviewFixture):
         self.assertEqual(result["analyzed_clips"][0]["producer"], routing.FAST)
         self.assertEqual(result["analyzed_clips"][0]["reasons"], [])
         self.assertEqual({r["evidence"]["model"] for r in self.proposals()}, {routing.FAST})
+
+    def test_budget_stop_has_the_same_report_and_exit_code_in_both_modes(self):
+        with self.db:
+            self.db.execute("UPDATE clips SET protections='[]'")
+        clips = [item["id"] for item in self.invoke("find")["items"]]
+        for uid in clips:
+            self.invoke("decide", uid, "--keep")
+        first, second = clips
+        frames = self.frames.return_value
+
+        def read(index, item, proxy, count, budget, report):
+            if item["id"] == second and limit == TIME_REACHED:
+                budget.start -= 1000
+            budget.check(10)
+            return frames
+
+        both = [arg for arg in self.args if arg not in ("--clip", self.uid)]
+        single = [routing.FAST if arg == routing.AUTO else arg for arg in both[:-2]]
+        # With the mode "ok" the first clip waits for the second model when the job stops.
+        for args, mode, finished in (
+            (single, "ok", [first]),
+            (both, "confident", [first]),
+            (both, "ok", []),
+        ):
+            self.modes[self.fast] = mode
+            for limit in (BYTES_REACHED, TIME_REACHED):
+                with (
+                    self.subTest(model=args[2], mode=mode, limit=limit),
+                    patch.object(suggestions, "images", side_effect=read),
+                ):
+                    self.invoke("suggestions", "clear", "--volume", "Test", "--apply")
+                    budget = ["--max-bytes", "15"] if limit == BYTES_REACHED else []
+                    command = [*args, "--apply", *budget, "--json", "--work-dir", self.home]
+                    with redirect_stdout(StringIO()) as out:
+                        code = main([str(arg) for arg in command])
+                    report = json.loads(out.getvalue())
+                    self.assertEqual((code, report["status"]), (1, "partial"))
+                    self.assertEqual(report["skipped"], limit)
+                    self.assertEqual(report["errors"], [{"error": limit}])
+                    self.assertEqual([c["id"] for c in report["analyzed_clips"]], finished)
+                    left = [uid for uid in clips if uid not in finished]
+                    self.assertEqual(report["unfinished_clips"], left)
+                    self.assertTrue(report["runtime_released"])
+                    self.assertGreaterEqual(report["metrics"]["charged_bytes"], 10)
+                    self.assertEqual({p["clip"] for p in self.proposals()}, set(finished))
+            limit = None
+            with patch.object(suggestions, "images", side_effect=read):
+                again = self.invoke(*args, "--apply")
+            self.assertEqual(again["reused"], len(finished))
+            self.assertEqual({c["id"] for c in again["analyzed_clips"]}, set(clips) - set(finished))
+            self.assertEqual(again["unfinished_clips"], [])
 
     def test_standalone_run_invalidates_auto_completion(self):
         self.invoke(*self.args, "--apply")

@@ -13,6 +13,7 @@ from unittest.mock import Mock, patch
 from pyvidsort import local_model as model
 from pyvidsort import suggestions
 from pyvidsort.cli import main
+from pyvidsort.resources import BYTES_REACHED, TIME_REACHED
 from tests.test_web import ReviewFixture
 
 NAME = "gemma3:4b"
@@ -254,6 +255,125 @@ class SuggestionTests(ReviewFixture):
         retried = self.invoke(*self.args, "--apply")
         self.assertEqual(retried["reused"], 0)
         self.assertEqual(retried["proposed"], 3)
+
+    def test_budget_after_the_first_clip_keeps_the_report_and_its_results(self):
+        runtime = self.fake()
+        with self.db:
+            self.db.execute("UPDATE clips SET protections='[]'")
+        first, second = (i["id"] for i in self.invoke("find")["items"])
+        for uid in (first, second):
+            self.invoke("decide", uid, "--keep")
+
+        def read(index, item, proxy, count, budget, report):
+            if item["id"] == second and limit == "time":
+                budget.start -= 1000
+            budget.check(10)
+            if item["id"] == second and limit == "request":
+
+                def end(*args):
+                    # The deadline ends the model process during a request.
+                    budget.start -= 1000
+                    raise model.Unavailable("Local runtime exited.")
+
+                runtime.predict.side_effect = end
+            return [("original", 1.5, b"a")]
+
+        command = ["suggest-tags", "--model", NAME, "--apply"]
+        for limit, options, skipped, reason in (
+            ("bytes", ["--max-bytes", 15], BYTES_REACHED, BYTES_REACHED),
+            ("time", [], TIME_REACHED, TIME_REACHED),
+            ("request", [], "Local runtime exited.", TIME_REACHED),
+        ):
+            with self.subTest(limit=limit), patch.object(suggestions, "images", side_effect=read):
+                self.invoke("suggestions", "clear", "--volume", "Test", "--apply")
+                before = self.invoke("find")["items"]
+                report = self.invoke(*command, *options, code=1)
+                self.assertEqual(report["status"], "partial")
+                self.assertEqual(report["skipped"], skipped)
+                self.assertEqual(report["errors"], [{"error": reason}])
+                self.assertEqual((report["selected"], report["analyzed"]), (2, 1))
+                self.assertEqual([c["id"] for c in report["analyzed_clips"]], [first])
+                self.assertEqual(report["unfinished_clips"], [second])
+                self.assertGreaterEqual(report["metrics"]["charged_bytes"], 10)
+                rows = self.invoke("suggestions", "list")["proposals"]
+                self.assertEqual({(r["clip"], r["state"]) for r in rows}, {(first, "pending")})
+                self.assertEqual(
+                    {r["id"] for r in rows}, set(report["analyzed_clips"][0]["proposal_ids"])
+                )
+                # No suggestion becomes a keyword without a decision.
+                self.assertEqual(self.invoke("find")["items"], before)
+
+                limit = None
+                runtime.predict.side_effect = None
+                again = self.invoke(*command)
+                self.assertEqual((again["reused"], again["analyzed"]), (1, 1))
+                self.assertEqual([c["id"] for c in again["analyzed_clips"]], [second])
+                self.assertEqual(again["unfinished_clips"], [])
+                self.assertEqual(again["errors"], [])
+
+    def test_unfinished_clips_follow_the_limit_and_need_a_job(self):
+        runtime = self.fake()
+        with self.db:
+            self.db.execute("UPDATE clips SET protections='[]'")
+        first, second = (i["id"] for i in self.invoke("find")["items"])
+        for uid in (first, second):
+            self.invoke("decide", uid, "--keep")
+        command = ["suggest-tags", "--model", NAME, "--limit", 1]
+        self.assertNotIn("unfinished_clips", self.invoke(*command))
+        runtime.inspect.return_value = {**DETAILS, "fits": False}
+        self.assertEqual(self.invoke(*command, "--apply")["unfinished_clips"], [first])
+        runtime.inspect.return_value = DETAILS
+        runtime.predict.side_effect = ValueError("bad reply")
+        failed = self.invoke(*command, "--apply", code=1)
+        self.assertEqual(failed["errors"], [{"clip": first, "error": "bad reply"}])
+        self.assertEqual(failed["unfinished_clips"], [])
+        runtime.predict.side_effect = None
+        self.assertEqual(self.invoke(*command, "--apply")["unfinished_clips"], [])
+        runtime.predict.side_effect = model.Unavailable("stopped")
+        report = self.invoke(*command, "--apply")
+        self.assertEqual((report["reused"], report["unfinished_clips"]), (1, [second]))
+
+    def test_typed_comma_is_refused_and_saved_comma_stays(self):
+        self.fake()
+        self.invoke(*self.args, "--apply")
+        ids = {r["label"]: r["id"] for r in self.invoke("suggestions", "list")["proposals"]}
+        saved = self.import_keyword("salt, pepper")
+        before = self.invoke("find")["items"]
+        for word in ("harbor, boat", "harbor,", "港，船"):
+            for command in (
+                ("suggestions", "rename", ids["boat"], "--as", word),
+                ("suggestions", "rename", ids["boat"], ids["coast"], "--as", word),
+                ("tag", "add", self.uid, "--tag", "fine", "--tag", word),
+                ("tag", "add", self.uid, "--in", 1, "--out", 2, "--tag", word),
+                ("tag", "merge", self.uid, "--rename", "manual", word),
+            ):
+                for mode in ("--preview", "--apply"):
+                    with self.subTest(command=command, mode=mode):
+                        error = self.invoke(*command, mode, code=2)["errors"][0]["error"]
+                        self.assertEqual(error, "Enter one keyword without commas.")
+        self.assertEqual(self.invoke("find")["items"], before)
+        self.assertEqual(len(self.invoke("suggestions", "list")["proposals"]), 3)
+
+        # An imported keyword stays readable through other edits and can be corrected.
+        self.invoke("tag", "add", self.uid, "--tag", "wide", "--rating", 3)
+        self.invoke("suggestions", "rename", ids["boat"], "--as", "sailboat", "--apply")
+        self.assertEqual(self.labels(), [*saved, "wide", "sailboat"])
+        self.assertEqual(self.invoke("find", "--tag", "Salt, Pepper")["files"], 1)
+        merged = self.invoke("tag", "merge", self.uid, "--rename", "salt, pepper", "salt")
+        self.assertEqual(self.labels(), ["manual", "salt", "wide", "sailboat"])
+        self.invoke("tag", "undo", merged["batch"], "--apply")
+        self.assertEqual(self.labels(), [*saved, "wide", "sailboat"])
+
+    def import_keyword(self, word):
+        """Save a keyword from a tag file, which can hold any word."""
+        file = self.home.parent / "tags.json"
+        self.invoke("tags", "export", "--clip", self.uid, "--output", file)
+        data = json.loads(file.read_text())
+        data["rows"][0]["keywords"].append(word)
+        file.write_text(json.dumps(data))
+        self.invoke("tags", "import", file, "--merge", "prefer-incoming", "--apply")
+        self.assertIn(word, self.labels())
+        return self.labels()
 
     def test_accept_rename_dismiss_undo_clear(self):
         self.fake()

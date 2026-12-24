@@ -223,4 +223,21 @@ Creator trial tools:
   nothing was saved. Before, a crash gave only general advice to look for a saved
   worksheet ([#170](https://github.com/kurok/pyvidsort/issues/170)).
 
+Keywords and suggestions:
+
+- `suggest-tags` with one model prints its report when it reaches `--max-bytes` or
+  `--max-seconds`. Before, the job could end with only an error, and you could not
+  see which clips were finished. With one model and with `gemma4-auto`, such a job now
+  ends with exit status 1 and names the limit under `errors`. Before, this was 2 or
+  0, so check scripts that read it. After `--apply`, the report also lists
+  `reused_clips` and `unfinished_clips`
+  ([#202](https://github.com/kurok/pyvidsort/issues/202)).
+- A comma can no longer hide two words in one new keyword. **Rename** on a
+  suggestion asks again and keeps your text. **Merge keyword spellings**,
+  `suggestions rename --as`, `tag merge --rename` and `tag add --tag` refuse a comma
+  in the new word. Repeat `--tag` for each keyword. Before, "harbor, boat" was saved
+  as one keyword, and the keyword filter did not find the clip for either word. Saved
+  and imported keywords with a comma do not change
+  ([#153](https://github.com/kurok/pyvidsort/issues/153)).
+
 [Unreleased]: https://github.com/kurok/pyvidsort/commits/main

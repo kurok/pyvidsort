@@ -74,6 +74,13 @@ class SharedSampleTests(unittest.TestCase):
         self.runtime.inspect.return_value = DETAILS
         self.runtime.predict.return_value = {"boat": "subjects"}
 
+    def stopped_by_bytes(self, *command):
+        report = self.invoke(*command, "--max-bytes", 0, code=1)
+        self.assertEqual(report["errors"], [{"error": "Media byte budget reached"}])
+        self.assertEqual(report["analyzed_clips"], [])
+        self.assertEqual(report["unfinished_clips"], [self.uid])
+        self.assertEqual(report["metrics"]["charged_bytes"], 0)
+
     def test_opt_in_same_seek_count_reused_by_tagger_and_matcher(self):
         before = snapshot(self.root)
 
@@ -185,7 +192,7 @@ class SharedSampleTests(unittest.TestCase):
         files[1].unlink()
         files[1].symlink_to(files[2])
         command = self.apply + ["--frames", 3]
-        self.invoke(*command, "--max-bytes", 0, code=2)
+        self.stopped_by_bytes(*command)
         self.runtime.predict.assert_not_called()
         run = self.invoke(*command)
         self.assertEqual(run["reused_frames"], 1)
@@ -210,7 +217,7 @@ class SharedSampleTests(unittest.TestCase):
         self.assertEqual(self.invoke(*self.apply, "--max-bytes", 0)["reused_frames"], 2)
         self.invoke("suggestions", "clear", "--volume", "Trial", "--apply")
         self.invoke(*self.scan, "--force")
-        self.invoke(*self.apply, "--max-bytes", 0, code=2)
+        self.stopped_by_bytes(*self.apply)
         self.assertEqual(self.runtime.predict.call_count, 2)
         self.invoke(*self.analyze, "--cache-samples")
         self.invoke("cache", "prune", "--max-mib", 0)

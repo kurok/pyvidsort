@@ -6,7 +6,7 @@ from contextlib import redirect_stdout
 from unittest import skipUnless
 from unittest.mock import patch
 
-from pyvidsort import archive, library
+from pyvidsort import archive, library, suggestions
 from pyvidsort.cleanup import Cleanup
 from pyvidsort.cli import main, parser, run
 from pyvidsort.review import Stale
@@ -218,6 +218,106 @@ class LibraryTests(ReviewFixture):
         self.root.rename(self.home.parent / "offline")
         self.assertFalse(send({"action": "find"})["items"][0]["editable"])
         send({"action": "open", "id": uid}, 409)
+
+    @skipUnless(sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required")
+    def test_browser_refuses_a_typed_comma_and_keeps_the_text(self):
+        evidence = {
+            "model": "fixture",
+            "digest": "d" * 64,
+            "prompt": "v1",
+            "moments": [{"at": 1, "source": "original"}],
+        }
+        self.invoke("tag", "add", self.ids[0], "--tag", "boat")
+        with library.connect(self.home) as db, db:
+            db.executescript(suggestions.SCHEMA)
+            for uid, code in zip(self.ids, "ab"):
+                db.execute(
+                    "INSERT INTO suggestions(id,clip,label,category,evidence) VALUES(?,?,?,?,?)",
+                    (code * 24, uid, "boat", "subjects", json.dumps(evidence)),
+                )
+        self.launch(library_only=True)
+        pw = sync_playwright().start()
+        self.addCleanup(pw.stop)
+        browser = pw.chromium.launch(headless=True, executable_path=os.environ["CHROME_PATH"])
+        self.addCleanup(browser.close)
+        page = browser.new_page()
+        page.set_default_timeout(5000)
+        prompts, answers, sent = [], [], []
+
+        def answer(dialog):
+            prompts.append((dialog.message, dialog.default_value))
+            text = answers.pop(0)
+            if text is None:
+                dialog.dismiss()
+            else:
+                dialog.accept(text)
+
+        def record(request):
+            if request.url.endswith("/api/library") and request.post_data_json["action"] in (
+                "suggest",
+                "preview",
+            ):
+                sent.append(request.post_data_json)
+
+        page.on("dialog", answer)
+        page.on("request", record)
+        page.goto(self.server.origin + "/#" + self.server.token)
+        page.check("#pendingOnly")
+        page.wait_for_function("() => items.length === 2 && !$('suggestions').hidden")
+        single = page.locator(".proposal").get_by_role("button", name="Rename")
+        ask = "Keyword to add instead"
+        refused = "Enter one keyword without commas.\n" + ask
+        for button, count in ((single, 1), (page.locator("#renameGroup"), 2)):
+            with self.subTest(clips=count):
+                if count == 2:
+                    page.check("#checkPage")
+                # Cancel after a refusal changes nothing and sends nothing.
+                answers[:] = ["harbor, boat", "港，船", None]
+                button.click()
+                page.wait_for_function("() => !document.querySelector('dialog[open]')")
+                self.assertEqual(
+                    prompts, [(ask, "boat"), (refused, "harbor, boat"), (refused, "港，船")]
+                )
+                self.assertEqual(sent, [])
+                self.assertFalse(page.locator("#confirm").is_visible())
+                prompts.clear()
+
+                answers[:] = [" harbor, boat ", "harbor"]
+                button.click()
+                page.locator("#confirm").wait_for(state="visible")
+                self.assertEqual(prompts, [(ask, "boat"), (refused, "harbor, boat")])
+                self.assertEqual([body["rename"] for body in sent], ["harbor"])
+                summary = page.locator("#summary").inner_text()
+                self.assertIn("harbor", summary)
+                self.assertNotIn(",", summary.splitlines()[0])
+                page.click("#cancel")
+                prompts.clear()
+                sent.clear()
+
+        # The other two places for typed keywords keep their text as well.
+        # The fixture has no decodable video. Its message must not come later.
+        page.wait_for_function("() => video.error")
+        page.evaluate("() => { document.querySelector('#mergePanel').open = true; }")
+        page.fill("#oldKeyword", "boat")
+        for button, field, text in (
+            ("#merge", "#newKeyword", "harbor, boat"),
+            ("#preview", "#keywords", "港，船"),
+        ):
+            page.fill(field, text)
+            page.evaluate("() => notice()")
+            page.click(button)
+            page.locator("#status").filter(has_text="Enter one keyword without commas.").wait_for()
+            self.assertFalse(page.locator("#confirm").is_visible())
+            self.assertEqual(page.input_value(field), text)
+        page.fill("#keywords", "harbor, wide")
+        page.click("#preview")
+        page.locator("#confirm").wait_for(state="visible")
+        self.assertEqual(sent[-1]["tags"], ["harbor", "wide"])
+        page.click("#apply")
+        page.wait_for_function("() => active?.data.keywords.length === 3")
+        self.assertEqual(page.evaluate("() => active.data.keywords"), ["boat", "harbor", "wide"])
+        # Both clips still wait for a decision on the suggestion.
+        self.assertEqual(page.evaluate("() => items.map(i => i.pending.length)"), [1, 1])
 
     @skipUnless(sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required")
     def test_browser_marks_stay_inside_the_clip(self):

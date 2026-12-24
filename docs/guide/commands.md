@@ -378,13 +378,13 @@ clip is saved at once, unless you add `--preview`. A change to several clips,
 | Action of `tag` | What it does |
 | --- | --- |
 | `add` | Adds keywords, a rating or a range. |
-| `merge` | Changes a keyword with `--rename OLD NEW`. |
+| `merge` | Changes a keyword with `--rename OLD NEW`. `NEW` cannot contain a comma. |
 | `release` | Takes back the protection of saved ranges. The ranges stay. |
 | `undo BATCH_ID` | Reverses one saved change. |
 
 | Option of `tag` | What it does |
 | --- | --- |
-| `--tag WORD` | Adds a keyword. Repeatable. |
+| `--tag WORD` | Adds one keyword without a comma. Repeatable. |
 | `--rating 0-5` | Sets the rating. |
 | `--in`, `--out`, `--name` | Start and end of a range in seconds, and its name. |
 
@@ -501,7 +501,7 @@ keyword with `suggestions`. See [local tags](local-tags.md).
 | --- | --- |
 | `list` | Shows suggestions. `--state` can be `pending` (default), `accepted`, `renamed`, `dismissed` or `all`. |
 | `accept ID` | Adds the keyword to the clip. |
-| `rename ID --as WORD` | Adds a corrected keyword. |
+| `rename ID --as WORD` | Adds one corrected keyword without a comma. |
 | `dismiss ID` | Rejects the suggestion. |
 | `undo BATCH_ID` | Reverses one change. |
 | `clear` | Forgets the suggestions of the selected clips. Keywords you accepted stay. Needs `--volume` or `--clip`. |

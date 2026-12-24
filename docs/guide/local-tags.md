@@ -179,9 +179,14 @@ drive, scan again and retry.
 
 | Report shows | Meaning | What to do |
 | --- | --- | --- |
-| `skipped` | The job did not start or stopped early. The exit status is still 0. | Read the reason. Then preview again. |
-| `errors` | Some clips failed. The exit status is 1. | Scan again and repeat the job. |
-| `Error: Media byte budget reached` | A single-model job used up `--max-bytes`. No report is printed. | Raise the limit. Finished clips are kept. |
+| `skipped` | The job did not start or stopped early. The exit status is 0 if `errors` is empty. | Read the reason. Then preview again. |
+| `errors` with a `clip` | This clip failed. The exit status is 1. | Scan again and repeat the job. |
+| `Time budget reached` or `Media byte budget reached` in `errors` | The job used up `--max-seconds` or `--max-bytes`. The exit status is 1. | Raise the limit and repeat the job. Finished clips are reused. |
+| `Paused` or `Work disk free-space floor reached` in `errors` | The work directory has a pause file, or its disk is almost full. The exit status is 1. | Remove the pause file or free some space. Then repeat the job. |
+
+After `--apply`, `analyzed_clips` and `reused_clips` list the IDs of the finished clips, and
+`unfinished_clips` lists those that the job did not finish. Clips over `--limit` are in none of
+these lists.
 
 `runtime_memory.peak_rss_bytes` and `mlx_peak_bytes` can count the same memory. Do not add them. The
 use of the GPU is not measured.
@@ -213,7 +218,8 @@ Keywords and decisions stay.
 
 In the browser, run `pyvidsort web --volume SHOOT --library` and open the clip. Under **Suggested
 keywords**, use the time buttons to see the original at that moment. Then choose **Accept**,
-**Rename** or **Dismiss** and confirm with **Save changes**.
+**Rename** or **Dismiss** and confirm with **Save changes**. **Rename** takes one keyword without a
+comma. If you type a comma, it asks again and keeps your text.
 
 To review one word on several clips:
 

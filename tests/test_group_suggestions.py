@@ -119,6 +119,61 @@ class GroupSuggestionTests(ReviewFixture):
             self.call({"action": "undo", "batch": dismissed["batch"]})
         self.assertEqual([r["label"] for r in self.pending()["items"][0]["pending"]], ["tree"])
 
+    def test_typed_comma_is_refused_in_every_browser_edit(self):
+        self.add(0, "wrong")
+        (a, b), clips = self.rows, self.call({"action": "find"})["items"]
+        a["revision"] = 1
+        ids = {clips[0]["id"]: 1}
+        for word in ("harbor, boat", "harbor,", "港，船"):
+            for body in (
+                {"action": "suggest", "decision": "rename", "rename": word, **a},
+                {
+                    "action": "suggest",
+                    "decision": "rename",
+                    "rename": word,
+                    "targets": [a, b],
+                    "label": "boat",
+                },
+                {"action": "preview", "ids": ids, "rename": ["wrong", word]},
+                {"action": "preview", "ids": ids, "tags": ["fine", word]},
+                {"action": "preview", "ids": ids, "tags": [word], "start": 1, "end": 2},
+                {
+                    "action": "preview",
+                    "ids": ids,
+                    "correct": {"keyword": "wrong", "replacement": word},
+                },
+            ):
+                with (
+                    self.subTest(body=body),
+                    self.assertRaisesRegex(Stale, "^Enter one keyword without commas.$"),
+                ):
+                    self.call(body)
+        self.assertEqual(self.call({"action": "find"})["items"], clips)
+        self.assertEqual(self.pending()["files"], 2)
+
+    def test_saved_keyword_with_a_comma_stays_until_it_is_corrected(self):
+        old = "Salt, Pepper"
+        with library.connect(self.home) as db:
+            item = library.records(self.db, db, ids=[self.ids[0]])[0]
+            data = {**item["data"], "keywords": [old, "wide"]}
+            library.save(self.db, self.home, db, [(item, data)], "tags import")
+        self.assertEqual(self.tags()[0], [old, "wide"])
+        self.add(0, "coast")
+        self.rows[0]["revision"] = 2
+        self.apply(self.request("rename", rename="ferry"))
+        self.assertEqual(self.tags()[0], [old, "wide", "coast", "ferry"])
+        for edit in (
+            {"rename": ["salt, pepper", "salt"]},
+            {"correct": {"keyword": "salt, pepper", "replacement": "salt"}},
+        ):
+            with self.subTest(edit=edit):
+                row = self.call({"action": "find"})["items"][0]
+                ids = {row["id"]: row["revision"]}
+                saved = self.apply(self.call({"action": "preview", "ids": ids, **edit}))
+                self.assertEqual(self.tags()[0], ["salt", "wide", "coast", "ferry"])
+                self.call({"action": "undo", "batch": saved["batch"]})
+                self.assertEqual(self.tags()[0], [old, "wide", "coast", "ferry"])
+
     def test_stale_revision_proposal_or_evidence_stops_entire_group(self):
         for statement in (
             "UPDATE suggestions SET state='dismissed'",

@@ -137,6 +137,11 @@ clears the selection. **Merge keyword spellings** replaces one spelling with
 another in the clip and its ranges. If later edits exist, **Undo last edit**
 refuses.
 
+A comma separates two keywords in the **Keywords** field. Where you enter a single
+keyword, for example a new spelling, a comma is refused. A saved or imported keyword
+that contains a comma stays as it is. You can enter it as the old spelling to
+replace it.
+
 ### What a match shows
 
 If your search matches a saved range, the result shows it before you open the

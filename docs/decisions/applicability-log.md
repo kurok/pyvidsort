@@ -5,6 +5,22 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · [Local suggestions](0018-local-proposals.md) and
+  [selective Gemma review](0042-gemma-routing.md) still apply after the fix for
+  [#202](https://github.com/kurok/pyvidsort/issues/202). One place now ends a job
+  for one model and for `gemma4-auto`. A spent budget keeps the report, adds the
+  limit to `errors` and ends with status 1. This includes a model request that the
+  deadline ended. A stop for another reason, such as a changed model, still has
+  status 0. `unfinished_clips` lists the selected clips that this job did not reach.
+  An earlier job can have saved a result for them. A suggestion still needs a
+  decision before it becomes a keyword.
+- 24 December 2026 · A keyword that a person adds cannot contain a comma, for
+  [#153](https://github.com/kurok/pyvidsort/issues/153). The rule of the
+  [guided trial](0052-tag-corrections.md) now also covers renamed suggestions,
+  merges and `tag add`, in the browser and in the terminal. The check compares the
+  search form of the word, so a full-width comma counts too. Records of the
+  [library](0012-creator-library.md), imports and undo do not pass through it, so a
+  saved keyword with a comma stays and can be replaced.
 - 24 December 2026 · The labeling page of the [timed review](0037-timed-review.md)
   says that the counts in a correction message are from the last save, for
   [#167](https://github.com/kurok/pyvidsort/issues/167). The page does not count

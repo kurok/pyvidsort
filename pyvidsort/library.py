@@ -78,6 +78,18 @@ def keywords(values):
     return list(unique.values())
 
 
+def typed(value):
+    """Check one keyword that a person adds. A comma would hide a second keyword in it.
+
+    Saved and imported keywords can contain a comma. They do not pass through here.
+    """
+    word = keywords([value])[0]
+    if "," in key(word):
+        # The page shows the text of this error class only.
+        raise Stale("Enter one keyword without commas.")
+    return word
+
+
 def keyword_origins(db, item):
     """Recover whole-clip keyword sources on demand, including across undo."""
     words = item["data"]["keywords"]
@@ -395,6 +407,7 @@ def edit(
 ):
     if set(fields) - set(EMPTY) or {"ranges", "keywords", "range_hold"}.intersection(fields):
         raise ValueError("Unknown field.")
+    tags = [typed(tag) for tag in tags]
     d = copy.deepcopy(item["data"])
     if release:
         d["range_hold"] = False
@@ -405,7 +418,7 @@ def edit(
                 "start": start,
                 "end": end,
                 "name": name,
-                "keywords": list(tags),
+                "keywords": tags,
                 "notes": fields.get("notes", ""),
                 "origin": origin,
             }
@@ -414,7 +427,7 @@ def edit(
     else:
         d["keywords"].extend(tags)
     if rename:
-        old, new = rename
+        old, new = rename[0], typed(rename[1])
         for target in [d, *d["ranges"]]:
             target["keywords"] = [new if key(t) == key(old) else t for t in target["keywords"]]
     d.update(fields)
@@ -433,6 +446,7 @@ def correct(item, old, new=None):
     else:
         if key(new) == target:
             raise ValueError("Enter a different keyword.")
+        new = typed(new)
         d["keywords"] = [new if key(word) == target else word for word in d["keywords"]]
     validate(d, item["duration"])
     return d

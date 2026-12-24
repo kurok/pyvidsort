@@ -253,6 +253,8 @@ class MLXTests(ReviewFixture):
         result = self.invoke(*self.args, "--apply", "--max-seconds", 1)
         self.assertTrue(result["runtime_released"])
         self.assertIn("skipped", result)
+        self.assertEqual(result["errors"], [{"error": "Time budget reached"}])
+        self.assertEqual(result["unfinished_clips"], [self.uid])
         self.frames.side_effect = KeyboardInterrupt
         with self.assertRaises(KeyboardInterrupt):
             self.invoke(*self.args, "--apply")

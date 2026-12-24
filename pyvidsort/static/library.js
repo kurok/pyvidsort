@@ -313,7 +313,12 @@ function showProposals(item, proposals) {
   }
 }
 function promptLabel(word) {
-  return window.prompt("Keyword to add instead", word)?.trim();
+  const ask = "Keyword to add instead";
+  let text = window.prompt(ask, word)?.trim();
+  // The main field splits on commas. Ask again with the typed text, or stop after a cancel.
+  while (text?.normalize("NFKC").includes(","))
+    text = window.prompt("Enter one keyword without commas.\n" + ask, text)?.trim();
+  return text;
 }
 async function showReference(save = false) {
   const item = active,

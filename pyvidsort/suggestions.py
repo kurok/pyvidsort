@@ -7,13 +7,14 @@ import re
 import secrets
 import subprocess
 import tempfile
+import time
 from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 
 from . import library, media, mlx_runtime, previews, routing, visual
 from . import local_model as model
-from .resources import Budget, BudgetReached
+from .resources import TIME_REACHED, Budget, BudgetReached
 from .review import Stale
 
 SCHEMA = """
@@ -378,6 +379,20 @@ def completed(report, uid, created, **routing_details):
     report["analyzed"] += 1
 
 
+def reused(report, uid):
+    report["reused_clips"].append(uid)
+    report["reused"] += 1
+
+
+def unfinished(items, limit, report):
+    """List the clips that this job had to look at but has no result for."""
+    tried = {clip["id"] for clip in report["analyzed_clips"]}
+    tried.update(error["clip"] for error in report["errors"] if "clip" in error)
+    left = [i["id"] for i in items if i["id"] not in tried.union(report["reused_clips"])]
+    # Clips over the limit belong to the next job. A reused clip does not count.
+    return left[: limit - len(tried)]
+
+
 @contextmanager
 def auto_stage(home, deadline, args, report, alias, installation):
     stage = {"clips": 0, "runtime_released": False}
@@ -512,7 +527,7 @@ def auto_infer(index, db, home, args, items, budget, report):
                     )
                     check(runtime, item, proxy)
                     if use_auto_run(db, uid, key):
-                        report["reused"] += 1
+                        reused(report, uid)
                         attempted -= 1
                         continue
                     frames = images(index, item, proxy, args.frames, budget, report)
@@ -570,6 +585,7 @@ def infer(index, db, home, args, review_before):
         "analyzed": 0,
         "analyzed_clips": [],
         "reused": 0,
+        "reused_clips": [],
         "reused_frames": 0,
         "reused_frame_bytes": 0,
         "proposed": 0,
@@ -601,13 +617,20 @@ def infer(index, db, home, args, review_before):
             **report,
             "skipped": "No eligible online Keep clips with duration. " + media.DURATION_HELP,
         }
-    if auto:
-        try:
+    try:
+        if auto:
             auto_infer(index, db, home, args, items, budget, report)
-        except (model.Unavailable, OSError, BudgetReached) as exc:
-            report["skipped"] = str(exc)
-    else:
-        single_infer(index, db, home, args, items, budget, report, mlx)
+        else:
+            single_infer(index, db, home, args, items, budget, report, mlx)
+    except (model.Unavailable, OSError, BudgetReached) as exc:
+        report["skipped"] = str(exc)
+        if isinstance(exc, BudgetReached):
+            report["errors"].append({"error": str(exc)})
+        elif time.monotonic() - budget.start >= args.max_seconds:
+            # The deadline also ends a running request, which then reports a failed runtime.
+            report["errors"].append({"error": TIME_REACHED})
+    if args.apply:
+        report["unfinished_clips"] = unfinished(items, args.limit, report)
     report["metrics"] = budget.metrics()
     report["review_growth_bytes"] = (home / "review.sqlite").stat().st_size - review_before
     report["gpu_usage"] = None
@@ -615,57 +638,54 @@ def infer(index, db, home, args, review_before):
 
 
 def single_infer(index, db, home, args, items, budget, report, mlx):
-    try:
-        deadline = budget.start + args.max_seconds
-        service = (
-            mlx_runtime.local(home, deadline, args, report) if mlx else model.local(home, deadline)
-        )
-        with service as runtime:
-            info = runtime.inspect(args.model, args.max_mib)
-            report.update(info)
-            if not info["fits"]:
-                report["skipped"] = "Model and estimated working memory exceed the admission limit."
-            else:
-                runtime.monitor(args.max_mib, report)
-            if info["fits"] and args.apply:
-                report["applied"] = True
-                for item in items:
-                    if report["analyzed"] + len(report["errors"]) >= args.limit:
-                        break
-                    budget.check()
-                    proxy = clip_proxy(index, item)
-                    key = signature(
-                        args.model, info["digest"], report["prompt_version"], args.frames, proxy
-                    )
-                    uid = item["id"]
-                    try:
-                        if use_run(db, uid, key):
-                            check_sources(index, item, proxy)
-                            report["reused"] += 1
-                            continue
-                        frames = images(index, item, proxy, args.frames, budget, report)
-                        sampled_lrf = proxy if any(s == "lrf" for s, _, _ in frames) else None
-
-                        def check(item=item, sampled_lrf=sampled_lrf):
-                            budget.check()
-                            runtime.verify_identity(info)
-                            check_sources(index, item, sampled_lrf)
-
-                        _, found = predict_frames(runtime, args.model, frames, check)
-                    except model.Unavailable:
-                        raise
-                    except (ValueError, OSError) as exc:
-                        report["errors"].append({"clip": uid, "error": str(exc)})
+    deadline = budget.start + args.max_seconds
+    service = (
+        mlx_runtime.local(home, deadline, args, report) if mlx else model.local(home, deadline)
+    )
+    with service as runtime:
+        info = runtime.inspect(args.model, args.max_mib)
+        report.update(info)
+        if not info["fits"]:
+            report["skipped"] = "Model and estimated working memory exceed the admission limit."
+        else:
+            runtime.monitor(args.max_mib, report)
+        if info["fits"] and args.apply:
+            report["applied"] = True
+            for item in items:
+                if report["analyzed"] + len(report["errors"]) >= args.limit:
+                    break
+                budget.check()
+                proxy = clip_proxy(index, item)
+                key = signature(
+                    args.model, info["digest"], report["prompt_version"], args.frames, proxy
+                )
+                uid = item["id"]
+                try:
+                    if use_run(db, uid, key):
+                        check_sources(index, item, proxy)
+                        reused(report, uid)
                         continue
-                    evidence = {
-                        "model": args.model,
-                        "digest": info["digest"],
-                        "prompt": report["prompt_version"],
-                    }
-                    created = publish(db, item, key, found, evidence, runtime.check_memory)
-                    completed(report, uid, created)
-    except (model.Unavailable, OSError) as exc:
-        report["skipped"] = str(exc)
+                    frames = images(index, item, proxy, args.frames, budget, report)
+                    sampled_lrf = proxy if any(s == "lrf" for s, _, _ in frames) else None
+
+                    def check(item=item, sampled_lrf=sampled_lrf):
+                        budget.check()
+                        runtime.verify_identity(info)
+                        check_sources(index, item, sampled_lrf)
+
+                    _, found = predict_frames(runtime, args.model, frames, check)
+                except model.Unavailable:
+                    raise
+                except (ValueError, OSError) as exc:
+                    report["errors"].append({"clip": uid, "error": str(exc)})
+                    continue
+                evidence = {
+                    "model": args.model,
+                    "digest": info["digest"],
+                    "prompt": report["prompt_version"],
+                }
+                created = publish(db, item, key, found, evidence, runtime.check_memory)
+                completed(report, uid, created)
 
 
 def review(index, db, home, args, *, expected=None):

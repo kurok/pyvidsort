@@ -148,7 +148,13 @@ class EmbedTests(unittest.TestCase):
 
     def test_reject_delimiters_and_camera(self):
         self.prepare(real=False)
-        self.invoke("tag", "add", self.args[2], "--tag", "salt,pepper")
+        # Only a tag file can bring in a keyword with a comma.
+        labels = self.root.parent / "labels.json"
+        self.invoke("tags", "export", "--clip", self.args[2], "--output", labels)
+        data = json.loads(labels.read_text())
+        data["rows"][0]["keywords"].append("salt,pepper")
+        labels.write_text(json.dumps(data))
+        self.invoke("tags", "import", labels, "--merge", "prefer-incoming", "--apply")
         self.assertIn("commas", str(self.invoke(*self.args, "--apply", code=2)))
         self.prepare("mxf", real=False)
         self.assertIn("derivative", str(self.invoke(*self.args, "--apply", code=2)))
