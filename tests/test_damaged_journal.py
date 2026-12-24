@@ -28,6 +28,11 @@ MISSING = object()
 UNREAD = {"whole.choice", "whole.reason", "companion.size"}
 UNREAD |= {f"survivor.{k}" for k in ("sha256", "bytes", "allocated_bytes")}
 UNREAD_PURGE = {f"purge.{k}" for k in ("kind", "before_bytes", "logical_bytes")}
+# Without this state, a purge compares holds with the fields that a move keeps.
+UNREAD_PURGE |= {"purge.stamp"}
+# Only a purge reads the states of the file. It refuses damage there, but a restore works.
+STATES = {"stamp", "stored_stamp"}
+UNREAD |= STATES
 # A null is normal here.
 EMPTY = {"batch", "whole"}
 ODD = (None, [], {}, "", 0, -1, False, True, 1.5, "odd", ["odd"], {"odd": 1})
@@ -222,6 +227,7 @@ class RejectedClips(Damage, unittest.TestCase):
     def test_every_missing_field_of_an_interrupted_purge(self):
         bad, good = self.two()
         ignored = UNREAD - {"companion.size"} | UNREAD_PURGE | EMPTY
+        # Entries of older versions do not have these fields.
         ignored |= {"companion", "last_copy", "purge.folder"}
         self.assertEqual(self.accepted(bad, good, MISSING), ignored)
 
@@ -789,7 +795,7 @@ class SegmentMarks(Damage, refusals.ReviewFixture):
     def test_null_in_every_field_of_a_trim_and_its_archived_edit(self):
         run_id = self.trim()
         good = self.copy(run_id)
-        ignored = {"batch", "companion", "companion.size", "decisions.*.choice"}
+        ignored = {"batch", "companion", "companion.size", "decisions.*.choice", *STATES}
         self.assertEqual(self.accepted(run_id, good, None), ignored)
         # Undo moves the edit too, so its recorded name must be the one that cleanup made.
         entry = self.saved(run_id)
@@ -809,7 +815,7 @@ class SegmentMarks(Damage, refusals.ReviewFixture):
         run_id = self.trim()
         good = self.copy(run_id)
         # Not every clip has an LRF or a batch. A cut can start at 0 or at a fraction.
-        ignored = {"companion", "companion.size", "batch", "cuts.0.0"}
+        ignored = {"companion", "companion.size", "batch", "cuts.0.0", *STATES}
         # Nothing reads the marked range again, and a mark can have no choice.
         ignored |= {"decisions.*.choice", "decisions.*.trim"}
         self.assertEqual(self.walk(run_id, good), ignored)

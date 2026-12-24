@@ -41,16 +41,27 @@ For the same reason, a hold counts for each spelling that the drive leads to the
 file. This is one rule for `decide --reject`, a plan, quarantine and purge. pyvidsort
 asks each folder how it treats case and does not look for the file, which can be in
 quarantine. If it cannot tell, the hold counts: a person can end a needless hold, but
-nobody can undo a deletion. On a case-sensitive drive, the hold on `b.mp4` says nothing
+nobody can undo a deletion. On a case-sensitive drive, the path `b.mp4` says nothing
 about `B.MP4`.
 
-The preview says what is at the path: nothing, another recording, or a file with the
-same size and sample, which can be a copy. In each of these cases the held recording
-can come back, so the preview warns that the hold no longer protects it. It names the
-open quarantine entries of the path. If the same file is listed under another path,
-the preview does not promise that the hold protects it there. Labels do not follow a
-rename (0055), and cleanup finds the hold of an old path only in some cases. The
-preview prints the command that gives such a clip its own hold.
+A hold also names the state of the recording. A plan, quarantine and purge therefore
+refuse a file at another path if a hold names exactly this file, for example after its
+folder was renamed ([#225](https://github.com/kurok/pyvidsort/issues/225)). This is also
+true for a new spelling of the folder on a case-sensitive drive. A new name of the file
+itself changes the state on most drives, and then the hold does not count there. `decide
+--reject` checks only the path, because it moves nothing. The refusals name the same
+command.
+
+The preview says what is at the path: nothing, another recording, or a file with the same
+size and sample, which can be a copy. In each of these cases the held recording can come
+back, so the preview warns that the hold no longer protects it. It names each quarantine
+entry whose purge the hold blocks, at this path or as exactly this file at another one.
+It uses the check of the purge, so both agree. Entries of other volumes are not included.
+If an entry or a saved state is damaged, it says that it cannot tell. If the same file is
+listed under another path, the preview does not promise that the hold protects it there.
+Labels do not follow a rename (0055), and cleanup finds the hold of an old path only if
+the state is still known. The preview prints the command that gives such a clip its own
+hold.
 
 A release is a change with its own origin in the history. **It says nothing about
 other versions.** The join of 0055 ends a hold if a person took it back on any
@@ -81,3 +92,5 @@ name, a renamed clip, a new case of a name, a copy, a clip in quarantine, each k
 damage, each refusal and the undo. They were also run on case-sensitive APFS and on
 Linux. For the version before the rule about case in quarantine, about 3,300 random
 sequences of steps with releases were compared with a model, 1,000 of them on a Mac.
+[Other tests](../../tests/test_purge_other_path.py) cover the hold on exactly this file at
+another path, and the entries that the preview names.

@@ -5,6 +5,57 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · A [purge](0010-permanent-purge.md) finds a protection under another path
+  of the clip after that path is gone, for
+  [#225](https://github.com/kurok/pyvidsort/issues/225), and a damaged entry without its
+  survivor stops other volumes too, for
+  [#223](https://github.com/kurok/pyvidsort/issues/223).
+  - A hold and a mark name the exact state of a file, and the move to quarantine changes that
+    state. A purge compared only the fields that stay the same, so it did not recognize a hold.
+    It now compares the state of the file in quarantine and the state before the move, each by
+    clip ID and without the device number as in [0055](0055-labels-and-versions.md). The state
+    before the move is a new field, `stamp`, in the [journal](0009-reversible-cleanup.md). Entries
+    without it stay valid. For them, a protection from before the move is found only while the
+    other path is mounted.
+  - A path that shows the file now needs no equal state. A purge therefore looks at each path
+    with a hold that the last scan does not list in the state of the hold, and compares the file
+    number.
+  - A restore gives the clip a new state, so a second plan and purge would not recognize a hold
+    of a path that is gone. The journal also keeps the state in quarantine, as `stored_stamp`.
+    Plan and purge compare a hold with both states of all entries of the clip, unless a purge
+    removed that file. A purge of the archived edit leaves the original at its old path, so the
+    states of such an entry still count. The state `purged` alone does not tell the two apart,
+    only the field `prior` does. Without a readable one, the states count. Only a second mount
+    can show the clip under another path in one of these states, so a renamed clip is not
+    refused. Marks do not use the earlier states. Nobody could clear such a mark, because the
+    review shows only the marks of the current state. The refusal warns about this.
+  - The start of a purge gives the file a hidden name, and so another state again. A hold that
+    came back while the purge was interrupted was not recognized. The journal now keeps the
+    state before the new name in the field `purge`. A purge that an earlier version began does
+    not have it. An archived edit has no saved state at all, because the restore moved it. In
+    both cases a hold with the same file number, size and time counts, also with another change
+    time. This can refuse a clip that was renamed, and the refusal names the command that ends
+    the hold. If the file is already gone, no hold keeps the entry open.
+  - Damage in the two fields stops the purge of that clip, but never its restore. In an entry of
+    a restored clip, it stops the next cleanup of the same file if a hold can be on it.
+  - This rule and the rule about paths in [0056](0056-release-earlier-holds.md) both apply. On a
+    case-sensitive drive, a new spelling of a folder leaves the file as it was, so its hold still
+    stops a purge, as it stops a plan. The refusal names the command that ends the hold, and
+    that command names the entry in quarantine. The cleanup page asks the check of the plan about
+    other paths, so it calls no such clip ready. For a hold on another volume, the refusal names
+    only the volume, and the preview of `tag release` does not name the entry.
+  - Plan, quarantine and purge still use one rule. A purge also compares holds under other file
+    names, because it cannot be undone. A plan does not, and neither does a purge on a drive
+    that keeps the change time of a moved file. There, each renamed clip would be refused.
+  - A purge looks for the file in quarantine before all other checks. A new clip with the
+    number of a missing file cannot change the advice any more. For the purge of an LRF file
+    after its clip, a path that shows the number of the purged clip has a new file. This is not
+    true for a clip that was closed as missing, because it can still exist.
+  - An entry of a whole clip that was not the last copy, or of a pair, needs a survivor. If it
+    names none, only the size is known, because a survivor is an exact copy. Clips of that size
+    are refused on every volume, except on another drive while the drive of the entry is connected
+    in its place and still has a clip that did not change since its last scan. A trim normally
+    has no survivor in its entry. If damage removes one there, this cannot be seen.
 - 24 December 2026 · A command that changes nothing on a clip saves no revision for it,
   for [#251](https://github.com/kurok/pyvidsort/issues/251). Under
   [0012](0012-creator-library.md), every matched clip is still checked, and a batch is

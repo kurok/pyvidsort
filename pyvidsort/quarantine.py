@@ -368,6 +368,13 @@ def is_layout(record):
     return record["stored"] in stored and record["output"] in (None, *edits)
 
 
+def needs_survivor(record):
+    """A whole clip names the copy that must stay, unless it was the last one. A pair always does."""
+    if "master_id" in record or "preview_id" in record:
+        return True
+    return record.get("whole") is not None and record.get("last_copy") is not True
+
+
 def is_usable(run, record):
     """Check every field that recovery, purge or a page reads. A wrong type may also raise.
 
@@ -708,6 +715,7 @@ def execute_pair(session, plan, journal, recheck, progress, entry):
         "master_path": str(master),
         "path": str(lrf),
         "original": proof_id(source),
+        "stamp": source["stamp"],
         "archive": f"{VAULT}/{pair['id']}",
         "stored": "original" + split_name(lrf.name)[1],
         "survivor": pair["survivor"],
@@ -757,6 +765,7 @@ def execute_pair(session, plan, journal, recheck, progress, entry):
                 raise Stale("Pair changed before the move. Inspect recovery.")
             move(parent, name, vault, member["stored"])
             stamp = verify(vault, member["stored"], member["original"])
+            member["stored_stamp"] = stamp
             moved.append((member, vault, stamp))
         session.check_volume()
         check_folder(session, master.parent, parent)
@@ -786,6 +795,8 @@ def execute_recording(session, plan, journal, recheck, progress):
         "companion": session.sources[plan["source"]].get("companion"),
         "survivor": plan.get("survivor"),
         "stored": "original" + split_name(path.name)[1],
+        # The state before the move. A protection at another path can name it.
+        "stamp": session.sources[plan["source"]]["stamp"],
         "decisions": session.store.read(
             key for key, row in session.items.items() if row["cards"][0]["path"] == str(path)
         ),
@@ -838,6 +849,10 @@ def execute_recording(session, plan, journal, recheck, progress):
                 raise Stale("Source path reused. Inspect recovery.")
             check_staged_edit(vault, edit_stamp)
             move(vault, "edit.mp4", parent, Path(plan["output"]).name)
+        # A second mount can show the file here too. A hold there names this state.
+        stored = info_at(vault, entry["stored"])
+        if stored:
+            entry["stored_stamp"] = catalog.stamp(stored)
         journal.save(entry, "applied")
     return entry
 
@@ -878,7 +893,12 @@ def check_restore_target(session, record, parent, path, original, keep_both):
             raise Stale("Keep both requires an occupied regular file and a free recovery name.")
         if occupied.st_nlink != 1 or occupied.st_dev != session.root["device"]:
             raise Stale("Inspect the linked or cross-device conflict manually.")
-    if bool(original) == bool(in_place):
+    if not original and not in_place:
+        raise Stale(
+            f"{record['path']!r} is not in its quarantine folder. Find the file and move it to "
+            f"{str(path)!r}. Then restore it."
+        )
+    if original and in_place:
         raise Stale("Original path occupied or missing. Resolve the conflict before Undo.")
 
 

@@ -209,7 +209,7 @@ class SecondMountTests(unittest.TestCase):
             self.assertIn("Volume 'T'", service.preview(selection)["blocked"][0]["error"])
             self.approve("restore", "--volume", "N", entry["id"], "--apply")
 
-    def mark(self, choice, path, reference=None):
+    def mark(self, choice, path, reference=None, volume="T"):
         """Save a segment mark on a clip of the outer volume, as its ranked review does."""
         meta = {"duration": "7", "streams": [{"codec_type": "video"}]}
         with self.db:
@@ -219,7 +219,7 @@ class SecondMountTests(unittest.TestCase):
             row["reference"] = {"path": reference, "source": "original", "interval": [1, 2]}
         counts = dict.fromkeys(("analyzed", "potential_bytes", "version_bytes"), 0)
         lists = {name: [] for name in ("skipped", "excluded", "errors", "warnings")}
-        result = {"volume": "T", "complete": True, "queue": [row], **counts, **lists}
+        result = {"volume": volume, "complete": True, "queue": [row], **counts, **lists}
         session = Session(self.db, self.home, result)
         (key,) = session.items
         revision = session.snapshot()["items"][0]["decision"]["revision"]
@@ -437,8 +437,8 @@ class SecondMountTests(unittest.TestCase):
                 numbers = catalog.numbers
 
                 def other_drive(folder, numbers=numbers):
-                    device, inode = numbers(folder)
-                    return device + (folder.name == "w"), inode
+                    found = numbers(folder)
+                    return found and (found[0] + (folder.name == "w"), found[1])
 
                 with patch.object(catalog, "numbers", other_drive):
                     self.assertEqual(self.blocked(), counts)
@@ -639,6 +639,232 @@ class SecondMountTests(unittest.TestCase):
             selection["ids"] = [entry["paired_lrf"]["id"]]
             (blocked,) = service.preview(selection)["blocked"]
             self.assertIn("Volume 'T'", blocked["error"])
+
+    def test_purge_finds_a_hold_from_another_device_number(self):
+        """T is listed with its new number. Its hold stayed with the first one."""
+        for listed in (False, True):
+            with self.subTest(listed=listed):
+                self.start(lambda: self.decide("T", "v/b.mp4", "--protect"))
+                self.scan_outer(*(["-r"] if listed else []))
+                self.move_outer()
+                entry = self.quarantine()
+                root = dict(self.db.execute("SELECT * FROM roots WHERE name='T'").fetchone())
+                first = {**root, "device": root["device"] + 1}
+                with library.connect(self.home) as review, review:
+                    ((uid, stamp),) = review.execute(
+                        """SELECT l.id, v.stamp FROM library l JOIN versions v ON v.folder=?
+                        WHERE l.volume='T' AND l.held=1""",
+                        (str(root["inode"]),),
+                    ).fetchall()
+                    stamp = json.dumps([first["device"], *json.loads(stamp)[1:]])
+                    new = library.clip_id(first, "v/b.mp4", stamp)
+                    review.execute("UPDATE library SET id=? WHERE id=?", (new, uid))
+                    review.execute("DELETE FROM versions")
+                    review.execute(
+                        "INSERT INTO versions(id,folder,stamp) VALUES(?,?,?)",
+                        (new, str(root["inode"]), stamp),
+                    )
+                self.scan_outer()
+                self.move_outer()
+                service = Purge(Session.recovery(self.db, self.home, "N"))
+                for connected in (True, False):
+                    with self.mounted(connected):
+                        (blocked,) = service.preview({"ids": [entry["id"]], "goal_bytes": 0})[
+                            "blocked"
+                        ]
+                        self.assertIn("Volume 'T'", blocked["error"])
+                with self.mounted():
+                    self.approve("restore", "--volume", "N", entry["id"], "--apply")
+
+    def test_new_clip_with_the_number_of_a_purged_master(self):
+        """The new clip in the other volume is not the file that was purged."""
+        for name in "wx":
+            (self.inner / name).mkdir()
+        new = self.clip.rename(self.inner / "w" / "b.mp4")
+        self.scan_outer("-r")
+        self.scan("N", self.inner, "-r")
+        self.decide("T", "v/w/b.mp4", "--protect")
+        self.move_outer()
+        state = json.loads(catalog.stamp(new.stat()))
+        guards = CleanupGuards(Session.recovery(self.db, self.home, "N"))
+        for change in (0, 1):
+            # A copy can also have the time of the purged clip.
+            identity = [*state[:3], state[3] + change, "sha"]
+            for path in ("x/b.mp4", "x/z.mp4"):
+                with self.subTest(path, change=change), self.mounted():
+                    guards.check(path, identity, [], purge=True, gone=True)
+                    if path == "x/b.mp4" or not change:
+                        with self.assertRaisesRegex(Stale, "Volume 'T'"):
+                            guards.check(path, identity, [], purge=True)
+        # The protection of the purged file itself still counts.
+        with self.mounted(), self.assertRaisesRegex(Stale, "Volume 'T'"):
+            guards.check("w/b.mp4", [*state[:4], "sha"], [], purge=True, gone=True)
+
+    def test_protection_of_a_purged_master_without_its_mount(self):
+        """Only a path that shows a new file is free. This one shows nothing."""
+        self.scan_both()
+        state = json.loads(catalog.stamp(self.clip.stat()))
+        self.clip.unlink()
+        # An unchanged clip would show by itself that this is the drive of T.
+        for clip in self.outer.rglob("*.mp4"):
+            clip.chmod(0o600)
+        # The other volume can list the clip under any name, or under the same one before an edit.
+        for path, change in (("x/z.mp4", 0), ("x/b.mp4", 1)):
+            identity = [*state[:3], state[3] + change, "sha"]
+            for connected in (True, False):
+                # A guard remembers the folders that it has seen.
+                guards = CleanupGuards(Session.recovery(self.db, self.home, "N"))
+                with (
+                    self.subTest(path, connected=connected),
+                    self.mounted(connected),
+                    self.assertRaisesRegex(Stale, "Volume 'T'"),
+                ):
+                    guards.check(path, identity, [], purge=True, gone=True)
+
+    def lose_survivor(self, **values):
+        """Damage the entry of T that must name the copy to keep. T does not list it any more."""
+        self.scan_outer()
+        self.move_outer()
+        with closing(sqlite3.connect(self.home / "cleanup.sqlite")) as journal, journal:
+            for uid, data in journal.execute("SELECT id,data FROM operations").fetchall():
+                entry = json.loads(data)
+                if entry["path"].startswith("v/a."):
+                    entry.update(values)
+                    entry = {key: value for key, value in entry.items() if value is not Ellipsis}
+                    journal.execute(
+                        "UPDATE operations SET data=? WHERE id=?", (json.dumps(entry), uid)
+                    )
+
+    def missing_survivor(self, path="b.mp4", **options):
+        """Ask the guard of N. Return the text about the damaged entry of T."""
+        session = Session.recovery(self.db, self.home, "N")
+        state = json.loads(catalog.stamp((self.inner / path).stat()))
+        lrf = options.pop("lrf", None)
+        with self.mounted(options.pop("connected", True)):
+            try:
+                CleanupGuards(session).check(path, state, [], lrf=lrf, **options)
+            except Stale as exc:
+                self.assertIn("Volume 'T' has a damaged recovery journal entry", str(exc))
+                self.assertIn(f"{path!r} can be that copy.", str(exc))
+                return str(exc)
+
+    def test_entry_without_its_survivor_blocks_other_volumes(self):
+        for name, damage in (
+            ("null", {"survivor": None}),
+            ("empty", {"survivor": {}}),
+            ("missing", {"survivor": Ellipsis}),
+            ("older entry", {"survivor": Ellipsis, "last_copy": Ellipsis}),
+            ("pair", {"survivor": None, "whole": None, "preview_id": "0" * 32}),
+            # A trim can lack a survivor, but then the field is null.
+            ("empty in a trim", {"survivor": {}, "whole": None}),
+        ):
+            for connected in (True, False):
+                with self.subTest(name, connected=connected):
+                    self.start(self.keep_for_undo)
+                    self.lose_survivor(**damage)
+                    self.assertIn("See 'A damaged", self.missing_survivor(connected=connected))
+                    # The copy can have any name, but it has the size of the original.
+                    self.assertTrue(self.missing_survivor("c.mp4", connected=connected))
+                    (self.inner / "d.mp4").write_bytes(b"another recording")
+                    self.assertIsNone(self.missing_survivor("d.mp4", connected=connected))
+                    self.freeze(code=2)
+        # The refusal stops one clip. Both ways out of the guide lead to a plan for the others.
+        shutil.copyfile(self.inner / "d.mp4", self.inner / "e.mp4")
+        self.scan("N", self.inner)
+        self.decide("N", "d.mp4", "--reject")
+        self.freeze(code=2)
+        self.freeze("N", "--clip", "d.mp4")
+        self.decide("N", "b.mp4", "--undecided")
+        self.freeze()
+
+    def test_entry_without_its_survivor_blocks_a_purge(self):
+        self.start(self.keep_for_undo)
+        entry = self.quarantine()
+        self.lose_survivor(survivor=None)
+        with self.mounted():
+            service = Purge(Session.recovery(self.db, self.home, "N"))
+            selection = {"ids": [entry["id"]], "goal_bytes": 0}
+            (blocked,) = service.preview(selection)["blocked"]
+            self.assertIn("no longer names the copy that must stay", blocked["error"])
+            self.assertIn("Restore it first.", blocked["error"])
+            with patch.object(CleanupGuards, "check"):
+                permit = confirmation(service.preview(selection))
+            self.assertTrue(service.commit(permit)["errors"])
+            self.approve("restore", "--volume", "N", entry["id"], "--apply")
+        self.assertEqual(self.clip.read_bytes(), b"0123456789")
+
+    def test_entry_without_its_survivor_under_a_second_volume_name(self):
+        """N is the same folder as T, or one inside it at its real path."""
+        for folder, path in ((self.outer, "v/b.mp4"), (self.inner, "b.mp4")):
+            with self.subTest(path):
+                self.start(self.keep_for_undo)
+                with self.db:
+                    self.db.execute("DELETE FROM roots WHERE name='N'")
+                    self.db.execute("DELETE FROM clips WHERE root='N'")
+                self.lose_survivor(survivor=None)
+                self.scan("N", folder, "-r")
+                self.decide("N", path, "--reject")
+                self.plan.unlink(missing_ok=True)
+                result = self.invoke("plan", "--volume", "N", "--out", self.plan, code=2)
+                self.assertIn("Volume 'T' has a damaged recovery", result["errors"][0]["error"])
+
+    def test_entry_that_never_had_a_survivor_blocks_nothing_else(self):
+        for name, values in (
+            ("last copy", {"survivor": None, "last_copy": True}),
+            ("trim", {"survivor": None, "whole": None}),
+        ):
+            for state in ("applied", "restored"):
+                with self.subTest(name, state=state):
+                    self.start(self.keep_for_undo)
+                    self.lose_survivor(state=state, **values)
+                    self.assertIsNone(self.missing_survivor())
+                    self.freeze()
+        # A finished entry needs no copy any more.
+        self.start(self.keep_for_undo)
+        self.lose_survivor(state="restored", survivor=None)
+        self.assertIsNone(self.missing_survivor())
+
+    def test_entry_without_its_survivor_on_another_drive(self):
+        self.start(self.keep_for_undo)
+        self.lose_survivor(survivor=None)
+        # An unchanged clip proves that T is in its own place.
+        self.scan_outer("-r", "--exclude", "v/b.mp4")
+        old = self.outer.lstat().st_dev + 1
+        self.move_outer(device=old)
+        stat = Path.stat
+
+        def own_drive(path, **options):
+            info = stat(path, **options)
+            return on_drive(info, old) if self.alias in (path, *path.parents) else info
+
+        with patch.object(Path, "stat", own_drive):
+            self.assertIsNone(self.missing_survivor())
+            # Without an unchanged clip, T can be a copy. A new scan ends that, as the guide says.
+            (self.inner / "c.mp4").chmod(0o600)
+            self.assertTrue(self.missing_survivor())
+            self.move_outer(self.outer, device=self.outer.lstat().st_dev)
+            self.scan_outer("-r", "--exclude", "v/b.mp4")
+            self.move_outer(device=old)
+            self.assertIsNone(self.missing_survivor())
+        # While that drive is away, its number proves nothing.
+        self.assertTrue(self.missing_survivor(connected=False))
+
+    def test_entry_without_its_survivor_and_size(self):
+        """Damage can hide the size of the copy too. Then every clip can be the one."""
+        for value in ([1, 2], [1, 2, "10", 4, "0" * 64], [1, 2, None, 4, "0" * 64], None):
+            with self.subTest(value=value):
+                self.start(self.keep_for_undo)
+                self.lose_survivor(survivor=None, original=value)
+                error = self.freeze(code=2)["errors"][0]["error"]
+                self.assertRegex(error, "^Volume 'T' has a damaged recovery journal entry. Check")
+
+    def test_entry_without_the_survivor_of_an_lrf(self):
+        self.start(self.keep_for_undo)
+        self.lose_survivor(survivor=None, original=[1, 2, 7, 4, "0" * 64])
+        self.lrf.write_bytes(b"preview")
+        self.assertIsNone(self.missing_survivor())
+        lrf = {"path": "b.LRF", "stamp": catalog.stamp(self.lrf.stat())}
+        self.assertTrue(self.missing_survivor(lrf=lrf))
 
     def test_damaged_entries_name_the_volume(self):
         self.scan_both("--reject")

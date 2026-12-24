@@ -15,7 +15,7 @@ from . import catalog, flush, library, media
 from . import quarantine as storage
 from .cleanup import exclusive
 from .library import check_hold
-from .review import CleanupGuards, Stale
+from .review import CleanupGuards, Stale, is_gone, moved_states
 from .scan import COMPANIONS
 from .survivors import live_path
 
@@ -113,6 +113,8 @@ def verify_pair(session, record, db, paths):
     if not pair:
         return
     master, preview = pair
+    if record is master:
+        archived_state(session, preview, preview["state"])
     keeper, proxy = master["survivor"], preview["survivor"]
     row = db.execute(
         "SELECT lrf FROM clips WHERE root=? AND generation=? AND path=? AND stamp=? AND failure IS NULL",
@@ -135,8 +137,11 @@ def verify_pair(session, record, db, paths):
         storage.check_proof(session, survivor)
         paths.files[live_path(survivor["path"])] = survivor["stamp"]
     if record is preview:
-        # Another volume can protect the master by its path. The LRF then stays too.
-        CleanupGuards(session).check(master["path"], master["original"], [], purge=True, gone=True)
+        # Another volume can protect the master by its path. The LRF then stays too. Only a purge
+        # proves that the master is gone. A missing one can be anywhere, also on this drive.
+        CleanupGuards(session, "Restore the LRF first.", "").check(
+            master["path"], master["original"], [], purge=True, gone=is_gone(master)
+        )
         with media.open_checked(session.directory, keeper["path"], keeper["stamp"]) as f:
             if storage.fingerprint(f)[-1] != master["original"][-1]:
                 raise Stale("Master survivor changed since its purge.")
@@ -154,14 +159,120 @@ def verify_pair(session, record, db, paths):
                 raise Stale("Paired LRF survivor changed.")
 
 
+def archived_state(session, record, prior):
+    """Return the state of the file that a purge removes. Without the file, say what to do.
+
+    Check this first. A new clip can have the number of a file that is gone, and all other
+    checks would then speak of that clip.
+    """
+    _, name, target = describe(record)
+    with storage.directory(session, record["archive"]) as vault:
+        info = storage.info_at(vault, locate(vault, record, name))
+    if info:
+        return json.loads(catalog.stamp(info))
+    if prior != "applied":
+        raise Stale(
+            f"The archived edit of {record['path']!r} is not in its quarantine folder any more. "
+            "The original is restored, and this entry blocks nothing."
+        )
+    text = f"{record['path']!r} is not in its quarantine folder any more"
+    found = CleanupGuards(session).find(record["path"], target)
+    if found == record["path"]:
+        raise Stale(f"{text}. It is back at its old path. Restore it to end this entry.")
+    place = f". It is now {found!r}. Move it" if found else ". Find the file and move it"
+    raise Stale(f"{text}{place} back to its old path. Then restore it.")
+
+
+def purge_target(record):
+    """Return the state of an entry before its purge, and the path and identity of the target."""
+    state = record["purge"]["prior"] if record["state"] == "purging" else record["state"]
+    if state == "restored":
+        return state, record["output"], record["edited"]
+    return state, record["path"], record["original"]
+
+
+def earlier_states(record, now):
+    """Return the states of a file in quarantine that a hold at another path can name.
+
+    Its state now is another one, because each move changes the change time. A state without
+    this time stands for all of them. None is a damaged state.
+    """
+    state, _, identity = purge_target(record)
+    if state == "restored":
+        # A restore refuses an edit with a new name, so only a second mount gives it another path.
+        return [identity[:4]]
+    found = [next(moved_states(record))] if "stamp" in record else []
+    if record["state"] == "purging":
+        # An earlier version did not save this one before it gave the file a hidden name.
+        before = catalog.saved_stamp(record["purge"].get("stamp")) or identity[:4]
+        found += [before] if before != now else []
+    return found
+
+
+def is_held_elsewhere(guards, record, path, master=None):
+    """Say whether a hold at another path names exactly the file of an entry, as in check_holds.
+
+    A hold on the recording also blocks its LRF file. Return None if the entry is damaged.
+    """
+    if master and any(
+        guards.held_elsewhere(
+            [(master["path"], master["original"])],
+            purge=True,
+            gone=is_gone(master),
+            only=path,
+        )
+    ):
+        return True
+    state, target, known = purge_target(record)
+    try:
+        found = archived_state(guards.session, record, state)
+        known = found if found[:4] == known[:4] else known
+    except (OSError, Stale):
+        pass  # The journal still knows the file of an interrupted operation.
+    states = [known, *earlier_states(record, known)]
+    if None in states:
+        return None
+    files = [(target, known) for known in states]
+    return any(guards.held_elsewhere(files, purge=True, only=path))
+
+
 def check_holds(session, record, prior, db):
     paths = PurgePaths()
     session.check_volume()
+    state = archived_state(session, record, prior)
     target = record["path"] if prior == "applied" else record["output"]
     check_hold(session.home, session.root["name"], target)
     identity = record["original"] if prior == "applied" else record["edited"]
     cuts = record["cuts"] if prior == "applied" and record["output"] else []
-    CleanupGuards(session).check(target, identity, cuts, lrf=record.get("companion"), purge=True)
+    guards = CleanupGuards(session)
+    if prior == "applied":
+        states = list(moved_states(record))
+        if None in states or any(known[:4] != identity[:4] for known in states):
+            raise Stale(
+                f"The journal entry of {record['path']!r} has a damaged file state, so its "
+                "protections cannot be checked. Restore it first. Then make a new plan."
+            )
+    else:
+        blocks, copy = ", and it blocks nothing", record["archive"]
+        if record["state"] == "purging":
+            blocks = ". Its purge has started, and until it ends, no clip can move to quarantine"
+            # The name can be a hidden one, so give all of it.
+            with storage.directory(session, copy) as vault:
+                copy += "/" + locate(vault, record, "edit.mp4")
+        guards = CleanupGuards(
+            session,
+            f"Restore cannot bring back this archived edit{blocks}. To keep it, copy it from "
+            f"{copy!r} to another place first.",
+            "",
+        )
+    guards.check(
+        target,
+        state if state[:4] == identity[:4] else identity,
+        cuts,
+        lrf=record.get("companion"),
+        purge=True,
+        earlier=earlier_states(record, state),
+    )
     if not session.root["complete"]:
         raise Stale("Complete the scan before purging.")
     if prior == "applied":
@@ -439,9 +550,12 @@ def remove(session, journal, record, item):
             if record["state"] == "purging"
             else ".purge-" + secrets.token_hex(16)
         )
+        # The new name changes the state of the file. A hold at another path can name this one.
+        stamp = record["purge"].get("stamp") if item["name"] == staged else item["stamp"]
         record["purge"] = {
             "prior": prior,
             "staged": staged,
+            "stamp": stamp,
             "survivor": item["survivor"],
             "kind": item["kind"],
             "before_bytes": before,
@@ -538,7 +652,8 @@ def check_manifest(vault, record):
     except (OSError, ValueError, RecursionError):
         saved = None
     # Only these fields are added after the manifest was written.
-    if saved != {k: v for k, v in record.items() if k not in ("state", "purge", "restore_target")}:
+    added = ("state", "purge", "restore_target", "stored_stamp")
+    if saved != {k: v for k, v in record.items() if k not in added}:
         raise Stale("The recovery manifest is missing or differs from the journal.")
 
 

@@ -503,6 +503,19 @@ class HoldTests(Helpers, unittest.TestCase):
             self.end(row["release_id"], "--apply")
         self.assertEqual(self.held(), set())
 
+    def test_newest_hold_of_several_names_comes_first(self):
+        """Two names that differ only in case can both have a hold."""
+        self.scan()
+        for path in ("a.mp4", "b.mp4", "a.mp4"):
+            with self.subTest(path):
+                self.decide(path, "--undecided")
+                self.decide(path, "--later")
+                with closing(sqlite3.connect(self.home / "catalog.sqlite")) as index:
+                    index.row_factory = sqlite3.Row
+                    with library.connect(self.home) as db:
+                        found = holds.holders(index, db, "SHOOT", "a.mp4", "b.mp4")
+                self.assertEqual(found[0]["path"], path)
+
     def test_refusal_stands_without_its_details(self):
         self.replaced()
         with patch.object(holds, "holders", side_effect=ValueError("damaged")):
@@ -775,12 +788,18 @@ class HoldTests(Helpers, unittest.TestCase):
         return self.terminal("plan", *args, code=code)
 
     def test_hold_in_another_case_blocks_a_purge(self):
-        """The clip is in quarantine when the undo sets the hold on the old spelling again."""
+        """The clip is in quarantine when the undo sets the hold on the old spelling again.
+
+        On a drive that respects case, a new name of the folder leaves the file as it was. The
+        hold then still names exactly this recording, so a purge refuses it, as a plan does. A new
+        name of the file changes its state. Then the hold counts only where both names lead to it.
+        """
         for first, second in (
             ("d1.mp4", "D1.MP4"),
             ("one/d2.mp4", "ONE/d2.mp4"),
             ("two/d3.mp4", "TWO/D3.mp4"),
             ("three/d4.mp4", "three/D4.mp4"),
+            ("old/d5.mp4", "new/d5.mp4"),
         ):
             with self.subTest(second):
                 batch = self.released(first, second)
@@ -795,10 +814,14 @@ class HoldTests(Helpers, unittest.TestCase):
                     counts = catalog.ignores_case(self.root / "three") is None
                     self.assertEqual(counts, not hasattr(os, "chflags"))
                 purge = "purge", entry["id"], "--volume", "SHOOT"
-                text = self.terminal(*purge, code=int(counts))
-                self.assertEqual(f"tag release {self.old} --earlier" in text, counts)
+                exact = first.startswith(("one", "old")) and not counts
+                text = self.terminal(*purge, code=int(counts or exact))
+                self.assertEqual(f"tag release {self.old} --earlier" in text, counts or exact)
+                self.assertEqual(f"'{second}' is the same file as '{first}'" in text, exact)
                 text = self.terminal("tag", "release", self.old, "--earlier")
                 self.assertEqual(f"In quarantine from this path: {entry['id']}." in text, counts)
+                same = f"The same recording is in quarantine from '{second}': {entry['id']}. This"
+                self.assertEqual(same in text, exact)
                 self.end(self.old, "--apply")
                 self.approve(*purge, "--apply")
                 self.assertEqual(self.report("restore", "--volume", "SHOOT")["entries"], [])

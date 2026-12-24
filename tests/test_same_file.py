@@ -10,7 +10,7 @@ from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
-from pyvidsort import catalog, plans, visual
+from pyvidsort import catalog, library, plans, visual, web_plans
 from pyvidsort.duplicates import duplicates
 from pyvidsort.purge import Purge
 from pyvidsort.resources import Budget
@@ -446,6 +446,25 @@ class SameFileTests(unittest.TestCase):
         # After a restore, the clip can move with its LRF. An old edit can still be purged.
         lrf = {"path": "v/z.LRF", "stamp": catalog.stamp(self.clip.stat())}
         guards.check("v/edit.mp4", [1, 2, 3, 4, "sha"], [], lrf=lrf, purge=True)
+
+    def test_hold_on_the_clip_itself_names_no_other_path(self):
+        self.start()
+        self.link.unlink()
+        self.scan()
+        self.decide("T", "v/b.mp4", "--reject")
+        self.decide("T", "v/b.mp4", "--protect")
+        self.assertIsNone(self.refusal())
+        self.assertIsNone(self.refusal(purge=True))
+
+    def test_page_and_plan_refuse_a_clip_with_two_listed_paths(self):
+        """An earlier version made this list, so no reason in it says that the paths are equal."""
+        self.decided()
+        with library.connect(self.home) as review:
+            session = Session.recovery(self.db, self.home, "T")
+            (row,) = web_plans.reviewed(self.db, review, session, [])
+        self.assertEqual(row["path"], "v/b.mp4")
+        self.assertIn("'v/b.mp4' and 'w/b.mp4' are two paths of the same file", row["blocked"])
+        self.assertIn(row["blocked"], [e["error"] for e in self.freeze(code=2)["errors"]])
 
     def test_protected_path_that_was_mounted_after_the_scan(self):
         self.start()

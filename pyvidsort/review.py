@@ -180,6 +180,36 @@ def without_device(stamp):
     return stamp and stamp.partition(",")[2]
 
 
+def moved_states(entry):
+    """Yield the state of a file before and after its move to quarantine. None is a damaged one.
+
+    Entries of earlier versions have neither, and an interrupted one can lack the second.
+    """
+    for key in ("stamp", "stored_stamp"):
+        if key in entry:
+            yield catalog.saved_stamp(entry[key])
+
+
+def is_gone(entry):
+    """Say whether a purge removed the original of an entry. In doubt it still exists.
+
+    The purge of an archived edit has the same state, but the original is back at its old path.
+    """
+    purge = entry.get("purge")
+    purged = entry["state"] == "purged" and isinstance(purge, dict)
+    return purged and purge.get("prior") == "applied"
+
+
+def keeps_time(files):
+    """Check for a drive on which the move to quarantine did not change the time of the file.
+
+    Renaming does not change it there either. A protection under another name can then be one
+    that a renamed clip left behind.
+    """
+    times = [state[4] for file, state in files if file == files[0][0] and len(state) == 6]
+    return len(set(times)) < len(times)
+
+
 def tie(first, second):
     """Remove equal folders from the end of two folder paths."""
     first, second = first.split("/"), second.split("/")
@@ -189,11 +219,20 @@ def tie(first, second):
     return tuple(filter(None, first)), tuple(filter(None, second))
 
 
-class CleanupGuards:
-    """Check ambiguous roots and saved protections without adding any cuts."""
+REJECTED_AGAIN = " If you reject it again after that, this protection can be lost."
 
-    def __init__(self, session):
+
+class CleanupGuards:
+    """Check ambiguous roots and saved protections without adding any cuts.
+
+    A refused purge names the way out. A restore gives the file a new state, and a protection of
+    a path that is gone can name only an earlier one. So the refusal warns about a new reject.
+    """
+
+    def __init__(self, session, way_out="Restore it first.", warning=REJECTED_AGAIN):
         self.session = session
+        self.way_out = way_out
+        self.warning = warning
         self.catalog, self.review, self.journal = session.databases
         self.places = {}
         self.folders = {}
@@ -239,7 +278,10 @@ class CleanupGuards:
         return self.review.results[key]
 
     def held(self, volume):
-        """Paths with a library hold, and by path the clip IDs and the file states of the holds."""
+        """Paths with a library hold, and by path the clip IDs and the file states of the holds.
+
+        Add each state without its change time too, for a file whose own one is not known.
+        """
         key = "held", volume
         if key not in self.review.results:
             from .library import held_rows
@@ -247,37 +289,90 @@ class CleanupGuards:
             ids, states = defaultdict(set), defaultdict(set)
             for path, uid, folder, stamp in held_rows(self.review.db, volume):
                 ids[path].add(uid)
-                damaged = stamp is not None and catalog.saved_stamp(stamp) is None
+                state = catalog.saved_stamp(stamp)
+                damaged = stamp is not None and state is None
                 states[path].add(catalog.DAMAGED if damaged else (folder, without_device(stamp)))
+                if state:
+                    states[path].add((folder, without_device(json.dumps(state[:4]))))
             self.review.results[key] = Files(paths=ids), ids, states
         return self.review.results[key]
 
+    def entries_of(self, volume):
+        """Read the journal entries of a volume, also from an earlier place or device number."""
+        prefix = json.dumps([volume])[:-1] + ","
+        return self.journal.rows(
+            "SELECT data FROM operations WHERE substr(volume,1,?)=?", len(prefix), prefix
+        )
+
     def needed(self, volume):
-        """Files that an unfinished quarantine or purge of the volume still needs."""
+        """Files that an unfinished quarantine or purge of the volume still needs.
+
+        A damaged entry can lack the name of its survivor. Return the sizes of these too, because
+        a survivor has the size of the original.
+        """
         key = "needed", volume
         if key not in self.journal.results:
+            from .quarantine import is_identity
             from .survivors import Survivors
 
-            prefix = json.dumps([volume])[:-1] + ","
             with intact(volume, "recovery journal entry. Check its recovery history."):
-                rows = self.journal.rows(
-                    "SELECT data FROM operations WHERE substr(volume,1,?)=?", len(prefix), prefix
-                )
+                rows = self.entries_of(volume)
                 saved = Survivors(None, [json.loads(data) for (data,) in rows])
                 files = Files(
                     [(path, list(state[1:])) for state, path in saved.identities.items()],
                     saved.pinned | saved.unavailable,
                 )
                 _ = files.names  # Find a damaged path here, where the volume can be named.
-            self.journal.results[key] = files
+                if not all(map(is_identity, saved.lost)):
+                    raise ValueError("Damaged identity.")
+            self.journal.results[key] = files, {original[2] for original in saved.lost}
         return self.journal.results[key]
 
-    def edited(self, volume, path, identity):
-        """An edit in place keeps the file number and the name. So can a clip on another card."""
+    def may_need(self, root, files):
+        """Check for an entry that needs a copy of this size but does not name it any more."""
+        volume, device = root["name"], root["device"]
+        sizes = self.needed(volume)[1]
+        return any(state[2] in sizes for _, state in files) and (
+            device == self.session.root["device"]
+            or not self.is_connected(volume, Path(root["path"]), device, root["inode"])
+        )
+
+    def moved(self):
+        """States that a restored file had before and in quarantine, by its number, size and time.
+
+        A second mount can show the file there, and a hold that was saved through it still names
+        that state. The entry under check is included. A purged file has no later state. For a
+        damaged one, only the fields that a move keeps are known.
+        """
+        key = "moved"
+        if key not in self.journal.results:
+            states = defaultdict(list)
+            for (data,) in self.entries_of(self.session.root["name"]):
+                try:
+                    entry = json.loads(data)
+                    for state in () if is_gone(entry) else moved_states(entry):
+                        state = state or entry["original"][:4]
+                        states[tuple(state[1:4])].append(state)
+                except (ValueError, TypeError, LookupError, AttributeError, RecursionError):
+                    # A damaged entry stops the purge elsewhere, unless it is finished.
+                    continue
+            self.journal.results[key] = states
+        return self.journal.results[key]
+
+    def shows_file(self, root, path, inode):
+        """Check whether this path of a volume shows the file with this number now."""
+        return catalog.numbers(Path(root["path"]) / path) == (self.session.root["device"], inode)
+
+    def edited(self, root, path, identity, gone):
+        """An edit in place keeps the file number and the name. So can a clip on another card.
+
+        After a purge, a path that shows the number of the removed file has a new file.
+        """
         base = catalog.side_key(Path(path).name)
-        _, files = self.recordings_of(volume)
+        _, files = self.recordings_of(root["name"])
         return any(
             catalog.side_key(Path(name).name) == base
+            and not (gone and self.shows_file(root, name, identity[1]))
             for name, _ in files.numbers.get(identity[1], ())
         )
 
@@ -286,7 +381,11 @@ class CleanupGuards:
         name = catalog.side_key(Path(path).name)
         return {
             saved.rpartition("/")[0]
-            for files in (self.recordings_of(volume)[1], self.held(volume)[0], self.needed(volume))
+            for files in (
+                self.recordings_of(volume)[1],
+                self.held(volume)[0],
+                self.needed(volume)[0],
+            )
             for saved in files.names.get(name, ())
         }
 
@@ -329,24 +428,28 @@ class CleanupGuards:
             if parent
         )
 
-    def protected(self, root, path, files):
+    def protected(self, root, path, files, purge):
         """Paths where a volume protects the target, even if its last scan does not list it.
 
         A mark names the exact file. So does the clip ID of a library hold, while the full
         stamp is known. A renamed folder or one that is not connected can also be recognized
-        by another file in it. Return with each path whether the file has stayed there. Then
-        its folder was renamed, or this is another mount of it.
+        by another file in it. Return with each path whether the file has stayed there or is
+        there now. Then its folder was renamed, or this is another mount of it.
         """
         volume = root["name"]
         # An empty new folder and --confirm-root can release the marks of a deleted one.
         found = [
-            (saved, inode == int(root["inode"]) and is_in_place(entry, list(state[1:])))
+            (
+                saved,
+                inode == int(root["inode"])
+                and is_in_place(entry, list(state[1:]))
+                or self.shows_file(root, saved, state[1]),
+            )
             for inode, marked in self.marked(volume).items()
             for _, state in files
             for saved, entry in marked.unchanged(list(state[1:]))
         ]
-        names = self.held(volume)[0].names.get(catalog.side_key(Path(path).name), ())
-        found += [(saved, True) for saved in names if self.held_there(root, saved, files[0][1])]
+        found += [(saved, True) for saved in self.held_as(root, files, purge)]
         folder, _, name = str(path).rpartition("/")
         for other in self.folders_of(volume, path):
             in_place = self.ties(volume).get(tie(folder, other))
@@ -354,13 +457,10 @@ class CleanupGuards:
                 found.append((f"{other}/{name}" if other else name, in_place))
         return found
 
-    def held_there(self, root, path, identity):
-        """Check for a hold on this exact file at another path. A purge does not know enough."""
+    def held_there(self, root, path, stamp):
+        """Check for a hold at this path that names exactly this state of a file."""
         from .library import clip_id
 
-        if len(identity) != 6:
-            return False
-        stamp = json.dumps([root["device"], *identity[1:]])
         _, ids, states = self.held(root["name"])
         # A hold moves to a new ID when the drive changes its place or device number. If the drive
         # is back at the earlier one, only the folder number and the state of the file match.
@@ -368,24 +468,86 @@ class CleanupGuards:
         if clip_id(root, path, stamp) in ids[path] or state in states[path]:
             return True
         if catalog.DAMAGED in states[path]:
+            from .holds import blockers
+
             raise Stale(
                 f"The saved state of the hold on {path!r} is damaged, so this file could be the "
                 f"one it protects. Scan volume {root['name']!r} again. If this message comes "
                 "back, put back review.sqlite from your backup."
+                + blockers(self.session.home, root["name"], path)
             )
         return False
+
+    def unlisted_holds(self, root):
+        """Paths with a hold on a clip that the last scan does not list there in this state."""
+        volume = root["name"]
+        held = self.held(volume)
+        key = "unlisted", volume
+        # The result depends on two databases.
+        if key not in self.catalog.results or self.catalog.results[key][0] is not held:
+            listed = {
+                path
+                for path, state in self.recordings_of(volume)[0]
+                if len(held[1].get(path, ())) == 1
+                and self.held_there(root, path, json.dumps([root["device"], *state]))
+            }
+            self.catalog.results[key] = held, held[1].keys() - listed
+        return self.catalog.results[key][1]
+
+    def held_as(self, root, files, purge, only=None):
+        """Paths where a hold names exactly this file, also if nothing shows it there now.
+
+        A plan compares holds of the same file name. A purge compares the others too, and looks
+        at their paths. One that shows the file now needs no equal state. With a path, check only
+        its holds.
+        """
+        file, identity = files[0]
+        # A journal entry has the content of a file in place of its change time. That is no state.
+        states = [state for name, state in files if name == file and len(state) != 5]
+        held, ids, _ = self.held(root["name"])
+        ids = ids.keys() if only is None else ids.keys() & {only}
+        names, found = held.names.get(catalog.side_key(Path(file).name), set()) & ids, set()
+        if purge:
+            unlisted = self.unlisted_holds(root) & ids
+            # Do not look at the paths where the last scan found other files.
+            listed = self.recordings_of(root["name"])[1].numbers.get(identity[1], ())
+            paths = unlisted | {path for path, _ in listed if path in ids}
+            found = {path for path in paths if self.shows_file(root, path, identity[1])}
+            if not keeps_time(files):
+                names = names | unlisted
+        # Read the journal only if a hold can need it.
+        if names:
+            states += self.moved().get(tuple(identity[1:4]), ())
+        stamps = {json.dumps([root["device"], *state[1:]]) for state in states}
+        return found | {
+            saved for saved in names if any(self.held_there(root, saved, stamp) for stamp in stamps)
+        }
 
     def leads_to(self, saved, path, inode):
         """Check whether another path of this volume shows the target now.
 
         A file in quarantine is at neither path. Then both folders must be the same one.
         """
-        saved, path = self.session.directory / saved, self.session.directory / path
-        if catalog.numbers(saved) == (self.session.root["device"], inode):
+        if self.shows_file(self.session.root, saved, inode):
             return True
+        saved, path = self.session.directory / saved, self.session.directory / path
         place = self.place(saved.parent)
         same = place is not None and place == self.place(path.parent)
         return same and catalog.same_name(path.parent, path.name, saved.name)
+
+    def held_elsewhere(self, files, purge=False, gone=False, only=None):
+        """Yield the other paths of this volume where a hold protects the file."""
+        root, (file, identity) = self.session.root, files[0]
+        exact = self.held_as(root, files, purge, only)
+        if gone:
+            exact = {saved for saved in exact if not self.shows_file(root, saved, identity[1])}
+        same = self.held(root["name"])[0].names.get(catalog.side_key(Path(file).name), set())
+        for saved in sorted(exact | (same if only is None else same & {only})):
+            if catalog.name_key(saved) == catalog.name_key(file):
+                continue
+            # Read a listed path too. It can show another file than in the last scan.
+            if saved in exact or self.leads_to(saved, file, None if gone else identity[1]):
+                yield saved
 
     def check_paths(self, path, files, purge, gone):
         """Refuse a file that this volume lists or holds under another path too.
@@ -396,7 +558,8 @@ class CleanupGuards:
         """
         root = self.session.root
         listed = self.recordings_of(root["name"])[1]
-        for file, identity in files:
+        # A purged file is gone from every path, and a new one can have its number.
+        for file, identity in () if gone else files:
             key = catalog.name_key(file)
             paths = {
                 saved
@@ -404,38 +567,29 @@ class CleanupGuards:
                 if state[:3] == identity[1:4] or self.leads_to(saved, file, identity[1])
             }
             # A new scan does not list the path of a clip in quarantine, but still another mount
-            # of the file. A purged file is gone, and a new one can have its number.
-            if (
-                file == str(path)
-                and not gone
-                and all(catalog.name_key(saved) != key for saved in paths)
-            ):
+            # of the file.
+            if file == str(path) and all(catalog.name_key(saved) != key for saved in paths):
                 paths.add(file)
-            # A purge does not know the number of links. Quarantine accepts only one.
+            # The number of links can be unknown. Quarantine accepts only one.
             links = max(1, identity[5]) if len(identity) == 6 else 1
             if len(paths) > links:
                 # Name another path. A drive can return the accents of this one in another form.
                 other = min(paths, key=lambda saved: (catalog.name_key(saved) == key, saved))
-                first = "Restore it first. Then leave" if purge else "Leave"
+                first = f"{self.way_out} Then leave" if purge else "Leave"
                 raise Stale(
                     f"{file!r} and {other!r} are two paths of the same file. {first} one of them "
                     "out with --exclude and scan again."
                 )
         from .holds import blockers
 
-        file, identity = files[0]
-        name = catalog.side_key(Path(file).name)
-        for saved in self.held(root["name"])[0].names.get(name, ()):
-            if catalog.name_key(saved) == catalog.name_key(file):
-                continue
-            # Read a listed path too. It can show another file than in the last scan.
-            if self.held_there(root, saved, identity) or self.leads_to(saved, file, identity[1]):
-                raise Stale(
-                    f"{file!r} is the same file as {saved!r}, and a creator decision, favorite, "
-                    "project hold or saved range protects it there. See 'Overlapping folders and "
-                    "copied drives' in the cleanup guide."
-                    + blockers(self.session.home, root["name"], saved)
-                )
+        for saved in self.held_elsewhere(files, purge, gone):
+            advice = f" {self.way_out}{self.warning}" if purge else ""
+            raise Stale(
+                f"{files[0][0]!r} is the same file as {saved!r}, and a creator decision, favorite, "
+                f"project hold or saved range protects it there.{advice} See 'A folder "
+                "mounted twice in one volume' in the cleanup guide."
+                + blockers(self.session.home, root["name"], saved)
+            )
 
     def has_left(self, root, path, chain):
         """Check that the target is not in the folder where a volume saved it.
@@ -487,7 +641,7 @@ class CleanupGuards:
             self.review.results["intervals"] = holds
         return self.review.results["intervals"]
 
-    def overlaps(self, root, path, files, chain):
+    def overlaps(self, root, path, files, chain, purge, gone):
         """Check whether another volume can hold or protect the target."""
         volume, other, device = root["name"], Path(root["path"]), root["device"]
         drive = self.session.root["device"]
@@ -504,22 +658,24 @@ class CleanupGuards:
         names = [
             saved
             for _, state in files
-            for source in (self.recordings_of(volume)[1], self.needed(volume))
+            for source in (self.recordings_of(volume)[1], self.needed(volume)[0])
             for saved, _ in source.unchanged(list(state[1:]))
         ]
         # A clip that moved to another folder leaves its marks and holds, as in one volume.
         names += [
             saved
-            for saved, in_place in self.protected(root, path, files)
+            for saved, in_place in self.protected(root, path, files, purge)
             if in_place or not self.has_left(root, saved, chain)
         ]
+        if gone:
+            names = [saved for saved in names if not self.shows_file(root, saved, files[0][1][1])]
         if device == drive:
             return bool(
                 names
                 or (folder is not None and self.holds(volume, folder))
                 # Another drive can have an equal file number and name. Look for a sign
                 # that both volumes are on this drive.
-                or any(self.edited(volume, file, state) for file, state in files)
+                or any(self.edited(root, file, state, gone) for file, state in files)
                 and (folder is not None or self.ties(volume))
             )
         # A clip directly in the volume folder has that folder among its parents. For a clip
@@ -532,11 +688,27 @@ class CleanupGuards:
             or (found and not self.is_connected(volume, other, device, root["inode"]))
         )
 
-    def check(self, path, identity, cuts, *, lrf=None, purge=False, gone=False):
-        """Whole removals have no retained interval. A Keep also vetoes original purge."""
+    def refresh(self):
         for database in self.session.databases:
             database.refresh()
-        files = [(str(path), identity)]
+
+    def find(self, path, identity):
+        """Return this path or one of the last scan, if it shows the file now."""
+        self.refresh()
+        root = self.session.root
+        listed = self.recordings_of(root["name"])[1].unchanged(list(identity[1:]))
+        for found in (path, *(saved for saved, _ in listed)):
+            if catalog.numbers(self.session.directory / found) == (root["device"], identity[1]):
+                return found
+
+    def check(self, path, identity, cuts, *, lrf=None, purge=False, gone=False, earlier=()):
+        """Whole removals have no retained interval. A Keep also vetoes original purge.
+
+        A hold or a mark names the state of the file when it was saved. The move to quarantine
+        changes that state. So a purge passes the state in quarantine and the earlier ones.
+        """
+        self.refresh()
+        files = [(str(path), state) for state in (identity, *earlier)]
         if lrf:
             files.append((lrf["path"], json.loads(lrf["stamp"])))
         # Check the live folder and the saved identity. A replaced folder keeps its path, and
@@ -547,10 +719,17 @@ class CleanupGuards:
         roots = self.other_roots()
         chain = catalog.folder_chain(self.session.directory / path) if roots else {}
         for root in roots:
-            if self.overlaps(root, path, files, chain):
+            if self.may_need(root, files):
+                advice = f"{self.way_out} " if purge else ""
+                raise Stale(
+                    f"Volume {root['name']!r} has a damaged recovery journal entry that no longer "
+                    f"names the copy that must stay. {str(path)!r} can be that copy. {advice}See "
+                    "'A damaged journal entry' in the cleanup guide."
+                )
+            if self.overlaps(root, path, files, chain, purge, gone):
                 # A scan does not see a file in quarantine, and would drop its card protection.
                 advice = (
-                    "Restore it first. Then scan that volume again and check it there."
+                    f"{self.way_out} Then scan that volume again and check it there.{self.warning}"
                     if purge
                     else "Check it there. If the recording has moved, scan that volume again."
                 )
@@ -569,14 +748,23 @@ class CleanupGuards:
                 there = ""
                 if saved != str(path):
                     # Marks stay with the old path of a moved clip, but not with a second mount.
-                    if not is_in_place(state, list(identity[1:])) and not self.leads_to(
-                        saved, path, identity[1]
+                    renamed = purge and keeps_time(files) and Path(saved).name != Path(path).name
+                    in_place = not renamed and any(
+                        is_in_place(state, list(known[1:]))
+                        for file, known in files
+                        if file == str(path)
+                    )
+                    if not in_place and not self.leads_to(
+                        saved, path, None if gone else identity[1]
                     ):
                         continue
                     there = f" under its other path {saved!r}"
-                raise Stale(
-                    f"A saved {role} range protects this recording{there}. Review its marks."
+                advice = (
+                    f"{self.way_out} Then review its marks.{self.warning}"
+                    if purge and there
+                    else "Review its marks."
                 )
+                raise Stale(f"A saved {role} range protects this recording{there}. {advice}")
 
 
 class Decisions:

@@ -12,12 +12,13 @@ import secrets
 import shlex
 import sqlite3
 import stat
+from collections import defaultdict
 from contextlib import closing
 from pathlib import Path
 
 from . import catalog, commands, library
 from .resources import Budget
-from .review import Stale
+from .review import CleanupGuards, Session, Stale
 from .versions import (
     LEFT,
     RELEASED,
@@ -47,6 +48,7 @@ COMES_BACK = (
     "If the recording with this hold comes back, for example from quarantine or with another card, "
     "this hold no longer protects it."
 )
+JOURNAL = "The recovery journal"
 # How to take back each hold of the clip that is in the list.
 ENDS = {
     "choice": "decide {} --undecided",
@@ -96,14 +98,26 @@ def shown(index, root, path):
     return (path, *listed(index, root, path))
 
 
-def holders(index, db, volume, *paths):
-    """List every clip version with a hold at these paths, and what it is to the listed clip."""
+def held_versions(index, db, volume):
+    """Group all clip versions with a hold by path. Add the path as the list writes it."""
+    rows, found = list(live(db, volume, only_held=True)), defaultdict(list)
+    spelled = catalog.resolve_paths(index, volume, [row["path"] for row, _ in rows])
+    for (row, labels), path in zip(rows, spelled):
+        found[catalog.name_key(path)].append((row, labels, path))
+    return found
+
+
+def holders(index, db, volume, *paths, held=None):
+    """List every clip version with a hold at these paths, and what it is to the listed clip.
+
+    For many paths, read the versions with a hold only once and pass them.
+    """
     root = index.execute("SELECT * FROM roots WHERE name=?", (volume,)).fetchone()
-    targets, found = {catalog.name_key(str(path)) for path in paths}, []
-    for row, labels in live(db, volume, only_held=True):
-        if catalog.name_key(row["path"]) not in targets:
-            continue
-        _, uid, stamp = shown(index, root, row["path"])
+    held, found = held_versions(index, db, volume) if held is None else held, []
+    targets = dict.fromkeys(catalog.name_key(str(path)) for path in paths)
+    rows = [entry for target in targets for entry in held.get(target, ())]
+    for row, labels, path in sorted(rows, key=lambda entry: -entry[0]["change"]):
+        uid, stamp = listed(index, root, path)
         if uid is None:
             kind = "unlisted"
         elif catalog.saved_stamp(stamp) is None:
@@ -245,24 +259,52 @@ def is_copy(root, path, row, now):
     return sample(root, path, now, Budget(None)) == row["sample"]
 
 
-def quarantined(home, root, path):
-    """Return the open quarantine entries of a path, and whether every entry can be read."""
+def quarantined(index, home, root, path):
+    """Return the quarantine entries whose purge the holds at a path block, and what is damaged.
+
+    Each entry has the ID, the path of its file and whether this is the path of the holds. The
+    holds also block a file that they name exactly, for example after its folder was renamed.
+    """
+    from .purge import is_held_elsewhere, purge_target
     from .quarantine import FINISHED, journal_volume, operations
 
+    found, damaged = [], None
     try:
         records = list(operations(home / "cleanup.sqlite", journal_volume(root)))
+        guards = CleanupGuards(Session.recovery(index, home, root["name"]))
+        guards.refresh()
+        masters = {r["id"]: r for r in records if not r.get("damaged")}
+        for record in records:
+            # The edited copy of a restored clip is still in quarantine.
+            edit = record["state"] == "restored" and record["output"]
+            if record["state"] in FINISHED and not edit:
+                continue
+            target = record["path"] if record.get("damaged") else purge_target(record)[1]
+            # The holds of a recording also block the purge of its LRF file.
+            here = any(
+                catalog.same_place(Path(root["path"]), place, path)
+                for place in (target, record.get("master_path"))
+                if place
+            )
+            held = here
+            if not here and not record.get("damaged"):
+                master = masters.get(record.get("master_id"))
+                try:
+                    held = is_held_elsewhere(guards, record, path, master)
+                except Stale:
+                    damaged = damaged or "A saved state"
+            if held and record["id"]:
+                found.append({"id": record["id"], "path": target, "here": here})
+            elif held is None or record.get("damaged"):
+                damaged = JOURNAL
     except sqlite3.Error as exc:
         if "locked" in str(exc):
             raise Stale(
                 "Another program uses the recovery journal, so pyvidsort cannot tell whether this "
                 "recording is in quarantine. Try again. The hold stays."
             ) from exc
-        return [], False
-    records = [record for record in records if record["state"] not in FINISHED]
-    readable = [record for record in records if record["id"] and record["path"]]
-    folder = Path(root["path"])
-    found = [r["id"] for r in readable if catalog.same_place(folder, r["path"], path)]
-    return found, len(readable) == len(records)
+        return [], JOURNAL
+    return found, damaged
 
 
 def is_held(db, uid):
@@ -346,7 +388,7 @@ def release(index, home, db, uid, *, revision=None, apply=False):
             )
         state = "replaced"
     same, same_id = other_path(index, root, row, spelled)
-    entries_there, readable = quarantined(home, root, path)
+    entries_there, damaged = quarantined(index, home, root, path)
     before = {**library.EMPTY, **json.loads(row["data"])}
     after = {**copy.deepcopy(before), "favorite": False, "project_hold": False, "range_hold": False}
     if any(name[:2] == ("hold", "choice") for name in labels):
@@ -362,8 +404,14 @@ def release(index, home, db, uid, *, revision=None, apply=False):
         "listed_as_id": same_id,
         "listed_as_held": is_held(db, same_id),
         "other_paths_checked": bool(same) or catalog.saved_stamp(row["stamp"]) is not None,
-        "quarantine": entries_there,
-        "quarantine_checked": readable,
+        "quarantine": [entry["id"] for entry in entries_there if entry["here"]],
+        "quarantine_elsewhere": [
+            {key: entry[key] for key in ("id", "path")}
+            for entry in entries_there
+            if not entry["here"]
+        ],
+        "quarantine_checked": damaged is None,
+        "quarantine_damage": damaged,
         "other_holds": [holder["id"] for holder in others],
     }
     return {**change(db, row, before, after, RELEASED, apply), "earlier_hold": described}
@@ -441,10 +489,18 @@ def describe_release(data):
             + (f" and {len(hold['quarantine']) - 3} more" if hold["quarantine"][3:] else "")
             + ". Holds at this path also block the purge. A restore does not bring this hold back."
         )
+    elsewhere = hold["quarantine_elsewhere"]
+    for entry in elsewhere[:3]:
+        lines.append(
+            f"  The same recording is in quarantine from {brief(entry['path'])}: {entry['id']}. "
+            "This hold also blocks its purge. A restore does not bring this hold back."
+        )
+    if elsewhere[3:]:
+        lines.append(f"  {len(elsewhere) - 3} more such entries in quarantine.")
     if not hold["quarantine_checked"]:
         lines.append(
-            "  The recovery journal is damaged, so pyvidsort cannot tell whether this recording is "
-            "in quarantine."
+            f"  {hold['quarantine_damage']} is damaged, so pyvidsort cannot tell whether this "
+            "recording is in quarantine."
         )
     if hold["other_holds"]:
         lines.append(f"  Other versions with a hold at this path: {len(hold['other_holds'])}")

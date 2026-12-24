@@ -398,6 +398,30 @@ class PurgeTests(ReviewFixture):
         planned = plans.freeze(self.db, self.home, "Test", 0)[0]["recordings"]
         self.assertEqual([i["survivor"]["path"] for i in planned], [self.reference.name])
 
+    def test_new_clip_with_the_number_of_a_missing_file(self):
+        """The new clip is not the file of the entry, so the advice must stay the same."""
+        info = self.stored.stat()
+        self.lose_file()
+        clip = self.root / "new.mp4"
+        clip.write_bytes(b"another recording")
+        # Linux drives reuse the number of a deleted file.
+        stamp = [info.st_dev, info.st_ino, 17, clip.stat().st_mtime_ns, clip.stat().st_ctime_ns, 1]
+        with self.db:
+            self.db.execute(
+                """INSERT INTO clips(root,path,generation,size,stamp,protections,companions,metadata)
+                SELECT root,?,generation,17,?,'[]','[]',metadata FROM clips WHERE path=?""",
+                (clip.name, json.dumps(stamp), self.reference.name),
+            )
+        numbers = catalog.numbers
+        with patch.object(
+            catalog,
+            "numbers",
+            lambda path: (stamp[0], stamp[1]) if path == clip else numbers(path),
+        ):
+            self.assertIn("--close-missing", self.preview()["blocked"][0]["error"])
+            self.close_missing("--apply")
+        self.assertEqual(self.entry()["state"], "missing")
+
     def test_close_missing_refuses_a_file_that_was_moved(self):
         body = confirmation(self.preview())
         with patch("pyvidsort.purge.os.unlink", side_effect=OSError("unplug")):
@@ -557,6 +581,33 @@ class PurgeTests(ReviewFixture):
                     self.assertRaisesRegex(Stale, "protects this path", check)
                 elif prior == "applied":
                     check()
+
+    def test_archived_edit_that_is_not_in_quarantine_any_more(self):
+        def render(src, dest, *args):
+            dest.write(b"edited")
+            dest.flush()
+
+        def undo(uid):
+            history = self.cleanup.preview()["history"]
+            ticket = next(h for h in history if h["id"] == uid)["ticket"]
+            self.cleanup.commit({"ticket": ticket, "confirm": "RESTORE"})
+
+        undo(self.run_id)
+        self.row["interval"] = [1, 3]
+        self.inventory()
+        with patch.object(quarantine, "render", render):
+            run = self.quarantine()
+        undo(run)
+        (edit,) = (self.root / quarantine.VAULT / run).glob("*.mp4")
+        edit.rename(self.home.parent / "aside.mp4")
+        result = self.purge.preview({"ids": [run], "goal_bytes": 0})
+        error = result["blocked"][0]["error"]
+        self.assertIn("The archived edit of 'edit.mp4' is not in its quarantine folder", error)
+        self.assertIn("The original is restored, and this entry blocks nothing.", error)
+        # Nothing is blocked: the volume accepts another cleanup.
+        self.inventory()
+        with patch.object(quarantine, "render", render):
+            self.assertNotEqual(self.quarantine(), run)
 
     def test_hold_file_and_older_journal(self):
         hold = self.archive / ".keep"

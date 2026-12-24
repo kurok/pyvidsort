@@ -8,7 +8,7 @@ import unittest
 from contextlib import closing
 from unittest.mock import patch
 
-from pyvidsort import catalog, quarantine
+from pyvidsort import catalog, library, quarantine
 from pyvidsort.review import Session
 from tests import test_plan_refusals as refusals
 from tests.test_damaged_state import DAMAGED
@@ -401,6 +401,56 @@ class RejectedClips(Pages, unittest.TestCase):
             changed = db.execute("UPDATE library SET path=? WHERE id=?", (saved, uid)).rowcount
         self.assertEqual(changed, 1)
         self.assertIn(uid, self.reason_of("x/caf\u00e9.mp4"))
+        # The list has a clip at this path, so the hold is not on a clip that is left out.
+        self.assertIn("Earlier file at", self.plan(code=2)["errors"][0]["error"])
+
+    def test_hold_from_before_a_new_name_of_the_folder(self):
+        """The hold still names exactly this recording, so the plan refuses the clip."""
+        self.clips("a.mp4", "b.mp4")
+        (uid,) = [i["id"] for i in self.report("find")["items"] if i["path"] == "x/a.mp4"]
+        self.terminal("decide", uid, "--later")
+        (self.root / "x").rename(self.root / "y")
+
+        def reject_again():
+            self.scan()
+            for item in self.report("find")["items"]:
+                if item["path"].startswith("y/"):
+                    self.terminal("decide", item["id"], "--reject")
+
+        reject_again()
+        both = ["y/a.mp4", "y/b.mp4"]
+        report = self.check(rejected=both, stored=[], blocked=both[:1])
+        reason = report["rejected"]["blocked"][0]["blocked"]
+        start = "^Held for the same file under its other path 'x/a.mp4': Later, set .+ UTC. "
+        self.assertRegex(reason, start)
+        self.assertEqual(self.run_as_printed(reason), f"pyvidsort tag release {uid} --earlier")
+        batch = self.end_hold(uid)
+        self.check(rejected=both, stored=[])
+        runs = self.quarantine()
+        # The hold comes back while the clip is in quarantine. Only its purge stops.
+        self.terminal("tag", "undo", batch, "--apply")
+        self.check(rejected=[], stored=both)
+        text = self.terminal("tag", "release", uid, "--earlier")
+        self.assertIn(f"from 'y/a.mp4': {runs['y/a.mp4']}. This hold also blocks its purge.", text)
+        # After a restore, the clip has another state. Its journal entry still knows the first one.
+        self.terminal("restore", "--volume", "Test", *runs.values(), "--apply")
+        reject_again()
+        self.check(rejected=both, stored=[], blocked=both[:1])
+        self.end_hold(uid)
+        self.check(rejected=both, stored=[])
+
+    def test_damaged_hold_of_the_same_name_in_another_folder(self):
+        """It can be on this file, so the page says the same as the plan."""
+        (uid,) = self.held_before("a.mp4", "--later")
+        with closing(sqlite3.connect(self.home / "review.sqlite")) as db, db:
+            db.execute("UPDATE library SET path='old/a.mp4' WHERE id=?", (uid,))
+            db.execute("UPDATE versions SET stamp='[1]' WHERE id=?", (uid,))
+        reason = self.reason_of("x/a.mp4")
+        self.assertIn("The saved state of the hold on 'old/a.mp4' is damaged", reason)
+        self.assertIn(reason.splitlines()[0], self.plan(code=2)["errors"][0]["error"])
+        self.assertIn(f"pyvidsort tag release {uid} --earlier\n", reason)
+        self.end_hold(uid)
+        self.check(rejected=["x/a.mp4"], stored=[])
 
     def test_damaged_finished_entry_is_not_in_quarantine(self):
         self.clips("a.mp4", "b.mp4")
@@ -936,6 +986,25 @@ class SegmentMarks(Pages, refusals.ReviewFixture):
                 "segment review.",
             )
             self.refused()
+
+    def test_hold_at_another_path_blocks_a_clip_with_marks(self):
+        (old,) = [i for i in self.report("find")["items"] if i["path"] == "edit.mp4"]
+        self.terminal("decide", old["id"], "--later")
+        with closing(sqlite3.connect(self.home / "review.sqlite")) as db, db:
+            # The clip was in another folder with the same number when the person held it.
+            root = dict(self.db.execute("SELECT * FROM roots").fetchone())
+            (stamp,) = db.execute("SELECT stamp FROM versions WHERE id=?", (old["id"],)).fetchone()
+            uid = library.clip_id(root, "old/edit.mp4", stamp)
+            db.execute("UPDATE library SET id=?,path='old/edit.mp4' WHERE held=1", (uid,))
+            db.execute("UPDATE versions SET id=? WHERE id=?", (uid, old["id"]))
+        self.cleanup()
+        (row,) = self.batch()[1]["rows"]
+        self.assertIn("Held for the same file under its other path 'old/edit.mp4'", row["blocked"])
+        self.assertIn("is the same file as 'old/edit.mp4'", self.refused()[0])
+        self.assertIn(uid, self.run_as_printed(row["blocked"]))
+        self.terminal("tag", "release", uid, "--earlier", "--apply")
+        self.cleanup()
+        self.assertEqual([r["blocked"] for r in self.batch()[1]["rows"]], [""])
 
     def test_rejection_that_conflicts_with_marks_is_blocked(self):
         for item in self.report("find")["items"]:

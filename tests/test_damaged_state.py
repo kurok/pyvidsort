@@ -926,13 +926,13 @@ class DamagedStateTests(unittest.TestCase):
 
     def test_hold_with_a_damaged_state_blocks_its_path(self):
         self.prepare()
-        states = {path: json.loads(stamp) for path, stamp in self.clips("path,stamp")}
+        states = dict(self.clips("path,stamp"))
         for value in DAMAGED["stamp"]:
             with self.subTest(value=repr(value)[:60]):
                 self.damage("stamp", value, "versions")
                 with closing(catalog.connect(self.home)) as db:
                     guards = CleanupGuards(Session.recovery(db, self.home, "SHOOT"))
-                    guards.review.refresh()
+                    guards.refresh()
                     root = dict(db.execute("SELECT * FROM roots").fetchone())
                     self.assertTrue(guards.held_there(root, "b.mp4", states["b.mp4"]))
                     # Another place of the drive gives another ID, so only the state can match.
@@ -940,6 +940,13 @@ class DamagedStateTests(unittest.TestCase):
                     with self.assertRaisesRegex(Stale, "hold on 'b.mp4' is damaged.*Scan volume"):
                         guards.held_there(moved, "b.mp4", states["b.mp4"])
                     self.assertFalse(guards.held_there(moved, "a.mp4", states["a.mp4"]))
+                    # Plan and purge ask for a file with the same name in another folder.
+                    other = [7, 7, 7, 7, 7, 1]
+                    for purge in (False, True):
+                        with self.assertRaisesRegex(Stale, "hold on 'b.mp4' is damaged"):
+                            guards.held_as(root, [("day/b.mp4", other)], purge)
+                    # The ID of the hold names the clip in the list, so no other name stops.
+                    self.assertEqual(guards.held_as(root, [("day/x.mp4", other)], True), set())
 
     def test_damaged_labels_do_not_stop_a_scan(self):
         self.prepare()

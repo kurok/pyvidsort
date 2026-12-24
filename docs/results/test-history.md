@@ -641,6 +641,21 @@ Protected decision. Before the change, each of these clips was permanently remov
 `plan` stopped, `purge` stopped for a clip that the earlier version had moved to quarantine,
 and `restore` worked. This also holds for a catalog that the earlier version had scanned.
 
+`tests.test_purge_other_path` covers a mount that is gone when the purge starts. On the same
+day this was checked with bind mounts of one file on an ext4 volume. The clip was in quarantine,
+was protected under its other path, and the mount was removed before a new scan. Before the
+change, the purge removed the clip for each of five kinds of protection, with the same and with
+another file name. After it, the purge stopped and `restore` worked. The same volume reused the
+number of a purged file for a new clip. That clip no longer hides the advice to use
+`--close-missing`, and does not stop the purge of the LRF file. On images with Mac OS Extended
+and exFAT, a moved file kept its change time.
+
+The same mounts were used for a clip that had changed after its protection, while the other path
+was still mounted, and for a second plan and purge after a restore. Each purge stopped. After the
+hold was taken back at the other path, the next purge removed the clip. In a container with 5,000
+clips and 2,300 holds of a path that is gone, the preview of 32 purges took 0.9 seconds instead
+of 0.5, and scan and plan took the same time.
+
 A single file needs its own check, because its second mount still shows it after the move to
 quarantine. Give the container `--mount type=volume,src=NAME,dst=/media/w/b.mp4,volume-subpath=v/b.mp4`.
 Scan with `--exclude w`, reject `v/b.mp4`, plan and quarantine. Then scan without the option

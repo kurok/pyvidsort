@@ -8,11 +8,12 @@ import threading
 import time
 from collections import defaultdict
 from contextlib import closing
+from functools import cache
 
 from . import catalog, cleanup, library, plans
-from .holds import holders, release_command, told
+from .holds import held_versions, holders, release_command, told
 from .quarantine import FINISHED
-from .review import Session, Stale, is_unchanged
+from .review import CleanupGuards, Session, Stale, is_unchanged
 
 WHOLE = "Whole recording"
 # The page names this many blocked clips. The batch list has all of them.
@@ -30,17 +31,29 @@ def own_holds(data):
     return ", ".join(found) or f"the decision {data['choice']}"
 
 
-def earlier_holds(index, review, volume, *paths):
-    """Name the newest hold that an earlier file at these paths has left, and how to end it."""
-    found = [h for h in holders(index, review, volume, *paths) if h["is"] != "listed"]
+def earlier_holds(found, where="by an earlier file with this name"):
+    """Name the newest hold that an earlier file has left, and how to end it."""
+    found = [hold for hold in found if hold["is"] != "listed"]
     if not found:
-        return "An earlier file with this name has a hold. To list it, run: pyvidsort history"
+        return ""
     what = ", ".join(map(told, found[0]["holds"]))
     more = f" This is 1 of {len(found):,} such holds." if len(found) > 1 else ""
-    return (
-        f"Held by an earlier file with this name: {what}.{more} To look at this hold and end it, "
-        f"run: {release_command(found[0]['id'])}"
-    )
+    command = release_command(found[0]["id"])
+    return f"Held {where}: {what}.{more} To look at this hold and end it, run: {command}"
+
+
+def other_path(guards, holders_of, path, stamp):
+    """Say why a plan refuses a clip because of another path of the same file."""
+    files = [(path, stamp)]
+    try:
+        for saved in guards.held_elsewhere(files):
+            where = f"for the same file under its other path {saved!r}"
+            if reason := earlier_holds(holders_of(saved), where):
+                return reason
+        guards.check_paths(path, files, False, False)
+    except Stale as exc:
+        return str(exc)
+    return ""
 
 
 def reviewed(index, review, session, records):
@@ -55,6 +68,17 @@ def reviewed(index, review, session, records):
     held = defaultdict(set)
     for path, *_ in library.held_rows(review, volume):
         held[catalog.side_key(path)].add(path)
+    versions = cache(lambda: held_versions(index, review, volume))
+
+    def holders_of(*paths):
+        return holders(index, review, volume, *paths, held=versions())
+
+    guards = CleanupGuards(session)
+    guards.refresh()
+    try:
+        guards.recordings_of(volume)
+    except Stale:
+        guards = None  # No clip can move before a scan, and the page says so once.
     rows = []
     filters = {"volume": volume, "include_offline": True}
     for item in library.records(index, review, filters):
@@ -84,7 +108,9 @@ def reviewed(index, review, session, records):
         elif library.held(item["data"]):
             blocked = f"Held by {own_holds(item['data'])}. To clean it up, end the hold. {undo}"
         elif same:
-            blocked = earlier_holds(index, review, volume, *same)
+            blocked = earlier_holds(holders_of(*same)) or (
+                "An earlier file with this name has a hold. To list it, run: pyvidsort history"
+            )
         elif reject and (path in keep or path in selected):
             blocked = (
                 "Conflicting marks or reference. To clean it up, clear the marks that use this clip "
@@ -100,6 +126,9 @@ def reviewed(index, review, session, records):
                 if os.path.lexists(live)
                 else "Missing or no access. Scan again."
             )
+        elif guards:
+            stamp = catalog.saved_stamp(item["stamp"])
+            blocked = other_path(guards, holders_of, path, stamp)
         rows.append(
             {
                 "path": path,

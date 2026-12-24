@@ -240,6 +240,14 @@ damaged entry needs the same file, and some damage makes this impossible. The me
 then `Volume 'SHOOT' has a damaged recovery journal entry.` with the name of the volume
 that has the damaged entry. You can still scan and restore clips on these drives.
 
+The entry can also have lost only the name of the copy that must stay. The message is then
+`Volume 'SHOOT' has a damaged recovery journal entry that no longer names the copy that must
+stay.` with the name of your clip. This stops each clip with the same size as the clip in
+that entry. Clips of another size are not affected. If the entry is on another drive, connect
+that drive at its old place. If the message comes back, all clips there changed after the last
+scan, so scan that drive too. If the clip is on the same drive, take back its rejection, or name
+other clips with `--clip`.
+
 First find the file. The place depends on the state that
 `pyvidsort restore --volume SHOOT --history` shows for the entry:
 
@@ -478,6 +486,13 @@ Do not rename it.
 If both the old and the temporary name exist, keep the journal and the folder,
 and compare the files by hand.
 
+### If a file is not in its quarantine folder any more
+
+If you move a clip out of quarantine by hand, purge and restore stop and say so. Move the
+file back to its old path, with its old name. Then restore the operation ID. This checks the
+file and ends the entry. If the last scan found the clip at a new place, the message of the
+purge names that place.
+
 ### Close a purge whose file is missing
 
 If the program stops right after the removal, the journal still says `purging`
@@ -569,7 +584,9 @@ in quarantine. That space becomes free only after a purge.
    reason and the next step. If the last scan is incomplete, or if the page names a
    [damaged catalog entry](troubleshooting.md#scanning), scan again first. Then choose
    **Verify selected**. Full reads can take time. If one check fails, you get no
-   approval.
+   approval. The list does not check everything, so this can happen to a clip without a
+   reason. Examples are a Keep mark under another path, a hold on another volume, an
+   interrupted operation, or a surviving copy that is missing.
 2. Read each path, its place in quarantine, the ranges that stay and the
    surviving file. A possible last copy needs its own `ISOLATE` phrase and can
    only be restored later.
@@ -682,7 +699,8 @@ a match, and a copy that an unfinished quarantine needs.
 
 **If a purge stops with this message, restore the clip first.** A scan does not see a clip
 in quarantine. The other volume would forget the clip and its automatic protection as a
-camera card file.
+camera card file. Look at the protection there before you reject the clip again, because the
+restore changes the clip and a mark on a passage can then stop counting.
 
 **If you moved clips from one registered folder to another,** the old volume still lists
 them. Scan the old folder again. If cleanup still stops, you probably moved a whole folder
@@ -709,10 +727,11 @@ seen. Before cleanup, connect every registered folder of the drive and scan it a
   protection for it. The automatic protection of camera card files is part of the
   recording.
 - **The other folder is not at its old place, and the clip changed.** The folder can be
-  disconnected, moved, renamed or replaced by a new one with the same name. A restore from
-  quarantine or a new Finder tag also counts as a change. Cleanup can then recognize the
-  overlap only from another unchanged file of the same folder that both volumes list. A
-  mark on a passage never counts for a clip that you edited or replaced.
+  disconnected, moved, renamed or replaced by a new one with the same name. A new Finder tag
+  also counts as a change. So does a restore from quarantine, but not for a hold if this
+  version moved the clip to quarantine. Cleanup can then recognize the overlap only from
+  another unchanged file of the same folder that both volumes list. A mark on a passage never
+  counts for a clip that you edited or replaced.
 - **You scanned the other volume again with `--confirm-root`.** Its folder had a new path or
   number. A hold still counts if the scan moved it to the new clip ID. Holds that stayed
   with an earlier version can stop counting. So can marks on passages, also for a clip that
@@ -761,7 +780,11 @@ pyvidsort scan /Volumes/SHOOT -r --volume SHOOT --exclude 'w'
 A clip that you protected under the path you left out stays protected. The message then says
 `is the same file as` or `under its other path`. To clean it up, scan with the other folder
 left out, [take back the hold](library.md#what-blocks-cleanup) or
-[clear the mark](browser-review.md#mark-a-passage), and change the option back.
+[clear the mark](browser-review.md#mark-a-passage), and change the option back. If the folder
+or clip is no longer mounted at the path that you left out, the message names the command that
+[ends the hold](library.md#end-a-hold-of-an-earlier-file). To clear a mark there, mount the
+folder again first. The review can clear a mark only while the clip is unchanged. After a
+change, the mark stops cleanup only while the clip is still mounted at the other path.
 
 **A renamed folder has the same effect.** pyvidsort cannot tell it from a mount that is
 gone. If you protected a clip and then renamed its folder, the message names the hold under
@@ -776,20 +799,43 @@ mount, and cleanup stops too.
 **The check can miss the other path if the folder or clip is no longer mounted there** and
 one of these things happened:
 
-- The clip changed after you protected it. A restore from quarantine or a new Finder tag
-  also counts as a change.
-- You protected the clip under the other path while it was in quarantine, or an earlier
-  version moved it there, and you scanned again. Restore the clip before you purge it, or
-  mount the folder at both places again.
-- You trimmed the clip without touching a passage that you had marked as Keep under the
-  other path. A purge can then remove the original. The passage stays in the edit. This can
-  also happen after you rename the folder.
-- The drive came back with a new device number.
-- You moved the scanned folder and used `--confirm-root`. Holds from before then stop
-  counting. Marks on passages still count.
+- The clip changed after you set a hold on it, and no later scan listed the other path. A new
+  Finder tag also counts as a change. A restore does not, if this version moved the clip to
+  quarantine. It does count if you set the hold while a quarantine or purge of the clip was
+  interrupted, or after the clip had changed inside the quarantine folder.
+- The clip changed after you marked a passage as Keep, or as the reference of a match. A
+  restore and a new Finder tag count as a change here. A later scan does not help, because it
+  moves holds to the changed clip, but not marks.
+- An earlier version moved the clip to quarantine after you had protected it under the other
+  path. Before you purge such a clip, mount the folder at both places again and scan.
+- Only a sidecar file or the name of the folder protected the clip under the other path, and
+  the last scan did not list that path. pyvidsort saves no decision for such a protection.
+- The drive came back with a new device number, or you moved the scanned folder and used
+  `--confirm-root`. A hold still counts, unless an earlier version saved it and no scan with
+  this version has listed the other path. Marks on passages still count after a move of the
+  folder, but not with a new device number.
 
-It can also miss a single clip that is mounted under another file name, if you leave that
-name out of the scan.
+A plan can also miss a single clip that is mounted under another file name, if you leave that
+name out of the scan. A purge finds the protection there while the clip is still mounted, even
+if the clip changed. After that, the list above applies to a purge too. On a drive that keeps
+the change time of a moved file, such as Mac OS Extended, a purge then cannot find a protection
+under another file name at all, because a renamed clip looks the same there.
+
+**If a purge stops because of the other path, restore the clip first. Check it before you
+reject it again.** After the restore, a mark of a path that is not mounted does not stop the
+next plan and purge, so they can remove the clip. A hold still stops them, apart from the cases
+in the list above. This is also true if you purged the edited copy of the clip in between.
+
+**An interrupted purge checks the holds and marks of now before it continues.** If an earlier
+version began the purge, the exact state of the file is not known. Then a hold can stop it that
+a renamed clip left at its old path. You can restore the clip, or end the hold with the command
+in the message.
+
+Nothing can restore the archived edit of a clip that you already restored. If its purge stops,
+the message names the quarantine folder. To keep the edit, copy `edit.mp4` from there to another
+place. The entry blocks nothing, so the edit can also stay there. This is different if the purge
+of the edit was interrupted. Until it ends, no clip can move to quarantine. Copy the file that
+the message names if you want to keep it. Then end the hold and purge the entry again.
 
 ### Apply a plan without a prompt
 

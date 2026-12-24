@@ -59,6 +59,7 @@ class Survivors:
         self.identities = {}
         self.archived = defaultdict(set)
         self.unavailable = set()
+        self.lost = []
         self.history = history
         # What a damaged entry protects is unknown. check_target refuses every target then.
         history = [r for r in history if not r.get("damaged")]
@@ -72,6 +73,8 @@ class Survivors:
             if keeper:
                 self.pinned.add(keeper["path"])
                 self.identities[tuple(json.loads(keeper["stamp"])[:4])] = keeper["path"]
+            elif keeper is not None or storage.needs_survivor(row):
+                self.lost.append(row["original"])
             if row["state"] == "purging":
                 self.pinned.add(row["purge"]["survivor"])
         for row in pending:

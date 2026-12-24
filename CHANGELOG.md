@@ -86,6 +86,24 @@ Cleanup and protection:
   clip now stops too. Some cases can still be missed.
   [A folder mounted twice in one volume](docs/guide/cleanup.md#a-folder-mounted-twice-in-one-volume)
   lists them ([#178](https://github.com/kurok/pyvidsort/issues/178)).
+- `purge` finds the protection of a clip under its other path also when that path is
+  not mounted any more and the volume was scanned again. Before, it removed such a
+  clip for good. While the other path is still mounted, `purge` compares the file
+  itself, so a changed clip is found too. The message names the command that ends the
+  hold, and this command names the clip in quarantine. A hold also counts after you
+  restore the clip and reject it again, even if you purged its edited copy in between.
+  A mark on a passage does not, and the message warns about this. An interrupted purge
+  checks the holds again before it continues, also if an earlier version began it. For
+  a clip that an earlier version moved to quarantine, mount the other path again
+  before you purge. If someone moved a clip out of quarantine by hand, purge and
+  restore now say where it must go. A new clip with the file number of a removed one
+  no longer stops the purge of an LRF file, and no longer hides the advice to use
+  `--close-missing` ([#225](https://github.com/kurok/pyvidsort/issues/225)).
+- If a damaged journal entry no longer names the copy that must stay, plans and
+  purges on other volumes stop for each clip that can be that copy. Before, a second
+  mount or a second volume name of the same folder could remove it. See
+  [A damaged journal entry](docs/guide/cleanup.md#a-damaged-journal-entry)
+  ([#223](https://github.com/kurok/pyvidsort/issues/223)).
 - Clips in Sony, Panasonic and Canon card folders are protected like clips in
   `DCIM` and AVCHD folders. Scan an existing volume again to get this protection.
   A card clip that is already in quarantine can still be purged, so restore it
@@ -177,8 +195,8 @@ Cleanup and storage pages:
   scan repairs them.
 - The batch list in the browser no longer offers a rejected clip that is missing or
   changed since the scan, a clip that was purged, or a clip that a hold of an earlier
-  file protects. It names the command that ends such a hold. After an incomplete scan it
-  says so. Before, it was empty.
+  file or of its other path protects. It names the command that ends such a hold. After
+  an incomplete scan it says so. Before, it was empty.
 - The storage page names each clip that could not be checked and each recording that
   was left out, with the reason, and shows the text of each warning. Before, it showed
   only their numbers. It shows at most 50 entries of a list, the total and the command

@@ -1115,7 +1115,8 @@ class PlanTests(ReviewFixture):
             row = json.loads(db.execute("SELECT data FROM operations").fetchone()[0])
             row["edited"][1:4] = [info.st_ino, info.st_size, info.st_mtime_ns]
             db.execute("UPDATE operations SET data=?", (json.dumps(row),))
-        saved = {k: v for k, v in row.items() if k != "state"}
+        # The manifest was written before the move, so it lacks these two fields.
+        saved = {k: v for k, v in row.items() if k not in ("state", "stored_stamp")}
         (self.root / row["archive"] / "recovery.json").write_text(json.dumps(saved))
         self.approve(*args, "--apply")
         self.assertEqual(self.target.read_bytes(), before)

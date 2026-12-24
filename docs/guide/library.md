@@ -408,8 +408,9 @@ plan. The message names the clip and prints the command that takes back the reje
 - **You rename or move a clip.** After the next scan, the clip has a new ID without
   labels, choice or hold. [Check it and mark it again](scanning.md#clips-with-another-name).
   If you rename a whole folder or move it to another registered folder, the old hold still
-  stops cleanup there. See [a renamed folder](cleanup.md#a-folder-mounted-twice-in-one-volume)
-  and [overlapping folders](cleanup.md#overlapping-folders-and-copied-drives).
+  stops plan, quarantine and purge there. See
+  [a renamed folder](cleanup.md#a-folder-mounted-twice-in-one-volume) and
+  [overlapping folders](cleanup.md#overlapping-folders-and-copied-drives).
 - **You change only upper and lower case of a name.** If the drive ignores case, as most Mac
   drives do, the old hold still blocks cleanup of this clip.
 - **Another file takes the place of a clip.** The new file shows `undecided`, but the old
@@ -464,7 +465,10 @@ clip in the list.
 
 **The recording with this hold can come back,** from quarantine, with another card or with a
 folder that was not connected. After you end the hold, it no longer protects this recording.
-The preview says so, and it names each quarantine entry of this path.
+The preview says so, and it names each clip in quarantine whose purge this hold blocks. This
+can also be a clip from another path, for example if you renamed its folder. It does not name a
+clip in quarantine on another volume. If the hold blocks that purge, the refusal names only the
+volume of the hold.
 
 The preview also helps you to find the recording:
 
