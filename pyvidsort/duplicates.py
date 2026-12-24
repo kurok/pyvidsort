@@ -191,6 +191,7 @@ def collect(db, root, budget, backups, excluded, sizes, identities, *, peer):
     name = root["name"]
     directory = Path(root["path"])
     holds = {catalog.name_key(path) for path in held_paths(budget.home, name)}
+    twice = catalog.other_paths(catalog.listed_twice(db, root))
     for row in db.execute(
         "SELECT * FROM clips WHERE root=? AND generation=? ORDER BY path",
         (name, root["generation"]),
@@ -201,6 +202,8 @@ def collect(db, root, budget, backups, excluded, sizes, identities, *, peer):
             reasons.append("creator hold")
         if catalog.matches(path, backups):
             reasons.append("retained backup")
+        if path in twice and twice[path] not in reasons:
+            reasons.append(twice[path])
         if reasons:
             excluded[path] = reasons
             budget.skipped += 1

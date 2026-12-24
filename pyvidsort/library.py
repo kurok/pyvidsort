@@ -462,6 +462,9 @@ def guard_rejections(catalog_db, home, db, changes, acknowledge):
             peer = Clip(directory, row["path"], row["stamp"], row["size"])
             if not identical(source, peer, Budget(home)):
                 continue
+            # A second path of the same file is no copy.
+            if json.loads(row["stamp"])[:2] == json.loads(item["stamp"])[:2]:
+                continue
             matched = True
             uid = clip_id(root, row["path"], row["stamp"])
             prior = db.execute("SELECT data FROM library WHERE id=?", (uid,)).fetchone()

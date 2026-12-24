@@ -196,10 +196,24 @@ def count_text(clips, labeled):
     return f"{clips} {'clip' if clips == 1 else 'clips'}", known
 
 
+def describe_same_files(groups):
+    """Name two paths of one file and say what to do. Empty when each file has one path."""
+    if not groups:
+        return []
+    count = "1 file is" if len(groups) == 1 else f"{len(groups)} files are"
+    text = (
+        f"{count} listed under more than one path, for example {groups[0][0]!r} and "
+        f"{groups[0][1]!r}. This happens if a folder is mounted twice. Cleanup skips these "
+        "clips. Leave one of the folders out with --exclude and scan again."
+    )
+    return [text]
+
+
 def describe_unlisted(report):
     """Say how many clips left the list and why. Empty when none did."""
     counts = {r: count for r, count in report.get("unlisted", {}).items() if count["clips"]}
-    lines = []
+    # Every place that shows this text needs the other remark about the list too.
+    lines = describe_same_files(report.get("same_files"))
     for reason, count in counts.items():
         clips, known = count_text(**count)
         lines.append(f"{clips} left the list ({known}): {UNLISTED[reason]}")
@@ -497,6 +511,7 @@ def scan(
         "lrf": {"files": 0, "bytes": 0, "paired": 0, "paired_bytes": 0},
         "files": 0,
         "logical_bytes": 0,
+        "same_files": [],
         "reused_probes": 0,
         "excluded_edits": 0,
         "excluded_edit_bytes": 0,
@@ -516,6 +531,7 @@ def scan(
             )
     replacements = False
     arrived = []
+    listed = {}
     try:
         result["free_bytes"] = shutil.disk_usage(root).free
         pending = []
@@ -608,6 +624,7 @@ def scan(
                     failure,
                 ),
             )
+            listed[path] = stamp, table
             result["files"] += 1
             result["logical_bytes"] += info.st_size
             folders[str(Path(path).parent)] += info.st_size
@@ -615,6 +632,16 @@ def scan(
                 db.commit()
                 progress(f"Inventoried {result['files']} videos")
         inventory_complete = not traversal_errors
+        stamps = {path: stamp for path, (stamp, _) in listed.items()}
+        result["same_files"] = catalog.same_files(stamps.items())
+        result["logical_bytes"] -= catalog.repeated_bytes(result["same_files"], stamps)
+        for path, reason in catalog.other_paths(result["same_files"]).items():
+            reasons = protected.setdefault(path, [])
+            reasons.append(reason)
+            db.execute(
+                f"UPDATE {listed[path][1]} SET protections=? WHERE root=? AND path=?",
+                (json.dumps(reasons), name, path),
+            )
         result["planned_probes"] = len(pending)
         result["planned_probe_bytes"] = sum(x[2] for x in pending)
         db.commit()

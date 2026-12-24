@@ -136,7 +136,7 @@ def verify_pair(session, record, db, paths):
         paths.files[live_path(survivor["path"])] = survivor["stamp"]
     if record is preview:
         # Another volume can protect the master by its path. The LRF then stays too.
-        CleanupGuards(session).check(master["path"], master["original"], [], purge=True)
+        CleanupGuards(session).check(master["path"], master["original"], [], purge=True, gone=True)
         with media.open_checked(session.directory, keeper["path"], keeper["stamp"]) as f:
             if storage.fingerprint(f)[-1] != master["original"][-1]:
                 raise Stale("Master survivor changed since its purge.")

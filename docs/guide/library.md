@@ -285,8 +285,9 @@ plan. The message names the clip and prints the command that takes back the reje
 
 - **You rename or move a clip.** After the next scan, the clip has a new ID without
   labels, choice or hold. [Check it and mark it again](scanning.md#clips-with-another-name).
-  If you move a whole folder to another registered folder, the old hold still stops
-  cleanup there. See [overlapping folders](cleanup.md#overlapping-folders-and-copied-drives).
+  If you rename a whole folder or move it to another registered folder, the old hold still
+  stops cleanup there. See [a renamed folder](cleanup.md#a-folder-mounted-twice-in-one-volume)
+  and [overlapping folders](cleanup.md#overlapping-folders-and-copied-drives).
 - **Another file takes the place of a clip.** The new file shows `undecided`, but the old
   hold still blocks cleanup at that path. No command lists or removes such a hold. So
   take back a hold that you no longer need *before* you replace the file. Afterwards, the

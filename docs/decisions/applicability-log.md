@@ -5,6 +5,25 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · Two paths of one file for
+  [#178](https://github.com/kurok/pyvidsort/issues/178): a folder that is
+  mounted twice below the scan folder shows each file under two paths of one
+  volume. The guard in [0009](0009-reversible-cleanup.md) and
+  [0010](0010-permanent-purge.md) compared other volumes only. A file with more
+  listed paths than links now has two paths. It cannot be a complete set of
+  hard links, which keep their own reason and refusal. The scan keeps both
+  paths in the catalog, because each can have labels, and gives them a
+  protection reason. The guard makes the same comparison with the saved list,
+  so a catalog from before needs no new scan. If one path is no longer listed,
+  a library hold counts if its clip ID names the exact file, and a mark counts
+  if the file has kept its change time. Both also count if the path leads to
+  the file now. A renamed folder looks the same as a mount that is gone, so a
+  protection from its old name now stops cleanup too. A clip that was moved
+  alone still leaves its marks and holds. The scan does not enter other drives,
+  so an equal file number there cannot match. A purge counts the path of its
+  target too, because a new scan does not list a clip in quarantine, while a
+  second mount of that one file still shows it. Checked with real second mounts
+  of a folder and of single files in Docker, before and after the change.
 - 24 December 2026 · The companion rule in the
   [inventory](0001-local-catalog.md) now connects `C0001R01.BIM` to
   `C0001.MP4` and `C0001M01 2.XML` to `C0001 2.MP4`, for

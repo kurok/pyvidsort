@@ -76,6 +76,16 @@ Cleanup and protection:
   mount. The protection also counts if the last scan of the outer volume no
   longer lists the clip. Some cases can still be missed. The same guide section
   lists them ([#147](https://github.com/kurok/pyvidsort/issues/147)).
+- A folder that is mounted twice inside one scanned folder no longer weakens the
+  protection of its clips. Before, each clip was in the list twice, counted as its
+  own duplicate, and a clip protected under one path could be purged through the
+  other. The scan now names such paths and protects them, and plan, quarantine
+  and purge stop, also without a new scan. The same applies to a single clip that is
+  mounted at a second place. The total size in `scan` and `catalog stats` counts such
+  a file once. If you protected a clip and then renamed its folder, cleanup of the
+  clip now stops too. Some cases can still be missed.
+  [A folder mounted twice in one volume](docs/guide/cleanup.md#a-folder-mounted-twice-in-one-volume)
+  lists them ([#178](https://github.com/kurok/pyvidsort/issues/178)).
 - Clips in Sony, Panasonic and Canon card folders are protected like clips in
   `DCIM` and AVCHD folders. Scan an existing volume again to get this protection.
   A card clip that is already in quarantine can still be purged, so restore it

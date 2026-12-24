@@ -531,6 +531,11 @@ class PurgeTests(ReviewFixture):
         for clip, marker in ((composed, decomposed), (decomposed, composed)):
             with self.subTest(clip=ascii(clip)):
                 accented = {**record, "path": clip + ".mp4"}
+                with self.db:
+                    self.db.execute(
+                        "UPDATE clips SET path=? WHERE path<>?",
+                        (accented["path"], self.reference.name),
+                    )
                 purge.check_holds(self.session, accented, "applied", self.db)
                 hold = self.root / (marker + ".keep")
                 hold.touch()
@@ -558,6 +563,11 @@ class PurgeTests(ReviewFixture):
         for clip, name in ((composed, decomposed), (decomposed, composed)):
             with self.subTest(clip=ascii(clip)):
                 accented = {**record, "path": clip + ".mp4"}
+                with self.db:
+                    self.db.execute(
+                        "UPDATE clips SET path=? WHERE path<>?",
+                        (accented["path"], self.reference.name),
+                    )
                 purge.check_holds(self.session, accented, "applied", self.db)
                 xml = self.root / (name + "M01.XML")
                 xml.touch()
@@ -575,6 +585,11 @@ class PurgeTests(ReviewFixture):
         ):
             with self.subTest(clip=clip, name=name):
                 moved = {**record, "path": clip + ".mp4"}
+                with self.db:
+                    self.db.execute(
+                        "UPDATE clips SET path=? WHERE path<>?",
+                        (moved["path"], self.reference.name),
+                    )
                 (self.root / other).touch()
                 purge.check_holds(self.session, moved, "applied", self.db)
                 (self.root / name).touch()

@@ -487,6 +487,7 @@ def collect_features(
     }
     records = []
     wanted = set(clips)
+    second = catalog.second_paths(db, root, wanted)
     try:
         for row in db.execute(
             "SELECT * FROM clips WHERE root=? AND generation=? ORDER BY path",
@@ -497,6 +498,10 @@ def collect_features(
                 continue
             wanted.discard(path)
             budget.check()
+            if path in second:
+                result["skipped"][path] = second[path]
+                budget.skipped += 1
+                continue
             meta = json.loads(row["metadata"] or "{}")
             duration = float(meta.get("duration") or 0)
             reasons = json.loads(row["protections"])

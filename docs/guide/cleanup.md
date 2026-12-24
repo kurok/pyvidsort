@@ -199,7 +199,8 @@ Other refusals do not always name the clip:
   clear a hold.
 - **A survivor.** An earlier quarantine depends on this recording. See
   [Keep a live original](#keep-a-live-original).
-- **Overlapping folders.** The same file is registered under two volume names.
+- **Overlapping folders.** The same file is registered under two volume names, or it has
+  two paths in one volume.
   See [Overlapping folders and copied drives](#overlapping-folders-and-copied-drives).
 - **Not enough space.** A plan needs room for new edits plus a reserve of 64 MiB.
 
@@ -726,8 +727,6 @@ seen. Before cleanup, connect every registered folder of the drive and scan it a
   it. Even an unchanged clip is then not recognized while the other folder is not mounted.
 - **You connected one network share twice.** Both places can show different device numbers.
   Register only one of them.
-- **Both places are inside one scanned folder.** The scan lists each file twice, and
-  protection of one path does not cover the other. Leave one of them out with `--exclude`.
 - **A drive came back with a new device number or path.** An overlapping folder is
   recognized only while at least one of its recordings is unchanged. If you
   edited, replaced, moved or deleted all of them, scan that folder again with
@@ -740,6 +739,59 @@ seen. Before cleanup, connect every registered folder of the drive and scan it a
 - **You have an image clone.** A clone also keeps the change times. If you connect
   the clone at the old path of the original, scan every registered folder of the
   original again before cleanup. Otherwise its protections can be missed.
+
+### A folder mounted twice in one volume
+
+If a folder is mounted a second time below the folder that you scan, the scan lists each of
+its clips under two paths. It says how many files this affects, and it protects both paths
+with the reason `same file as 'w/clip.mp4'`. They are never counted as duplicates or as
+space to save. The total size counts such a file once, but the number of videos, the folder
+sizes and the LRF line count both paths.
+
+Plan, quarantine and purge stop and name both paths, also with a catalog from before this
+check. This includes a single clip that is mounted at a second place, and a clip that was
+already in quarantine when you scanned its other path:
+
+```text
+Error: 'v/clip.mp4' and 'w/clip.mp4' are two paths of the same file. Leave one of them out with --exclude and scan again.
+```
+
+Keep the folder in which you made your decisions, and leave the other one out:
+
+```sh
+pyvidsort scan /Volumes/SHOOT -r --volume SHOOT --exclude 'w'
+```
+
+A clip that you protected under the path you left out stays protected. The message then says
+`is the same file as` or `under its other path`. To clean it up, scan with the other folder
+left out, [take back the hold](library.md#what-blocks-cleanup) or
+[clear the mark](browser-review.md#mark-a-passage), and change the option back.
+
+**A renamed folder has the same effect.** pyvidsort cannot tell it from a mount that is
+gone. If you protected a clip and then renamed its folder, give the folder its old name and
+scan. Then take back the hold or clear the mark, rename the folder again and scan again.
+
+A hard link is a second name that the drive itself counts. It keeps its own reason,
+`hard link`. If a drive does not count the names, a hard link there looks like a second
+mount, and cleanup stops too.
+
+**The check can miss the other path if the folder or clip is no longer mounted there** and
+one of these things happened:
+
+- The clip changed after you protected it. A restore from quarantine or a new Finder tag
+  also counts as a change.
+- You protected the clip under the other path while it was in quarantine, or an earlier
+  version moved it there, and you scanned again. Restore the clip before you purge it, or
+  mount the folder at both places again.
+- You trimmed the clip without touching a passage that you had marked as Keep under the
+  other path. A purge can then remove the original. The passage stays in the edit. This can
+  also happen after you rename the folder.
+- The drive came back with a new device number.
+- You moved the scanned folder and used `--confirm-root`. Holds from before then stop
+  counting. Marks on passages still count.
+
+It can also miss a single clip that is mounted under another file name, if you leave that
+name out of the scan.
 
 ### Apply a plan without a prompt
 

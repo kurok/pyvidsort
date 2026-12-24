@@ -6,7 +6,7 @@ import re
 import sqlite3
 import stat
 import unicodedata
-from collections import OrderedDict
+from collections import OrderedDict, defaultdict
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -186,6 +186,68 @@ def coarse_stamp(stamp):
     return mtime % 10_000_000 == ctime % 10_000_000 == 0
 
 
+def same_files(rows):
+    """Group the paths of each file that has more paths than links.
+
+    A folder that is mounted twice shows each of its files twice. A hard link does so too, but
+    the file counts its links, and the scan protects it. If the drive does not count them, a
+    hard link looks like a second mount.
+    """
+    files = defaultdict(list)
+    for path, stamp in rows:
+        try:
+            values = json.loads(stamp)
+            *state, _, links = values
+        except (TypeError, ValueError, RecursionError):
+            continue  # The command that reads this clip reports the damage.
+        # A drive can give every empty file the same number.
+        if [type(value) for value in values] == [int] * 6 and state[2]:
+            files[tuple(state)].append((path, links))
+    return [
+        sorted(path for path, _ in paths)
+        for paths in files.values()
+        # Some file systems report no links.
+        if len(paths) > max(1, *(links for _, links in paths))
+    ]
+
+
+def repeated_bytes(groups, stamps):
+    """Return the size that a total of all listed paths counts too often."""
+    total = 0
+    for group in groups:
+        _, _, size, _, _, links = json.loads(stamps[group[0]])
+        total += (len(group) - max(1, links)) * size
+    return total
+
+
+def other_paths(groups):
+    """Say for each path which others lead to the same file."""
+    return {
+        path: "same file as " + ", ".join(repr(other) for other in group if other != path)
+        for group in groups
+        for path in group
+    }
+
+
+def listed_twice(db, root):
+    """Find such paths in the last scan. A list of an earlier version does not mark them."""
+    return same_files(
+        db.execute(
+            "SELECT path,stamp FROM clips WHERE root=? AND generation=?",
+            (root["name"], root["generation"]),
+        )
+    )
+
+
+def second_paths(db, root, clips=()):
+    """Say why an analysis leaves a path out. It reads each file under one path only."""
+    found = {}
+    for group in listed_twice(db, root):
+        first, *others = [path for path in group if not clips or path in clips] or [None]
+        found.update(dict.fromkeys(others, f"same file as {first!r}"))
+    return found
+
+
 def begin(db, name, path, confirm, *, force=False, check_remap=None, expected_root=None):
     device, inode = identity(path)
     if expected_root is not None and (path, device, inode) != expected_root:
@@ -341,6 +403,8 @@ def stats(db, home):
         count, size = db.execute(
             "SELECT count(*), coalesce(sum(size),0) FROM clips WHERE root=?", (root["name"],)
         ).fetchone()
+        stamps = dict(db.execute("SELECT path,stamp FROM clips WHERE root=?", (root["name"],)))
+        size -= repeated_bytes(same_files(stamps.items()), stamps)
         state = "offline" if not online(root) else "complete" if root["complete"] else "incomplete"
         roots.append(
             {

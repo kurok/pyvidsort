@@ -152,6 +152,7 @@ that you would be happy to delete.
 | `possible active recording` | A `.lock`, `.tmp` or `.part` file suggests that it is still being written. |
 | `ambiguous LRF` | More than one preview or recording has the same name, so pyvidsort cannot pair them. |
 | `hard link` | The file has a second name on the same drive. Deleting one name frees nothing. |
+| `same file as 'w/clip.mp4'` | The list shows one file under two paths, because a folder is [mounted twice](cleanup.md#a-folder-mounted-twice-in-one-volume). Deleting one removes both. |
 | `empty` | The file contains no data. |
 | `probe failed or changed` | ffprobe could not read it. |
 | `generated review edit` | pyvidsort made this file, and you used `--include-edits`. |
@@ -537,5 +538,8 @@ They do not change the exit status of a scan.
 
 A scan that stops because `-r` is missing ends with status 2. Its error has the fields
 `cause`, `clips` and `labeled`.
+
+`same_files` lists the paths of each file that the scan found under more than one path, for
+example `[["v/clip.mp4", "w/clip.mp4"]]`. It does not change the exit status either.
 
 See [all commands and options](commands.md).

@@ -625,6 +625,32 @@ With 100,000 recordings in another volume, one plan of 32 clips took 0.48 s and 
 quarantine 1.23 s on an Apple silicon Mac. Without the check for second mounts, it was
 0.03 s and 0.19 s.
 
+### Two paths in one volume
+
+`tests.test_same_file` covers a folder that is mounted twice below the scan folder. A link
+stands for the second mount, and the scan sees it as a folder. So the test needs no mount and
+no root rights. To check a real mount on Linux, give a container one Docker volume twice,
+once with `--mount type=volume,src=NAME,dst=/media` and once with
+`--mount type=volume,src=NAME,dst=/media/w,volume-subpath=v`. Scan `/media` with `-r`,
+protect a clip in `w` and reject it in `v`. `plan` must stop in both directions, also after a
+scan with `--exclude w` and after a scan without the second mount.
+
+This was checked on 24 December 2026 with Docker Desktop on ARM64, with a volume, for each
+kind of saved protection. It was also checked with a host folder, for a Keep segment and a
+Protected decision. Before the change, each of these clips was permanently removed. After it,
+`plan` stopped, `purge` stopped for a clip that the earlier version had moved to quarantine,
+and `restore` worked. This also holds for a catalog that the earlier version had scanned.
+
+A single file needs its own check, because its second mount still shows it after the move to
+quarantine. Give the container `--mount type=volume,src=NAME,dst=/media/w/b.mp4,volume-subpath=v/b.mp4`.
+Scan with `--exclude w`, reject `v/b.mp4`, plan and quarantine. Then scan without the option
+and protect `w/b.mp4`. `purge` must stop. This was checked on 24 December 2026 without a
+protection and with a Protected decision, a favorite, a saved range and a Keep segment, each
+under the same and under another file name. `purge` stopped and `restore` worked.
+
+With 5,000 small files in one volume, an inventory scan took 0.09 to 0.13 s on an Apple
+silicon Mac, and a plan of 32 clips 0.10 to 0.11 s, both before and after the change.
+
 ## Two previews for the last live copy
 
 Run `python -m unittest -v tests.test_live_survivors` on synthetic files.

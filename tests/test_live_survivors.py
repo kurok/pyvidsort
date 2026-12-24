@@ -177,6 +177,19 @@ class SurvivorTests(ReviewFixture):
         self.late_pair_change(reject, after_master=True)
         self.assertEqual(third.read_bytes(), self.original)
 
+    def test_new_clip_with_the_number_of_the_purged_master(self):
+        entry = self.frozen_move(pair=True)
+        service = Purge(Session.recovery(self.db, self.home, "Test"))
+        ticket = confirmation(service.preview({"ids": [entry["id"]], "goal_bytes": 0}))
+        self.assertFalse(service.commit(ticket)["errors"])
+        # Linux drives reuse the number of a deleted file. A copy can also keep its time.
+        with self.db:
+            self.db.execute("UPDATE clips SET path='new.mp4' WHERE path=?", (self.target.name,))
+        selection = {"ids": [entry["paired_lrf"]["id"]], "goal_bytes": 0}
+        preview = service.preview(selection)
+        self.assertEqual(preview["blocked"], [])
+        self.assertFalse(service.commit(confirmation(preview))["errors"])
+
     def test_paired_hold_during_final_master_checks(self):
         self.late_pair_change(lambda archive: (archive.parent / ".protect").touch())
 

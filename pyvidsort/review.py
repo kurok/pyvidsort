@@ -332,23 +332,81 @@ class CleanupGuards:
             for _, state in files
             for saved, entry in marked.unchanged(list(state[1:]))
         ]
-        _, identity = files[0]
-        if len(identity) == 6:
-            from .library import clip_id
-
-            held, ids = self.held(volume)
-            stamp = json.dumps([root["device"], *identity[1:]])
-            found += [
-                (saved, True)
-                for saved in held.names.get(catalog.side_key(Path(path).name), ())
-                if clip_id(root, saved, stamp) in ids[saved]
-            ]
+        names = self.held(volume)[0].names.get(catalog.side_key(Path(path).name), ())
+        found += [(saved, True) for saved in names if self.held_there(root, saved, files[0][1])]
         folder, _, name = str(path).rpartition("/")
         for other in self.folders_of(volume, path):
             in_place = self.ties(volume).get(tie(folder, other))
             if in_place is not None:
                 found.append((f"{other}/{name}" if other else name, in_place))
         return found
+
+    def held_there(self, root, path, identity):
+        """Check for a hold on this exact file at another path. A purge does not know enough."""
+        from .library import clip_id
+
+        if len(identity) != 6:
+            return False
+        stamp = json.dumps([root["device"], *identity[1:]])
+        return clip_id(root, path, stamp) in self.held(root["name"])[1][path]
+
+    def leads_to(self, saved, path, inode):
+        """Check whether another path of this volume shows the target now.
+
+        A file in quarantine is at neither path. Then both folders must be the same one.
+        """
+        saved, path = self.session.directory / saved, self.session.directory / path
+        if catalog.numbers(saved) == (self.session.root["device"], inode):
+            return True
+        place = self.place(saved.parent)
+        return saved.name == path.name and place is not None and place == self.place(path.parent)
+
+    def check_paths(self, path, files, purge, gone):
+        """Refuse a file that this volume lists or holds under another path too.
+
+        A second mount below the volume folder shows each file twice, and cleanup through one
+        path removes the file from both. A hard link shows it twice too, but then the file has
+        as many links as paths, and the other checks refuse it.
+        """
+        root = self.session.root
+        listed = self.recordings_of(root["name"])[1]
+        for file, identity in files:
+            key = catalog.name_key(file)
+            paths = {
+                saved
+                for saved, state in listed.numbers.get(identity[1], ())
+                if state[:3] == identity[1:4] or self.leads_to(saved, file, identity[1])
+            }
+            # A new scan does not list the path of a clip in quarantine, but still another mount
+            # of the file. A purged file is gone, and a new one can have its number.
+            if (
+                file == str(path)
+                and not gone
+                and all(catalog.name_key(saved) != key for saved in paths)
+            ):
+                paths.add(file)
+            # A purge does not know the number of links. Quarantine accepts only one.
+            links = max(1, identity[5]) if len(identity) == 6 else 1
+            if len(paths) > links:
+                # Name another path. A drive can return the accents of this one in another form.
+                other = min(paths, key=lambda saved: (catalog.name_key(saved) == key, saved))
+                first = "Restore it first. Then leave" if purge else "Leave"
+                raise Stale(
+                    f"{file!r} and {other!r} are two paths of the same file. {first} one of them "
+                    "out with --exclude and scan again."
+                )
+        file, identity = files[0]
+        name = catalog.side_key(Path(file).name)
+        for saved in self.held(root["name"])[0].names.get(name, ()):
+            if catalog.name_key(saved) == catalog.name_key(file):
+                continue
+            # Read a listed path too. It can show another file than in the last scan.
+            if self.held_there(root, saved, identity) or self.leads_to(saved, file, identity[1]):
+                raise Stale(
+                    f"{file!r} is the same file as {saved!r}, and a creator decision, favorite, "
+                    "project hold or saved range protects it there. See 'Overlapping folders and "
+                    "copied drives' in the cleanup guide."
+                )
 
     def has_left(self, root, path, chain):
         """Check that the target is not in the folder where a volume saved it.
@@ -395,8 +453,8 @@ class CleanupGuards:
                         continue
                     # Moving to quarantine and Undo can change ctime. Use the same
                     # stable fields as recovery. This match can only block an action.
-                    identity = (source["path"], *json.loads(source["stamp"])[:4])
-                    holds[identity].append((role, *interval))
+                    identity = tuple(json.loads(source["stamp"])[:4])
+                    holds[identity].append((*saved_file(source), role, *interval))
             self.review.results["intervals"] = holds
         return self.review.results["intervals"]
 
@@ -445,11 +503,11 @@ class CleanupGuards:
             or (found and not self.is_connected(volume, other, device, root["inode"]))
         )
 
-    def check(self, path, identity, cuts, *, lrf=None, purge=False):
+    def check(self, path, identity, cuts, *, lrf=None, purge=False, gone=False):
         """Whole removals have no retained interval. A Keep also vetoes original purge."""
         for database in self.session.databases:
             database.refresh()
-        files = [(path, identity)]
+        files = [(str(path), identity)]
         if lrf:
             files.append((lrf["path"], json.loads(lrf["stamp"])))
         # Check the live folder and the saved identity. A replaced folder keeps its path, and
@@ -472,13 +530,24 @@ class CleanupGuards:
                     f"hold or protect it too. {advice} If this message comes back, see "
                     "'Overlapping folders and copied drives' in the cleanup guide."
                 )
-        for role, start, end in self.intervals().get((str(path), *identity[:4]), ()):
+        self.check_paths(path, files, purge, gone)
+        for saved, state, role, start, end in self.intervals().get(tuple(identity[:4]), ()):
             if (
                 not cuts
                 or (purge and role == "Keep")
                 or any(a < end and b > start for a, b in cuts)
             ):
-                raise Stale(f"A saved {role} range protects this recording. Review its marks.")
+                there = ""
+                if saved != str(path):
+                    # Marks stay with the old path of a moved clip, but not with a second mount.
+                    if not is_in_place(state, list(identity[1:])) and not self.leads_to(
+                        saved, path, identity[1]
+                    ):
+                        continue
+                    there = f" under its other path {saved!r}"
+                raise Stale(
+                    f"A saved {role} range protects this recording{there}. Review its marks."
+                )
 
 
 class Decisions:
