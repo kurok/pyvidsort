@@ -725,6 +725,7 @@ $("prev").onclick = () => {
 $("next").onclick = () => {
   search(undefined, undefined, offset + 100);
 };
+const nothingToChange = "Nothing to change. The clips already have these values.";
 $("merge").onclick = async () => {
   const choices = selected.size ? items.filter((i) => selected.has(i.id)) : [active];
   const rename = [$("oldKeyword").value.trim(), $("newKeyword").value.trim()];
@@ -734,6 +735,7 @@ $("merge").onclick = async () => {
       ids: Object.fromEntries(choices.map((i) => [i.id, i.revision])),
       rename,
     });
+    if (!result.changed) return notice(nothingToChange);
     ticket = result.ticket;
     $("summary").replaceChildren(
       node(
@@ -741,7 +743,8 @@ $("merge").onclick = async () => {
         "Merge " + rename.join(" → ") + " on clips and ranges. Other unsaved edits are excluded.",
       ),
     );
-    for (const item of result.items) $("summary").append(node("div", item.path));
+    for (const item of result.items)
+      if (item.changed) $("summary").append(node("div", item.path));
     $("confirm").showModal();
   } catch (e) {
     notice(e.message);
@@ -776,8 +779,17 @@ $("editor").onsubmit = async (e) => {
   }
   try {
     const plan = await request("preview", payload);
+    if (!plan.changed) return notice(nothingToChange);
     ticket = plan.ticket;
     $("summary").replaceChildren();
+    if (plan.changed < plan.files)
+      $("summary").append(
+        node(
+          "p",
+          "Clips that have these values already and stay as they are: " +
+            (plan.files - plan.changed) + " of " + plan.files + ".",
+        ),
+      );
     for (const i of plan.items) {
       const lines = [
         i.path,
@@ -799,10 +811,14 @@ $("apply").onclick = async () => {
   $("confirm").close();
   try {
     const data = await request("apply", { ticket });
-    lastBatch = data.batch;
-    $("undo").disabled = false;
+    // Without a batch nothing was saved, and the undo of the edit before still works.
+    if (data.batch) {
+      lastBatch = data.batch;
+      $("undo").disabled = false;
+    }
+    const saved = data.changed ?? data.files;
     const refreshed = await search();
-    if (refreshed) notice("Saved changes to " + data.files + " clips.");
+    if (refreshed) notice(data.batch ? "Saved changes to " + saved + " clips." : nothingToChange);
     return refreshed;
   } catch (e) {
     notice(e.message);

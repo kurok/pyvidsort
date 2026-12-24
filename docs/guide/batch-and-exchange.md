@@ -304,7 +304,7 @@ refused, they are in the entry under `errors`:
 | Field | What it holds |
 | --- | --- |
 | `file_rows` | Counts. `total` is the whole file and `selected` the rows that you chose with `--row`, or all. Each selected row counts once in `matched`, `unchanged`, `unclear` or `without_labels`. `unclear_with_ranges` counts the unclear rows with saved ranges. `hold_released` counts the imported or unchanged clips whose ranges no longer hold them; a refused import does not have it. `--redact` shows these counts too, also if `--apply` is refused. |
-| `unchanged` | Each row that needs no import: its ID, volume, path and labels, and its `clips`. `other_copies` has the clips with the same content that have the labels of no row. |
+| `unchanged` | Each row that needs no import: its ID, volume, path and labels, and its `clips`. `other_copies` has the clips with the same content that have the labels of no row. If the import uses every row, these clips are in `items` too, with `changed` set to `false`. |
 | `unclear` | Each row with labels that needs a decision: its ID, volume and path in the file, its labels, the `reason` and the `candidates` |
 | `unclear_without_labels` | The same for rows without labels. They never stop an import. |
 | `source` in each of the `items` | The row that the labels come from, if the clip has another ID |

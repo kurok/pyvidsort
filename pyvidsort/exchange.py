@@ -15,7 +15,7 @@ from xml.etree import ElementTree as ET
 
 from . import catalog, library_cli, media
 from . import library as lib
-from .commands import option, shell, work_dir
+from .commands import command, option, work_dir
 from .holds import brief
 from .library_cli import collection
 from .review import Blocked, Stale
@@ -640,11 +640,6 @@ def match(index, items, rows, args, volume):
     return pairs, report, partial
 
 
-def command(*parts):
-    """Return a command to copy. A terminal could act on a control character in a name."""
-    return shell(["pyvidsort", *(part if part.isprintable() else "NAME" for part in parts)])
-
-
 def again(args, *options, row=None, clip=None, merge=None):
     """Return this import as a command to copy, or the same for one row and one clip."""
     name = "./" + args.input if args.input.startswith("-") else args.input
@@ -862,7 +857,8 @@ def display(data, args):
         ):
             if counts[field]:
                 lines.append(f"{text}: {counts[field]}")
-        lines += describe_rows(data["unchanged"], args)
+        # An import of every row has these clips in the list above.
+        lines += describe_rows(data["unchanged"], args) if data["changed"] == data["files"] else []
         if data["unclear"]:
             lines.append("Not imported:" if data["applied"] else "Rows that need a decision:")
             lines += describe_unclear(data, args)
@@ -907,7 +903,7 @@ def incoming(index, db, home, args, items, volume=None):
             raise Blocked("\n".join(lines + explain(args, lines)), **report)
     else:
         pairs = [(row, by_id.get(row["id"])) for row in rows]
-    batch, extra = [], []
+    batch, extra, same = [], [], []
     for row, item in pairs:
         relink = bool(item) and item["id"] != row["id"]
         if not item or not relink and any(row[k] != item[k] for k in ("volume", "path")):
@@ -936,12 +932,7 @@ def incoming(index, db, home, args, items, volume=None):
             if partial and merge(item, row, args.merge, args.private) == item["data"]:
                 # A person can repeat a partial import. A new revision would block the undo of
                 # the first one.
-                clips = [describe_clip(item, row, args)]
-                report["unchanged"].append(
-                    {**describe_row(row, args.private), "clips": clips, "other_copies": []}
-                )
-                counts["matched"] -= 1
-                counts["unchanged"] += 1
+                same.append((row, item))
                 continue
             if item["revision"] and row["revision"] != item["revision"] and not args.merge:
                 raise Stale("Divergent versions. Choose an explicit merge policy.")
@@ -961,6 +952,16 @@ def incoming(index, db, home, args, items, volume=None):
         entry.update(fields)
     if report is None:
         return result
+    if not partial:
+        # An import of every row lists all clips. Count its rows in the same way.
+        same = [pair for pair, saved in zip(pairs, result["items"]) if not saved["changed"]]
+    for row, item in same:
+        clips = [describe_clip(item, row, args)]
+        report["unchanged"].append(
+            {**describe_row(row, args.private), "clips": clips, "other_copies": []}
+        )
+    counts["matched"] -= len(same)
+    counts["unchanged"] += len(same)
     # The text can be cut, so name first the clips that lost their hold.
     report["unchanged"].sort(
         key=lambda row: (
@@ -968,7 +969,8 @@ def incoming(index, db, home, args, items, volume=None):
             *(row[k] for k in ("volume", "path", "id")),
         )
     )
-    clips = [clip for row in report["unchanged"] for clip in row["clips"]] + result["items"]
+    clips = [clip for row in report["unchanged"] for clip in row["clips"]]
+    clips += [item for item in result["items"] if item["changed"]]
     counts["hold_released"] = sum(clip["hold_released"] for clip in clips)
     if report["unclear"]:
         them = "it" if counts["unclear"] == 1 else "them"

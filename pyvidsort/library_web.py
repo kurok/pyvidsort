@@ -74,6 +74,8 @@ class Library:
         self.dest = getattr(session, "archive_dest", None)
         self.copy_ticket = None
         self.last_choice = None
+        # A refused undo prints a command for the terminal. It names the folder that a person gave.
+        self.place = getattr(session, "place", ())
 
     def request(self, body):
         if not isinstance(body, dict) or "action" not in body:
@@ -150,12 +152,15 @@ class Library:
                     return inspection.verify(self.session, index, db, body.get("tokens"))
                 if action == "choice":
                     result = inspection.decide(self.session, index, db, body)
-                    self.last_choice = result["batch"]
+                    # A choice that the clip already had leaves the undo of the one before it.
+                    self.last_choice = result["batch"] or self.last_choice
                     return result
                 if action == "undo-choice":
                     if not self.last_choice or self.last_choice != body.get("batch"):
                         raise Stale("No current clip decision to undo.")
-                    result = library.undo(index, self.home, db, self.last_choice, True)
+                    result = library.undo(
+                        index, self.home, db, self.last_choice, True, place=self.place
+                    )
                     self.last_choice = None
                     return result
                 if action == "pair":
@@ -218,6 +223,7 @@ class Library:
                             self.last,
                             True,
                             restore=lambda store: suggestions.move(store, reverse),
+                            place=self.place,
                         )
                     self.last = None
                     self.corrected = []
@@ -248,6 +254,9 @@ class Library:
                         result = library.save(
                             index, self.home, db, pending[2], "browser", on_commit=follow
                         )
+                        if not result["batch"]:
+                            # Nothing changed, so the last edit can still be undone.
+                            return result
                         self.dismissed = set()
                     self.corrected = corrected
                     self.last = result["batch"]

@@ -245,8 +245,8 @@ pyvidsort suggestions dismiss SUGGESTION --apply
 pyvidsort suggestions undo BATCH_ID --apply
 ```
 
-Each change prints a `batch` ID for `undo`. For accepted and renamed words, undo works only while it
-is the newest change to the clip. A dismissed word stays away until you undo that or clear the
+Each change prints a `batch` ID for `undo`. For accepted and renamed words, undo any later change of
+the clip first. The refusal says how. A dismissed word stays away until you undo that or clear the
 clip's suggestions.
 
 `pyvidsort suggestions clear --volume SHOOT --preview` shows how many suggestions and decisions a

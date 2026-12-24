@@ -1097,20 +1097,52 @@ class ImportCopies(unittest.TestCase):
 
     # What stays as it was.
 
-    def test_import_without_copies_still_saves_every_row(self):
+    def test_repeat_of_an_import_of_every_row_counts_the_unchanged_rows(self):
+        self.tag("a.mp4", "sunset", ranges=1)
+        self.cli("tag", "add", self.source["b.mp4"], "--tag", "boat", "--rating", 3)
+        self.export("a.mp4", "b.mp4")
+        shutil.rmtree(self.shoot / "x")
+        self.move()
+
+        def numbers(data):
+            rows = data["file_rows"]
+            counts = [rows[k] for k in ("matched", "unchanged", "hold_released")]
+            self.assertEqual(len(data["unchanged"]), rows["unchanged"])
+            return [data["files"], data["changed"], *counts]
+
+        self.assertEqual(numbers(self.load("--apply")), [2, 2, 2, 0, 0])
+        self.cli("tag", "release", self.target["a.mp4"], "--apply")
+        for options in ((), ("--apply",)):
+            again = self.load(*options)
+            self.assertEqual(numbers(again), [2, 0, 0, 2, 1])
+            self.assertEqual((again["batch"], again["applied"]), (None, False))
+            self.assertEqual([row["path"] for row in again["unchanged"]], ["a.mp4", "b.mp4"])
+        # The list has the clips already, so the text does not repeat them for the rows.
+        text = self.main(*self.command("--apply"))
+        self.assertTrue(text.startswith("Nothing to change\n2 matches\n"), text)
+        self.assertIn("Rows whose clip needs no change: 2\n", text)
+        self.assertEqual(text.count(f"{self.target['b.mp4']} "), 1)
+        self.assertEqual(text.count("The hold of its saved ranges was released"), 1)
+        # One of the two clips has another rating by now.
+        self.cli("tag", "add", self.target["b.mp4"], "--rating", 2)
+        self.assertEqual(numbers(self.load("--merge", "prefer-incoming")), [2, 1, 1, 1, 1])
+
+    def test_import_without_copies_covers_every_row(self):
         self.tag("b.mp4", "boat")
         self.export("a.mp4", "b.mp4")
         shutil.rmtree(self.shoot / "x")
         self.move()
         data = self.load("--apply")
-        self.assertEqual((data["status"], data["files"]), ("ok", 2))
+        # The row without labels changes nothing, so its clip gets no revision.
+        self.assertEqual((data["status"], data["files"], data["changed"]), ("ok", 2, 1))
         self.assertNotIn("warnings", data)
-        self.assertEqual(self.labels(), {"a.mp4": [], "b.mp4": ["boat"]})
+        self.assertEqual([data["file_rows"][k] for k in ("matched", "unchanged")], [1, 1])
+        self.assertEqual(self.labels(), {"b.mp4": ["boat"]})
         # The same without the content, for a clip that has its ID.
         data = self.cli("tags", "import", self.file, "--apply")
         self.assertNotIn("file_rows", data)
         self.assertNotIn("source", data["items"][0])
-        self.assertEqual(self.labels("SHOOT"), {"a.mp4": [], "b.mp4": ["boat"]})
+        self.assertEqual(self.labels("SHOOT"), {"b.mp4": ["boat"]})
 
     def test_invalid_row_stops_the_import_also_if_it_would_be_skipped(self):
         self.prepare()

@@ -145,8 +145,9 @@ tells you. It also explains a range that is empty, reversed or too long.
 To edit several clips at once, check their rows. **Select page** checks up to 100
 clips on the current drive. Look at the selected size before you save. A new search
 clears the selection. **Merge keyword spellings** replaces one spelling with
-another in the clip and its ranges. If later edits exist, **Undo last edit**
-refuses.
+another in the clip and its ranges. If a later edit changed one of these clips,
+**Undo last edit** refuses and says what to do first. An edit that changes nothing opens no
+preview and saves nothing, so the last edit can still be undone.
 
 A keyword can have up to 100 characters. If one is longer, the page names the limit
 and keeps your text. A comma separates two keywords in the **Keywords** field, for one
@@ -279,8 +280,10 @@ pyvidsort tag undo BATCH_ID --apply
 - An edit of one clip is saved at once. Add `--preview` to look first.
 - Edits of several clips, `tag release` and `tag undo` need `--apply`. Check the
   matched clips before you apply, because a collection can change.
-- `tag undo` needs the batch ID that the saved change printed. It refuses if one of
-  the clips changed later.
+- An edit that changes nothing prints `Nothing to change` and saves nothing. See
+  [Undo a change](#undo-a-change).
+- `tag undo` needs the batch ID that the saved change printed. It refuses if a later
+  change of one of the clips still counts.
 - `--revision N` makes an edit of one clip fail if the clip changed since you
   looked at it.
 - Upper and lower case do not matter for matching. The first spelling is kept.
@@ -323,6 +326,59 @@ the searches that you saved in the browser:
 - `Cannot be used` in the list means that the saved filters are damaged, or that this version
   does not know them. No command uses such a search, because it could find too many clips.
   Save it again with `--replace`, or delete it.
+
+### Undo a change
+
+`pyvidsort tag undo BATCH_ID --apply` takes back one batch, for all its clips or for
+none. Without the batch ID, look it up with `pyvidsort history CLIP_ID`.
+
+**Undo the newest change first.** If a clip changed again after the batch, the refusal
+prints the command that takes the later change back. It is on a line of its own, and it
+works now. Repeat this until your undo works or a refusal prints no command. The later
+changes that you took back by then stay undone, also a Keep. So look at them first with
+`pyvidsort history CLIP_ID`. The command can name a batch of another clip, if that one
+must go first. A later change that is already undone does not count. An undo is a batch
+too, so you can undo it as long as it is the newest change.
+
+Some later changes cannot be undone, for example a Keep on a clip that you rejected before:
+the undo would reject a clip that has a hold. Then the refusal prints no command and gives
+the reason. Change the labels by hand instead, with `tag`, `decide` or the browser library.
+
+| Refusal | What to do |
+| --- | --- |
+| No change has the batch ID | Copy the ID again, or find it with `pyvidsort history CLIP_ID`. |
+| The drive is not connected in the folder of the last scan | Connect it and repeat the undo. |
+| The folder has another device number than in the last scan | If it is the same drive, scan it with `--confirm-root`. The labels move to new clip IDs, so change them there with `tag` or `decide`. |
+| The last scan did not finish, or the volume is not in the catalog | Scan the volume and repeat the undo. |
+| The file was changed or replaced | The labels belong to the earlier file. Change the clip that is there now by hand. If a hold of the earlier file is left, the message can print the command that ends it. |
+| A scan gave the clip a new ID | The recording is the same, for example after the drive got another device number or folder, or the file other permissions. Its labels moved to the new ID, so change them there by hand. If they did not move yet, scan the volume again first. |
+| A scan joined the clip with an earlier version | Change the labels by hand. |
+| A clip was changed after this batch | Run the command in the message first. Without a command, change the labels by hand. |
+| An undo would reject the clip again | The clip has a hold, or no other copy of it would stay. Change the choice with `decide`. |
+| The batch is already undone | Nothing. |
+
+**A command that changes nothing saves nothing.** If you repeat `tag add`, `decide` or
+`tags import`, the first batch stays the newest one and can still be undone. If only some
+clips of a batch change, only those get a new revision, and the list marks the others as
+`unchanged`. pyvidsort still checks every clip, so a clip that is offline or changed on
+the drive stops the command as before.
+
+A repeated command is saved if it has an effect of its own:
+
+- The clip has another version, for example because the file changed, and you did not
+  confirm the labels since then. The next scan follows your newest command.
+- A decision ends the reminder of an earlier Reject.
+- You accept a suggestion for a keyword that the clip already has.
+
+With `--json`, `changed` counts the clips that get a new revision, or would get one in a
+preview. Each clip in `items` has `changed` as well, and `files` still counts all matched
+clips. If nothing changes, `changed` is 0, `batch` is `null`, `applied` is `false` and the
+exit status is 0, also with `--apply`. So read `batch` before you use it for an undo.
+
+An earlier pyvidsort saved a revision for every repeated command. You do not have to undo
+these batches. If they changed nothing, `tag undo` passes over them and takes back the
+batch before them. Only if the clip has another version, such a batch still counts, and
+the refusal names it.
 
 ### What blocks cleanup
 

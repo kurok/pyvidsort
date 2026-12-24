@@ -22,6 +22,7 @@ from . import (
     suggestions,
     visual,
 )
+from .commands import work_dir
 from .duplicates import REASONS, check_copies, duplicates
 from .edit_windows import SOFTWARE, VIDEOTOOLBOX
 from .holds import brief
@@ -589,6 +590,7 @@ def run(args):
                     from .review import Session
 
                     session = Session(db, home, data)
+                    session.place = work_dir(args)
                     if args.command == "web":
                         return session
                     preview = Cleanup(session).preview_locked(budget=budget)
@@ -984,6 +986,7 @@ def display(args, data, status):
             k: data[k]
             for k in (
                 "files",
+                "changed",
                 "logical_bytes",
                 "excluded_edits",
                 "excluded_edit_bytes",

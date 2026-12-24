@@ -15,6 +15,7 @@ from pathlib import Path
 
 from . import catalog, library, media, mlx_runtime, previews, routing, visual
 from . import local_model as model
+from .commands import work_dir
 from .resources import TIME_REACHED, Budget, BudgetReached
 from .review import Stale, damaged_entry
 
@@ -718,7 +719,7 @@ def single_infer(index, db, home, args, items, budget, report, mlx):
                 completed(report, uid, created)
 
 
-def review(index, db, home, args, *, expected=None):
+def review(index, db, home, args, *, expected=None, place=()):
     action = args.action
     if (action == "rename") != (args.rename is not None) or (
         action == "rename" and not library.text(args.rename, 100)
@@ -732,7 +733,7 @@ def review(index, db, home, args, *, expected=None):
         if not rows:
             raise Stale("No current review batch.")
         if any(r["state"] != "dismissed" for r in rows):
-            return library.undo(index, home, db, batch, args.apply)
+            return library.undo(index, home, db, batch, args.apply, place=place)
         if args.apply:
             with db:
                 db.execute(
@@ -810,7 +811,15 @@ def review(index, db, home, args, *, expected=None):
             (items[uid], library.edit(items[uid], {}, words)) for uid, words in updates.items()
         ]
         saved = library.save(
-            index, home, db, changes, "confirmed suggestion", apply=args.apply, on_commit=mark
+            index,
+            home,
+            db,
+            changes,
+            "confirmed suggestion",
+            apply=args.apply,
+            on_commit=mark,
+            # The suggestion changes, also if the clip already has the keyword.
+            always=True,
         )
         result["batch"] = saved["batch"]
     elif args.apply:
@@ -870,4 +879,4 @@ def execute(index, home, args):
         db.executescript(SCHEMA)
         if args.command == "suggest-tags":
             return infer(index, db, home, args, before)
-        return review(index, db, home, args)
+        return review(index, db, home, args, place=work_dir(args))

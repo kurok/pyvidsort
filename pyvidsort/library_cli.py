@@ -234,7 +234,7 @@ def execute(catalog, home, args):
         if action == "undo":
             if len(args.ids) != 1 or args.collection or args.paths_from:
                 raise ValueError("Provide a single change batch ID.")
-            return lib.undo(catalog, home, db, args.ids[0], args.apply)
+            return lib.undo(catalog, home, db, args.ids[0], args.apply, place=place)
         if sum(map(bool, (args.ids, args.paths_from, args.collection))) != 1:
             raise ValueError("Select clip IDs, a collection or an editor path list.")
         warnings = []
@@ -252,7 +252,7 @@ def execute(catalog, home, args):
             if len(items) != len(args.ids):
                 raise ValueError(
                     "Unknown, repeated, changed or offline clip. Search again."
-                    + holds.hint(catalog, db, args.ids)
+                    + holds.hint(catalog, db, args.ids, place)
                 )
         if args.revision is not None and (len(items) != 1 or args.revision != items[0]["revision"]):
             raise ValueError("Refresh the stale revision.")
@@ -324,11 +324,15 @@ def display_choices(data):
         print(line)
     if data.get("earlier_hold", {}).get("action") == "undo":
         return
+    same = data["files"] - data["changed"]
+    if same:
+        verb = "stays as it is" if same == 1 else "stay as they are"
+        print(f"{same} of {data['files']} {verb}, without a new revision")
     # An import gives the command with its work folder.
     undo = data.get("undo_command", "pyvidsort tag undo BATCH_ID --apply")
     if data["applied"]:
         print("To undo:", undo.replace("BATCH_ID", data["batch"], 1))
-    elif data["files"]:
+    elif data["changed"]:
         print("After you save it, you can undo it:", undo)
 
 
@@ -339,9 +343,9 @@ def display(data):
         print(
             "Saved batch " + data["batch"]
             if data["applied"]
-            else "Preview only · no changes saved"
-            if data["files"] or "skipped_choices" not in data
             else "Nothing to change"
+            if data.get("changed") == 0
+            else "Preview only · no changes saved"
         )
     print(data.get("files", 0), "matches")
     for i in data.get("earlier", []):
@@ -366,6 +370,8 @@ def display(data):
         status = "offline" if i.get("online") is False else ""
         if i.get("complete") is False:
             status = "scan incomplete"
+        if i.get("changed") is False:
+            status = "unchanged"
         print(
             i["id"],
             repr(i["volume"]),

@@ -5,6 +5,33 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · A command that changes nothing on a clip saves no revision for it,
+  for [#251](https://github.com/kurok/pyvidsort/issues/251). Under
+  [0012](0012-creator-library.md), every matched clip is still checked, and a batch is
+  still saved as a whole. An undo still appends a revision and never overwrites a later
+  change. A scan under [0055](0055-labels-and-versions.md) follows the newest word of a
+  person, so a repeat can matter to it. An unchanged clip is left out only if no other
+  version of its path is saved, or if its own changes after the newest change of every
+  other version already show each of its labels, and for a decision the choice. A
+  decision that ends the reminder of a Reject is saved, and so is an accepted suggestion
+  under [0018](0018-local-proposals.md). A release under
+  [0056](0056-release-earlier-holds.md) does not use this path. In 300 random runs with
+  scans and changed files, the labels, holds and reminders were the same as with every
+  repeat saved. One case differs on the way: a repeat on a clip that never had a saved
+  change now leaves no evidence of its file, as if the command had not run. A scan that
+  cannot read the file then leaves labels unchecked, and the next one that can moves them.
+  Batches can now be undone one after the other. [0031](0031-keyword-sources.md) and 0055
+  read `undo` as the undo of the change just before it. This stays true: an undo of an
+  earlier batch has the new origin `undo of an earlier batch`, and both find the change
+  that it takes back by going through the history. No schema changes. An older pyvidsort
+  reads the new origin as an ordinary change. A later change without a difference does
+  not block an undo, except if it accepted a suggestion or the clip has another version.
+  A refused undo first tries the later undo without saving it, with the same checks, and
+  prints its command only if they pass. An undo still cannot reject a clip that has a hold,
+  and it still takes no acknowledgment for a unique clip. If a scan moved labels to a new
+  clip ID, the undo of an earlier batch stays refused, because it belongs to the earlier ID.
+  In 300 random runs with rejects, undos and scans, each printed command worked, each batch
+  that a refusal called impossible was refused, and no refusal changed the database.
 - 24 December 2026 · `python -m tools.check_device_number` repeats the check of a real
   new device number on a Mac, for
   [#165](https://github.com/kurok/pyvidsort/issues/165). pyvidsort itself is unchanged.

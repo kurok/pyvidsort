@@ -15,7 +15,7 @@ import stat
 from contextlib import closing
 from pathlib import Path
 
-from . import catalog, library
+from . import catalog, commands, library
 from .resources import Budget
 from .review import Stale
 from .versions import (
@@ -83,8 +83,8 @@ def overview_command(volume):
     return shlex.join(["pyvidsort", "history", *option])
 
 
-def release_command(uid):
-    return f"pyvidsort tag release {uid} --earlier"
+def release_command(uid, place=()):
+    return commands.command("tag", "release", uid, "--earlier", *place)
 
 
 def shown(index, root, path):
@@ -177,7 +177,7 @@ def blockers(home, volume, *paths):
     )
 
 
-def hint(index, db, ids):
+def hint(index, db, ids, place=()):
     """Point to the right command for the ID of an earlier version with a hold."""
     for uid in ids:
         for row, _ in live(db, uid=uid, only_held=True):
@@ -187,8 +187,8 @@ def hint(index, db, ids):
                 return " " + damaged_entry(row["volume"], row["path"])
             if current != uid:
                 return (
-                    f" {uid} is an earlier version with a hold. To look at it and end it: "
-                    + release_command(uid)
+                    f" {uid} is an earlier version with a hold. To look at it and end it:\n  "
+                    + release_command(uid, place)
                 )
     return ""
 

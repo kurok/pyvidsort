@@ -510,10 +510,11 @@ async function whole(choice, clip) {
             choice,
             unique: choice === "reject",
           });
-    lastClip = choice === "undo" ? null : result.batch;
+    // Without a batch the clip had this choice before, and the last undo still works.
+    lastClip = choice === "undo" ? null : result.batch || lastClip;
     $("undoClip").disabled = !lastClip;
     await refreshClip();
-    message("notice", "");
+    message("notice", result.batch ? "" : "Nothing to change. The clip already has this choice.");
   } catch (e) {
     message("notice", e.message);
   } finally {

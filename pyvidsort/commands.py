@@ -31,3 +31,8 @@ def shell(parts):
             word = f"'{part}'"
         line.append(word)
     return " ".join(line)
+
+
+def command(*parts):
+    """Return a command to copy. A terminal could act on a control character in a name."""
+    return shell(["pyvidsort", *(part if part.isprintable() else "NAME" for part in parts)])

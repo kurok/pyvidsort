@@ -9,7 +9,7 @@ from unittest.mock import patch
 from pyvidsort import archive, library, suggestions
 from pyvidsort.cleanup import Cleanup
 from pyvidsort.cli import main, parser, run
-from pyvidsort.review import Stale
+from pyvidsort.review import Session, Stale
 from tests.test_web import ReviewFixture
 
 try:
@@ -695,6 +695,152 @@ class LibraryTests(ReviewFixture):
                 self.assertEqual(page.evaluate("async () => await search() && items.length"), clips)
                 page.fill("#filterTags", "")
                 page.evaluate("async () => { await search(); }")
+
+    @skipUnless(sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required")
+    def test_browser_offers_no_undo_for_an_edit_without_a_change(self):
+        self.launch(library_only=True)
+        pw = sync_playwright().start()
+        self.addCleanup(pw.stop)
+        browser = pw.chromium.launch(headless=True, executable_path=os.environ["CHROME_PATH"])
+        self.addCleanup(browser.close)
+        page = browser.new_page()
+        page.set_default_timeout(5000)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(self.server.origin + "/#" + self.server.token)
+        page.wait_for_function("() => items.length === 2 && video.error")
+        paths = page.evaluate("() => items.map(i => i.path)")
+        # The fixture has no decodable video, and that message can hide the one after a save.
+        page.evaluate(
+            """() => { const show = notice; window.said = [];
+                notice = text => { said.push(text); show(text); }; }"""
+        )
+
+        def edit(button="#preview", **fields):
+            page.evaluate("() => { $('mergePanel').open = true; said.length = 0; }")
+            for field, text in fields.items():
+                page.fill("#" + field, text)
+            # Wait until the page has handled the answer.
+            page.evaluate(
+                """async id => await (id === "#merge" ? $("merge").onclick()
+                    : $("editor").onsubmit(new Event("submit")))""",
+                button,
+            )
+            return page.locator("#confirm").is_visible()
+
+        def save():
+            page.evaluate("() => { said.length = 0; }")
+            page.locator("#apply").evaluate("button => button.onclick()")
+            return page.evaluate("() => said.filter(text => text?.startsWith('Saved'))")
+
+        def saved():
+            rows = {i["path"]: i for i in self.invoke("find")["items"]}
+            return [(rows[path]["revision"], rows[path]["data"]["keywords"]) for path in paths]
+
+        same = "Nothing to change. The clips already have these values."
+        # Without an earlier edit there is nothing to undo.
+        self.assertFalse(edit(notes=""))
+        page.select_option("#rating", "0")
+        self.assertFalse(edit())
+        self.assertIn(same, page.evaluate("() => said"))
+        self.assertTrue(page.locator("#undo").is_disabled())
+        page.select_option("#rating", "")
+
+        self.assertTrue(edit(keywords="harbor"))
+        self.assertEqual(save(), ["Saved changes to 1 clips."])
+        first = page.evaluate("() => lastBatch")
+        for button, fields in (
+            ("#preview", {"keywords": "harbor"}),
+            ("#merge", {"oldKeyword": "harbor", "newKeyword": "harbor"}),
+        ):
+            with self.subTest(button):
+                self.assertFalse(edit(button, **fields))
+                self.assertIn(same, page.evaluate("() => said"))
+                self.assertEqual(page.evaluate("() => lastBatch"), first)
+        # The answer to a save can have no batch too. Then the page keeps the last undo.
+        self.assertTrue(edit(keywords="coast"))
+        nothing = {"files": 1, "changed": 0, "batch": None, "applied": False, "items": []}
+
+        def answer(route):
+            if route.request.post_data_json["action"] == "apply":
+                route.fulfill(json=nothing)
+            else:
+                route.continue_()
+
+        page.route("**/api/library", answer)
+        self.assertEqual(save(), [])
+        self.assertIn(same, page.evaluate("() => said"))
+        self.assertEqual(page.evaluate("() => lastBatch"), first)
+        page.unroute("**/api/library")
+        page.evaluate("() => { $('keywords').value = ''; }")
+
+        # Of two clips, only one changes.
+        page.check("#checkPage")
+        self.assertTrue(edit(keywords="harbor"))
+        self.assertEqual(
+            page.locator("#summary p").all_inner_texts(),
+            ["Clips that have these values already and stay as they are: 1 of 2."],
+        )
+        self.assertEqual(page.locator("#summary div").count(), 2)
+        self.assertEqual(save(), ["Saved changes to 1 clips."])
+        self.assertEqual(saved(), [(1, ["harbor"]), (1, ["harbor"])])
+        page.locator("#undo").evaluate("button => button.onclick()")
+        self.assertEqual(saved(), [(1, ["harbor"]), (2, [])])
+
+        # The preview of a merge names only the clip that changes.
+        with library.connect(self.home) as db:
+            for item in library.records(self.db, db):
+                if item["path"] == paths[1]:
+                    change = item, {**item["data"], "keywords": ["Harbor"]}
+                    library.save(self.db, self.home, db, [change], "manual")
+        page.evaluate("async () => { await search(); }")
+        page.check("#checkPage")
+        self.assertTrue(edit("#merge", oldKeyword="harbor", newKeyword="harbor"))
+        self.assertEqual(page.locator("#summary div").all_inner_texts(), [paths[1]])
+        page.click("#cancel")
+        self.assertEqual(errors, [])
+
+    @skipUnless(sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required")
+    def test_browser_review_keeps_the_undo_of_a_real_choice(self):
+        self.row.update(reasons=["Repeated picture"], project="", tags=[], score=60, visual_bytes=0)
+        self.row.update(components={}, audio_regions=[], audio_seconds={}, quiet_ranges=[])
+        self.session = Session(self.db, self.home, self.result)
+        self.launch()
+        pw = sync_playwright().start()
+        self.addCleanup(pw.stop)
+        browser = pw.chromium.launch(headless=True, executable_path=os.environ["CHROME_PATH"])
+        self.addCleanup(browser.close)
+        page = browser.new_page()
+        page.set_default_timeout(5000)
+        page.goto(self.server.origin + "/#" + self.server.token)
+        page.wait_for_function("() => active?.cards.length")
+
+        def choose(button):
+            page.click(button)
+            page.locator("#clipConfirm").evaluate("button => button.onclick()")
+
+        def revisions():
+            rows = self.invoke("find")["items"]
+            return sorted((i["revision"], i["data"]["choice"]) for i in rows)
+
+        choose("#keepClip")
+        self.assertFalse(page.locator("#notice").is_visible())
+        first = page.evaluate("() => lastClip")
+        choose("#keepClip")
+        page.locator("#notice").filter(has_text="The clip already has this choice.").wait_for()
+        self.assertEqual(page.evaluate("() => lastClip"), first)
+        self.assertEqual(revisions(), [(0, "undecided"), (1, "keep")])
+        page.locator("#undoClip").evaluate("button => button.onclick()")
+        self.assertTrue(page.locator("#undoClip").is_disabled())
+        self.assertEqual(revisions(), [(0, "undecided"), (2, "undecided")])
+
+        # The window for two recordings gets the same answer if the clip has the choice already.
+        nothing = {"files": 1, "changed": 0, "batch": None, "applied": False, "items": []}
+        page.route("**/api/inspect", lambda route: route.fulfill(json=nothing))
+        page.click("#inspect")
+        page.get_by_role("button", name="Keep A").click()
+        page.locator(".pairFeedback").filter(has_text="already has this choice").wait_for()
+        self.assertTrue(page.get_by_role("button", name="Keep A").is_enabled())
 
     @skipUnless(sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required")
     def test_browser_marks_stay_inside_the_clip(self):

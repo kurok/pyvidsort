@@ -459,5 +459,21 @@ Keywords and suggestions:
   page explains this. The **Keywords** field reads quotation marks in the same way and
   refuses a new keyword with a comma
   ([#228](https://github.com/kurok/pyvidsort/issues/228)).
+- A repeated `tag`, `decide` or import that changes nothing says so and saves nothing, so
+  the first batch can still be undone. In a batch, only the clips that change get a new
+  revision. Before, the repeat was saved, `tag undo` of the first batch was refused, and
+  the undo of the repeat changed nothing. In JSON, `changed` counts the clips that change.
+  If it is 0, `batch` is `null`, `applied` is `false` and the exit status is 0. The browser
+  library then keeps the undo of the last real edit. A repeat with an effect of its own, such
+  as a Keep that you confirm after the file changed, is still saved
+  ([#251](https://github.com/kurok/pyvidsort/issues/251)).
+- `tag undo` can take back several batches of a clip, the newest one first. Before, it
+  refused every batch but the last one. A refusal names its reason, such as an offline
+  drive, a replaced file or labels that a scan moved to a new clip ID. For a later change,
+  it prints the command that takes that one back, with your `--work-dir`. If no undo can
+  take it back, the refusal says why and what to do instead. Batches of an earlier version
+  that changed nothing no longer block an undo. See
+  [Undo a change](docs/guide/library.md#undo-a-change)
+  ([#251](https://github.com/kurok/pyvidsort/issues/251)).
 
 [Unreleased]: https://github.com/kurok/pyvidsort/commits/main

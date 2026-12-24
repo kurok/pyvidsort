@@ -104,7 +104,7 @@ pyvidsort find --volume SHOOT --path Camera/clip.mp4
 pyvidsort history CLIP_ID
 ```
 
-Undo stops if the clip changed again after that batch. In that case, set the right value with a new `tag add` or `decide` command. In the browser library, **Undo last edit** does the same for the last change of the session.
+Undo stops if the clip changed again after that batch. It prints the command that takes the later change back, or says why that is not possible. Run that command first, or set the right value with a new `tag add` or `decide` command. If undo stops for another reason, see [Undo a change](../guide/library.md#undo-a-change). In the browser library, **Undo last edit** does the same for the last change of the session.
 
 ## Keep labels across a cleanup
 

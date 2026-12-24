@@ -10,6 +10,7 @@ from collections import Counter
 from contextlib import closing, contextmanager
 
 from . import archive, catalog, cleanup, library, plans
+from .commands import work_dir
 from .quarantine import Journal
 from .resources import BudgetReached
 from .review import Session, Stale
@@ -17,6 +18,7 @@ from .scan import describe_unlisted, describe_unmatched
 
 
 def configure_library(session, args):
+    session.place = work_dir(args)
     session.reference_cap = args.cache_mib << 20
     session.workspace_limits = {
         "max_bytes": args.max_bytes,

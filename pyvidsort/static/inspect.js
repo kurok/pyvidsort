@@ -401,6 +401,10 @@ window.inspectPair = function (cards, request, onClose, volume, chunk = 12) {
         const result = await request("choice", {
           tokens: [card.id], revision: card.revision, choice, unique: choice === "reject",
         });
+        if (!result.batch) {
+          feedback.textContent = "Nothing to change. The clip already has this choice.";
+          return;
+        }
         dirty = true;
         const previous = { choice: card.choice, held: card.held };
         lastChoice = {

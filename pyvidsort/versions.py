@@ -161,12 +161,14 @@ def live(db, volume=None, *, uid=None, only_held=False):
     sql = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='versions'"
     empty = "(SELECT NULL AS id, NULL AS stamp, NULL AS sample, 0 AS reported, 0 AS rejected)"
     saved = "versions" if db.execute(sql).fetchall() else empty
+    # SQLite finds one clip by its ID only without a condition for the other case.
+    single = "" if uid is None else "AND l.id=?2"
     for row in db.execute(
         f"""SELECT l.*, v.stamp, v.sample, v.reported, v.rejected,
            coalesce(c.rowid, 0) AS change, c.origin, c.created
            FROM library l LEFT JOIN {saved} v ON v.id=l.id
            LEFT JOIN changes c ON c.id=l.id AND c.revision=l.revision
-           WHERE (?1 IS NULL OR l.volume=?1) AND (?2 IS NULL OR l.id=?2) AND l.held>=?3
+           WHERE (?1 IS NULL OR l.volume=?1) {single} AND l.held>=?3
            ORDER BY change DESC""",
         (volume, uid, int(only_held)),
     ).fetchall():
@@ -233,6 +235,62 @@ def compare(root, path, row, now, budget, joined=False):
     return "same" if sample(root, path, now, budget) == row["sample"] else "changed"
 
 
+def follow(rows):
+    """Follow the undos of one clip version. Return its steps, and what each later undo took back.
+
+    A step is a change with a mark whether it still counts. An undo takes back the change just
+    before it, which can be an undo too. An undo of an earlier batch takes back the last step that
+    counts and made a difference. The steps after it made none, so they no longer count either.
+    """
+    steps, step, taken = [], None, {}
+    for row in rows:
+        if row["origin"] in (MOVED, CARRIED):
+            step = None
+        elif row["origin"] == "undo" and step:
+            step["counts"] = not step["counts"]
+        elif row["origin"] == library.UNDO_EARLIER:
+            for step in reversed([step for step in steps if step["counts"]]):
+                step["counts"] = False
+                if differs(step["row"]) or not differs(row):
+                    taken[row["revision"]] = step["row"]["revision"]
+                    break
+        else:
+            step = {"counts": True, "row": row}
+            steps.append(step)
+    return steps, taken
+
+
+def differs(row):
+    return json.loads(row["before_data"]) != json.loads(row["data"])
+
+
+def others(db, clip):
+    """List the other clip versions of a path. A scan can join them with this one."""
+    sql = "SELECT id FROM library WHERE volume=? AND path=? AND id<>?"
+    return [uid for (uid,) in db.execute(sql, (clip["volume"], clip["path"], clip["id"]))]
+
+
+def settled(db, clip, decision):
+    """Say whether a scan would do the same without another change that shows the same labels.
+
+    A join compares the times of the changes. So the change matters if another version changed
+    after this clip got one of its labels. It also ends the reminder of a Reject.
+    """
+    uid, ids, choice = clip["id"], others(db, clip), clip["data"]["choice"]
+    if (decision or choice != "undecided") and any(row["rejected"] for row, _ in live(db, uid=uid)):
+        return False
+    if not ids:
+        return True
+    seen, log = history(db, [uid, *ids])
+    sql = "SELECT coalesce(max(rowid), 0) FROM changes WHERE id=?"
+    newest = max(db.execute(sql, (other,)).fetchone()[0] for other in seen - {uid})
+    sql += " AND origin NOT IN (?,?)"
+    if db.execute(sql, (uid, MOVED, CARRIED)).fetchone()[0] < newest:
+        return False
+    names = split(clip["data"]).keys() - {CHOICE}
+    return all(last(log, name).time > newest for name in [*names, *[CHOICE] * decision])
+
+
 def history(db, ids):
     """Read what persons did to a recording, on these versions and all that were joined with them.
 
@@ -246,22 +304,17 @@ def history(db, ids):
         if uid in seen:
             continue
         seen.add(uid)
-        step = person = None
-        for row in db.execute(
+        person = None
+        rows = db.execute(
             "SELECT rowid AS time, * FROM changes WHERE id=? ORDER BY revision", (uid,)
-        ).fetchall():
+        ).fetchall()
+        steps += follow(rows)[0]
+        for row in rows:
             if row["origin"] in (MOVED, CARRIED):
-                step = None
                 joined = db.execute("SELECT id FROM changes WHERE batch=?", (row["batch"],))
                 todo += [other["id"] for other in joined]
-                continue
-            person = row
-            if row["origin"] == "undo" and step:
-                # It reverses the change before it, which can be an undo too.
-                step["counts"] = not step["counts"]
             else:
-                step = {"counts": True, "row": row}
-                steps.append(step)
+                person = row
         if person and split(json.loads(person["data"])).get(CHOICE) != "reject":
             log[SHOWN].append(Event(person["time"], None, person))
     for row in sorted((s["row"] for s in steps if s["counts"]), key=lambda row: row["time"]):
