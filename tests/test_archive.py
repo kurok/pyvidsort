@@ -639,6 +639,82 @@ class ArchiveTests(ReviewFixture):
         self.assertEqual(result["verified"], 2)
         self.assertEqual(before, snapshot(self.root))
 
+    def test_favorites_and_a_saved_search_with_this_name_can_both_be_archived(self):
+        clips = self.folder("marked.mp4", "tagged.mp4", "other.mp4")
+        self.invoke("tag", "add", clips["marked.mp4"], "--favorite")
+        self.invoke("tag", "add", clips["tagged.mp4"], "--tag", "x")
+
+        def sources(*options, code=0):
+            data = self.invoke("archive", *options, "--dest", self.dest, code=code)
+            return [m["source"] for m in data["members"]] if not code else data["errors"]
+
+        # Without such a saved search, the name means the marked clips, in any spelling.
+        for name in ("favorites", "Favorites", " FAVORITES "):
+            self.assertEqual(sources("--collection", name), ["marked.mp4"])
+        self.assertEqual(sources("--favorite"), ["marked.mp4"])
+        (error,) = sources("--saved-search", "favorites", code=2)
+        self.assertIn("No collection is saved yet", error["error"])
+
+        self.invoke("find", "--tag", "x", "--save-as", "Favorites")
+        for name in ("favorites", "Favorites", " FAVORITES "):
+            with self.subTest(name=name):
+                (error,) = sources("--collection", name, "--apply", code=2)
+                self.assertIn("nothing was copied", error["error"])
+                self.assertIn("marked as favorites, use --favorite.", error["error"])
+                self.assertIn("use --saved-search 'favorites'.", error["error"])
+                self.assertEqual(sources("--saved-search", name), ["tagged.mp4"])
+                found = self.invoke("find", "--collection", name)["items"]
+                self.assertEqual([item["path"] for item in found], ["tagged.mp4"])
+        self.assertEqual(sources("--favorite"), ["marked.mp4"])
+        self.assertEqual(self.archived(), {})
+        self.assertEqual(sources("--saved-search", "favorites", "--apply"), ["tagged.mp4"])
+        self.assertEqual(list(self.archived()), ["tagged.mp4"])
+        self.assertEqual(sources("--favorite", "--apply"), ["marked.mp4"])
+        self.assertEqual(sorted(self.archived()), ["marked.mp4", "tagged.mp4"])
+
+        # Damaged filters are no reason to use the marked clips instead.
+        with library.connect(self.home) as db, db:
+            db.execute("UPDATE collections SET filters='not json'")
+        (error,) = sources("--collection", "favorites", code=2)
+        self.assertIn("two meanings", error["error"])
+        (error,) = sources("--saved-search", "favorites", code=2)
+        self.assertIn("damaged", error["error"])
+
+        # An older version saved names as they were typed.
+        with library.connect(self.home) as db, db:
+            db.execute("UPDATE collections SET name='Favorites', filters='{\"tag\": [\"x\"]}'")
+        for name in ("favorites", "Favorites"):
+            (error,) = sources("--collection", name, code=2)
+            self.assertIn("use --saved-search 'Favorites'.", error["error"])
+        self.assertEqual(sources("--saved-search", "Favorites", "--resume"), ["tagged.mp4"])
+
+    def test_archive_without_a_favorite_says_what_it_looked_for(self):
+        clips = self.folder("a.mp4")
+        for options in (("--collection", "favorites"), ("--favorite",)):
+            (error,) = self.invoke("archive", *options, "--dest", self.dest, code=2)["errors"]
+            self.assertIn("No clip is marked as a favorite", error["error"])
+            self.assertIn("pyvidsort decide CLIP_ID --keep --favorite", error["error"])
+        self.keep()
+        volume = ("--volume", "Trip")
+        (error,) = self.invoke("archive", "--favorite", "--dest", self.dest, *volume, code=2)[
+            "errors"
+        ]
+        self.assertIn("No clip on the volume 'Trip' is marked as a favorite", error["error"])
+        self.invoke("tag", "add", clips["a.mp4"], "--favorite")
+        self.invoke("archive", "--favorite", "--dest", self.dest, *volume)
+
+    def test_archive_needs_exactly_one_selection(self):
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(out):
+            for options in (
+                (),
+                ("--favorite", "--collection", "best"),
+                ("--favorite", "--clip", self.uid),
+                ("--saved-search", "best", "--collection", "best"),
+            ):
+                with self.subTest(options=options), self.assertRaises(SystemExit):
+                    main(["archive", "--dest", str(self.dest), *options])
+
     def test_sorted_copy_preserves_source_paths_and_companions(self):
         nested = self.root / "card" / "camera"
         nested.mkdir(parents=True)

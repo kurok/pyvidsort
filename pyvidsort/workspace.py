@@ -244,6 +244,7 @@ class Workspace:
                 )
                 for name in (
                     "work_dir",
+                    "work_dir_given",
                     "max_bytes",
                     "max_seconds",
                     "min_free_mib",

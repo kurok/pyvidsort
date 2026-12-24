@@ -93,6 +93,29 @@ These options appear in several analysis commands.
 | `--originals` | Reads the recording and not its LRF preview. |
 | `--force` | Measures again and replaces saved results. |
 
+### Options without a value
+
+An option that selects or protects clips needs a value, and so does each folder or file. If
+the value is empty or has only spaces, the command does nothing and ends with status 2. This
+happens in a script if a variable is not set, for example in `--collection "$NAME"` or
+`--dest "$FOLDER"`. The message names the option.
+
+This applies to:
+
+- `--volume`, `--clip`, `--collection`, `--saved-search`, `--keeper-volume`, and `--batch` of
+  `restore`. To search or export all clips, leave the option out.
+- Each filter of `find` and `review` that takes a name, a word or a date.
+- `--exclude`, `--prefer`, `--backup`, `--camera-original` and `--valuable-audio`. One empty
+  pattern is refused also if the others have text.
+- The import file or clip ID of `tags`, `decisions` and `export`.
+- Every folder and file that you name, also the folder of `scan` and both folders of
+  `organize`. For the current folder, write a dot: `pyvidsort scan .`
+- The variable `PYVIDSORT_HOME`, if you do not use `--work-dir`.
+
+In `decide` and `tag`, an empty text such as `--project ""` clears that field of the clip,
+and `decide --remind ""` clears the reminder. In `scan`, an empty `--volume` means the name of
+the folder. The name of a new volume needs more than spaces.
+
 ### Exit status
 
 | Status | Meaning |
@@ -410,7 +433,7 @@ clip is saved at once, unless you add `--preview`. A change to several clips,
 | --- | --- |
 | `--acknowledge-unique` | Lets you reject a clip that has no exact copy. Cleanup can then quarantine it, but a purge refuses to delete it. |
 | `--reason TEXT` | Saves why. |
-| `--remind YYYY-MM-DD` | Sets a reminder. Find it with `find --due`. |
+| `--remind YYYY-MM-DD` | Sets a reminder. Find it with `find --due`. `--remind ""` clears it. |
 | `--only-undecided` | Leaves clips that already have a choice as they are, and counts them. |
 
 | Action of `tag` | What it does |
@@ -514,12 +537,16 @@ It never removes the originals. See
 
 | Option | What it does |
 | --- | --- |
-| `--clip CLIP_ID` or `--collection NAME` | Required. Chooses the clips. `--clip` is repeatable. |
+| `--clip CLIP_ID`, `--favorite`, `--collection NAME` or `--saved-search NAME` | Required. Chooses the clips: single clips, all clips that you marked as favorites, or a saved search. `--clip` is repeatable. |
 | `--dest DIR` | Required. An existing folder outside your scanned folders. [Do not scan it](batch-and-exchange.md#if-you-scanned-the-archive-folder). |
 | `--volume NAME` | Limits the choice to one drive. |
 | `--preview` | Shows what would be copied. This is the default. |
 | `--apply` | Makes the copies. |
 | `--resume` | Continues an interrupted archive, or adds clips to a finished one. Checks the copies that are already there. |
+
+`--collection favorites` means the same as `--favorite`. If you also have a saved search with
+the name `favorites`, the command does nothing and asks which one you mean. Use `--favorite`
+for the clips that you marked, or `--saved-search favorites` for the saved search.
 
 ### suggest-tags and suggestions
 

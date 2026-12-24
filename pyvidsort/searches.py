@@ -12,6 +12,7 @@ from collections import namedtuple
 from . import library
 from .commands import option, shell
 from .holds import brief
+from .options import blank
 from .review import Stale
 
 
@@ -72,6 +73,7 @@ FILTERS = {
     "location": text,
     "shot_type": text,
 }
+CORRECT = "Save it again with pyvidsort find, --save-as and --replace, or use pyvidsort collection delete."
 # An error message names this many saved searches.
 LISTED = 5
 # The filters are None if this version cannot use the saved text.
@@ -154,6 +156,16 @@ def known(rows, name):
     raise Stale(f"Unknown collection {brief(name)}. {saved}")
 
 
+def empty(filters):
+    """Name the filters without a value. An older version saved them, and find refuses them."""
+    return [
+        "--" + name.replace("_", "-")
+        for name, value in filters.items()
+        if FILTERS[name] in (text, words)
+        and any(blank(name, word) for word in ([value] if isinstance(value, str) else value))
+    ]
+
+
 def collection(db, name):
     """Return the filters of a saved search."""
     row = known(load(db), name)
@@ -161,6 +173,12 @@ def collection(db, name):
         raise Stale(
             f"The filters of the collection {brief(row.name)} are damaged or unknown, so nothing "
             "used them. pyvidsort collection list shows them. Replace or delete this collection."
+        )
+    names = empty(row.filters)
+    if names:
+        raise Stale(
+            f"The collection {brief(row.name)} has no value for {' and '.join(names)}, so nothing "
+            f"used it. {CORRECT}"
         )
     return row.filters
 
@@ -189,7 +207,9 @@ def unused(rows, value, advice):
 
 
 def command(filters, *more):
-    """Write filters as a command, or None if it has characters that are not safe to print."""
+    """Write filters as a command, or None if it has text that find refuses or cannot be printed."""
+    if empty(filters):
+        return None
     parts = ["pyvidsort", "find"]
     for name, check in FILTERS.items():
         value, flags = filters.get(name), "--" + name.replace("_", "-")
@@ -313,13 +333,20 @@ def execute(db, args, place=()):
     rows = load(db)
     report = {"action": "list", "collections": [describe(row) for row in rows]}
     damaged = [brief(row.name, 60) for row in rows if row.filters is None]
+    blanks = [brief(row.name, 60) for row in rows if row.filters and empty(row.filters)]
+    warnings = []
     if damaged:
-        warning = (
+        warnings.append(
             f"The filters of {', '.join(damaged)} are damaged or unknown, so no command uses them. "
             "Replace them with pyvidsort find, --save-as and --replace, or use pyvidsort "
             "collection delete."
         )
-        report["warnings"] = [warning]
+    if blanks:
+        warnings.append(
+            f"A filter of {', '.join(blanks)} has no value, so no command uses it. {CORRECT}"
+        )
+    if warnings:
+        report["warnings"] = warnings
     return report
 
 

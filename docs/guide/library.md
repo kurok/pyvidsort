@@ -321,11 +321,17 @@ the searches that you saved in the browser:
   enter the name with this code. A name that is exactly what you enter comes first. If a
   name starts with a dash, write `--collection=-b`, `--save-as=-b` or
   `pyvidsort collection delete --apply -- -b`.
+- In `archive`, the name `favorites` also means the clips that you marked as favorites. If you
+  save a search under this name, `archive` asks which one you mean. See
+  [verified keeper archives](batch-and-exchange.md#verified-keeper-archives).
 - An open library page uses the changed filters from the next search on. If the collection
   is gone, the page says so and names the others.
 - `Cannot be used` in the list means that the saved filters are damaged, or that this version
   does not know them. No command uses such a search, because it could find too many clips.
   Save it again with `--replace`, or delete it.
+- `A filter of 'best' has no value` below the list means that an earlier version saved an
+  option without a value, for example `--project ""`. No command uses this search either, for
+  the same reason. Save it again with `--replace`, or delete it.
 
 ### Undo a change
 

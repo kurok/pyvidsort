@@ -69,7 +69,7 @@ NAMES = (
 )
 
 
-class SearchTests(ReviewFixture):
+class SearchFixture(ReviewFixture):
     def setUp(self):
         super().setUp()
         self.invoke("find")  # Creates the tables.
@@ -150,6 +150,8 @@ class SearchTests(ReviewFixture):
         self.invoke("tag", "add", second, "--project", "Harbor", "--project-hold")
         return first, second
 
+
+class SearchTests(SearchFixture):
     def test_a_used_name_is_refused_and_nothing_changes(self):
         report = self.invoke("find", "--volume", "Test", "--save-as", "Best")
         self.assertEqual(report["collection"]["name"], "best")
@@ -543,6 +545,62 @@ class SearchTests(ReviewFixture):
             text = self.terminal("review", "--interactive", "--save-as", "oldest", "--replace")
         self.assertIn(shown, text)
 
+    def test_an_old_search_with_a_filter_without_a_value_is_not_used(self):
+        """An older version saved --project "$NAME" without a value, and so found every clip."""
+        self.label()
+        out = self.home.parent / "out"
+        out.mkdir()
+        for filters, options in (
+            ({"project": ""}, "--project"),
+            ({"volume": "", "favorite": True}, "--volume"),
+            ({"search": "  ", "since": ""}, "--search and --since"),
+            ({"exclude_tag": ["a", ""]}, "--exclude-tag"),
+            ({"tag": ["  "]}, "--tag"),
+        ):
+            with self.subTest(filters=filters):
+                self.insert("best", json.dumps(filters))
+                for command in (
+                    ("find", "--collection", "best"),
+                    ("find", "--collection", "best", "--project", "Harbor"),
+                    ("decide", "--collection", "best", "--later", "--apply"),
+                    ("tags", "export", "--collection", "best", "--output", out / "new.json"),
+                    ("archive", "--collection", "best", "--dest", out, "--apply"),
+                    ("archive", "--saved-search", "best", "--dest", out, "--apply"),
+                ):
+                    error = self.refused(*command)
+                    self.assertIn(f"The collection 'best' has no value for {options}, so", error)
+                    self.assertIn("--save-as and --replace, or use pyvidsort collection", error)
+                text = self.terminal("collection", "list", code=1)
+                self.assertIn(f"'best'\n  Filters: {filters}", text)
+                self.assertIn("A filter of 'best' has no value, so no command uses it.", text)
+                # No command is offered that would find every clip.
+                text = self.terminal("collection", "delete", "best", "--apply")
+                self.assertIn(f"Filters: {filters}", text)
+                self.assertNotIn("To save it again", text)
+        self.assertEqual(list(out.iterdir()), [])
+        # The two ways out of the message.
+        self.insert("best", '{"project": ""}')
+        self.terminal("collection", "rename", "best", "boats", "--apply")
+        self.invoke("find", "--project", "Harbor", "--save-as", "boats", "--replace")
+        self.assertEqual(self.saved(), {"boats": {"project": "Harbor"}})
+        self.assertNotIn("warnings", self.invoke("collection", "list"))
+        # One warning must not hide the other.
+        self.insert("blank", '{"project": ""}')
+        self.insert("broken", "{")
+        warnings = self.invoke("collection", "list", code=1)["warnings"]
+        self.assertEqual(len(warnings), 2)
+        self.assertIn("'broken' are damaged or unknown", warnings[0])
+        self.assertIn("'blank' has no value", warnings[1])
+        self.terminal("collection", "delete", "blank", "--apply")
+        self.terminal("collection", "delete", "broken", "--apply")
+        # A search without any filter was saved on purpose.
+        self.insert("all", "{}")
+        self.assertEqual(self.invoke("find", "--collection", "all")["files"], 2)
+        # A volume can have a name of only spaces.
+        self.insert("odd", '{"volume": "  "}')
+        self.assertEqual(self.refused("find", "--collection", "odd"), "Unknown volume.")
+        self.assertIn("find --volume '  '", self.terminal("collection", "list"))
+
     def test_the_way_back_has_every_filter(self):
         options = {
             "volume": "-Test's",
@@ -551,7 +609,7 @@ class SearchTests(ReviewFixture):
             "offline_only": True,
             "due": True,
             "tag": ["harbor, boat", "-wide", '"both"', "=ls", "a==ls", "-a:=ls"],
-            "exclude_tag": ["\u65c5", ""],
+            "exclude_tag": ["\u65c5", "b"],
             "any_tag": True,
             "rating_min": 0,
             "min_width": 1920,
@@ -562,7 +620,7 @@ class SearchTests(ReviewFixture):
             "until": "2026-12-31",
             "favorite": True,
             "choice": "keep",
-            "search": "",
+            "search": "a  b",
             "camera": "--json",
             "project": "=ls",
             "client": "a\\b",
@@ -590,6 +648,7 @@ class SearchTests(ReviewFixture):
         self.assertEqual(
             self.saved(), {"best": {"tag": ["a"], "min_width": 1920, "min_height": 1080}}
         )
+        self.terminal("collection", "delete", "best", "--apply")
         # Such text is shown as a code, and no command is offered for it.
         self.invoke("find", "--search", "a\x9b\u202eb", "--save-as", "odd")
         text = self.terminal("collection", "list")

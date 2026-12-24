@@ -85,7 +85,9 @@ def add_commands(commands, common):
         help="leave clips that already have a choice as they are",
     )
     decide.add_argument("--reason")
-    decide.add_argument("--remind", metavar="YYYY-MM-DD")
+    decide.add_argument(
+        "--remind", metavar="YYYY-MM-DD", help="set a reminder, or clear it with an empty text"
+    )
     tag = sub("tag", "edit local labels, mark reusable ranges or undo a batch")
     tag.add_argument("action", choices=("add", "merge", "release", "undo"))
     tag.add_argument("--tag", action="append", default=[])

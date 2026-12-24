@@ -5,6 +5,31 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · An option that selects or protects clips, or names a folder or
+  file, is refused without a value, for
+  [#254](https://github.com/kurok/pyvidsort/issues/254). The selections of the
+  [library](0012-creator-library.md), [exchange](0013-batches-and-exchange.md),
+  [archives](0014-verified-archives.md) and [local proposals](0018-local-proposals.md)
+  stay the same for every option with a value. One check in `options.py` runs before a
+  command opens the catalog, so it covers all commands and not only those with
+  `--collection`. The parser itself refuses an empty path, because `Path("")` is the
+  same as a dot afterwards. A dot stays allowed. An empty `PYVIDSORT_HOME` is refused
+  and does not mean `~/.pyvidsort`, because a script that sets it wants another catalog.
+  A volume can have a name of only spaces from an earlier version, so an existing
+  catalog is opened to look up such a name, and its labels stay in reach. Without a
+  catalog, the command stops before it creates the work directory. A scan gives no new
+  volume such a name. `scan --volume ""` still takes the name of the folder, and an
+  empty text for a field in `decide` and `tag` still clears it. The same goes for the
+  reminder of `decide`. A batch job is checked before its first stage. It never accepted
+  a name of only spaces, so a volume with such a name is scanned with `scan`. The
+  browser page sends every field, so an empty one, or one with only spaces, stays "no
+  filter" there. It copies and exports only clips that a person selected, and it takes
+  no folder or pattern. A saved search from an earlier version can have a filter without
+  a value. It is refused like the same `find` command, also if its other filters have a
+  value, because it can find more clips than the person asked for. For `archive`,
+  `--collection favorites` keeps its meaning. If a saved search has this name too, the
+  archive stops before it looks for clips, because a new meaning would copy other files
+  than before. `--favorite` and `--saved-search` select each of the two.
 - 24 December 2026 · A [purge](0010-permanent-purge.md) refuses a journal entry whose state from
   the start of the purge belongs to another file, for
   [#267](https://github.com/kurok/pyvidsort/issues/267). More safety checks have a test that

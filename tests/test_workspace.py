@@ -1,6 +1,7 @@
 """Focused checks for the opt-in local workspace and its authority boundaries."""
 
 import json
+import os
 import time
 from unittest.mock import patch
 
@@ -53,6 +54,15 @@ class WorkspaceTests(ReviewFixture):
         self.assertFalse((self.root / quarantine.VAULT).exists())
         self.assertEqual(self.post({"action": "find"}, "/api/library")[1]["files"], 2)
         self.assertEqual(self.request("/api/queue", self.auth)[0], 200)
+
+    def test_a_scan_works_with_an_empty_variable_for_the_work_directory(self):
+        """The page has its folder from --work-dir, so its scan must not refuse the variable."""
+        for value in ("", "  "):
+            with self.subTest(value=value), patch.dict(os.environ, {"PYVIDSORT_HOME": value}):
+                self.start("--scan-folder", str(self.root))
+                self.session.work(self.server, {"action": "scan", "profile": "inventory"})
+                self.assertEqual(self.session.error, "")
+                self.assertIn("Scanned 2 clips.", self.session.message)
 
     def test_standalone_library_respects_analysis_limits(self):
         args = parser().parse_args(

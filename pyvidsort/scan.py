@@ -496,6 +496,14 @@ def _details(db, name, generation, staged):
     ]
 
 
+def check_new_name(name):
+    if not name.strip():
+        raise ValueError(
+            "The name of a new volume needs more than spaces, so nothing was scanned. Give it a "
+            "name with --volume NAME."
+        )
+
+
 def scan(
     db,
     root,
@@ -528,6 +536,9 @@ def scan(
                 )
 
     old = db.execute("SELECT * FROM roots WHERE name=?", (name,)).fetchone()
+    # A volume from an earlier scan can have a name of spaces. Its labels must stay in reach.
+    if not old:
+        check_new_name(name)
     outside = left_out(db, name, recursive, exclusions)
     skipped = {}
     # Without a confirmation, begin() must refuse another folder or drive first.

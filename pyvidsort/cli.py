@@ -26,8 +26,10 @@ from .commands import work_dir
 from .duplicates import REASONS, check_copies, duplicates
 from .edit_windows import SOFTWARE, VIDEOTOOLBOX
 from .holds import brief
+from .options import check as check_options
+from .options import place
 from .resources import Budget, BudgetReached, media_job
-from .scan import describe_unlisted, describe_unmatched, scan
+from .scan import check_new_name, describe_unlisted, describe_unmatched, scan
 from .visual import similar
 
 # These accept relative paths with --clip. Library commands accept clip IDs.
@@ -58,8 +60,16 @@ class WorkDir(argparse.Action):
         namespace.work_dir_given = True
 
 
+class Parser(argparse.ArgumentParser):
+    """Refuse an empty path in every command. The parsers of the commands have this class too."""
+
+    def __init__(self, *args, **settings):
+        super().__init__(*args, **settings)
+        self.register("type", Path, place)
+
+
 def parser():
-    cli = argparse.ArgumentParser(prog="pyvidsort", description=__doc__)
+    cli = Parser(prog="pyvidsort", description=__doc__)
     commands = cli.add_subparsers(dest="command", required=True)
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
@@ -382,6 +392,7 @@ def needs_media(args):
 
 
 def run(args):
+    check_options(args)
     try:
         home = args.work_dir.expanduser().resolve()
     except RuntimeError as exc:
@@ -432,6 +443,11 @@ def run(args):
             raise ValueError("Choose separate, non-overlapping work and source folders")
     if args.command == "doctor":
         return media.doctor(home)
+    if not (home / "catalog.sqlite").exists():
+        # No volume is known yet, so a name of spaces is refused before the folder is created.
+        check_options(args, lambda name: False)
+        if args.command == "scan":
+            check_new_name(args.volume or root.name or "/")
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     with media_job(enabled=needs_media(args)), (home / "worker.lock").open("a") as lock:
         try:
@@ -441,6 +457,8 @@ def run(args):
         if args.command == "cache":
             return catalog.cache(home, args.max_mib << 20, frames=True)
         with closing(catalog.connect(home)) as db:
+            known = "SELECT 1 FROM roots WHERE name=?"
+            check_options(args, lambda name: db.execute(known, (name,)).fetchone())
             if getattr(args, "bound_session", None) is not None:
                 args.bound_session.check_volume()
             if args.command in PATH_COMMANDS and getattr(args, "clip", None):

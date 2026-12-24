@@ -102,7 +102,6 @@ def load(path):
             or not name.strip()
             or name in names
             or not isinstance(entry.get("path"), str)
-            or not entry["path"]
             or type(entry.get("recursive", True)) is not bool
             or type(entry.get("include_edits", False)) is not bool
             or not isinstance(filters, list)
@@ -110,6 +109,11 @@ def load(path):
             or entry.get("profile", "inventory") not in ("inventory", "light", "deep")
         ):
             raise ValueError("Invalid or repeated root.")
+        if not all(text.strip() for text in (entry["path"], *filters)):
+            raise ValueError(
+                f"The path or an exclude pattern of {name!r} in the job is empty, so the job did "
+                "nothing. In path, a dot is the folder of the job file."
+            )
         for stage in ("cache-samples", "aligned", "check-edits", "adaptive"):
             if stage in stages and entry.get("profile", "inventory") == "inventory":
                 raise ValueError(f"Use light or deep inventory for the {stage} stage.")

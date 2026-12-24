@@ -450,6 +450,32 @@ Saved searches:
   unknown filter was ignored, so an edit or a copy could include too many clips. One
   damaged name no longer closes the browser library
   ([#204](https://github.com/kurok/pyvidsort/issues/204)).
+- An option that selects clips no longer means all clips if its value is empty or has only
+  spaces, as in `--collection "$NAME"` with a variable that is not set. The command does
+  nothing, ends with status 2 and says which option it is. Before, `archive`, `tags export`
+  or `suggest-tags` could use every clip without a message. This applies to `--collection`,
+  `--volume`, `--clip`, the filters of `find` and `review`, the clip ID of `history`,
+  `restore --batch` and the import file of `tags` and `decisions`, which an export ignored
+  ([#254](https://github.com/kurok/pyvidsort/issues/254)).
+- The same applies to patterns, folders and files. An empty `--backup` protected nothing, and
+  an empty `--exclude` or `--prefer` had no effect, all without a message. An empty folder
+  meant the current folder, so `archive --dest "$FOLDER"` and `organize` could copy there, and
+  `scan` could list it. An empty `PYVIDSORT_HOME` put the catalog there. A dot still means the
+  current folder. In a batch job, an empty `path` or `exclude` pattern stops the job before it
+  starts ([#254](https://github.com/kurok/pyvidsort/issues/254)).
+- A scan refuses a new volume with a name of only spaces. A volume that already has such a
+  name works as before ([#254](https://github.com/kurok/pyvidsort/issues/254)).
+- A saved search with an empty filter from an earlier version is refused, because it can find
+  too many clips. `collection list` names it, and you can replace or delete it. The library page
+  no longer saves a field with only spaces
+  ([#254](https://github.com/kurok/pyvidsort/issues/254)).
+- `archive` has the new options `--favorite`, for the clips that you marked as favorites, and
+  `--saved-search NAME`. `--collection favorites` still means the marked clips. If you have a
+  saved search with this name, it stops and says how to choose one of the two. Before, it
+  ignored the saved search without a message. Another case, such as `--collection Favorites`,
+  used the saved search before. It stops now too, and means the marked clips if you have no
+  such search
+  ([#254](https://github.com/kurok/pyvidsort/issues/254)).
 
 Keywords and suggestions:
 

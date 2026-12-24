@@ -61,6 +61,8 @@ and types.
 - Add one `[[roots]]` block per folder, from 1 to 100. Each needs its own name and its own
   real folder. If two blocks name the same folder, also in another spelling, the job stops
   with `Use distinct real roots.`
+- `path` and each pattern in `exclude` need a text. If one is empty, the job does nothing. A
+  path that is a dot is the folder of the job file.
 - `profile` is `inventory`, `light` or `deep`. If you leave it out, the job uses
   `inventory`. If you leave out `stages`, it runs `scan` and `exact`.
 - With `recursive = false`, clips in subfolders leave the list. The job does not stop for
@@ -353,8 +355,10 @@ confirm that the destination drive has stored every file.` The status does not c
 **Eject the drive normally before you unplug it, also without this message.**
 
 - `favorites` stands for all clips that you marked as favorite. Only `archive` knows this
-  name. In a search, use `--favorite`. To copy single clips, use `--clip CLIP_ID` and
-  repeat it.
+  name. In a search, use `--favorite`. If you have a saved search with the name `favorites`,
+  the archive stops and copies nothing. Then use `--favorite` for the clips that you marked,
+  or `--saved-search favorites` for the saved search. To copy single clips, use
+  `--clip CLIP_ID` and repeat it.
 - Every selected clip needs a Keep decision, also if you saved ranges in it. One clip
   that does not qualify stops the whole first run.
 - The whole clip is copied, with its LRF, XMP, XML, BIM, PPN, KLV, SRT, JSON, WAV, AAC and

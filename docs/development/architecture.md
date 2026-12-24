@@ -104,7 +104,8 @@ These operations write outside the work directory:
 [cli.py](../../pyvidsort/cli.py) runs almost every command in the same order:
 
 1. Parse the arguments and resolve the work directory: `--work-dir`, then
-   `PYVIDSORT_HOME`, then `~/.pyvidsort`.
+   `PYVIDSORT_HOME`, then `~/.pyvidsort`. Refuse a path or a selection
+   [without a value](../guide/commands.md#options-without-a-value).
 2. Refuse a scan folder that overlaps the work directory or is a symlink.
 3. For work that reads recordings, take the media slot. One account runs one
    media job at a time, even with several catalogs, see
@@ -181,6 +182,7 @@ operation and release it while idle.
 | [holds.py](../../pyvidsort/holds.py) | Explain which earlier version holds a path, and end or restore the holds of one such version. |
 | [library_cli.py](../../pyvidsort/library_cli.py) and [library_web.py](../../pyvidsort/library_web.py) | Handle terminal decisions, metadata previews, dynamic collections and offline queries. |
 | [searches.py](../../pyvidsort/searches.py) | Save, list, replace, rename and delete the filters of a collection, and refuse damaged ones. |
+| [options.py](../../pyvidsort/options.py) | Refuse an option that selects or protects clips, or a folder or file, without a value, before a command reads or writes a clip. |
 | [commands.py](../../pyvidsort/commands.py) | Write a command that a person can copy to `sh` or `zsh`, with the work folder if the person gave it. |
 | [previews.py](../../pyvidsort/previews.py) | Read checked JPEGs, bind optional sample checksums to visual results and share preview space with explicit references. |
 | [references.py](../../pyvidsort/references.py) | Save one requested JPEG for a clip version, for offline recall. |

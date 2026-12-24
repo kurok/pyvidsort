@@ -287,8 +287,6 @@ class Library:
             q = searches.collection(db, body["collection"])
             if resume and q.get("offline_only"):
                 raise Stale("This is an offline-only collection. Clear it to reconnect the clip.")
-        if body.get("search"):
-            q["search"] = library.text(body["search"])
         if body.get("tags"):
             q["tag"] = library.keywords(body["tags"])
             q["any_tag"] = body.get("any") is True
@@ -304,9 +302,11 @@ class Library:
                 if type(value) not in (float, int) or not 0 <= value <= 1_000_000_000:
                     raise Stale("Invalid dimension or duration.")
                 q[key] = value
-        for key in ("camera", "project", "since", "until"):
-            if body.get(key):
-                q[key] = library.text(body[key])
+        for key in ("search", "camera", "project", "since", "until"):
+            # The page sends every field. One with only spaces is no filter either.
+            value = library.text(body.get(key) or "")
+            if value:
+                q[key] = value
         if body.get("offline") is True:
             if resume:
                 raise Stale("Turn off Offline only to reconnect this clip.")

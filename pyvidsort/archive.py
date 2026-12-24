@@ -13,12 +13,14 @@ from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import catalog, flush, library, media
+from . import catalog, flush, library, media, searches
 from . import quarantine as storage
-from .library_cli import collection
+from .holds import brief
 from .review import Stale
 from .scan import COMPANIONS, SIDECARS, VIDEO, describe_unmatched, unmatched
 
+# The clips that a person marked as favorites.
+FAVORITES = {"favorite": True}
 # The others are previews, or need the other files of a camera card.
 SUPPORTED = SIDECARS - {".lrv", ".smi", ".cpi"}
 BLOCK = 1024 * 1024
@@ -46,7 +48,18 @@ def add_command(commands, common):
     p.add_argument("--volume")
     choice = p.add_mutually_exclusive_group(required=True)
     choice.add_argument("--clip", action="append", help="explicit keeper ID, repeatable")
-    choice.add_argument("--collection", help="saved search or favorites")
+    choice.add_argument(
+        "--collection",
+        metavar="NAME",
+        help="saved search. The name favorites means the clips that you marked as favorites. If a "
+        "saved search has this name too, use --favorite or --saved-search",
+    )
+    choice.add_argument(
+        "--favorite", action="store_true", help="the clips that you marked as favorites"
+    )
+    choice.add_argument(
+        "--saved-search", metavar="NAME", help="saved search, also one with the name favorites"
+    )
     p.add_argument("--dest", required=True, type=Path)
     p.add_argument("--resume", action="store_true")
     mode = p.add_mutually_exclusive_group()
@@ -500,22 +513,43 @@ def apply(index, home, items, dest, resume, plan):
     return report
 
 
+def selected(db, args):
+    """Return the filters that the options of archive stand for."""
+    if args.clip:
+        return {}
+    if args.saved_search is not None:
+        return searches.collection(db, args.saved_search)
+    if not args.favorite:
+        # Upper and lower case do not matter in the name of a saved search.
+        if library.key(args.collection) != "favorites":
+            return searches.collection(db, args.collection)
+        for row in searches.load(db):
+            if library.key(row.name) == "favorites":
+                raise Stale(
+                    "The name favorites has two meanings here, so nothing was copied. For the "
+                    "clips that you marked as favorites, use --favorite. For your saved search, "
+                    f"use --saved-search {brief(row.name)}."
+                )
+    return dict(FAVORITES)
+
+
 def execute(index, home, args):
     dest = destination(index, home, args.dest)
     with library.connect(home) as db:
-        q = (
-            {"favorite": True}
-            if args.collection == "favorites"
-            else collection(db, args.collection)
-            if args.collection
-            else {}
-        )
+        q = selected(db, args)
+        favorites = q == FAVORITES
         q["include_offline"] = True
         if args.volume:
             q["volume"] = args.volume
         items, damaged = library.selection(index, db, q, args.clip)
         if args.clip and len(items) != len(args.clip):
             raise Stale("Unknown or repeated keeper.")
+        if favorites and not items:
+            where = f" on the volume {args.volume!r}" if args.volume else ""
+            raise Stale(
+                f"No clip{where} is marked as a favorite, so there is nothing to copy. To mark one: "
+                "pyvidsort decide CLIP_ID --keep --favorite"
+            )
         plan = prepare(index, home, items, dest, args.resume)
         if args.apply and not plan["errors"]:
             plan = apply(index, home, items, dest, args.resume, plan)
