@@ -177,6 +177,23 @@ class BatchTests(unittest.TestCase):
         self.invoke("--report", self.root / "report.json", code=2)
         self.assertFalse((self.root / "report.json").exists())
 
+    def test_job_names_files_that_look_like_part_of_a_clip(self):
+        (self.root / "aM01 2.XML").touch()
+        (self.root / "a.mp4.pyvidsort.json").touch()
+        result = self.invoke()
+        self.assertEqual(result["stages"][0]["report"]["unmatched"], ["aM01 2.XML"])
+        out = io.StringIO()
+        with redirect_stdout(out):
+            args = ["batch", "status", str(self.job), "--work-dir", str(self.work)]
+            self.assertEqual(cli.main(args), 0)
+        self.assertIn("1 file looks like part of a clip", out.getvalue())
+        self.assertIn("not moved or copied: 'aM01 2.XML'.", out.getvalue())
+        self.assertNotIn("aM01", json.dumps(self.invoke("--redact")))
+        # A saved report from an earlier version has no such list.
+        with patch("pyvidsort.batch.execute") as saved, redirect_stdout(io.StringIO()):
+            saved.return_value = {**result, "stages": [{**result["stages"][0], "report": {}}]}
+            self.assertEqual(cli.main(args), 0)
+
     def test_refuses_unsafe_unknown_and_malformed_fields_before_scan(self):
         for field, value in (
             ("purge", True),

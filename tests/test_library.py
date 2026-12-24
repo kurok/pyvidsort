@@ -6,9 +6,9 @@ from contextlib import redirect_stdout
 from unittest import skipUnless
 from unittest.mock import patch
 
-from pyvidsort import library
+from pyvidsort import archive, library
 from pyvidsort.cleanup import Cleanup
-from pyvidsort.cli import main
+from pyvidsort.cli import main, parser, run
 from pyvidsort.review import Stale
 from tests.test_web import ReviewFixture
 
@@ -296,6 +296,59 @@ class LibraryTests(ReviewFixture):
         page.fill("#end", "2")
         page.click("#preview")
         page.locator("#confirm").wait_for()
+
+    @skipUnless(sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required")
+    def test_browser_archive_names_files_that_look_like_part_of_a_clip(self):
+        name = self.target.name
+        (self.root / "editM01 2.XML").write_bytes(b"metadata")
+        (self.root / "edit.mp4.pyvidsort.json").write_bytes(b"labels")
+        self.invoke("decide", self.ids[[c["path"] for c in self.clips].index(name)], "--keep")
+        dest = self.home.parent / "keepers"
+        dest.mkdir()
+        self.session.archive_dest = archive.destination(self.db, self.home, dest)
+        self.launch(library_only=True)
+        pw = sync_playwright().start()
+        self.addCleanup(pw.stop)
+        browser = pw.chromium.launch(headless=True, executable_path=os.environ["CHROME_PATH"])
+        self.addCleanup(browser.close)
+        page = browser.new_page()
+        page.set_default_timeout(5000)
+        page.goto(self.server.origin + "/#" + self.server.token)
+        page.locator(".clip button").filter(has_text=name).click()
+        page.click("#archive")
+        page.locator("#archiveList p").filter(has_text="'Test/editM01 2.XML'").wait_for()
+        self.assertNotIn(".pyvidsort.", page.locator("#archiveList").inner_text())
+        page.fill("#archiveText", "COPY")
+        page.click("#doCopy")
+        status = page.locator("#status").filter(has_text="2 of 2 files verified")
+        status.filter(has_text="'Test/editM01 2.XML'").wait_for()
+        self.assertEqual({p.name for p in dest.rglob("*") if p.is_file()}, {name, self.proxy.name})
+
+    @skipUnless(sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required")
+    def test_browser_plan_names_files_that_look_like_part_of_a_clip(self):
+        self.reference.write_bytes(self.target.read_bytes())
+        self.inventory()
+        (self.root / "editM01 2.XML").write_bytes(b"metadata")
+        (self.root / "edit.mp4.pyvidsort.json").write_bytes(b"labels")
+        (item,) = self.invoke("find", "--path", self.target.name)["items"]
+        self.invoke("decide", item["id"], "--reject")
+        args = ["web", "--workspace", "--volume", "Test", "--work-dir", str(self.home)]
+        self.session = run(parser().parse_args(args))
+        self.launch()
+        pw = sync_playwright().start()
+        self.addCleanup(pw.stop)
+        browser = pw.chromium.launch(headless=True, executable_path=os.environ["CHROME_PATH"])
+        self.addCleanup(browser.close)
+        page = browser.new_page()
+        page.set_default_timeout(5000)
+        page.goto(self.server.origin + "/#" + self.server.token)
+        page.click("#cleanup")
+        page.get_by_text("Review batch and whole-clip rejects").click()
+        page.locator(".batchEntry input").first.check()
+        page.get_by_role("button", name="Verify selected").click()
+        note = page.locator("#basketBody .modeNote").filter(has_text="They stay in place")
+        note.filter(has_text="editM01 2.XML").wait_for()
+        self.assertNotIn(".pyvidsort.", note.inner_text())
 
     def test_refused_range_names_the_problem(self):
         select = {"start": 3, "end": 5, "name": "", "keywords": [], "notes": "", "origin": "manual"}

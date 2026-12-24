@@ -230,7 +230,10 @@ pyvidsort export selects --volume SHOOT --handles 1.5 --output ranges.csv
   include private fields. Keywords and paths can still show private details.
 - To write the file next to the clip, use `--adjacent` with one `--clip`. The name must
   be the original file name plus `.pyvidsort.json`, `.pyvidsort.csv` or
-  `.pyvidsort.xmp`.
+  `.pyvidsort.xmp`. An [archive](#verified-keeper-archives) does not copy or report this
+  file, so write the labels there with
+  `pyvidsort tags export --clip CLIP_ID --portable --output /Volumes/ARCHIVE/Keepers/labels.json`.
+  If another computer wrote the file, [import](#import) it first.
 - `--handles 1.5` adds 1.5 seconds before and after each range, within the clip. The end
   of a range is not included in it. You must assign the columns in your editor yourself.
   This list is not an EDL and does not convert timecode.
@@ -321,8 +324,8 @@ A preview prints `new`, `resume` or `verify` and has not checked any copy. Only 
   repeat it.
 - Every selected clip needs a Keep decision, also if you saved ranges in it. One clip
   that does not qualify stops the whole first run.
-- The whole clip is copied, with its LRF, XMP, XML, SRT, JSON, WAV, AAC and THM files.
-  Check these files for private data.
+- The whole clip is copied, with its LRF, XMP, XML, BIM, SRT, JSON, WAV, AAC and THM
+  files. Check these files for private data.
 - Lock files, unknown sidecar files, linked files, name conflicts and camera card folders
   stop the copy. A card such as `DCIM` or Sony `M4ROOT` can keep data outside the clip, so
   copy the whole card yourself. The same is true for an
@@ -331,16 +334,48 @@ A preview prints `new`, `resume` or `verify` and has not checked any copy. Only 
   after the last scan, scan the source again and repeat the archive command.
 - The destination needs room for the new files plus 64 MiB.
 
-### Sony clips with an XML file
+### Which sidecar files are copied
 
-In a normal folder, the Sony metadata file `C0001M01.XML` belongs to `C0001.MP4` and is
-copied with it. If the folder also has a clip named `C0001M01.MP4`, the file could belong to
+| Clip | Copied with it, if the file is in the same folder |
+| --- | --- |
+| `clip.mp4` | `clip.xmp`, `clip.mp4.xmp`, and the other types above with the same name |
+| `C0001.MP4` | Also the [Sony metadata files](scanning.md#sony-metadata-files) `C0001M01.XML` and `C0001R01.BIM` |
+| `C0001 2.MP4` or `C0001 copy.MP4` | Also `C0001M01 2.XML` or `C0001M01 copy.XML`, and a BIM file with the same ending as the clip |
+
+**A file with a name that is only close to the clip is not copied.** The archive copies the
+clip, names the file and ends with status 1, because you may need it:
+
+```text
+verified 'SHOOT/Camera/C0001.MP4'
+1 file looks like part of a clip, but its name does not match any clip. Only reported, not moved or copied: 'SHOOT/Camera/C0001M01 2.XML'. To copy such a file with its clip, give it the matching name, scan again and repeat the archive, in the terminal with --resume. A file that you copy by hand is reported again.
+```
+
+Such a file can also be a subtitle such as `clip.en.srt`. Not every file is found. See
+[files that look like part of a clip](scanning.md#files-that-look-like-part-of-a-clip).
+
+**In a script, read `errors` in the `--json` output, because status 1 alone does not mean
+that a copy failed.** After `--apply`, all files were copied and checked if `errors` is empty
+and `verified` equals `files`. `unmatched` lists the named files.
+
+To get status 0, do one of these for each named file. Then repeat the command with
+`--resume`:
+
+- **Archive it with the clip:** give it the matching name, for example `clip.srt`, and scan
+  again.
+- **Leave it out, or copy it by hand:** move it out of the folder of the clip, for example to
+  `Camera/Subtitles`. While it is next to the clip under the old name, every archive reports
+  it and ends with status 1, also if you already copied it by hand. No option turns this off.
+
+An editing project can lose a file that you rename or move. Check your projects first.
+
+If the folder also has a clip named `C0001M01.MP4`, the file `C0001M01.XML` could belong to
 either clip. The archive then refuses both clips and names the file. Copy these files
 yourself.
 
-**Earlier versions did not know this name and copied only the clip, without a message.** Scan
-the source again before you archive such clips. To add the missing file to an archive that
-you already made, scan the source again and repeat the same archive command with `--resume`.
+**Earlier versions did not know the Sony names and copied only the clip, without a message.**
+Scan the source again before you archive such clips. To add the missing files to an archive
+that you already made, scan the source again and repeat the same archive command with
+`--resume`.
 
 ### Copy from the browser
 

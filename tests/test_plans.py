@@ -944,6 +944,93 @@ class PlanTests(ReviewFixture):
         self.invoke("decide", self.uid, "--reject")
         self.invoke(*plan)
 
+    def test_plan_names_files_that_look_like_part_of_a_clip(self):
+        self.reject()
+        self.assertEqual(self.freeze()["unmatched"], [])
+        # A file of tags export --adjacent does not count, also if it is newer than the plan.
+        (self.root / "edit.mp4.pyvidsort.json").write_bytes(b"labels")
+        self.assertEqual(self.invoke(*self.q)["unmatched"], [])
+        # Each file could be data of edit.mp4 or of a missing copy. The last two are not close.
+        names = ["edit copy.XMP", "editM01 2.XML", "editR02.BIM"]
+        for name in (*names, "edit2M01.XML", "b 2.xmp"):
+            (self.root / name).write_bytes(b"metadata of " + name.encode())
+        # A plan from before the files appeared must be reviewed again.
+        (error,) = self.invoke(*self.q, code=2)["errors"]
+        self.assertIn("Review again", error["error"])
+        self.file.unlink()
+        self.assertEqual(self.freeze()["unmatched"], names)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(main([*map(str, self.show), "--work-dir", str(self.home)]), 0)
+        self.assertIn("3 files look like parts of clips", out.getvalue())
+        self.assertIn(repr("editM01 2.XML"), out.getvalue())
+        self.approve(*self.q, "--apply")
+        self.assertFalse(self.target.exists())
+        for name in names:
+            self.assertEqual((self.root / name).read_bytes(), b"metadata of " + name.encode())
+
+    def test_plan_names_files_only_near_its_clips_and_with_their_folder(self):
+        self.proxy.unlink()
+        self.reference.unlink()
+        for name in ("Copies/edit.mp4", "Copies/old/edit Kopie.mp4", "Copies/old/edit.mp4"):
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_bytes(self.original)
+        near = ["Copies/edit.en.srt", "Copies/old/editM01 Kopie.XML"]
+        # Clips that stay own these files: the original, another clip and one that is not planned.
+        (self.root / "Copies/sea.mp4").write_bytes(b"sea")
+        for name in (*near, "edit 2.xmp", "Copies/sea 2.xmp", "Copies/old/sea.en.srt"):
+            (self.root / name).write_bytes(b"metadata")
+        self.invoke("scan", self.root, "-r", "--volume", "Test")
+        planned = ("Copies/edit.mp4", "Copies/old/edit Kopie.mp4")
+        for item in self.invoke("find")["items"]:
+            if item["path"] in planned:
+                self.invoke("decide", item["id"], "--reject")
+        with patch.object(plans, "unmatched", wraps=plans.unmatched) as check:
+            plan = self.freeze()
+        self.assertEqual({r["path"] for r in plan["recordings"]}, set(planned))
+        self.assertEqual(plan["unmatched"], near)
+        self.assertEqual(
+            {c.args[1][0] for c in check.call_args_list}, {"edit.mp4", "edit Kopie.mp4"}
+        )
+        self.file.unlink()
+        self.plan.extend(["--clip", planned[0]])
+        self.assertEqual(self.freeze()["unmatched"], near[:1])
+
+    def test_plan_names_files_near_each_clip_of_a_folder(self):
+        self.proxy.unlink()
+        self.reference.unlink()
+        (self.root / "Copies").mkdir()
+        for stem in ("edit", "sea"):
+            (self.root / "Copies" / (stem + ".mp4")).write_bytes(self.original)
+            (self.root / "Copies" / (stem + ".en.srt")).write_bytes(b"text")
+        self.invoke("scan", self.root, "-r", "--volume", "Test")
+        for item in self.invoke("find")["items"]:
+            if item["path"].startswith("Copies/"):
+                self.invoke("decide", item["id"], "--reject")
+        plan = self.freeze()
+        self.assertEqual(len(plan["recordings"]), 2)
+        self.assertEqual(plan["unmatched"], ["Copies/edit.en.srt", "Copies/sea.en.srt"])
+
+    def test_bim_and_copied_metadata_block_an_approved_plan(self):
+        copy = self.root / "edit 2.mp4"
+        self.target = self.target.rename(copy)
+        self.proxy.unlink()
+        self.reference.write_bytes(self.original)
+        self.invoke("scan", self.root, "--volume", "Test")
+        (found,) = self.invoke("find", "--path", copy.name)["items"]
+        self.invoke("decide", found["id"], "--reject")
+        for name in ("editM01 2.XML", "EDITr01 2.bim"):
+            with self.subTest(name=name):
+                self.file.unlink(missing_ok=True)
+                self.freeze()
+                self.approve(*self.q, "--approve")
+                side = self.root / name
+                side.touch()
+                (error,) = self.execute_plan(2)["errors"]
+                self.assertIn("Companion", error["error"])
+                self.assertTrue(copy.exists())
+                side.unlink()
+
     def test_relative_selection_and_unexpected_companion(self):
         self.reject()
         self.invoke(*self.plan, "--clip", "../edit.mp4", code=2)

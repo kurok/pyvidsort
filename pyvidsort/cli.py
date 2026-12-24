@@ -13,7 +13,7 @@ from . import archive, batch, catalog, exchange, library_cli, media, organize, p
 from .duplicates import duplicates
 from .edit_windows import SOFTWARE, VIDEOTOOLBOX
 from .resources import Budget, BudgetReached, media_job
-from .scan import describe_unlisted, scan
+from .scan import describe_unlisted, describe_unmatched, scan
 from .visual import similar
 
 # These accept relative paths with --clip. Library commands accept clip IDs.
@@ -877,6 +877,7 @@ def display(args, data, status):
             "skipped",
             "errors",
             "warnings",
+            "unmatched",
         ):
             if key in data:
                 summary[key + "_count"] = len(data[key])
@@ -958,7 +959,7 @@ def display(args, data, status):
             print(f"  Protected {path}: {', '.join(reasons)}")
         for clip in data.get("clips", []):
             print(json.dumps(clip, ensure_ascii=False))
-        for line in describe_unlisted(data):
+        for line in [*describe_unmatched(data["unmatched"]), *describe_unlisted(data)]:
             print(line)
     elif args.command == "rank":
         display_rank(data, args.limit)
@@ -1180,7 +1181,10 @@ def main(argv=None, legacy=False):
                         "resumed" if step.get("resumed") else "",
                         repr(step.get("error", "")),
                     )
-                    for line in describe_unlisted(step.get("report", {})):
+                    report = step.get("report", {})
+                    for line in describe_unmatched(report.get("unmatched", [])):
+                        print(" ", line)
+                    for line in describe_unlisted(report):
                         print(" ", line)
                     if "samples_advice" in step.get("report", {}):
                         print(" ", step["report"]["samples_advice"])

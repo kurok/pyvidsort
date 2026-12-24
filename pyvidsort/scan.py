@@ -35,6 +35,20 @@ COMPANIONS = HOLD_MARKERS | {
     ".tmp",
     ".part",
 }
+# These files carry data of a recording. The other companions only mark a state.
+SIDECARS = COMPANIONS - HOLD_MARKERS - {".lock", ".tmp", ".part"} | {".lrf"}
+# In a Sony name, this follows the clip name, before the words for a copy: C0001M01 Kopie.XML.
+# An XMP file can have the same name. A sound file such as Room12.wav is something else.
+TAG = re.compile(r"(?<=.)[mr][0-9]{2}(?![a-z0-9])")
+TAGGED = {*catalog.SONY, ".xmp"}
+# Copies end in English words or, in every language, in a number.
+ENDING = re.compile(r"(?:(?: -)? copy| [0-9]+| \([0-9]+\))*$")
+# The next word of a title: "Harbour music" does not belong to "Harbour 2".
+WORD = re.compile(r"\s[^\W\d]")
+# tags export --adjacent writes clip.mp4.pyvidsort.json. A .csv file is never a sidecar here.
+EXPORTED = re.compile(r"\.pyvidsort\.(?:json|xmp)$")
+# A message names this many files. JSON reports list all of them.
+LISTED = 5
 # Folder names that only cameras create. Do not add generic names such as CONTENTS or CLIP.
 CARD = {
     "avchd",
@@ -205,7 +219,76 @@ def describe_unlisted(report):
     return lines
 
 
-def inventory(root, device, inode, recursive, exclusions, errors, budget, previews):
+def joined(char):
+    """Tell if a character continues a word or number.
+
+    Letters without a case do not count, because Japanese and Chinese copies have no space.
+    """
+    return char.isdigit() or char.islower()
+
+
+def heads(name):
+    """Return the starts of a name that end with a whole word, such as c0001 of "c0001 2"."""
+    return {name[:i] for i in range(1, len(name) + 1) if not joined(name[i : i + 1])}
+
+
+def tails(name):
+    """Return the ends of a name that start with a whole word."""
+    return {name[i:] for i in range(1, len(name)) if not joined(name[i - 1])}
+
+
+def unmatched(names, clips=None):
+    """Return the sidecar files that look like part of a clip, but fit the name of none.
+
+    names lists one folder. clips selects some of its recordings. Nothing uses these files.
+    A report only names them, so that nobody loses the metadata of a clip without knowing.
+    """
+    files = [Path(name) for name in sorted(names) if not name.startswith("._")]
+    videos = [p for p in files if p.suffix.casefold() in VIDEO]
+    previews = [p for p in files if p.suffix.casefold() == ".lrf"]
+    owners = {catalog.side_key(p.stem) for p in videos}
+    stems = owners if clips is None else {catalog.side_key(Path(c).stem) for c in clips}
+    originals = {ENDING.sub("", s) for s in stems}
+    parts = {part for s in stems | originals for part in heads(s) | tails(s)}
+    recordings = {catalog.side_key(p.name) for p in videos}
+    owners = owners | recordings | {catalog.side_key(p.name) for p in previews}
+    result = []
+    for path in files:
+        if path.suffix.casefold() not in SIDECARS:
+            continue
+        if not owners.isdisjoint(catalog.companion_keys(path.name)):
+            continue
+        if catalog.side_key(EXPORTED.sub("", path.name)) in recordings:
+            continue
+        key = catalog.side_key(path.stem)
+        # C0001M01.XML is close to each copy of C0001.MP4, and the other way round.
+        tags = TAG.finditer(key) if path.suffix.casefold() in TAGGED else ()
+        sony = [key[: tag.start()] for tag in tags]
+        plain = ENDING.sub("", key)
+        if (
+            not stems.isdisjoint(heads(key))
+            or any(base in parts or not stems.isdisjoint(tails(base)) for base in sony)
+            or any(s in originals and not WORD.match(plain, len(s)) for s in heads(plain))
+        ):
+            result.append(path.name)
+    return result
+
+
+def describe_unmatched(paths):
+    """Name the files from unmatched(). Empty when there are none."""
+    if not paths:
+        return []
+    start = (
+        "1 file looks like part of a clip, but its name does not match any clip."
+        if len(paths) == 1
+        else f"{len(paths)} files look like parts of clips, but their names do not match any clip."
+    )
+    more = f" and {len(paths) - LISTED} more" if len(paths) > LISTED else ""
+    names = ", ".join(map(repr, paths[:LISTED]))
+    return [f"{start} Only reported, not moved or copied: {names}{more}."]
+
+
+def inventory(root, device, inode, recursive, exclusions, errors, budget, previews, loose):
     excluded = exclusion_rule(exclusions)
 
     def failed(exc):
@@ -267,6 +350,9 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
             if p.suffix.lower() in COMPANIONS:
                 for key in catalog.companion_keys(name):
                     sidecars[key].append(name)
+        loose.extend(
+            (local / name).as_posix() for name in unmatched(files) if not excluded(local / name)
+        )
         card = any(p.casefold() in CARD for p in folder.parts)
         for name in sorted(files):
             path = local / name
@@ -415,6 +501,7 @@ def scan(
         "excluded_edits": 0,
         "excluded_edit_bytes": 0,
         "unlisted": {reason: {"clips": 0, "labeled": 0} for reason in UNLISTED},
+        "unmatched": [],
         "remapped": remap,
         "complete": False,
     }
@@ -433,7 +520,15 @@ def scan(
         result["free_bytes"] = shutil.disk_usage(root).free
         pending = []
         for path, info, reasons, companions, lrf in inventory(
-            root, device, inode, recursive, exclusions, traversal_errors, budget, result["lrf"]
+            root,
+            device,
+            inode,
+            recursive,
+            exclusions,
+            traversal_errors,
+            budget,
+            result["lrf"],
+            result["unmatched"],
         ):
             if edits and (path, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns) in edits:
                 if not include_edits:

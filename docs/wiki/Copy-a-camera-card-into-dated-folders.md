@@ -167,7 +167,7 @@ If you have erased the card, delete nothing. These two copies are all that you h
 
 ## What the tool does not do
 
-- It does not copy preview files (`.LRF`), subtitles (`.SRT`), camera data (`.XML`) or raw formats, and it does not mention them. They are in the full copy from step 1.
+- It does not copy preview files (`.LRF`), subtitles (`.SRT`), camera data (`.XML`, `.BIM`) or raw formats, and it does not mention them. They are in the full copy from step 1.
 - It does not join clips that the camera split.
 - It does not rename clips, erase the card or eject it.
 

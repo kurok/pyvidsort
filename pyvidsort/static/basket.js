@@ -177,6 +177,15 @@ async function browseBatch(payload) {
         }
         form.append(card);
       }
+      if (data.unmatched.length)
+        form.append(
+          el(
+            "p",
+            "modeNote",
+            "These files look like parts of the clips, but their names do not match. They stay in place · " +
+              data.unmatched.join(" · "),
+          ),
+        );
       if (data.preview_only) {
         form.append(el("p", "modeNote", "Preview only. No files moved. Start a workspace with --allow-cleanup to apply a reviewed plan."));
         area.append(form, cancel);

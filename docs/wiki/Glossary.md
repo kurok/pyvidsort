@@ -32,7 +32,7 @@ Short explanations of the words on these pages. The [glossary in the guide](../g
 | Restore | Moves files from quarantine back to their old place. |
 | Revision | The code of one exact plan. With it, you can restore everything that the plan moved. |
 | Scan | Makes the list of clips in a folder. It only reads. |
-| Sidecar file | A small file that belongs to a clip and has the same name, such as `clip.srt`. |
+| Sidecar file | A small file that belongs to a clip and has the same name, such as `clip.srt`. Sony's `C0001M01.XML` belongs to `C0001.MP4`. |
 | Similar clip | A clip that looks like another one in a few pictures. It can be a different recording. |
 | Survivor | The file that must stay on the drive when another file goes. |
 | Take | One recording of a scene. |

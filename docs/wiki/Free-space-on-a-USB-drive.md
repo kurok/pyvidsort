@@ -112,10 +112,18 @@ Error: Changed on disk since the scan: 1 of 2 recordings in this plan.
 ```
 
 - **`Changed on disk since the scan`**: scan again as in step 2. Then review the clip again as in step 4, because your decision was only valid for the old version.
-- **`Protected since the review`**: A new file beside the clip protects it. Run the printed command to cancel the reject.
+- **`Protected since the review`**: A file beside the clip protects it. An older version may not have known its name. Run the printed command to cancel the reject.
 - **`Recover interrupted operations first`**: an earlier cleanup did not finish. See [Undo a cleanup or get files back](Undo-a-cleanup-or-get-files-back.md#if-it-looks-different). If new plans stay blocked, read [a damaged journal entry](../guide/cleanup.md#a-damaged-journal-entry).
 
 [Why a plan is blocked](../guide/cleanup.md#why-a-plan-is-blocked) explains the other cases.
+
+This message does not stop the plan:
+
+```text
+1 file looks like part of a clip, but its name does not match any clip. Only reported, not moved or copied: 'Copies/clip.en.srt'.
+```
+
+The clip will move and this file will stay. If you need both together, do not use the plan. Read [files that look like part of a clip](../guide/scanning.md#files-that-look-like-part-of-a-clip) first.
 
 ## 6. Move the copies to quarantine
 

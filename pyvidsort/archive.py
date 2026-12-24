@@ -15,10 +15,14 @@ from . import catalog, library, media
 from . import quarantine as storage
 from .library_cli import collection
 from .review import Stale
-from .scan import COMPANIONS, VIDEO
+from .scan import COMPANIONS, VIDEO, describe_unmatched, unmatched
 
-SUPPORTED = {".xmp", ".xml", ".srt", ".json", ".wav", ".aac", ".thm", ".lrf"}
+SUPPORTED = {".xmp", ".xml", ".bim", ".srt", ".json", ".wav", ".aac", ".thm", ".lrf"}
 BLOCK = 1024 * 1024
+UNMATCHED = (
+    " To copy such a file with its clip, give it the matching name, scan again and repeat the "
+    "archive, in the terminal with --resume. A file that you copy by hand is reported again."
+)
 
 
 class Interrupted(KeyboardInterrupt):
@@ -95,7 +99,7 @@ def check_owner(name, names):
         )
 
 
-def members(index, item, layout="source"):
+def members(index, item, layout="source", folders=None):
     if item["data"]["choice"] != "keep":
         raise Stale("Archive needs an explicit whole-clip Keep decision.")
     if set(item["protections"]) - {"companion"}:
@@ -130,6 +134,9 @@ def members(index, item, layout="source"):
             )
         for name in sorted(found):
             check_owner(name, names)
+        if folders is not None:
+            _, clips = folders.setdefault(Path(item["volume"]) / path.parent, (names, []))
+            clips.append(path.name)
         for name in [path.name, *sorted(found)]:
             info = storage.info_at(folder, name)
             if (
@@ -234,12 +241,13 @@ def prepare(index, home, items, dest, resume, *, layout="source"):
     files = []
     errors = []
     seen = set()
+    folders = {}
     required = 0
     with closing(journal(home)) as db, storage.directory(dest) as fd:
         free = storage.available(fd)
         for item in items:
             try:
-                for entry in members(index, item, layout):
+                for entry in members(index, item, layout, folders):
                     normalized = library.key(entry["output"])
                     if normalized in seen:
                         raise Stale(f"Overlapping archive names: {entry['output']!r}.")
@@ -251,6 +259,11 @@ def prepare(index, home, items, dest, resume, *, layout="source"):
                 errors.append({"path": item["path"], "error": str(exc)})
     if required and free < required + storage.RESERVE:
         errors.append({"error": "Insufficient destination space including the safety reserve."})
+    loose = sorted(
+        (folder / name).as_posix()
+        for folder, (names, clips) in folders.items()
+        for name in unmatched(names, clips)
+    )
     return {
         **({"layout": layout} if layout != "source" else {}),
         "destination": str(dest.directory),
@@ -259,6 +272,8 @@ def prepare(index, home, items, dest, resume, *, layout="source"):
         "files": len(files),
         "required_bytes": required,
         "free_bytes": free,
+        "unmatched": loose,
+        "warnings": [line + UNMATCHED for line in describe_unmatched(loose)],
         "errors": errors,
         "applied": False,
     }

@@ -91,6 +91,19 @@ Cleanup and protection:
   other clips with `--clip`. A clip that is already in quarantine cannot be
   purged while its XML file is at the old path, so restore it
   ([#148](https://github.com/kurok/pyvidsort/issues/148)).
+- The Sony file `C0001R01.BIM` counts as a companion of `C0001.MP4` in the same
+  way, and `archive` now copies `.bim` files. Renamed copies stay together too:
+  `C0001M01 2.XML` belongs to `C0001 2.MP4`. Before, such files were left behind
+  without a message. Scan an existing volume again to get this
+  ([#181](https://github.com/kurok/pyvidsort/issues/181),
+  [#197](https://github.com/kurok/pyvidsort/issues/197)).
+- `scan`, a cleanup plan and `archive` name sidecar files that look like part of a
+  clip but do not match one, such as `C0001M01 2.XML` next to `C0001.MP4`, or
+  `C0001M01 Kopie.XML` next to `C0001 Kopie.MP4`.
+  They do not move or copy them. `archive` then ends with status 1, also if every
+  clip was copied. `--json` lists the files under `unmatched`
+  ([#197](https://github.com/kurok/pyvidsort/issues/197)). See
+  [Files that look like part of a clip](docs/guide/scanning.md#files-that-look-like-part-of-a-clip).
 - Accented file names match on exFAT, FAT32 and HFS+ drives. Before, a backup
   excluded by such a name could count as reclaimable space
   ([#112](https://github.com/kurok/pyvidsort/pull/112)).

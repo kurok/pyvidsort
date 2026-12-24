@@ -66,8 +66,9 @@ class ArchiveTests(ReviewFixture):
         self.trip = self.home.parent / "Trip"
         self.trip.mkdir()
         for name in names:
+            (self.trip / name).parent.mkdir(parents=True, exist_ok=True)
             (self.trip / name).write_bytes(b"content of " + name.encode())
-        self.invoke("scan", self.trip, "--volume", "Trip")
+        self.invoke("scan", self.trip, "-r", "--volume", "Trip")
         items = self.invoke("find", "--volume", "Trip")["items"]
         for item in items:
             self.invoke("decide", item["id"], "--keep")
@@ -97,6 +98,153 @@ class ArchiveTests(ReviewFixture):
         self.assertEqual(self.archived(), {p.name: p.read_bytes() for p in self.trip.iterdir()})
         self.assertEqual(snapshot(self.trip), before)
 
+    def test_bim_file_is_copied_and_verified_with_its_clip(self):
+        clips = self.folder("C0001.MP4", "c0001r01.bim", "C0001M01.XML", "C0002.MP4", "C0002.BIM")
+        data = self.copy(*clips.values())
+        self.assertEqual((data["verified"], data["warnings"]), (5, []))
+        self.assertEqual({m["status"] for m in data["members"]}, {"verified"})
+        self.assertEqual(self.archived(), {p.name: p.read_bytes() for p in self.trip.iterdir()})
+
+    def test_copied_metadata_is_archived_with_its_copy_or_named(self):
+        names = (
+            *("C0001.MP4", "C0001M01.XML", "C0001M01 2.XML"),
+            *("C0002 2.MP4", "C0002M01 2.XML"),
+            *("C0003.MP4", "C0003M01 2.XML"),
+            *("C0004.MP4", "C0004R02.BIM"),
+            *("a.mp4", "a.xmp", "a 2.xmp", "a copy.mp4"),
+        )
+        clips = self.folder(*names)
+        cases = {
+            "C0001.MP4": (["C0001M01.XML"], ["C0001M01 2.XML"]),
+            "C0002 2.MP4": (["C0002M01 2.XML"], []),
+            "C0003.MP4": ([], ["C0003M01 2.XML"]),
+            "C0004.MP4": ([], ["C0004R02.BIM"]),
+            "a.mp4": (["a.xmp"], ["a 2.xmp"]),
+            "a copy.mp4": ([], ["a 2.xmp"]),
+        }
+        before = snapshot(self.trip)
+        for clip, (copied, named) in cases.items():
+            args = ("archive", "--clip", clips[clip], "--dest", self.dest, "--resume")
+            for mode in ("--preview", "--apply"):
+                with self.subTest(clip=clip, mode=mode):
+                    data = self.invoke(*args, mode, code=bool(named))
+                    self.assertEqual(data["status"], "partial" if named else "ok")
+                    self.assertEqual(data["errors"], [])
+                    self.assertEqual([m["source"] for m in data["members"]], [clip, *copied])
+                    self.assertEqual(data["unmatched"], ["Trip/" + name for name in named])
+                    self.assertEqual(len(data["warnings"]), len(named))
+                    for name in named:
+                        self.assertIn(repr("Trip/" + name), data["warnings"][0])
+            self.assertEqual(data["verified"], 1 + len(copied))
+        self.assertEqual(
+            set(self.archived()), set(names) - {n for _, named in cases.values() for n in named}
+        )
+        self.assertEqual(snapshot(self.trip), before)
+        # The summary counts each file once, also if it is close to two clips, and hides the names.
+        ids = [arg for uid in clips.values() for arg in ("--clip", uid)]
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(io.StringIO()):
+            args = ("archive", *ids, "--dest", self.dest, "--resume", "--work-dir", self.home)
+            self.assertEqual(main([*map(str, args), "--redact"]), 1)
+        data = json.loads(out.getvalue())
+        self.assertEqual((data["unmatched_count"], data["warnings_count"]), (4, 1))
+        self.assertNotIn("a 2.xmp", out.getvalue())
+
+    def test_metadata_of_a_copy_in_another_language_is_named(self):
+        pairs = {
+            "C0002 Kopie.MP4": "C0002M01 Kopie.XML",
+            "C0002 (2).MP4": "C0002R01 (2).BIM",
+            "C0002\u00a0— копия.MP4": "C0002M01\u00a0— копия.XML",
+        }
+        for folder, names in {
+            "alone": [],
+            "with original": ["C0002.MP4", "C0002M01.XML"],
+        }.items():
+            for number, (clip, file) in enumerate(pairs.items()):
+                with self.subTest(folder=folder, clip=clip):
+                    trip = self.home.parent / f"{folder} {number}"
+                    trip.mkdir()
+                    for name in (*names, clip, file):
+                        (trip / name).write_bytes(name.encode())
+                    data = self.invoke("scan", trip, "--volume", trip.name)
+                    self.assertEqual(data["unmatched"], [file])
+                    items = self.invoke("find", "--volume", trip.name)["items"]
+                    (uid,) = [i["id"] for i in items if i["path"] == clip]
+                    self.invoke("decide", uid, "--keep")
+                    args = ("archive", "--clip", uid, "--dest", self.dest, "--apply")
+                    data = self.invoke(*args, code=1)
+                    self.assertEqual((data["verified"], data["errors"]), (1, []))
+                    self.assertEqual(data["unmatched"], [f"{trip.name}/{file}"])
+                    self.assertIn(repr(f"{trip.name}/{file}"), data["warnings"][0])
+
+    def test_named_files_have_their_folder_and_each_folder_is_checked_once(self):
+        folders = ("Day 1/", "Day 2/Boat/", "")
+        clips = self.folder(
+            *(f + n for f in folders for n in ("a.mp4", "b.mp4", "c.mp4", "a 2.xmp", "b 2.xmp")),
+            *("Day 1/c 2.xmp", "Day 3/a.mp4", "Day 3/a 2.xmp"),
+        )
+        ids = [clips[f + n] for f in folders for n in ("a.mp4", "b.mp4")]
+        args = [arg for uid in ids for arg in ("--clip", uid)]
+        with patch.object(archive, "unmatched", wraps=archive.unmatched) as check:
+            data = self.invoke("archive", *args, "--dest", self.dest, "--preview", code=1)
+        expected = [f"Trip/{f}{n} 2.xmp" for f in folders for n in "ab"]
+        self.assertEqual(data["unmatched"], sorted(expected))
+        self.assertEqual(check.call_count, len(folders))
+
+    def test_own_adjacent_exports_are_neither_named_nor_copied(self):
+        clips = self.folder("a.mp4", "a.xmp", "a 2.mp4")
+        args = ("tags", "export", "--clip", clips["a.mp4"])
+        exports = [self.trip / f"a.mp4.pyvidsort.{kind}" for kind in ("csv", "json", "xmp")]
+        for file in exports:
+            kind = file.suffix[1:]
+            self.invoke(*args, "--adjacent", "--format", kind, "--output", file)
+        self.assertEqual(self.invoke("scan", self.trip, "--volume", "Trip")["unmatched"], [])
+        data = self.copy(*clips.values())
+        self.assertEqual((data["status"], data["unmatched"], data["warnings"]), ("ok", [], []))
+        self.assertEqual(set(self.archived()), {"a.mp4", "a.xmp", "a 2.mp4"})
+        # The guide shows how to write the labels into the archive. A later resume accepts it.
+        self.invoke(*args, "--portable", "--output", self.dest / "labels.json")
+        self.assertEqual(self.copy(*clips.values())["verified"], 3)
+        # Without its clip, the file could be all that is left of the labels.
+        (self.trip / "a.mp4").unlink()
+        data = self.invoke("scan", self.trip, "--volume", "Trip")
+        self.assertEqual(data["unmatched"], [*(p.name for p in exports[1:]), "a.xmp"])
+
+    def test_named_file_is_reported_until_it_has_the_matching_name_or_another_folder(self):
+        clips = self.folder("a.mp4", "a.en.srt", "b.mp4", "b.en.srt")
+        ids = [arg for uid in clips.values() for arg in ("--clip", uid)]
+        args = ("archive", *ids, "--dest", self.dest, "--resume", "--apply")
+        (warning,) = self.invoke(*args, code=1)["warnings"]
+        for text in ("'Trip/a.en.srt', 'Trip/b.en.srt'", "matching name, scan again", "--resume"):
+            self.assertIn(text, warning)
+        self.assertIn("by hand is reported again", warning)
+        # A copy by hand changes nothing.
+        (self.dest / "Trip/a.en.srt").write_bytes((self.trip / "a.en.srt").read_bytes())
+        self.assertEqual(self.invoke(*args, code=1)["warnings"], [warning])
+        (self.trip / "a.en.srt").rename(self.trip / "a.srt")
+        self.invoke("scan", self.trip, "--volume", "Trip")
+        self.assertEqual(self.invoke(*args, code=1)["unmatched"], ["Trip/b.en.srt"])
+        (self.trip / "Subtitles").mkdir()
+        (self.trip / "b.en.srt").rename(self.trip / "Subtitles/b.en.srt")
+        data = self.invoke(*args)
+        self.assertEqual((data["status"], data["warnings"]), ("ok", []))
+        self.assertEqual(set(self.archived()), {"a.mp4", "a.srt", "a.en.srt", "b.mp4"})
+
+    def test_unmatched_files_of_two_volumes_are_both_named(self):
+        ids = []
+        for volume in ("One", "Two"):
+            folder = self.home.parent / volume
+            folder.mkdir()
+            (folder / "a.mp4").write_bytes(volume.encode())
+            (folder / "a 2.xmp").write_bytes(b"x")
+            self.invoke("scan", folder, "--volume", volume)
+            (item,) = self.invoke("find", "--volume", volume)["items"]
+            self.invoke("decide", item["id"], "--keep")
+            ids += ["--clip", item["id"]]
+        data = self.invoke("archive", *ids, "--dest", self.dest, "--apply", code=1)
+        self.assertEqual(data["unmatched"], ["One/a 2.xmp", "Two/a 2.xmp"])
+        self.assertIn("2 files look like parts of clips", data["warnings"][0])
+
     def test_archive_from_before_the_sony_rule_gets_the_missing_metadata(self):
         def stop(src, out, already):
             out.write(src.read(4))
@@ -105,7 +253,11 @@ class ArchiveTests(ReviewFixture):
         def earlier(name):
             return {catalog.side_key(Path(name).stem)}
 
-        with patch.object(catalog, "companion_keys", earlier):
+        # An earlier version did not name the file either.
+        with (
+            patch.object(catalog, "companion_keys", earlier),
+            patch.object(archive, "unmatched", lambda *args: []),
+        ):
             clips = self.folder("C0001.MP4", "C0001M01.XML", "C0002.MP4", "C0002M01.XML")
             done, cut = clips.values()
             self.assertEqual(self.copy(done)["verified"], 1)
@@ -162,6 +314,21 @@ class ArchiveTests(ReviewFixture):
         (self.trip / "C0001M01.XML").unlink()
         (error,) = self.copy(clips["C0001.MP4"], code=1)
         self.assertIn("Companion set changed or unsupported: 'C0001M01.XML'", error["error"])
+        self.assertEqual(self.archived(), {})
+
+    def test_copied_metadata_that_fits_two_clips_is_refused_by_name(self):
+        clips = self.folder(
+            *("C0001 2.MP4", "C0001M01 2.MP4", "C0001M01 2.XML"),
+            *("C0002.MP4", "C0002R01.MP4", "C0002R01.BIM"),
+        )
+        for name, other, file in (
+            ("C0001 2.MP4", "C0001M01 2.MP4", "C0001M01 2.XML"),
+            ("C0002.MP4", "C0002R01.MP4", "C0002R01.BIM"),
+        ):
+            for clip in (name, other):
+                with self.subTest(clip=clip):
+                    (error,) = self.copy(clips[clip], code=1)
+                    self.assertIn(f"{file!r} can belong to {name!r} or {other!r}", error["error"])
         self.assertEqual(self.archived(), {})
 
     def test_unsupported_companion_is_named(self):

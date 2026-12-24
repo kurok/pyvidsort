@@ -5,6 +5,33 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · The companion rule in the
+  [inventory](0001-local-catalog.md) now connects `C0001R01.BIM` to
+  `C0001.MP4` and `C0001M01 2.XML` to `C0001 2.MP4`, for
+  [#181](https://github.com/kurok/pyvidsort/issues/181) and
+  [#197](https://github.com/kurok/pyvidsort/issues/197). The source for the BIM
+  name is the public Adobe XMP Toolkit SDK, because no Sony document with this
+  name was found. The comments in `XDCAMEX_Handler.cpp` and `XDCAM_Handler.cpp`
+  list `709_001_01R01.BIM` next to `709_001_01.MP4`, and `C0001R01.BIM`. They
+  show only the number 01, but the search in the code accepts any two digits
+  after `M` and `R`. So only 01 matches, and a file with another number is
+  reported by name. The file `LocalizableMerged.strings` of Finder in macOS
+  27.2.1 has the English forms `name 2`, `name copy` and `name copy 2`. Other
+  languages use other words, before or after the name. A Sony file with the same
+  words as its clip, such as `C0001M01 Kopie.XML` next to `C0001 Kopie.MP4`, is
+  only reported. The check was run with the words of every Finder language and with
+  Windows forms such as `name (2)` and `name - Copy`. No copy was made in Finder or
+  Windows. Other files are reported only if their name starts with the whole clip
+  name, or with the name before an English ending or a number. `Copia de clip.xmp`
+  next to `clip.mp4` is missed, because the same rule would name sound and project
+  files of other clips. A file that is only close to a clip name protects nothing.
+  [Archives](0014-verified-archives.md) copy the clip and end with a warning,
+  because a refusal would also stop clips next to an unrelated file. A
+  [plan](0009-reversible-cleanup.md) lists the file, and a new one makes the plan
+  stale. The files that `tags export --adjacent` writes for a clip in the folder are
+  not reported, because the tool chose their names. The exports of 0013 list no
+  sidecar files, so they do not change. The catalog schema and the transfer log are
+  unchanged. Rescan a volume to apply the new names.
 - 24 December 2026 · `organize` holds the source and the destination folder open
   before it lists the clips, and checks that their paths still lead to them, for
   [#207](https://github.com/kurok/pyvidsort/issues/207). Device and folder

@@ -89,6 +89,23 @@ class WorkspaceTests(ReviewFixture):
         self.assertEqual(self.post({"action": "scan", "profile": "inventory"})[0], 409)
         self.assertEqual(self.db.execute("SELECT generation FROM roots").fetchone()[0], 1)
 
+    def test_scan_and_preview_name_files_that_look_like_part_of_a_clip(self):
+        self.reference.write_bytes(self.target.read_bytes())
+        self.inventory()
+        with library.connect(self.home) as db:
+            item = library.records(self.db, db, {"path": self.target.name})[0]
+            changes = [(item, library.edit(item, {"choice": "reject"}))]
+            library.save(self.db, self.home, db, changes, "test")
+        (self.root / "editM01 2.XML").touch()
+        (self.root / "edit.mp4.pyvidsort.xmp").touch()
+        self.start("--scan-folder", str(self.root))
+        row = self.post({"action": "list"}, "/api/batch")[1]["rows"][0]
+        _, preview = self.post({"action": "preview", "ids": [row["id"]]}, "/api/batch")
+        self.assertEqual(preview["unmatched"], ["editM01 2.XML"])
+        self.session.work(self.server, {"action": "scan", "profile": "inventory"})
+        self.assertIn("1 file looks like part of a clip", self.session.message)
+        self.assertIn("editM01 2.XML", self.session.message)
+
     def test_failed_scan_cannot_adopt_another_volume_mapping(self):
         self.start("--scan-folder", str(self.root), "--allow-cleanup")
         other = self.root.parent / "other"

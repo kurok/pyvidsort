@@ -157,6 +157,7 @@ class Basket:
                 "extra_bytes",
                 "projected_bytes",
                 "immediate_bytes",
+                "unmatched",
             )
         }
         if self.preview_only:

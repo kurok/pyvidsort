@@ -146,7 +146,7 @@ that you would be happy to delete.
 | Reason in the report | What it means |
 | --- | --- |
 | `camera structure or possible span` | The clip is inside a camera card folder, such as `DCIM`, `AVCHD` or the Sony `M4ROOT`, or it has an extension such as `.mts` that cameras use for split recordings. |
-| `companion` | A file with the same name belongs to it, such as `.srt`, `.xmp`, `.xml`, `.thm` or `.wav`. The [Sony metadata file](#sony-metadata-files) `C0001M01.XML` also belongs to `C0001.MP4`. |
+| `companion` | A file with the same name belongs to it, such as `.srt`, `.xmp`, `.xml`, `.thm` or `.wav`. The [Sony metadata files](#sony-metadata-files) `C0001M01.XML` and `C0001R01.BIM` also belong to `C0001.MP4`. |
 | `camera original` | It is a raw camera format, such as BRAW or R3D. |
 | `hold marker` | You placed a [marker file](#hold-a-recording) next to it. |
 | `possible active recording` | A `.lock`, `.tmp` or `.part` file suggests that it is still being written. |
@@ -175,17 +175,64 @@ archive refuses them. No option turns this off.
 
 ### Sony metadata files
 
-Sony cameras write the metadata of `C0001.MP4` to a file with a longer name,
-`C0001M01.XML`. If both files are in the same folder, pyvidsort treats them as one
-recording, also outside a camera card folder. The clip is protected, and an
-[archive](batch-and-exchange.md#verified-keeper-archives) copies both files.
+Sony cameras write the metadata of `C0001.MP4` to files with longer names. If these files
+are in the same folder, pyvidsort treats them and the clip as one recording, also outside a
+camera card folder. The clip is protected, and an
+[archive](batch-and-exchange.md#verified-keeper-archives) copies all of them.
 
-Only names that end in `M01.XML` count. A renamed copy such as `C0001M01 2.XML` does not.
-If the folder also has a clip named `C0001M01.MP4`, the file protects both clips.
+| Clip | Files that belong to it |
+| --- | --- |
+| `C0001.MP4` | `C0001M01.XML` and `C0001R01.BIM` |
+| `C0001 2.MP4` | `C0001M01 2.XML` and `C0001R01 2.BIM` |
+| `C0001 copy.MP4` | `C0001M01 copy.XML` and `C0001R01 copy.BIM` |
+| `C0001 copy 2.MP4` | `C0001M01 copy 2.XML` and `C0001R01 copy 2.BIM` |
+
+- Upper and lower case do not matter. The number after `M` or `R` must be `01`.
+- The last three rows are the names that Finder gives to copies when macOS runs in English.
+  The ending must be the same: `C0001M01 2.XML` does not belong to `C0001.MP4`.
+- Copies with other words, such as `C0001 Kopie.MP4` with `C0001M01 Kopie.XML`, or
+  `C0001 (2).MP4` with `C0001M01 (2).XML`, are
+  [only reported](#files-that-look-like-part-of-a-clip).
+- If the folder also has a clip named `C0001M01.MP4`, the file `C0001M01.XML` protects both
+  clips. The same is true for `C0001R01.MP4` and `C0001R01.BIM`.
 
 **Did you scan such clips with an earlier version? Scan them again.** Earlier versions did not
-know this name. The new scan can protect a clip that you
+know these names. The new scan can protect a clip that you
 [rejected before](cleanup.md#why-a-plan-is-blocked).
+
+### Files that look like part of a clip
+
+A sidecar file can have a name that is close to a clip but does not match it. pyvidsort then
+cannot tell if it belongs to the clip, so it only reports the file:
+
+```text
+1 file looks like part of a clip, but its name does not match any clip. Only reported, not moved or copied: 'Camera/C0001M01 2.XML'.
+```
+
+This can happen if you renamed or copied only one of the two files, or if the copies have
+names from Windows or from macOS in another language. If no other clip in the folder has the
+matching name, these files are reported:
+
+| Clip | Examples |
+| --- | --- |
+| `C0001.MP4` | `C0001M01 2.XML`, `C0001M02.XML`, `C0001 copy.xmp`, `C0001.en.srt` |
+| `C0001 2.MP4` | `C0001M01.XML`, `C0001.xmp` |
+| `C0001 Kopie.MP4`, `C0001 (2).MP4` or `C0001 beach.MP4` | `C0001M01.XML` and `C0001M01 Kopie.XML` |
+
+**Not every file is found.** For example, `Copia de clip.xmp` next to `clip.mp4` is not
+reported, and `clip.xmp` next to `clip Kopie.mp4` is not either. If you renamed or copied
+clips, look at the other files in the folder yourself.
+
+- The file does not protect the clip.
+- A file that [`tags export --adjacent`](batch-and-exchange.md#export) wrote is not reported
+  while its clip is in the folder. An example is `clip.mp4.pyvidsort.json` next to `clip.mp4`.
+- A scan, a [cleanup plan](cleanup.md#step-2-plan) and an
+  [archive](batch-and-exchange.md#verified-keeper-archives) name such files. The message
+  shows up to five names and the total. `--json` lists all of them under `unmatched`.
+- If the file belongs to the clip, give it the matching name and scan again. For
+  `C0001 Kopie.MP4` this can be `C0001 Kopie.XML`. If you are not sure, open the file and
+  compare it with the clip.
+- An editing project can lose a file that you rename. Check your projects first.
 
 ### Hold a recording
 
@@ -484,6 +531,9 @@ recording could not be read or holds only a thumbnail. The list is usable. In JS
 have labels, ranges or a choice. `remapped` is `true` if `--confirm-root` gave the volume
 name another place. These counts alone do not change the exit status. If pyvidsort cannot
 read the labels, `labeled` is `null` and the scan ends with status 1.
+
+`unmatched` lists the [files that look like part of a clip](#files-that-look-like-part-of-a-clip).
+They do not change the exit status of a scan.
 
 A scan that stops because `-r` is missing ends with status 2. Its error has the fields
 `cause`, `clips` and `labeled`.

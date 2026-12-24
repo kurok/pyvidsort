@@ -21,6 +21,7 @@ from pyvidsort.cli import main
 from pyvidsort.duplicates import Clip, report_group
 from pyvidsort.quarantine import check_neighbors, check_pair
 from pyvidsort.review import Stale
+from pyvidsort.scan import unmatched
 from pyvidsort.workspace import Workspace
 from tools.fixtures import generate, labeled
 
@@ -286,6 +287,15 @@ class InventoryTests(unittest.TestCase):
             "d/709_001_01.MP4": "709_001_01M01.XML",
             f"e/{composed}.MP4": f"{decomposed}M01.XML",
             f"f/{decomposed}.MP4": f"{composed}M01.XML",
+            "h/C0001.MP4": "C0001R01.BIM",
+            "i/c0002.mp4": "C0002r01.bim",
+            f"j/{composed}.MP4": f"{decomposed}R01.BIM",
+            # The names that Finder gives to copies.
+            "k/C0002 2.MP4": "C0002M01 2.XML",
+            "l/c0002 COPY.mp4": "C0002m01 copy.xml",
+            "m/C0002 copy 2.MP4": "C0002M01 copy 2.XML",
+            "n/C0002 2.MP4": "C0002R01 2.BIM",
+            f"o/{decomposed} 12.MP4": f"{composed}M01 12.XML",
         }
         for path, name in pairs.items():
             self.video(path)
@@ -323,10 +333,170 @@ class InventoryTests(unittest.TestCase):
             "._C0001M01.XML",
             "M01.XML",
             "other/C0001M01.XML",
+            "C0011R01.BIM",
+            "C0001R02.BIM",
+            "C0001M01.BIM",
+            "C0001R01.XML",
+            "R01.BIM",
+            "C0001M01 2.XML",
+            "C0001R01 copy.BIM",
         ):
             self.video(name)
         self.assertEqual(self.scan()["protected"], {})
         check_neighbors(self.root, Path("C0001.MP4"), None)
+
+    def test_copied_metadata_belongs_only_to_the_copy_with_the_same_ending(self):
+        self.video("C0001 2.MP4")
+        for name in ("C0001 2.MP4", "C0001 copy.MP4", "C0012.MP4", "C0001M01 2.MP4"):
+            self.video("a/" + name)
+        for name in (
+            "C0012M01.XML",
+            "C0001M01.XML",
+            "C0001M01 3.XML",
+            "C0001M01 2 3.XML",
+            "C0001M01 copy.XML",
+            "C0001M01 copy 2.XML",
+            "C0001M012.XML",
+            "C0001M01  2.XML",
+        ):
+            self.video(name)
+            check_neighbors(self.root, Path("C0001 2.MP4"), None)
+        for name in ("C0012M01.XML", "C0001M01 copy.XML", "C0001M01 2.XML"):
+            self.video("a/" + name)
+        data = self.scan("--details")
+        self.assertEqual(
+            {c["path"]: c["companions"] for c in data["clips"]},
+            {
+                "C0001 2.MP4": [],
+                "a/C0001 2.MP4": ["C0001M01 2.XML"],
+                "a/C0001 copy.MP4": ["C0001M01 copy.XML"],
+                "a/C0012.MP4": ["C0012M01.XML"],
+                # The clip has the full name of the file, so the file protects both.
+                "a/C0001M01 2.MP4": ["C0001M01 2.XML"],
+            },
+        )
+
+    def test_scan_names_files_that_look_like_part_of_a_clip(self):
+        composed, decomposed = (unicodedata.normalize(f, "Café") for f in ("NFC", "NFD"))
+        close = {
+            "C0001.MP4": ["C0001M01 2.XML", "C0001M02.XML", "c0001r02.bim", "C0001M01 Kopie.XML"],
+            "C0002 2.MP4": ["C0002M01.XML", "C0002M01 3.XML", "C0002.XMP"],
+            "a.mp4": ["a 2.XMP", "A copy.xmp", "a-kopi.srt", "a (1).json", "a.en.srt", "a 2.LRF"],
+            f"{composed}.mov": [f"{decomposed}M01 2.XML", f"{decomposed}のコピー.XMP"],
+            # tags export --adjacent writes none of these names for a clip in the folder.
+            "c.mp4": [
+                *("c.pyvidsort.json", "c.mov.pyvidsort.json", "c 2.mp4.pyvidsort.xmp"),
+                *("c.mp4.pyvidsort 2.json", "c.mp4.pyvidsort.srt", "c.mp4.pyvidsort.xmp.json"),
+                *("c.mp4.pyvidsort.json.bim", "c.mp4.PYVIDSORT.xmp", "c.LRF.pyvidsort.json"),
+            ],
+        }
+        for number, (clip, names) in enumerate(close.items()):
+            for name in (clip, *names):
+                self.video(f"{number}/{name}")
+        # Each of these files has a clip, belongs to no clip or only marks a state.
+        for name in (
+            *("b.mp4", "b.xmp", "b.mp4.xmp", "b 2.mov", "b 2.xmp", "B.LRF", "b.lrf.xmp"),
+            *("C0001.MP4", "C0001M01.XML", "C0001R01.BIM", "C00011.XML", "C0001M011.XML"),
+            *("C0012M01.XML", "ab.xmp", "readme.json", "b 3.txt", "b 3.keep"),
+            *("b 3.protect", "b 3.lock", "b 3.tmp", "b 3.part", "._b.mp4", "._b 3.xmp"),
+            *("b.mp4.pyvidsort.json", "b.mp4.pyvidsort.xmp", "b.mp4.pyvidsort.csv"),
+            *(f"{composed}.MOV", f"{decomposed}.mov.pyvidsort.json"),
+        ):
+            self.video("other/" + name)
+        # The LRF file belongs to c.mp4, but it is not a clip with labels.
+        self.video("4/c.LRF")
+        self.video("left out/a.mp4")
+        self.video("left out/a 2.xmp")
+        before = snapshot(self.root)
+        args = ("--exclude", "left out/*")
+        data = self.scan(*args)
+        expected = {f"{n}/{name}" for n, names in enumerate(close.values()) for name in names}
+        self.assertEqual(set(data["unmatched"]), expected)
+        self.assertEqual(len(data["unmatched"]), len(expected))
+        self.assertEqual({p for p in data["protected"] if p[0].isdigit()}, set())
+        self.assertEqual(data["warnings"], [])
+        self.assertEqual(self.scan("--redact", *args)["unmatched_count"], len(expected))
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(io.StringIO()):
+            args = ("scan", self.root, "-r", "--volume", "USB", *args, "--work-dir", self.work)
+            self.assertEqual(main([*map(str, args)]), 0)
+        (line,) = [x for x in out.getvalue().splitlines() if "part" in x and "clip" in x]
+        self.assertIn(f"{len(expected)} files look like parts of clips", line)
+        self.assertIn("Only reported, not moved or copied: '0/C0001M01 2.XML'", line)
+        self.assertEqual(line.count("'"), 2 * 5)
+        self.assertIn(f" and {len(expected) - 5} more.", line)
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_metadata_of_copies_in_every_language_is_named(self):
+        # Finder in macOS 27.2.1 uses these forms. The last line is from Windows.
+        forms = (
+            *("{} 2", "{} Kopie", "{} copie 2", "{} - cópia 2", "{} (kopie 2)", "{}-kopi"),
+            *("{} αντίγραφο", "{}\u00a0— копия", "{}\u00a0— копия 2", "{} копія", "{} kopyası"),
+            *(
+                "{}のコピー",
+                "{}のコピー2",
+                "{} 복사본 2",
+                "{}_副本",
+                "{}副本2",
+                "{} สำเนา",
+                "{} कॉपी",
+            ),
+            *(
+                "Copia de {}",
+                "Copia de {} 2",
+                "salinan 2 {}",
+                "Bản sao {}",
+                "نسخة من {}",
+                "עותק 2 של {}",
+            ),
+            *("{} (2)", "{} - Copy", "{} - Copy (2)", "{} - Kopie (3)", "Copy of {}"),
+        )
+        for form in forms:
+            copy = form.format("C0002")
+            for tag in ("M01.XML", "R01.BIM", "m02.xml", "M01.XMP"):
+                side = form.format("C0002" + tag[:3]) + tag[3:]
+                # A name that matches is a companion of the clip and is not in this report.
+                matches = catalog.side_key(copy) in catalog.companion_keys(side)
+                names = ["C0002.MP4", "C0002M01.XML", copy + ".MP4", side, "C0003.MP4"]
+                with self.subTest(form=form, tag=tag):
+                    for clip, file in ((copy, side), ("C0002", side), (copy, "C0002" + tag)):
+                        if catalog.side_key(clip) not in catalog.companion_keys(file):
+                            clip = unicodedata.normalize("NFD", clip)
+                            self.assertEqual(unmatched([clip + ".MP4", file]), [file])
+                    # Beside the original clip, the copy alone still names its file.
+                    expected = [] if matches else [side]
+                    self.assertEqual(unmatched(names, [copy + ".MP4"]), expected)
+                    self.assertEqual(unmatched(names, ["C0003.MP4"]), [])
+
+            # Without a Sony name, only words after the clip name are found.
+            if form.startswith("{}"):
+                for clip in ("clip", "clip 2"):
+                    with self.subTest(form=form, clip=clip):
+                        file = form.format(clip) + ".xmp"
+                        self.assertEqual(unmatched([clip + ".mp4", file]), [file])
+        # A clip name can look like a Sony name itself.
+        names = ["Cam M01 C0002 Kopie.MP4", "Cam M01 C0002M01 Kopie.XML"]
+        self.assertEqual(unmatched(names), names[1:])
+
+    def test_other_files_of_a_shoot_are_not_named(self):
+        for clips, others in (
+            (["Harbour 2.mp4"], ["Harbour music.wav", "Harbour voice R01.wav", "Harbours.xmp"]),
+            (["Море.mp4", "Θάλασσα.mp4"], ["Морена.wav", "Моревид.xmp", "Θάλασσας.wav"]),
+            (["Room 1.mp4", "Roo park.mp4", "Tea time.mp4"], ["Room12.wav", "Team12.json"]),
+            (["Harbour beach.mp4", "Red boat.mp4"], ["Harbour.xml", "Harbour sea.xmp", "boat.wav"]),
+            (["C0001 beach.MP4"], ["C00011M01.XML", "C000M01.XML", "XC0001M01.XML", "M01.XML"]),
+            (["A001_C003_0809AB.MOV"], ["A001_C004_0809AB.xml", "A001_R01.wav", "A001.wav"]),
+            (["DJI_0001.MP4", "GX010001.MP4"], ["DJI_0002.SRT", "GX020001.THM", "GL010001.LRV"]),
+        ):
+            with self.subTest(clips=clips):
+                self.assertEqual(unmatched([*clips, *others]), [])
+        # These files can still be all that came with the original of the copy.
+        for clip in ("Harbour 2.mp4", "Harbour (2).mp4", "Harbour - Copy.mp4"):
+            for file in ("Harbour.xml", "Harbour 3.xmp", "Harbour.en.srt", "Harbour copy.xmp"):
+                with self.subTest(clip=clip, file=file):
+                    self.assertEqual(unmatched([clip, file, "Harbour music.wav"]), [file])
+        # A clip that got a new name leaves its Sony file behind.
+        self.assertEqual(unmatched(["C0001 beach.MP4", "C0001M01.XML"]), ["C0001M01.XML"])
 
     def test_clip_name_that_ends_like_sony_metadata(self):
         clip, other = "C0001.MP4", "C0001M01.MP4"

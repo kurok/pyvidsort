@@ -808,6 +808,7 @@ $("archive").onclick = async () => {
       plan.free_bytes.toLocaleString() + " bytes free",
     ].join(" · ");
     $("archiveList").replaceChildren(
+      ...plan.warnings.map((text) => node("p", text)),
       ...plan.members.map((m) => node("div", m.action + " · " + m.output)),
     );
     $("doCopy").disabled = true;
@@ -833,6 +834,7 @@ $("doCopy").onclick = async () => {
         r.files +
         " files verified · " +
         (r.errors.length ? r.errors[0].error + " · " : "") +
+        r.warnings.map((text) => text + " · ").join("") +
         "Manifest " +
         r.manifest,
     );

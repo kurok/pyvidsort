@@ -19,8 +19,11 @@ operations. Separate source analysis from the original copy command.
 Recognize recording holds from directory entries during every scan.
 Use the same companion extensions as quarantine and purge. Match a
 case-insensitive stem, full filename or paired LRF filename within one
-folder. An XML file also matches the stem without a final `M01`, because
-Sony writes the metadata of `C0001.MP4` to `C0001M01.XML`. A `.keep` or
+folder. An XML file also matches the stem without a final `M01`, and a BIM
+file the stem without a final `R01`, because Sony writes the metadata of
+`C0001.MP4` to `C0001M01.XML` and `C0001R01.BIM`. The endings that Finder
+adds to a copy must be equal on both files. Report other sidecar files
+whose names are close to a clip name, but never use or touch them. A `.keep` or
 `.protect` marker excludes the master from exact savings, even when its
 bytes and probe metadata are unchanged. Store the reason and name in the
 existing catalog fields. Never open a marker or infer approval from its

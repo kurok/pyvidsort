@@ -37,6 +37,12 @@ def side_key(name):
     return name_key(unicodedata.normalize("NFD", name).casefold())
 
 
+# Sony writes the metadata of C0001.MP4 to C0001M01.XML and C0001R01.BIM.
+SONY = {".xml": "m01", ".bim": "r01"}
+# Finder names a copy "clip 2", "clip copy" or "clip copy 2".
+COPIED = re.compile(r"(?: copy| [0-9]+)*$")
+
+
 def companion_keys(name):
     """Return the side keys of the recordings that a neighboring file can belong to.
 
@@ -44,9 +50,11 @@ def companion_keys(name):
     """
     path = Path(name)
     key = side_key(path.stem)
-    # Sony writes the metadata of C0001.MP4 to C0001M01.XML. The number is always 01.
-    if path.suffix.casefold() == ".xml" and key.endswith("m01"):
-        return {key, key[:-3]}
+    tag = SONY.get(path.suffix.casefold())
+    end = COPIED.search(key).start()
+    if tag and key[:end].endswith(tag):
+        # C0001M01 2.XML belongs to C0001 2.MP4, never to C0001.MP4.
+        return {key, key[: end - len(tag)] + key[end:]}
     return {key}
 
 

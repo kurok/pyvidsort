@@ -127,6 +127,10 @@ much of the space you want is still missing. It never adds files.
 To plan only some clips, repeat `--clip Copies/clip.mp4`. A plan holds up to
 32 recordings.
 
+- `1 file looks like part of a clip` names a file that stays where it is when the clip
+  leaves. If the file belongs to the clip, give it the
+  [matching name](scanning.md#files-that-look-like-part-of-a-clip) and scan again. The clip
+  is then protected. This message does not stop the plan.
 - `plan show` checks the plan again. After a scan or a changed decision, make a
   new plan with a new file name.
 - The file contains private paths, reasons and checksums. Keep it private. A
@@ -171,7 +175,7 @@ can select the others. The other two causes stop a batch with the same message.
 - **Protected since the review.** After you rejected or marked the clip, a scan found a
   reason to [protect](scanning.md#why-a-recording-is-protected) it. This can be a new
   `.keep` file, or a Sony clip with its
-  [`C0001M01.XML` file](scanning.md#sony-metadata-files).
+  [`C0001M01.XML` or `C0001R01.BIM` file](scanning.md#sony-metadata-files).
   - For a rejected clip, run the printed `decide` command. It takes back the reject.
   - For segment marks, start the workspace with the printed `web` command. Choose
     **Preview cleanup**, close that window, select the segment and press **Clear**.
@@ -462,8 +466,8 @@ These changes also block a purge: a changed decision, a Keep mark on the
 original, a new lock or sidecar file, a linked file or a failed identity check.
 
 **A sidecar file at the old path of the recording blocks its purge too.** This includes a
-Sony file such as `C0001M01.XML` for `C0001.MP4`. An earlier version could quarantine the
-clip and leave that file behind. Restore the clip to keep both files together.
+Sony file such as `C0001M01.XML` or `C0001R01.BIM` for `C0001.MP4`. An earlier version could
+quarantine the clip and leave that file behind. Restore the clip to keep the files together.
 
 Very old quarantine entries can lack the saved decision. Restore them, scan,
 review and quarantine again.

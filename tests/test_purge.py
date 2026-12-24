@@ -565,6 +565,24 @@ class PurgeTests(ReviewFixture):
                     purge.check_holds(self.session, accented, "applied", self.db)
                 xml.unlink()
 
+    def test_late_bim_or_copied_metadata_blocks_purge_only_of_its_clip(self):
+        (record,) = self.purge.journal.records()
+        for clip, name, other in (
+            ("C0001", "c0001R01.BIM", "C0001R02.BIM"),
+            ("C0001 2", "C0001M01 2.XML", "C0001M01.XML"),
+            ("C0001 copy", "C0001R01 copy.BIM", "C0001R01 copy 2.BIM"),
+            ("C0001", "C0001M01.XML", "C0001M01 2.XML"),
+        ):
+            with self.subTest(clip=clip, name=name):
+                moved = {**record, "path": clip + ".mp4"}
+                (self.root / other).touch()
+                purge.check_holds(self.session, moved, "applied", self.db)
+                (self.root / name).touch()
+                with self.assertRaisesRegex(Stale, "former path"):
+                    purge.check_holds(self.session, moved, "applied", self.db)
+                (self.root / other).unlink()
+                (self.root / name).unlink()
+
     def test_unavailable_moves_leave_purge_and_restore_recoverable(self):
         body = confirmation(self.preview())
         with patch.object(quarantine, "require_moves", side_effect=Stale("Review only")):

@@ -26,6 +26,7 @@ from .review import (
     is_unchanged,
     protection,
 )
+from .scan import describe_unmatched, unmatched
 from .survivors import Survivors, evidence, live_path
 
 TTL = 300
@@ -491,6 +492,15 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
         raise Stale("Insufficient staging space and reserve.")
     if budget:
         budget.check()
+    loose = []
+    folders = {}
+    for p in pending:
+        path = Path(p["path"])
+        folders.setdefault(path.parent, []).append(path.name)
+    for parent, clips in folders.items():
+        with storage.directory(session, parent) as folder:
+            names = os.listdir(folder)
+        loose.extend((parent / name).as_posix() for name in unmatched(names, clips))
     public = [{k: v for k, v in p.items() if k != "source"} for p in pending]
     plan = {
         "schema": 1,
@@ -500,6 +510,7 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
         "root": root,
         "snapshot": version,
         "recordings": public,
+        "unmatched": sorted(loose),
         "files": len(public),
         "free_bytes": free,
         "immediate_bytes": 0,
@@ -548,6 +559,8 @@ def show(plan):
             print("  Encode", repr(item["output"]), "retaining", item["retain"])
         if item["survivor"]:
             print("  Verified survivor", repr(item["survivor"]["path"]))
+    for line in describe_unmatched(plan["unmatched"]):
+        print(line)
     print("Quarantine frees 0 bytes. Estimated staging", plan["extra_bytes"], "bytes.")
     print(
         "Projected after separate purge",
