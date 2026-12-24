@@ -220,7 +220,7 @@ each operation, says where it stopped and prints a command that fits:
 1. Run the printed command. It is a preview or a list and changes nothing.
 2. If it was a preview, read it. Then run the same command with `--apply` instead of
    `--preview`.
-3. Scan again before you make a new plan. A restored clip can lose its decision. Review it
+3. Scan again before you make a new plan. A restored clip can lose its Reject. Review it
    again, or the next plan can leave it out.
 
 ### A damaged journal entry
@@ -363,23 +363,13 @@ It lists each state with its time in UTC, and recorded failures. If the disk
 with the journal was full or missing, a failure may not be recorded. Look at the
 files too.
 
-**Scan again after a restore.** The move gives the file a new clip ID. Its old
-decision, tags and rating stay in the history of the old ID and do not follow the
-file, and older segment marks can become inactive. If the tags matter, export them
-before step 3:
+**Scan again after a restore.** The move can give the file a new clip ID. The scan
+[moves tags, ratings, ranges and notes to it](scanning.md#when-a-clip-gets-a-new-id) and
+says how many moved. On a drive with exact file times, such as APFS, a Reject does not
+move, so the clip is `undecided`. Older segment marks can become inactive.
 
-```sh
-pyvidsort tags export --clip CLIP_ID --portable --private --output before-cleanup.json
-```
-
-`--private` adds notes, client and location. Without it, they stay behind and pyvidsort
-does not mention them. Keep the file to yourself.
-
-After the restore and the new scan, find the new ID and import them:
-
-```sh
-pyvidsort tags import before-cleanup.json --volume SHOOT --clip NEW_CLIP_ID --match-by-content --private --apply
-```
+After a restore with `--keep-both`, the clip has another name. Its labels stay with the
+old name.
 
 ### When a move stops after confirmation
 
@@ -719,8 +709,9 @@ seen. Before cleanup, connect every registered folder of the drive and scan it a
   overlap only from another unchanged file of the same folder that both volumes list. A
   mark on a passage never counts for a clip that you edited or replaced.
 - **You scanned the other volume again with `--confirm-root`.** Its folder had a new path or
-  number. Holds and marks from before can stop counting, also for a clip that did not
-  change.
+  number. A hold still counts if the scan moved it to the new clip ID. Holds that stayed
+  with an earlier version can stop counting. So can marks on passages, also for a clip that
+  did not change.
 - **An earlier version moved the clip to quarantine,** and the other folder is not at its
   old place. Restore the clip, scan both folders and make a new plan.
 - **You use a FAT32 or exFAT drive on Linux.** Files can get new numbers each time you mount
@@ -839,8 +830,8 @@ Give the scan the same options as your first scan. Without `-r`, it stops if lis
 recordings in subfolders still exist and no `--exclude` covers them. Restore all pending
 entries before you scan. Purge stays blocked until that scan and a new review.
 
-The scan gives every clip a new ID. Tags do not move to the new IDs, and old holds stay in
-force. See [when a drive moves or looks different](scanning.md#when-a-drive-moves-or-looks-different).
+The scan gives every clip a new ID and
+[moves the labels of unchanged recordings](scanning.md#when-a-clip-gets-a-new-id) to it.
 
 The scan also starts a new journal for the volume. The history of earlier operations is
 then no longer listed, and an archived `edit.mp4` of a restored trim can no longer

@@ -5,6 +5,17 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · Labels move to the new clip ID of the same recording, for
+  [#179](https://github.com/kurok/pyvidsort/issues/179) and
+  [#180](https://github.com/kurok/pyvidsort/issues/180). The rule is the new
+  record [0055](0055-labels-and-versions.md). The strict IDs, the path holds and
+  the refusal of a replaced file in [0012](0012-creator-library.md) still apply.
+  `review.sqlite` gains one additive table, and the catalog schema is unchanged.
+  A restore under [0009](0009-reversible-cleanup.md) still checks the full
+  content, and the plan after it needs a new decision, because a Reject does not
+  move. For a folder that is mounted twice, the cleanup check now also compares
+  the saved folder number and stamp of a hold. The import with a full content match in
+  [0013](0013-batches-and-exchange.md) stays the way to bring labels to a copy.
 - 24 December 2026 · `organize` and `scan` leave out the helper files of macOS, for
   [#183](https://github.com/kurok/pyvidsort/issues/183) and
   [#208](https://github.com/kurok/pyvidsort/issues/208). A helper file has a name

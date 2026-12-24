@@ -449,6 +449,7 @@ $("keywordSources").ontoggle = async () => {
     embedded: "Embedded metadata",
     imported: "Imported tags",
     "confirmed suggestion": "Approved model suggestion",
+    "earlier version": "Earlier version of this clip",
     unknown: "Unknown source",
   };
   target.replaceChildren(node("li", "Reading keyword history…"));

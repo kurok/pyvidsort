@@ -38,7 +38,7 @@ pictures. A command that writes only there changes nothing on your drive.
 | [`review`](#find-and-review) | Reviews clips or lists them for a storage goal | Catalog. New report file with `--output` | [Library](library.md) |
 | [`decide`](#decide-tag-and-history) | Saves keep, protect, later or reject | Catalog | [Library](library.md) |
 | [`tag`](#decide-tag-and-history) | Saves keywords, ratings and ranges | Catalog | [Library](library.md) |
-| [`history`](#decide-tag-and-history) | Shows earlier versions of the notes on a clip | Nothing | [Library](library.md) |
+| [`history`](#decide-tag-and-history) | Shows earlier versions of the notes on a clip, or labels of clips that are not in the list | Nothing | [Library](library.md) |
 | [`reference`](#reference) | Saves one small picture of a clip | Catalog | [Library](library.md) |
 | [`tags`](#tags-decisions-and-export) | Exchanges keywords with files | Catalog with `--apply`. New files | [Batch and exchange](batch-and-exchange.md) |
 | [`decisions`](#tags-decisions-and-export) | Exchanges decisions with a file | Catalog with `--apply`. New files | [Batch and exchange](batch-and-exchange.md) |
@@ -399,7 +399,11 @@ Both commands accept these options:
 | `--revision N` | Saves only if the notes have not changed since this revision. |
 | `--preview`, `--apply` | Shows the change, or saves it. |
 
-`history` lists the earlier versions of the notes on a clip.
+`history CLIP_ID` lists the earlier versions of the notes on a clip. Without an ID,
+`history` lists the clip versions that are no longer in the list but still have labels, a
+choice or a hold. It also lists clips with a Reject that did not move to a new clip ID,
+until you decide again. Add `--volume SHOOT` for one drive. See
+[when a clip gets a new ID](scanning.md#when-a-clip-gets-a-new-id).
 
 ### reference
 

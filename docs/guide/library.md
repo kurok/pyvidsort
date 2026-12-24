@@ -191,6 +191,10 @@ Without `--at`, it uses the start of the first saved range, or 0. In the library
 pause the player and choose **Save offline frame**. **View saved frame** works with
 the drive unplugged. The second command adds the picture paths to the result.
 
+The frame belongs to the clip ID. If a later scan gives the clip
+[a new ID](scanning.md#when-a-clip-gets-a-new-id), the labels move but the frame does
+not. Connect the drive and save the frame again.
+
 A frame can show private content. It stays in the work directory until you replace
 or delete it. It proves nothing about the source file and allows no cleanup.
 
@@ -279,6 +283,8 @@ one hold and leave the others:
 | Project hold | `pyvidsort tag add CLIP_ID --no-project-hold` |
 
 The browser can only undo the last choice, so use these commands for older ones.
+All ranges of a clip share one hold, so a range that you released is held again when the
+clip gets another range with a hold, from you or from an earlier version of the clip.
 
 **A protection from the scan is not a hold.** A sidecar file, a `.keep` file or a camera card
 folder also keeps a clip out of cleanup, and the commands in this table do not change that.
@@ -294,10 +300,14 @@ plan. The message names the clip and prints the command that takes back the reje
   stops cleanup there. See [a renamed folder](cleanup.md#a-folder-mounted-twice-in-one-volume)
   and [overlapping folders](cleanup.md#overlapping-folders-and-copied-drives).
 - **Another file takes the place of a clip.** The new file shows `undecided`, but the old
-  hold still blocks cleanup at that path. No command lists or removes such a hold. So
-  take back a hold that you no longer need *before* you replace the file. Afterwards, the
-  only way to clean up the new file is to rename it and scan again. If you still have the
-  old ID, `pyvidsort history OLD_CLIP_ID` shows what you had decided.
+  hold still blocks cleanup at that path. `pyvidsort history --volume SHOOT` lists such a
+  hold, but no command removes it. So take back a hold that you no longer need *before* you
+  replace the file. Afterwards, the only way to clean up the new file is to rename it and
+  scan again.
+- **The same recording gets a new clip ID,** for example after a restore. The scan
+  [moves the hold with the labels](scanning.md#when-a-clip-gets-a-new-id), and you can take
+  it back as before. A hold that you took back does not return. If an earlier version had
+  another hold, that one stays until you take it back too.
 
 ## Keyword sources
 
@@ -318,6 +328,7 @@ pyvidsort history CLIP_ID
 | `xmp` | You accepted it from an XMP sidecar file |
 | `imported` | It came from a JSON or CSV tag file |
 | `confirmed suggestion` | You accepted or edited a model suggestion |
+| `earlier version` | It moved here with the labels of an [earlier version of this clip](scanning.md#when-a-clip-gets-a-new-id) |
 | `unknown` | The local history cannot tell |
 
 If you type “CAFÉ” and later import “café”, the first spelling and its source stay.
@@ -510,32 +521,39 @@ anything. For a pending quarantine, use the
 
 ## Reconnect at a changed mount point
 
-If the drive returns at its original path, search again and open the clip. At a new path,
-every clip gets a new ID, so tags and decisions do not move by themselves. If you know
-that the path will change, prepare this **while the drive is still at its old path**:
+If the drive returns at its original path, search again and open the clip. The drive can
+also come back at another path, or with another device number at the same path. Then the
+next scan stops and says how many clips have labels or a choice.
 
-1. [Restore pending quarantines](cleanup.md#step-4-restore).
-2. [Take back holds](#what-blocks-cleanup) that you no longer need. They keep blocking the
-   same file paths after the move, and you cannot remove them then.
-3. Write a transfer file for each clip whose tags you want to keep:
-
-   ```sh
-   pyvidsort tags export --clip CLIP_ID --portable --output labels.json
-   ```
-
-At the new path, scan **under the same volume name** with `--confirm-root`. Then import the
-file for one clip:
+Check that it is the same drive. If it has files in quarantine,
+[restore them first](cleanup.md#resolve-a-mount-change-or-name-conflict). Then scan
+**under the same volume name** with `--confirm-root`:
 
 ```sh
 pyvidsort scan /Volumes/SHOOT-1 -r --volume SHOOT --profile light --confirm-root
-pyvidsort find --volume SHOOT
-pyvidsort tags import labels.json --volume SHOOT --clip NEW_CLIP_ID --match-by-content --preview
-pyvidsort tags import labels.json --volume SHOOT --clip NEW_CLIP_ID --match-by-content --apply
 ```
+
+Every clip gets a new ID. The scan moves tags, ratings, ranges, notes, choices and holds
+to it if the recording has not changed, and says how many moved. You do not have to
+prepare this before you disconnect the drive. See
+[when a clip gets a new ID](scanning.md#when-a-clip-gets-a-new-id) for the checks and for
+what to do with labels that stay behind.
 
 **Do not scan the same drive under a second volume name.** Cleanup then refuses the
 recordings under both names, and no command removes a volume name. The same applies to a
 folder of the drive that is mounted at a second place.
+
+### Copy labels to another drive
+
+A copy of a recording is another file, so labels do not move to it by themselves. Write a
+transfer file for each clip **while the first drive is connected**, then import it for the
+copy:
+
+```sh
+pyvidsort tags export --clip CLIP_ID --portable --output labels.json
+pyvidsort tags import labels.json --volume BACKUP --clip NEW_CLIP_ID --match-by-content --preview
+pyvidsort tags import labels.json --volume BACKUP --clip NEW_CLIP_ID --match-by-content --apply
+```
 
 Export and import read the complete recording to compare its content. A matching name or
 picture is not enough. An import with two exact matches fails, so name one clip. Check
@@ -543,13 +561,7 @@ the paths and ranges before you apply. Add `--private` to all three `tags` comma
 need client, location and notes, and keep the file private.
 
 The import copies metadata only. Imported ranges hold the clip against cleanup. Keep,
-Later and Reject decisions, approvals and quarantine history do not move. If you forgot to
-restore a quarantine before the move, use
-[`--at-root`](cleanup.md#resolve-a-mount-change-or-name-conflict) before the scan.
-
-If you already confirmed the new path and need your old tags, connect the drive at its old
-path and scan it there with `--confirm-root`. The old IDs return only if the system also
-gives the drive its old device number.
+Later and Reject decisions, approvals and quarantine history do not move.
 
 ## Back up and upgrade the catalog
 

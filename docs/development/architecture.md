@@ -177,6 +177,7 @@ operation and release it while idle.
 | [review.py](../../pyvidsort/review.py) | Freeze ranked targets, check volume and file identity, store local mark revisions and resolve saved interval protections across queues. |
 | [inspection.py](../../pyvidsort/inspection.py) | Join the ranked queue to whole-clip choices and verify a selected pair byte by byte. |
 | [library.py](../../pyvidsort/library.py) | Store creator metadata, normalized keywords and bulk revisions. Enforce whole-clip holds and verify exact survivors before rejection. |
+| [versions.py](../../pyvidsort/versions.py) | Move labels and holds to the new clip ID of the same recording after a scan. List labels that stayed with an earlier version. |
 | [library_cli.py](../../pyvidsort/library_cli.py) and [library_web.py](../../pyvidsort/library_web.py) | Handle terminal decisions, metadata previews, dynamic collections and offline queries. |
 | [previews.py](../../pyvidsort/previews.py) | Read checked JPEGs, bind optional sample checksums to visual results and share preview space with explicit references. |
 | [references.py](../../pyvidsort/references.py) | Save one requested JPEG for a clip version, for offline recall. |
@@ -526,6 +527,11 @@ unlink](../decisions/0010-permanent-purge.md#last-checks-before-unlink).
 library can search recorded metadata across disconnected volumes. Only the
 selected drive can supply checked media to its browser session. Whole-clip holds
 take precedence over pending cleanup and purge.
+
+A clip ID stands for one exact file version. After a complete scan,
+[labels move to the new ID](../decisions/0055-labels-and-versions.md) of the same
+recording. The table `versions` holds the file stamp and a content sample of each
+labeled version.
 
 [Keyword attribution](../decisions/0031-keyword-sources.md) replays a selected
 clip's local revisions for `find --origins` and the browser library. Ordinary

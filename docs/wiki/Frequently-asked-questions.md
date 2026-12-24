@@ -76,11 +76,11 @@ Repeat the command with `-r`.
 
 The scan no longer found these clips under their old names. This is normal after a quarantine, and after you moved, renamed or deleted files. If you did none of this, check the drive and your backup before you go on.
 
-The labels stay saved, but `find` no longer shows them, and a moved or renamed clip has to be marked again. [Scan again](../guide/scanning.md#scan-again) in the guide explains every reason that the scan can name.
+The labels stay saved, but `find` no longer shows them. A clip that you restore from quarantine gets them back at the next scan. A moved or renamed clip has to be marked again. [Scan again](../guide/scanning.md#scan-again) in the guide explains every reason that the scan can name.
 
 ### What does "changed location or identity" mean?
 
-macOS gave the drive a new internal number, or the drive is at another path. Do not add `--confirm-root` at once, because your tags would no longer show up and old holds would stay in force. Read [When the connected drive is not recognized](Find-an-old-clip-with-the-drive-unplugged.md#when-the-connected-drive-is-not-recognized).
+macOS gave the drive a new internal number, or the drive is at another path. Check that it is the right drive, and restore files in quarantine first. Then a scan with `--confirm-root` moves your labels to the new clip IDs. Read [When the connected drive is not recognized](Find-an-old-clip-with-the-drive-unplugged.md#when-the-connected-drive-is-not-recognized).
 
 ## Copies and decisions
 
@@ -114,7 +114,7 @@ In the work directory, which is the folder `.pyvidsort` in your home folder. The
 
 ### Why did a restored file lose its tags?
 
-After a restore and a new scan, the file counts as a new clip. Notes, client and location come back only if you use `--private` in the export and in the import. [Keep labels across a cleanup](Undo-a-cleanup-or-get-files-back.md#keep-labels-across-a-cleanup) shows how to load them again.
+Scan the drive again. The scan moves the labels to the restored file, except a Reject. If it could not check that this is the same recording, it says so, and `pyvidsort history --volume SHOOT` shows the old labels. See [Keep labels across a cleanup](Undo-a-cleanup-or-get-files-back.md#keep-labels-across-a-cleanup).
 
 ## Using the tool
 

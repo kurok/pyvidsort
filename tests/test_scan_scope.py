@@ -387,7 +387,7 @@ class ScopeTests(unittest.TestCase):
         self.assertIn(
             "4 clips left the list (1 with labels or a choice): " + UNLISTED["changed_root"], text
         )
-        self.assertIn("do not move to the new list after --confirm-root", text)
+        self.assertNotIn("moved to a new clip ID", text)
         self.assertNotIn(UNLISTED["gone"], text)
         # The first folder has the same numbers as before, so its labels return.
         report = self.scan("-r", "--confirm-root")
@@ -420,16 +420,19 @@ class ScopeTests(unittest.TestCase):
         (self.root / "b.mp4").unlink()
         self.assertEqual(self.counts(self.scan("-r", "--confirm-root")), {"gone": (1, 0)})
 
-    def test_labels_do_not_return_after_a_confirmed_rename(self):
+    def test_labels_return_after_a_confirmed_rename(self):
         self.scan("-r")
         self.tag("day1/a.mp4")
         self.root = self.root.rename(self.base / "SHOOT 1")
         flags = ("--volume", "SHOOT", "--confirm-root", "--exclude", "day1")
         text = self.terminal("scan", self.root, "-r", *flags)
-        self.assertIn("they do not move to the new list", text)
-        self.assertNotIn("earlier options", text)
-        self.assertFalse(self.scan("-r")["remapped"])
+        self.assertIn("Scan with the earlier options", text)
         self.assertEqual(self.tagged(), 0)
+        report = self.scan("-r")
+        self.assertFalse(report["remapped"])
+        # The drive has an exact clock and the file did not change.
+        self.assertEqual(report["labels"]["moved"], 1)
+        self.assertEqual(self.tagged(), 1)
 
     def test_clip_with_another_name_is_not_gone(self):
         def rename(old, new):
@@ -543,8 +546,8 @@ class ScopeTests(unittest.TestCase):
                 line, *hint = describe_unlisted({"unlisted": {reason: count}, "remapped": remapped})
                 self.assertIn(text, line)
                 left_out = reason in ("subfolders", "exclude", "edits")
-                self.assertEqual(bool(hint), left_out or remapped)
-                self.assertEqual("earlier options" in "".join(hint), left_out and not remapped)
+                self.assertEqual("earlier options" in "".join(hint), left_out)
+                self.assertEqual(len(hint), int(left_out))
                 unknown = {"unlisted": {reason: {"clips": 1, "labeled": None}}}
                 self.assertEqual(len(describe_unlisted({**unknown, "remapped": remapped})), 1)
         none = {"unlisted": {"gone": {"clips": 0, "labeled": 0}}, "remapped": True}

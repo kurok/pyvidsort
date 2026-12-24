@@ -179,6 +179,7 @@ class DisconnectTests(unittest.TestCase):
         ):
             result = self.scan("--confirm-root", "--profile", "light", "--details", code=1)
         self.assertFalse(result["complete"])
+        self.assertIsNone(result["labels"])
         self.assertEqual(
             [row["path"] for row in result["clips"]], ["a/take.mp4", "b/take.mp4", "extra.mp4"]
         )
@@ -192,11 +193,16 @@ class DisconnectTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT count(metadata) FROM clips").fetchone()[0], 0)
             self.assertIsNone(db.execute("SELECT 1 FROM signatures").fetchone())
         self.scan(code=2)
-        self.assertTrue(self.scan("--confirm-root")["complete"])
+        result = self.scan("--confirm-root")
+        self.assertTrue(result["complete"])
+        self.assertEqual(result["labels"]["moved"], 1)
         self.assertEqual(self.invoke("find")["files"], 3)
         (new,) = self.invoke("find", "--path", "b/take.mp4")["items"]
         self.assertNotEqual(new["id"], self.uid)
-        self.assertEqual(self.invoke("find", "--tag", "coast", "--include-offline")["files"], 0)
+        # The same file in a renamed folder. Only its new ID has the tag.
+        (tagged,) = self.invoke("find", "--tag", "coast", "--include-offline")["items"]
+        self.assertEqual(tagged["id"], new["id"])
+        self.assertEqual(self.invoke("history")["files"], 0)
 
     def test_remap_publication_rolls_back_mapping_and_rows_together(self):
         with self.substitute(self.root), closing(catalog.connect(self.home)) as db:

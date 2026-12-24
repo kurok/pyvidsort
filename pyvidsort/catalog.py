@@ -248,6 +248,10 @@ def second_paths(db, root, clips=()):
     return found
 
 
+class Moved(ValueError):
+    """The folder of a volume has another path or identity than in the catalog."""
+
+
 def begin(db, name, path, confirm, *, force=False, check_remap=None, expected_root=None):
     device, inode = identity(path)
     if expected_root is not None and (path, device, inode) != expected_root:
@@ -259,7 +263,7 @@ def begin(db, name, path, confirm, *, force=False, check_remap=None, expected_ro
         inode,
     )
     if remap and not confirm:
-        raise ValueError(
+        raise Moved(
             f"{name!r} changed location or identity. Check the drive, "
             "then use --confirm-root or choose a new --volume name."
         )

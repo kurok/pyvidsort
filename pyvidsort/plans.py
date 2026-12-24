@@ -888,6 +888,13 @@ def restore(index, home, args):
         except (OSError, ValueError, sqlite3.Error) as exc:
             result["errors"].append({"id": row["id"], "error": str(exc)})
             break
+    if result["applied"]:
+        print(
+            "Labels, choices and holds stay with the old name."
+            if args.keep_both
+            else "Scan again. If the clip has a new ID, the scan moves its tags, ratings, ranges and "
+            "notes, but not a Reject. It reports labels that cannot move."
+        )
     return result
 
 

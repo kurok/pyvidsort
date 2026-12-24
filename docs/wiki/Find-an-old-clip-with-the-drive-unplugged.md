@@ -46,15 +46,15 @@ pyvidsort reference CLIP_ID --at 6
 
 This saves a small picture of the clip at second 6. It stays on your computer. A scan or comparison never deletes it. Only `pyvidsort cache prune` does. If your saved pictures fill the limit of 128 MiB, the command refuses a new one and names a limit that is high enough. Save the pictures before you unplug the drive.
 
-### 4. Save the labels in a file
+### 4. Save the labels in a file (optional)
 
 ```sh
 pyvidsort tags export --volume SHOOT --portable --private --output ~/SHOOT-labels.json
 ```
 
-You need this file only if the drive is not recognized later. `--private` adds your notes, the client and the location. The command reads every video in full, so it takes a while on a large drive. Keep the file private, because it contains your notes. You must make it while the drive is connected.
+If the drive gets a new number later, a scan moves the labels by itself. This file is a second copy, for example for labels that cannot move. `--private` adds your notes, the client and the location. The command reads every video in full, so it takes a while on a large drive. Keep the file private, because it contains your notes. You must make it while the drive is connected.
 
-**Does the drive hold exact copies of any clip, or do you plan to remove copies?** Then also save every tagged clip in its own file now, as in [Keep labels across a cleanup](Undo-a-cleanup-or-get-files-back.md#keep-labels-across-a-cleanup). If the clips get new IDs later, the tool cannot tell copies apart. It then refuses the file for the whole drive, also for clips without copies.
+**Does the drive hold exact copies of any clip, or do you plan to remove copies?** Then save every tagged clip in its own file, as in [copy labels to another drive](../guide/library.md#copy-labels-to-another-drive). The tool cannot tell copies apart in a file for the whole drive, and refuses it.
 
 ## With the drive unplugged
 
@@ -108,31 +108,30 @@ Connect the drive and open `Camera/boat.mp4` in Finder. If the library page is s
 macOS can give the same drive a new internal number when you connect it again. The tool then cannot be sure that it is the same drive, and a scan stops:
 
 ```text
-Error: 'SHOOT' changed location or identity. Check the drive, then use --confirm-root or choose a new --volume name.
+Error: 'SHOOT' changed location or identity. Check the drive, then use --confirm-root or choose a new --volume name. A scan with --confirm-root gives every clip a new ID. Labels and choices of 12 clips move to the new ID if the recording has not changed. The scan reports the others. A Reject can need a new decision.
 ```
 
 Searching with `--include-offline` still works, and you can open the file in Finder. If that is all you need, stop here.
 
-> **`--confirm-root` gives every clip a new ID. The command does not warn you about this.**
->
-> - Your tags, ratings, saved passages and decisions no longer show up in searches.
-> - Old Keep marks still block cleanup. You cannot remove them later. The same is true for Protected, Later, favorites and saved passages.
-
 To use the drive with the tool again:
 
 1. If files from this drive are in quarantine, restore them first. This needs a special option. See [restore after the device number changed](../guide/cleanup.md#restore-after-the-device-number-changed).
-2. Check that you have the labels file from step 4. If you do not, or if old holds would be a problem, eject the drive, connect it again and retry the normal scan. Sometimes the old number returns. Then export the labels and [take back the holds](../guide/library.md#what-blocks-cleanup) that you no longer need.
-3. Check that this is the right drive. Then scan and load the labels. Use `--private` in both import commands. Without it, your notes, client and location stay behind and no message tells you:
+2. Check that this is the right drive. Then scan it under the same volume name:
 
    ```sh
    pyvidsort scan /Volumes/SHOOT -r --volume SHOOT --profile light --confirm-root
-   pyvidsort tags import ~/SHOOT-labels.json --volume SHOOT --match-by-content --private --preview
-   pyvidsort tags import ~/SHOOT-labels.json --volume SHOOT --match-by-content --private --apply
    ```
 
-Decisions such as Keep, Reject and Later are not in the labels file. Set them again.
+Every clip gets a new ID. The scan moves your tags, ratings, notes, saved passages and decisions to it if the recording has not changed, and says how many moved. A Reject can need a new decision.
 
-**If the import stops with `No unique exact content match` or `Select distinct matching clip IDs`,** the drive holds exact copies, or it did when you saved the file. Load the labels one clip at a time from the files that you saved with `--clip`. The commands are in [Keep labels across a cleanup](Undo-a-cleanup-or-get-files-back.md#keep-labels-across-a-cleanup).
+**The saved pictures do not move.** Save them again with step 3 before you unplug the drive.
+
+If labels stay behind, the scan says so. To see them, run `pyvidsort history --volume SHOOT`. [When a clip gets a new ID](../guide/scanning.md#when-a-clip-gets-a-new-id) explains the reasons. You can then label the clip again, or load the labels from the file that you saved in step 4:
+
+```sh
+pyvidsort tags import ~/SHOOT-labels.json --volume SHOOT --match-by-content --private --preview
+pyvidsort tags import ~/SHOOT-labels.json --volume SHOOT --match-by-content --private --apply
+```
 
 **Do not scan the same drive under a second volume name.** The tool then refuses to clean it up, and no command removes a name.
 

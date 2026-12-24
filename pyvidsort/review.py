@@ -169,6 +169,11 @@ class Files:
         return [entry for entry in self.numbers.get(state[0], ()) if entry[1][:3] == state[:3]]
 
 
+def without_device(stamp):
+    """Return the text of a stamp after the device number, or None for no stamp."""
+    return stamp and stamp.partition(",")[2]
+
+
 def tie(first, second):
     """Remove equal folders from the end of two folder paths."""
     first, second = first.split("/"), second.split("/")
@@ -228,15 +233,16 @@ class CleanupGuards:
         return self.review.results[key]
 
     def held(self, volume):
-        """Paths with a library hold, and by path the ID of the clip version that was held."""
+        """Paths with a library hold, and by path the clip IDs and the file states of the holds."""
         key = "held", volume
         if key not in self.review.results:
             from .library import held_rows
 
-            ids = defaultdict(set)
-            for path, uid in held_rows(self.review.db, volume):
+            ids, states = defaultdict(set), defaultdict(set)
+            for path, uid, folder, stamp in held_rows(self.review.db, volume):
                 ids[path].add(uid)
-            self.review.results[key] = Files(paths=ids), ids
+                states[path].add((folder, without_device(stamp)))
+            self.review.results[key] = Files(paths=ids), ids, states
         return self.review.results[key]
 
     def needed(self, volume):
@@ -348,7 +354,11 @@ class CleanupGuards:
         if len(identity) != 6:
             return False
         stamp = json.dumps([root["device"], *identity[1:]])
-        return clip_id(root, path, stamp) in self.held(root["name"])[1][path]
+        _, ids, states = self.held(root["name"])
+        # A hold moves to a new ID when the drive changes its place or device number. If the drive
+        # is back at the earlier one, only the folder number and the state of the file match.
+        state = str(root["inode"]), without_device(stamp)
+        return clip_id(root, path, stamp) in ids[path] or state in states[path]
 
     def leads_to(self, saved, path, inode):
         """Check whether another path of this volume shows the target now.

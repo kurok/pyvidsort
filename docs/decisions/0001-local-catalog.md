@@ -116,8 +116,8 @@ cannot prove it: FAT32 can give the number of a deleted file to another recordin
 with the same size and time. So say "probably", and ask the user to check the
 clip and mark it again. Labels, choices and holds stay with the old path. After a
 confirmed root change, a clip that is not found can still exist in the earlier
-folder, so it has a separate reason. Say then that labels do not move, and do
-not suggest a scan with the earlier options. If the review database cannot be
+folder, so it has a separate reason. [0055](0055-labels-and-versions.md) decides
+which labels move to a new clip ID. If the review database cannot be
 read, report the clips without the number of labels, add a warning and do not say
 that labels stay saved. Counting labels adds no tables to that database.
 

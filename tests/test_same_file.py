@@ -5,7 +5,7 @@ import os
 import shutil
 import tempfile
 import unittest
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
@@ -398,7 +398,7 @@ class SameFileTests(unittest.TestCase):
                 self.assertEqual([p for p in self.protections() if "b" in p], ["w/b.mp4"])
                 self.set_duration()
                 # The program does not open a link. A mounted file is no link.
-                with patch.object(visual.media, "open_checked", lambda *_: nullcontext()):
+                with patch.object(visual.media, "open_checked", lambda *_, p=stored: p.open("rb")):
                     protect()
                 service = Purge(Session.recovery(self.db, self.home, "T"))
                 (blocked,) = service.preview(selection)["blocked"]
@@ -464,6 +464,28 @@ class SameFileTests(unittest.TestCase):
             self.decided()
             change()
             self.freeze()
+
+    def test_hold_that_moved_with_the_drive_counts_at_its_first_place(self):
+        """The hold has the ID of the second place. The drive returns without the second mount."""
+        first, second = self.root, self.root.with_name("elsewhere")
+
+        def move(source, target, mounted):
+            self.link.unlink()
+            source.rename(target)
+            self.root, self.link = target, target / "w"
+            if mounted:
+                self.link.symlink_to(target / "v", target_is_directory=True)
+            return self.scan("--confirm-root")
+
+        for name in ("protected", "kept", "later", "favorite", "project hold", "saved range"):
+            with self.subTest(name):
+                self.decided(self.kinds()[name])
+                self.assertEqual(move(first, second, True)["labels"]["moved"], 2)
+                move(second, first, False)
+                self.set_duration()
+                self.decide("T", "v/b.mp4", "--reject")
+                self.assertIn("w/b.mp4", self.refusal())
+                self.freeze(code=2)
 
     def test_protection_counts_when_the_other_path_shows_another_file(self):
         for name, protect in self.kinds().items():

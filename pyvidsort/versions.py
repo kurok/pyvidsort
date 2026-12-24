@@ -1,0 +1,498 @@
+"""Keep labels with a recording when its clip ID changes.
+
+Each clip ID is one version of a recording. A scan joins the versions on the listed clip:
+
+- Holds: all open holds. A hold is one exact thing: a choice, the favorite mark, a project, or the
+  start and end of a passage. It ends only when a person takes back this same hold, on any version,
+  and no later change of a person still shows it.
+- Keywords and passages: those of all versions, without the ones that a person later removed.
+- Single values, such as rating, choice, project and notes: the newest change of a person, also a
+  clearing. An open hold keeps its choice or project.
+- A Reject moves only with an unchanged change time and without a newer change on another version.
+  It never wins against an open hold.
+
+What the listed clip cannot show stays with an earlier version, and the scan reports it. So a join
+drops nothing. An undone change does not count. Decision record 0055 has the reasons.
+"""
+
+import copy
+import hashlib
+import json
+import secrets
+import shlex
+import sqlite3
+from collections import Counter, defaultdict, namedtuple
+from contextlib import closing
+from pathlib import Path
+
+from . import catalog, library, media
+from .duplicates import read
+from .resources import Budget, BudgetReached
+
+PART = 64 * 1024
+PARTS = 4
+# Origins in the change history. The two entries of one move share a batch ID.
+MOVED = "moved to a new version"
+CARRIED = "earlier version"
+LEFT = {
+    "changed": "the file at this path has changed or is another recording",
+    "unchecked": "pyvidsort could not check that this is the same recording",
+    "replaced": "the listed clip shows another value",
+}
+CHOICE, PROJECT, SHOWN = ("choice",), ("project",), ("shown",)
+SINGLE = ("choice", "rating", "remind", *library.FIELDS)
+LIMITS = {"keyword": 256, "passage": 500}
+Event = namedtuple("Event", "time value row")
+NEVER = Event(0, None, None)
+Version = namedtuple("Version", "row labels verdict final")
+# Only a write creates this table. Reading works with the read-only file of an earlier pyvidsort.
+TABLE = """CREATE TABLE IF NOT EXISTS versions (
+  id TEXT PRIMARY KEY, folder TEXT, stamp TEXT, sample TEXT,
+  reported INTEGER NOT NULL DEFAULT 0, rejected INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID"""
+
+
+def sample(root, path, stamp, budget):
+    """Hash four parts of a file, from the first to the last byte. Read a small file in full."""
+    size = json.loads(stamp)[2]
+    if size <= PART * PARTS:
+        offsets, length = [0], size
+    else:
+        offsets, length = [(size - PART) * i // (PARTS - 1) for i in range(PARTS)], PART
+    digest = hashlib.sha256()
+    with media.open_checked(Path(root["path"]), path, stamp) as f:
+        for offset in offsets:
+            f.seek(offset)
+            digest.update(read(f, length, budget))
+    return "1:" + digest.hexdigest()
+
+
+def put(db, uid, **values):
+    """Save evidence or a mark of one clip version. Keep the columns that are not named."""
+    db.execute(TABLE)
+    db.execute("INSERT OR IGNORE INTO versions(id) VALUES(?)", (uid,))
+    names = ",".join(f"{name}=?" for name in values)
+    db.execute(f"UPDATE versions SET {names} WHERE id=?", (*values.values(), uid))
+
+
+def remember(db, root, path, stamp, budget=None):
+    """Save once what identifies the file of a labeled clip."""
+    uid = library.clip_id(root, path, stamp)
+    db.execute(TABLE)
+    if db.execute("SELECT 1 FROM versions WHERE id=? AND sample NOT NULL", (uid,)).fetchone():
+        return
+    try:
+        # Without a budget, a pause file does not stop a label.
+        content = sample(root, path, stamp, budget or Budget(None))
+    except OSError:
+        content = None
+    put(db, uid, folder=str(root["inode"]), stamp=stamp, sample=content)
+
+
+def used(home):
+    """A scan must not add the label tables to a review database that has none."""
+    store = home / "review.sqlite"
+    if not store.exists():
+        return False
+    with closing(sqlite3.connect(store.as_uri() + "?mode=rw", uri=True)) as db:
+        sql = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='library'"
+        return bool(db.execute(sql).fetchall())
+
+
+def split(data):
+    """Return each label of a clip by its name. The name of a single value has one part."""
+    data = {**library.EMPTY, **data}
+    labels = {(name,): data[name] for name in SINGLE if data[name] != library.EMPTY[name]}
+    labels.update({("keyword", library.key(word)): word for word in data["keywords"]})
+    copies = Counter()
+    for part in data["ranges"]:
+        words = tuple(part["keywords"])
+        name = tuple(part[key] for key in ("start", "end", "name", "notes", "origin")) + words
+        copies[name] += 1
+        labels[("passage", *name, copies[name])] = part
+    if data["range_hold"]:
+        spans = [(part["start"], part["end"]) for part in data["ranges"]]
+        labels.update({("hold", "range_hold", *span): True for span in spans or [()]})
+    if data["favorite"]:
+        labels["hold", "favorite"] = True
+    if data["project_hold"]:
+        labels["hold", "project_hold", data["project"]] = True
+    if data["choice"] in ("keep", "protected", "later"):
+        labels["hold", "choice", data["choice"]] = True
+    return labels
+
+
+def join(labels):
+    """Return the clip data that has these labels."""
+    data = copy.deepcopy(library.EMPTY)
+    for name, value in labels.items():
+        if len(name) == 1:
+            data[name[0]] = value
+        elif name[0] == "keyword":
+            data["keywords"].append(value)
+        elif name[0] == "passage":
+            data["ranges"].append(value)
+        elif name[1] != "choice":
+            data[name[1]] = True
+    return data
+
+
+def place(name):
+    """Return what a label takes up. A clip shows one choice and one project, with its hold."""
+    return name[1].replace("_hold", "") if name[0] == "hold" else name[0]
+
+
+def held(labels):
+    return any(name[0] == "hold" for name in labels)
+
+
+def live(db, volume=None):
+    """Yield each clip version that has labels or that a person cleared, newest change first."""
+    sql = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='versions'"
+    empty = "(SELECT NULL AS id, NULL AS stamp, NULL AS sample, 0 AS reported, 0 AS rejected)"
+    saved = "versions" if db.execute(sql).fetchall() else empty
+    for row in db.execute(
+        f"""SELECT l.*, v.stamp, v.sample, v.reported, v.rejected,
+           coalesce(c.rowid, 0) AS change, c.origin, c.created
+           FROM library l LEFT JOIN {saved} v ON v.id=l.id
+           LEFT JOIN changes c ON c.id=l.id AND c.revision=l.revision
+           WHERE (?1 IS NULL OR l.volume=?1) ORDER BY change DESC""",
+        (volume,),
+    ).fetchall():
+        labels = split(json.loads(row["data"]))
+        if labels or row["origin"] != MOVED:
+            yield row, labels
+
+
+def listed(index, root, path):
+    """Return the ID and the stamp of the clip that the list has at this path."""
+    clip = (
+        root
+        and index.execute(
+            "SELECT stamp FROM clips WHERE root=? AND path=?", (root["name"], path)
+        ).fetchone()
+    )
+    return (library.clip_id(root, path, clip["stamp"]), clip["stamp"]) if clip else (None, None)
+
+
+def note(home, index, root):
+    """Save the file stamps of the listed clips with labels before a scan replaces the list.
+
+    Labels of an earlier pyvidsort have no saved stamp yet. A scan can report again what it said
+    about a version before it was back in the list.
+    """
+    if not root or not used(home):
+        return
+    with library.connect(home) as db, db:
+        for row, _ in live(db, root["name"]):
+            if not row["stamp"] or row["reported"]:
+                uid, stamp = listed(index, root, row["path"])
+                if uid == row["id"]:
+                    put(db, uid, folder=str(root["inode"]), stamp=stamp, reported=0)
+
+
+def forecast(home, index, root):
+    """Count the labeled clips of a volume, and those that have no evidence for a move."""
+    clips = unchecked = 0
+    if used(home):
+        with library.connect(home) as db:
+            for row, labels in live(db, root["name"]):
+                uid, stamp = listed(index, root, row["path"])
+                if uid == row["id"] and labels:
+                    clips += 1
+                    unchecked += not row["sample"] and catalog.coarse_stamp(stamp)
+    return clips, unchecked
+
+
+def compare(root, path, row, now, budget, joined=False):
+    """Say whether the file at a path is still the recording that got the labels."""
+    old, new = json.loads(row["stamp"] or "null"), json.loads(now)
+    # File number, size and modification time. The device number says nothing about the file.
+    match = old and old[1:4] == new[1:4]
+    # Each write sets a fine change time, and no program can set it back.
+    if match and old[4] == new[4] and not catalog.coarse_stamp(now):
+        return "untouched"
+    if joined:
+        return "same"
+    if old and not match:
+        return "changed"
+    if not old or not row["sample"]:
+        return "unchecked"
+    return "same" if sample(root, path, now, budget) == row["sample"] else "changed"
+
+
+def history(db, ids):
+    """Read what persons did to a recording, on these versions and all that were joined with them.
+
+    Return the IDs, and the changes of each label, oldest first. A removed label has the value
+    None. SHOWN has the last change on a version that did not show a Reject.
+    """
+    todo, seen, steps, log = list(ids), set(), [], defaultdict(list)
+    while todo:
+        uid = todo.pop()
+        if uid in seen:
+            continue
+        seen.add(uid)
+        step = person = None
+        for row in db.execute(
+            "SELECT rowid AS time, * FROM changes WHERE id=? ORDER BY revision", (uid,)
+        ).fetchall():
+            if row["origin"] in (MOVED, CARRIED):
+                step = None
+                joined = db.execute("SELECT id FROM changes WHERE batch=?", (row["batch"],))
+                todo += [other["id"] for other in joined]
+                continue
+            person = row
+            if row["origin"] == "undo" and step:
+                # It reverses the change before it, which can be an undo too.
+                step["counts"] = not step["counts"]
+            else:
+                step = {"counts": True, "row": row}
+                steps.append(step)
+        if person and split(json.loads(person["data"])).get(CHOICE) != "reject":
+            log[SHOWN].append(Event(person["time"], None, person))
+    for row in sorted((s["row"] for s in steps if s["counts"]), key=lambda row: row["time"]):
+        before, after = (split(json.loads(row[key])) for key in ("before_data", "data"))
+        # The history does not tell if a person set a label again that the clip still had. In doubt
+        # each change does this to the holds, and a change without a difference to all labels.
+        same = before == after
+        again = {name for name in after if (same or name[0] == "hold") and name != CHOICE}
+        if row["origin"] == library.DECISION:
+            before[CHOICE] = ""  # A repeated choice is a new one, also "undecided".
+        for name in before.keys() | after.keys():
+            if before.get(name) != after.get(name) or name in again:
+                log[name].append(Event(row["time"], after.get(name), row))
+    log[SHOWN].sort(key=lambda event: event.time)
+    return seen, log
+
+
+def last(log, name):
+    return log[name][-1] if log.get(name) else NEVER
+
+
+def merge(own, others, log):
+    """Join the labels of versions. Return the new labels of the listed clip and of the others."""
+
+    def ended(name):
+        return bool(log.get(name)) and last(log, name).value is None
+
+    def room(kind):
+        return kind not in LIMITS or sum(name[0] == kind for name in new) < LIMITS[kind]
+
+    new, versions = {}, [own, *others]
+    for labels in versions:
+        for name, value in labels.items():
+            if len(name) > 1 and name not in new and not ended(name) and room(name[0]):
+                new[name] = value
+    for name in {name for labels in versions for name in labels if len(name) == 1}:
+        values = [labels[name] for labels in versions if name in labels]
+        newest = last(log, name).value if log.get(name) else values[0]
+        if newest is not None:
+            new[name] = newest if newest in values else values[0]
+    # A choice or project with an open hold wins. The clip can show only one of each.
+    for name, kind in ((CHOICE, "choice"), (PROJECT, "project_hold")):
+        holds = [hold for hold in new if hold[:2] == ("hold", kind)]
+        if holds:
+            newest = max(holds, key=lambda h: (h[2] == last(log, name).value, last(log, h).time))
+            new[name] = newest[2]
+            for hold in holds:
+                if hold != newest:
+                    del new[hold]
+        elif name == CHOICE and new.get(CHOICE) != "reject":
+            new.pop(CHOICE, None)
+    new = split(join(new))
+
+    def stays(labels, name):
+        if name == CHOICE and labels[name] != "reject":
+            name = "hold", "choice", labels[name]
+        if len(name) == 1:
+            return new.get(name) != labels[name]
+        return name not in new and not ended(name)
+
+    spare, *rests = ({n: labels[n] for n in labels if stays(labels, n)} for labels in versions)
+
+    # The version that gave a new value to the listed clip has a free place for the old one. Only a
+    # Reject must not get to another version. The scan asks the user about it.
+    for kind in {place(name) for name in spare if spare[name] != "reject" or name != CHOICE}:
+        free = next((rest for rest in rests if kind not in map(place, rest)), new)
+        free.update({name: spare[name] for name in spare if place(name) == kind})
+    # One passage with a hold holds all passages of a clip.
+    return [split(join(labels)) for labels in (new, *rests)]
+
+
+def may_reject(same, joined, left, log):
+    decision = last(log, CHOICE)
+    return (
+        decision.value == "reject"
+        and any(v.verdict == "untouched" and v.labels.get(CHOICE) == "reject" for v in same)
+        and last(log, SHOWN).time < decision.time
+        and not any(v.verdict == "unchecked" and v.row["change"] > decision.time for v in left)
+        and not any(map(held, joined))
+    )
+
+
+def carry(home, index, volume, budget, fill):
+    """Join the versions of each listed recording. Return the report, and a reached budget."""
+    counts = {"moved": 0, "rejects": 0, **dict.fromkeys(LEFT, 0)}
+    report = {"labels": counts, "rejects_to_review": [], "holds_to_review": []}
+    stopped = None
+    if not used(home):
+        return report, stopped
+    root = index.execute("SELECT * FROM roots WHERE name=?", (volume,)).fetchone()
+    with library.connect(home) as db, db:
+        paths = defaultdict(dict)
+        for row, labels in live(db, volume):
+            paths[row["path"]][row["id"]] = Version(row, labels, "untouched", True)
+        for path, found in paths.items():
+            uid, stamp = listed(index, root, path)
+            if uid is None:
+                continue
+            blank = {"sample": None, "rejected": 0}
+            current = found.pop(uid, Version(blank, {}, "untouched", True))
+            own = current.labels
+            if fill and own:
+                try:
+                    remember(db, root, path, stamp, budget)
+                except BudgetReached:
+                    fill = False
+            if not found or not (own or any(v.labels or v.row["rejected"] for v in found.values())):
+                continue
+            known, _ = history(db, [uid])
+            same, left = [current], []
+            for row, labels, *_ in found.values():
+                final = True
+                try:
+                    verdict = compare(root, path, row, stamp, budget, row["id"] in known)
+                except (OSError, BudgetReached) as exc:
+                    # The next scan tries again.
+                    verdict, final = "unchecked", False
+                    stopped = exc if isinstance(exc, BudgetReached) else stopped
+                (left if verdict in LEFT else same).append(Version(row, labels, verdict, final))
+            # A version that was joined with a checked one is the same recording too.
+            joined, log = history(db, [uid, *(v.row["id"] for v in same[1:])])
+            same += [v for v in left if v.row["id"] in joined]
+            left = [v for v in left if v.row["id"] not in joined]
+            new, *rests = merge(own, [v.labels for v in same[1:]], log)
+            flag = any(v.row["rejected"] for v in same) and last(log, CHOICE).value == "reject"
+            reject = "reject" in (own.get(CHOICE), new.get(CHOICE))
+            if reject and not may_reject(same, [new, *rests], left, log):
+                flag = True
+                report["rejects_to_review"].append(path)
+                new = {n: new[n] for n in new if n != CHOICE or new[n] != "reject"}
+            batch, changed = secrets.token_hex(12), new != own
+            for (row, labels, *_), rest in zip(same[1:], rests):
+                if rest != labels or not rest or row["id"] not in known:
+                    changed = True
+                    place = row["id"], volume, path, row["revision"] + 1
+                    library.write(db, *place, join(labels), join(rest), batch, MOVED)
+                    if not rest:
+                        db.execute("DELETE FROM versions WHERE id=?", (row["id"],))
+                reported = rest == labels and row["reported"]
+                left.append(Version({**row, "reported": reported}, rest, "replaced", True))
+            if changed:
+                saved = db.execute("SELECT revision FROM library WHERE id=?", (uid,)).fetchone()
+                place = uid, volume, path, saved["revision"] + 1 if saved else 1
+                library.write(db, *place, join(own), join(new), batch, CARRIED)
+                put(db, uid, folder=str(root["inode"]), stamp=stamp, rejected=int(flag))
+                content = next((v.row["sample"] for v in same if v.row["sample"]), None)
+                if content:
+                    put(db, uid, sample=content)
+                counts["moved"] += any(own.get(name) != value for name, value in new.items())
+            for row, labels, reason, final in left:
+                if labels and not (final and row["reported"]):
+                    counts[reason] += 1
+                    if held(labels):
+                        report["holds_to_review"].append(path)
+                    if final:
+                        put(db, row["id"], reported=1)
+    counts["rejects"] = len(report["rejects_to_review"])
+    report["rejects_to_review"].sort()
+    report["holds_to_review"] = sorted(set(report["holds_to_review"]))
+    return report, stopped
+
+
+def sources(db, row, labels):
+    """Name the version that had each label. A join can put an old value on another version."""
+    data = db.execute("SELECT data FROM changes WHERE id=? AND origin<>?", (row["id"], MOVED))
+    had = [split(json.loads(saved["data"])) for saved in data]
+    _, log = history(db, [row["id"]])
+    parts = defaultdict(dict)
+    for label in labels:
+        # The hold of a choice or project belongs to its value.
+        name = (place(label),) if (place(label),) in labels else label
+        source = row
+        if not any(old.get(name) == labels[name] for old in had):
+            events = [event.row for event in log.get(name, ()) if event.value == labels[name]]
+            source = events[-1] if events else row
+        parts[source["id"], source["revision"], source["created"]][label] = labels[label]
+    return parts
+
+
+def overview(index, db, volume=None):
+    """List the labels, choices and holds that stay with a version other than the listed clip.
+
+    Add the listed clips whose Reject did not move, until the user decides again.
+    """
+    roots = {row["name"]: row for row in index.execute("SELECT * FROM roots")}
+    if volume is not None and volume not in roots:
+        raise ValueError("Unknown volume.")
+    earlier, rejects = [], []
+    for row, labels in live(db, volume):
+        uid, _ = listed(index, roots.get(row["volume"]), row["path"])
+        clip = {key: row[key] for key in ("id", "volume", "path", "revision")}
+        if uid == row["id"]:
+            # A later choice of an earlier pyvidsort ends the reminder too.
+            if row["rejected"] and (CHOICE not in labels or row["origin"] == CARRIED):
+                rejects.append(clip)
+            continue
+        for (source, revision, created), part in sources(db, row, labels).items():
+            clip = {**clip, "id": source, "revision": revision, "changed_utc": created}
+            state = {"held": held(part), "current_id": uid, "data": join(part)}
+            earlier.append({**clip, **state})
+    rejects.sort(key=lambda clip: (clip["volume"], clip["path"]))
+    return {
+        "files": len(earlier) + len(rejects),
+        "earlier": earlier,
+        "rejects_to_review": rejects,
+    }
+
+
+def names(paths):
+    more = f" and {len(paths) - 5} more" if len(paths) > 5 else ""
+    return ", ".join(map(repr, paths[:5])) + more
+
+
+def count(clips):
+    return f"{clips} {'clip' if clips == 1 else 'clips'}"
+
+
+def describe(report):
+    """Say what happened to the labels of clips with a new ID. Empty when nothing did."""
+    labels = report.get("labels")
+    if not labels:
+        return []
+    lines = []
+    if labels["moved"]:
+        lines.append(
+            f"Labels and choices of {count(labels['moved'])} moved to a new clip ID. The file "
+            "number, size and modification time match, and so does the change time or a "
+            "content sample."
+        )
+    if labels["rejects"]:
+        lines.append(
+            f"{count(labels['rejects'])} had a Reject that did not move. Check and decide again: "
+            f"{names(report.get('rejects_to_review', []))}"
+        )
+    left = [reason for reason in LEFT if labels[reason]]
+    for reason in left:
+        lines.append(
+            f"Labels and choices of {count(labels[reason])} stay with an earlier version: "
+            f"{LEFT[reason]}."
+        )
+    if report.get("holds_to_review"):
+        lines.append(f"Their holds stay active: {names(report['holds_to_review'])}")
+    if left or labels["rejects"]:
+        lines.append(
+            f"To list these clips: pyvidsort history --volume {shlex.quote(report['volume'])}"
+        )
+    return lines

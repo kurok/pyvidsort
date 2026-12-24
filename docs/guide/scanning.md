@@ -103,7 +103,7 @@ or [open the library](library.md).
 
 | Profile | What it does for each clip | Use it when |
 | --- | --- | --- |
-| `inventory` (default) | Reads file names, sizes and times. Opens no video. | You want a quick list or [exact copies](duplicates.md) only. |
+| `inventory` (default) | Reads file names, sizes and times. Opens no video, except [labeled clips that changed](#when-a-clip-gets-a-new-id). | You want a quick list or [exact copies](duplicates.md) only. |
 | `light` | Runs ffprobe with a 512 KiB probe size, a 0.5-second analysis window and a 5-second timeout. | You want durations, playback, visual comparison or sorting by date. |
 | `deep` | Runs ffprobe with an 8 MiB probe size, a 5-second analysis window and a 20-second timeout. | Light could not read a recording. |
 
@@ -302,9 +302,7 @@ Labels and choices stay saved. Scan with the earlier options to list the clips t
 
 Tags, ratings, ranges and choices of these clips stay saved, and their holds keep
 blocking cleanup at the same file path. When a scan with the earlier options lists an
-untouched file again, its labels are back. This does not work
-[after `--confirm-root`](#when-a-drive-moves-or-looks-different), because the clips then
-have new IDs.
+untouched file again, its labels are back.
 
 The saved details of a clip that leaves the list are lost. A later light or deep scan
 reads them again. On a large drive this takes time.
@@ -343,6 +341,78 @@ moved:
    before you delete any other copy.
 2. Mark it again. Labels, choices and holds stay with the old path, and the clip is
    `undecided`. Do not rely on an earlier choice to protect it from cleanup.
+3. If the clip had a hold, set the same hold again. `pyvidsort history --volume SHOOT` lists
+   the holds of the old path. They stay there, because the scan cannot check them any more.
+
+### When a clip gets a new ID
+
+A clip ID stands for one exact version of a file. At the next scan, a clip gets a new ID
+if you restored it from quarantine, changed its permissions, gave it a Finder tag or
+connected the drive at [another place or with another device
+number](#when-a-drive-moves-or-looks-different).
+
+The scan moves tags, ratings, ranges, notes, choices and holds to the new ID, but only if
+the clip is the same recording. The path, file number, size and modification time must be
+the same. In addition, one of these must be true:
+
+- The change time is the same, and the drive has exact file times, as with APFS.
+- A content sample is the same. It covers up to 256 KiB from four places in the file.
+  pyvidsort reads it when you first label a clip version.
+
+**The sample is not a comparison of the complete file.** If a program changes the file
+between these places and puts back the modification time, the labels and a Keep still move.
+A Reject does not.
+
+```text
+Labels and choices of 3 clips moved to a new clip ID. The file number, size and modification time match, and so does the change time or a content sample.
+1 clip had a Reject that did not move. Check and decide again: 'day1/clip.mp4'
+Labels and choices of 1 clip stay with an earlier version: the file at this path has changed or is another recording.
+Their holds stay active: 'day2/clip.mp4'
+To list these clips: pyvidsort history --volume SHOOT
+```
+
+**A Reject moves only if nothing about the file changed.** Otherwise the clip is
+`undecided`, for example after a restore on an APFS drive.
+
+If both the earlier and the listed version have labels, the scan joins them:
+
+- **Holds:** the clip gets all holds that you did not take back. To end one, take back this
+  same hold. If you release a passage, a hold on another passage stays.
+- **Keywords and ranges:** the clip gets those of both versions. What you removed later stays
+  removed.
+- **Rating, choice, project, notes and other text:** your newest change counts, also if you
+  cleared the value. But a Keep, Protected or Later decision and a project with a hold stay
+  until you take them back.
+- **Reject:** it does not return if you changed the clip later or if a hold is open.
+
+A clip can show only one choice and one project. If two of them have a hold, both holds stay
+active. Take back the one that you see and scan again. Then the clip shows the other one.
+
+A [saved frame](library.md#save-a-private-reference-frame) does not move. Save it again.
+
+The scan reports labels that stay with an earlier version once. If it could not read the
+file, it tries again in the next scan.
+
+| Text | In JSON | What to do |
+| --- | --- | --- |
+| `moved to a new clip ID` | `moved` | Nothing. |
+| `had a Reject that did not move` | `rejects` | Look at the clip and decide again. |
+| `the file at this path has changed or is another recording` | `changed` | Look at the new file and label it. |
+| `could not check that this is the same recording` | `unchecked` | If the file could not be read, scan again. If you saved the labels with an earlier version of pyvidsort, there is no sample. Label the clip again. |
+| `the listed clip shows another value` | `replaced` | A newer value or a hold replaced it. If you want the old value, set it again. |
+
+`pyvidsort history --volume SHOOT` lists the labels that stayed with an earlier version,
+also when the drive is not connected. It also lists all clips with a Reject that did not
+move, until you decide again. To leave such a clip `undecided`, run
+`pyvidsort decide CLIP_ID --undecided`.
+
+**If a new scan cannot check a hold either, no command removes it.** It keeps blocking
+cleanup at that path. If you no longer need the hold, rename the file and scan again. Then
+[check the clip and mark it again](#clips-with-another-name).
+
+A light or deep scan also takes the sample for labels that an earlier version of
+pyvidsort saved. Do this once before you disconnect a FAT32, exFAT or HFS+ drive. These
+drives have no exact file times.
 
 ### Scan after a trim
 
@@ -378,7 +448,7 @@ path, the device number and the folder's own number. If any of these change, the
 scan stops:
 
 ```text
-Error: 'SHOOT' changed location or identity. Check the drive, then use --confirm-root or choose a new --volume name.
+Error: 'SHOOT' changed location or identity. Check the drive, then use --confirm-root or choose a new --volume name. A scan with --confirm-root gives every clip a new ID. Labels and choices of 12 clips move to the new ID if the recording has not changed. The scan reports the others. A Reject can need a new decision.
 ```
 
 1. Check that the right drive is connected. Drives can reuse these numbers, so
@@ -392,16 +462,18 @@ Error: 'SHOOT' changed location or identity. Check the drive, then use --confirm
    folders, blocks [cleanup](cleanup.md#overlapping-folders-and-copied-drives) for both
    names.
 
-After a confirmed move, the clips get new IDs:
+After a confirmed move, the clips get new IDs. Labels, choices and holds
+[move with each recording that has not changed](#when-a-clip-gets-a-new-id). Labels of
+other files stay with the earlier version, and their holds keep blocking cleanup at the
+same file path.
 
-- **Tags, ratings and ranges do not move by themselves.** You can
-  [transfer them](library.md#reconnect-at-a-changed-mount-point), but only if you export
-  them while the drive is still at its old place.
-- **Old holds stay in force, and you cannot remove them any more.** A Keep, Protected or
-  Later decision, a favorite, a project hold or a saved range keeps blocking cleanup at
-  the same file path, although the clip now shows `undecided`. Before you confirm the
-  move, [take back the holds](library.md#what-blocks-cleanup) that you no longer need.
-  This also needs the drive at its old place.
+If you copied the files to another drive, they have other file numbers, and no labels move.
+[Transfer the labels](library.md#copy-labels-to-another-drive) with a file instead.
+
+**An image clone keeps the file numbers and times.** pyvidsort cannot tell it from the
+original drive. If you scan a clone under the same volume name, all labels, holds and
+Rejects move to it, and a cleanup then works on the clone. Use the same name only if the
+clone replaces the original. Otherwise choose a new `--volume` name.
 
 If the confirmed scan stops early, `pyvidsort find --offline-only` still shows the
 earlier list with its tags. Check the drive and repeat the scan with
@@ -543,8 +615,15 @@ read the labels, `labeled` is `null` and the scan ends with status 1.
 `unmatched` lists the [files that look like part of a clip](#files-that-look-like-part-of-a-clip).
 They do not change the exit status of a scan.
 
+`labels` counts the clips whose labels [moved to a new ID or stayed
+behind](#when-a-clip-gets-a-new-id). `rejects_to_review` lists the paths of rejections that
+did not move. `holds_to_review` lists the paths of holds that stay with an earlier version.
+If pyvidsort could not read the labels, `labels` is `null`. It is also `null` if the scan is
+not complete.
+
 A scan that stops because `-r` is missing ends with status 2. Its error has the fields
-`cause`, `clips` and `labeled`.
+`cause`, `clips` and `labeled`. A scan that stops because the drive or folder is another
+one has `cause`, `labeled` and `unchecked`, the number of clips whose labels cannot move.
 
 `same_files` lists the paths of each file that the scan found under more than one path, for
 example `[["v/clip.mp4", "w/clip.mp4"]]`. It does not change the exit status either.

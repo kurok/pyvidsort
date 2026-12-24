@@ -4,6 +4,7 @@ import glob
 import json
 import os
 import re
+import shlex
 import shutil
 import sqlite3
 import stat
@@ -11,7 +12,7 @@ from collections import Counter, defaultdict
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-from . import catalog, library, media
+from . import catalog, library, media, versions
 from .organize import FORMATS, is_helper
 from .resources import BudgetReached
 from .review import Blocked
@@ -210,27 +211,44 @@ def describe_same_files(groups):
 
 
 def describe_unlisted(report):
-    """Say how many clips left the list and why. Empty when none did."""
+    """Say how many clips left the list and why, and which labels moved. Empty when none did."""
     counts = {r: count for r, count in report.get("unlisted", {}).items() if count["clips"]}
     # Every place that shows this text needs the other remark about the list too.
     lines = describe_same_files(report.get("same_files"))
     for reason, count in counts.items():
         clips, known = count_text(**count)
         lines.append(f"{clips} left the list ({known}): {UNLISTED[reason]}")
-    if any(count["labeled"] is None for count in counts.values()):
-        # Without the labels, nobody can promise that they are still saved.
-        return lines
-    if counts and report["remapped"]:
-        lines.append(
-            "Labels and choices stay saved, but they do not move to the new list after "
-            "--confirm-root."
-        )
-    elif counts.keys() & {"subfolders", "exclude", "edits"}:
+    # Without the labels, nobody can promise that they are still saved.
+    known = all(count["labeled"] is not None for count in counts.values())
+    if known and counts.keys() & {"subfolders", "exclude", "edits"}:
         lines.append(
             "Labels and choices stay saved. Scan with the earlier options to list the clips "
             "that are still there."
         )
-    return lines
+    return lines + versions.describe(report)
+
+
+def moved_volume(home, db, old, exc):
+    """Say before a confirmed scan what happens to the labels of this volume."""
+    try:
+        labeled, unchecked = versions.forecast(home, db, old)
+    except (OSError, ValueError, sqlite3.Error):
+        text = "Its labels could not be read. Put back review.sqlite from your backup first."
+        return Blocked(f"{exc} {text}", cause="moved", labeled=None, unchecked=None)
+    text = "A scan with --confirm-root gives every clip a new ID."
+    if labeled:
+        text += (
+            f" Labels and choices of {versions.count(labeled)} move to the new ID if the "
+            "recording has not changed. The scan reports the others. A Reject can need a new "
+            "decision."
+        )
+    if unchecked:
+        text += (
+            f" For {versions.count(unchecked)} this cannot be checked, because an earlier "
+            "pyvidsort saved the labels and this drive has no exact file times. After the scan, "
+            f"pyvidsort history --volume {shlex.quote(old['name'])} lists these labels."
+        )
+    return Blocked(f"{exc} {text}", cause="moved", labeled=labeled, unchecked=unchecked)
 
 
 def joined(char):
@@ -508,9 +526,22 @@ def scan(
             clips=len(waiting),
             labeled=labeled,
         )
-    generation, device, inode, remap = catalog.begin(
-        db, name, root, confirm, force=force, check_remap=check_remap, expected_root=expected_root
-    )
+    try:
+        generation, device, inode, remap = catalog.begin(
+            db,
+            name,
+            root,
+            confirm,
+            force=force,
+            check_remap=check_remap,
+            expected_root=expected_root,
+        )
+    except catalog.Moved as exc:
+        raise moved_volume(budget.home, db, old, exc) from exc
+    try:
+        versions.note(budget.home, db, old)
+    except (OSError, ValueError, sqlite3.Error):
+        pass  # The labels are read again after the scan, and it reports a second failure.
     edits = set()
     if cleanup.exists():
         from .quarantine import edit_identities
@@ -539,6 +570,9 @@ def scan(
         "unlisted": {reason: {"clips": 0, "labeled": 0} for reason in UNLISTED},
         "unmatched": [],
         "remapped": remap,
+        "labels": None,
+        "rejects_to_review": [],
+        "holds_to_review": [],
         "complete": False,
     }
     probe_key = None
@@ -738,6 +772,20 @@ def scan(
                 count = result["unlisted"][reason]
                 count["clips"] += 1
                 count["labeled"] = None if labels is None else count["labeled"] + (path in labels)
+            stopped = None
+            try:
+                labels, stopped = versions.carry(
+                    budget.home, db, name, budget, profile != "inventory"
+                )
+                result.update(labels)
+            except (OSError, ValueError, sqlite3.Error):
+                if replacements:
+                    warnings.append(
+                        "Could not read the labels, so none moved to the new clip IDs. Scan again "
+                        "after you put back review.sqlite."
+                    )
+            if stopped:
+                raise stopped
     except (BudgetReached, OSError) as exc:
         errors.append({"path": str(root), "error": str(exc)})
     finally:

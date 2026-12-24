@@ -13,7 +13,7 @@ Until you run `purge`, nothing is deleted. Do not move or rename anything in the
 
 ## Bring files back
 
-The files come back **without** their tags, rating, notes and decision. You can only load these labels again if you [saved them before the cleanup](#keep-labels-across-a-cleanup).
+The files come back with their tags, rating, notes and saved passages after the next scan. A Reject usually does not come back, so the clip is `undecided`. See [Labels after a restore](#keep-labels-across-a-cleanup).
 
 If one of these commands says that the drive changed its device number, location or identity, stop. Do not use `--confirm-root`. Read [If it looks different](#if-it-looks-different) first.
 
@@ -56,7 +56,7 @@ If one of these commands says that the drive changed its device number, location
 
 The file is back under its old name, with the same content.
 
-After the scan, it counts as a new clip with a new ID. If you saved the labels, load them now. See [Keep labels across a cleanup](#keep-labels-across-a-cleanup).
+The clip can have a new ID. The scan moves the labels to it and says how many moved. See [Keep labels across a cleanup](#keep-labels-across-a-cleanup).
 
 ## Keep both files
 
@@ -108,27 +108,17 @@ Undo stops if the clip changed again after that batch. In that case, set the rig
 
 ## Keep labels across a cleanup
 
-Do this **before** you quarantine files. Save the labels of each clip that you tagged:
+You do not have to prepare anything. After a restore, scan the drive. The scan checks that the file is the same recording and moves its tags, rating, notes, saved passages and other decisions to the new clip ID. If it was rejected, decide again.
+
+The scan also says which labels could not move and why. To see them, run:
 
 ```sh
-pyvidsort tags export --clip CLIP_ID --portable --private --output ~/clip-labels.json
+pyvidsort history --volume SHOOT
 ```
 
-Use a new file name for each clip. `--private` adds your notes, the client and the location. Keep these files to yourself.
+This can happen if you saved the labels with an earlier version of the tool. To prevent it, scan the drive once with `--profile light` before the cleanup.
 
-After a restore and a new scan, find the new ID of the clip and load the labels:
-
-```sh
-pyvidsort find --volume SHOOT --path Copies/clip.mp4
-pyvidsort tags import ~/clip-labels.json --volume SHOOT --clip NEW_CLIP_ID --match-by-content --private --preview
-pyvidsort tags import ~/clip-labels.json --volume SHOOT --clip NEW_CLIP_ID --match-by-content --private --apply
-```
-
-This brings back keywords, rating, project, saved ranges, notes, client and location. **Notes, client and location need `--private` in the export and in the import.** If it is missing in one of them, they stay behind and no message tells you. To check, run `pyvidsort history NEW_CLIP_ID` and look for your notes in the first line.
-
-Decisions such as Keep or Reject are never in this file. Decide again.
-
-**Did you forget to save the labels?** If you still have the old clip ID, for example in the terminal window, `pyvidsort history OLD_CLIP_ID` shows the old labels. Enter them again by hand.
+The labels do not move to the copy that stays on the drive. To give it the same labels, or to keep a second copy of them, use a [labels file](../guide/library.md#copy-labels-to-another-drive).
 
 ## If it looks different
 

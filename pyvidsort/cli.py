@@ -787,6 +787,7 @@ def display(args, data, status):
                 "excluded_edit_bytes",
                 "unlisted",
                 "remapped",
+                "labels",
                 "logical_potential_bytes",
                 "database_bytes",
                 "review_bytes",

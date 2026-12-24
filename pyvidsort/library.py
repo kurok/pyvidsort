@@ -16,6 +16,8 @@ from .resources import Budget
 from .review import Stale
 
 CHOICES = ("undecided", "keep", "protected", "later", "reject")
+# The origin of a change with "decide". It sets the choice, also if it stays undecided.
+DECISION = "decision"
 FIELDS = ("project", "client", "location", "camera", "subject", "shot_type", "notes", "reason")
 EMPTY = {
     "choice": "undecided",
@@ -102,6 +104,7 @@ def keyword_origins(db, item):
         "embedded": "embedded",
         "tags import": "imported",
         "confirmed suggestion": "confirmed suggestion",
+        "earlier version": "earlier version",
     }
     unknown = ("unknown", None)
     current, previous = {}, {}
@@ -142,12 +145,18 @@ def held(data):
 
 
 def held_rows(db, volume):
-    """Return the path and clip ID of every hold. Before the first decision there is no table."""
-    if not db.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='library'"
-    ).fetchall():
+    """Return the path and clip ID of every hold, with the scanned folder and stamp if saved.
+
+    Before the first decision there is no table. An earlier pyvidsort saved only the ID.
+    """
+    tables = {name for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "library" not in tables:
         return []
-    sql = "SELECT path,id FROM library WHERE volume=? AND held=1"
+    saved = (
+        "versions" if "versions" in tables else "(SELECT NULL AS id,NULL AS folder,NULL AS stamp)"
+    )
+    sql = f"""SELECT l.path, l.id, v.folder, v.stamp FROM library l LEFT JOIN {saved} v ON v.id=l.id
+        WHERE l.volume=? AND l.held=1"""
     return db.execute(sql, (volume,)).fetchall()
 
 
@@ -157,7 +166,7 @@ def held_paths(home, volume, target=None):
     if not store.exists():
         return set()
     with closing(sqlite3.connect(store.as_uri() + "?mode=ro", uri=True)) as db:
-        paths = {path for path, _ in held_rows(db, volume)}
+        paths = {path for path, *_ in held_rows(db, volume)}
     if target is None:
         return paths
     # A drive reformatted since the decision can return accents in another form.
@@ -492,7 +501,24 @@ def guard_rejections(catalog_db, home, db, changes, acknowledge):
                 )
 
 
+def write(db, uid, volume, path, revision, before, data, batch, origin):
+    """Add one revision of a clip version. The caller owns the transaction."""
+    saved = json.dumps(data, ensure_ascii=False)
+    db.execute(
+        "INSERT INTO changes(id,revision,batch,before_data,data,origin) VALUES(?,?,?,?,?,?)",
+        (uid, revision, batch, json.dumps(before), saved, origin),
+    )
+    db.execute(
+        "INSERT OR REPLACE INTO library VALUES(?,?,?,?,?,?)",
+        (uid, volume, path, revision, int(held(data)), saved),
+    )
+    db.execute("DELETE FROM labels WHERE id=?", (uid,))
+    db.executemany("INSERT INTO labels VALUES(?,?)", [(tag, uid) for tag in tagset(data)])
+
+
 def save(catalog_db, home, db, changes, origin, *, apply=True, acknowledge=False, on_commit=None):
+    from .versions import remember
+
     if not changes or len(changes) != len({i["id"] for i, _ in changes}):
         raise ValueError("Select distinct matching clip IDs.")
     for item, d in changes:
@@ -506,20 +532,13 @@ def save(catalog_db, home, db, changes, origin, *, apply=True, acknowledge=False
     if apply:
         with db:
             for item, d in changes:
-                checked(catalog_db, item)
-                uid = item["id"]
-                revision = item["revision"] + 1
-                data = json.dumps(d, ensure_ascii=False)
-                db.execute(
-                    "INSERT INTO changes(id,revision,batch,before_data,data,origin) VALUES(?,?,?,?,?,?)",
-                    (uid, revision, batch, json.dumps(item["data"]), data, origin),
-                )
-                db.execute(
-                    "INSERT OR REPLACE INTO library VALUES(?,?,?,?,?,?)",
-                    (uid, item["volume"], item["path"], revision, int(held(d)), data),
-                )
-                db.execute("DELETE FROM labels WHERE id=?", (uid,))
-                db.executemany("INSERT INTO labels VALUES(?,?)", [(tag, uid) for tag in tagset(d)])
+                root = checked(catalog_db, item)
+                remember(db, root, item["path"], item["stamp"])
+                if d["choice"] != "undecided" or origin == DECISION:
+                    # The user decided again after a Reject that did not move.
+                    db.execute("UPDATE versions SET rejected=0 WHERE id=?", (item["id"],))
+                clip = (item["id"], item["volume"], item["path"], item["revision"] + 1)
+                write(db, *clip, item["data"], d, batch, origin)
             if on_commit:
                 on_commit(db, batch)
     return {

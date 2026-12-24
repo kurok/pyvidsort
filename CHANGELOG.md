@@ -214,6 +214,20 @@ Scans and comparisons:
   separately. Check it and mark it again, because labels, choices and holds stay
   with the old path. In JSON, look for `unlisted` and `remapped`
   ([#198](https://github.com/kurok/pyvidsort/issues/198)).
+- Tags, ratings, ranges, notes, choices and holds now follow a recording to its
+  new clip ID after a restore, a Finder tag, a changed permission or a new device
+  number or folder of the drive. Before, the next scan removed them from search
+  without a message. The scan checks the file first and says how many moved, how
+  many did not and why. If an earlier version of the clip had other labels, the
+  clip gets those of both. The newest rating, choice and text counts, and a hold
+  stays until you take it back. A Reject moves only if nothing about the file
+  changed. `pyvidsort history --volume NAME` lists labels that stayed with an
+  earlier version. Labels that you saved with an earlier version of pyvidsort
+  need one light or deep scan first if the drive has no exact file times (FAT32,
+  exFAT, HFS+). See
+  [when a clip gets a new ID](docs/guide/scanning.md#when-a-clip-gets-a-new-id)
+  ([#179](https://github.com/kurok/pyvidsort/issues/179),
+  [#180](https://github.com/kurok/pyvidsort/issues/180)).
 - One file without read access no longer stops a scan, and one damaged clip no
   longer empties the storage review
   ([#132](https://github.com/kurok/pyvidsort/pull/132),

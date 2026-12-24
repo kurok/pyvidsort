@@ -40,7 +40,9 @@ path. Do not register cleanup actions in this session.
 
 File-adjacent metadata would require permission to modify removable
 storage. Path-only IDs can attach private notes to an unrelated replacement.
-Versioned identity costs a new review after a change or restore. Old path
+Versioned identity costs a new review after a change. A restore, a new device
+number or changed attributes keep the recording, so
+[0055](0055-labels-and-versions.md) moves the labels to the new ID. Old path
 holds may require manual reconciliation. Keyword lookup has an index,
 while free-text filters currently scan catalog text. History consumes
 local space. Back up `review.sqlite` and avoid older clients for cleanup

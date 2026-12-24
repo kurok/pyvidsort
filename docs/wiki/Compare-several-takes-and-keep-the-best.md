@@ -113,7 +113,7 @@ Keep them if you have room. Each take is a different recording, so the tool trea
 Error: Keep an exact survivor. A unique rejection needs explicit acknowledgment.
 ```
 
-You can add `--acknowledge-unique` to mark a unique take as rejected. You can then move it to quarantine and back, but it loses its labels, and the tool refuses to purge it. The plan says `LAST COPY · reversible isolation only · no eligible purge`. The tool never deletes a unique take. If you want that, it is your own step outside the tool. **First make a copy on another drive and compare it in full with the original.** [Step 2 of the camera card page](Copy-a-camera-card-into-dated-folders.md#2-compare-the-whole-copy-with-the-card) shows the commands. Use the folder with the takes in place of the whole card, and eject only the drive with the copy. A copy that opens and plays is not proof.
+You can add `--acknowledge-unique` to mark a unique take as rejected. You can then move it to quarantine and back. After a restore, the next scan brings back its labels, but not the Reject. The tool refuses to purge it. The plan says `LAST COPY · reversible isolation only · no eligible purge`. The tool never deletes a unique take. If you want that, it is your own step outside the tool. **First make a copy on another drive and compare it in full with the original.** [Step 2 of the camera card page](Copy-a-camera-card-into-dated-folders.md#2-compare-the-whole-copy-with-the-card) shows the commands. Use the folder with the takes in place of the whole card, and eject only the drive with the copy. A copy that opens and plays is not proof.
 
 ## If it looks different
 

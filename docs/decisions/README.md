@@ -85,3 +85,4 @@ came with the segment feature.
 | [0052](0052-tag-corrections.md) | Accepted | Correct one saved keyword in guided tagging and keep suggestion decisions consistent |
 | [0053](0053-review-comparisons.md) | Accepted | Match eligible copies per group and count exact suggestions that conflict with labels |
 | [0054](0054-unverified-closure.md) | Accepted | Close the creator checks as not planned and report them as unverified |
+| [0055](0055-labels-and-versions.md) | Accepted | Move labels to the new clip ID of the same recording, never to another one |

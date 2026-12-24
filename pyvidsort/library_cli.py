@@ -87,8 +87,9 @@ def add_commands(commands, common):
             arguments(p)
             p.add_argument("--interactive", action="store_true")
             p.add_argument("--resume", action="store_true", help="show undecided clips only")
-    p = sub("history", "list revisions of one clip")
-    p.add_argument("id")
+    p = sub("history", "list revisions of one clip, or earlier clip versions with labels")
+    p.add_argument("id", nargs="?")
+    p.add_argument("--volume", help="only earlier clip versions of this volume")
     decide = sub("decide", "record a whole-clip choice without moving media")
     choices = decide.add_mutually_exclusive_group(required=True)
     for c in lib.CHOICES:
@@ -204,7 +205,13 @@ def execute(catalog, home, args):
                     if read(home, item["id"]):
                         item["reference"] = str(home / "previews" / filename(item["id"]))
             return {"files": len(result), "items": page}
+        if args.command == "history" and not args.id:
+            from .versions import overview
+
+            return overview(catalog, db, args.volume)
         if args.command == "history":
+            if args.volume:
+                raise ValueError("Use --volume without a clip ID.")
             rows = [
                 dict(r)
                 for r in db.execute(
@@ -268,7 +275,7 @@ def execute(catalog, home, args):
             home,
             db,
             changes,
-            "manual",
+            lib.DECISION if args.command == "decide" else "manual",
             apply=apply,
             acknowledge=getattr(args, "acknowledge_unique", False),
         )
@@ -280,6 +287,19 @@ def display(data):
             "Saved batch " + data["batch"] if data["applied"] else "Preview only · no changes saved"
         )
     print(data.get("files", 0), "matches")
+    for i in data.get("earlier", []):
+        now = f"now {i['current_id']}" if i["current_id"] else "not in the list"
+        held = "holds this path" if i["held"] else ""
+        print(i["id"], repr(i["volume"]), repr(i["path"]), i["changed_utc"], now, held)
+        d = i["data"]
+        print(" ", d["choice"], d["rating"], "stars", repr(d["keywords"]), repr(d["reason"]))
+        for field in ("favorite", "project_hold", "range_hold", "remind", *lib.FIELDS):
+            if d[field] and field != "reason":
+                print(" ", field, "" if d[field] is True else repr(d[field]))
+        for r in d["ranges"]:
+            print(" ", r["start"], "–", r["end"], repr(r["name"]), repr(r["keywords"]))
+    for i in data.get("rejects_to_review", []):
+        print(i["id"], repr(i["volume"]), repr(i["path"]), "had a Reject that did not move")
     for i in data.get("items", []):
         d = i["data"]
         status = "offline" if i.get("online") is False else ""

@@ -9,7 +9,7 @@ This page removes **exact copies only**, and one file of each group always stays
 > - Make a backup on a different drive. Cleanup is experimental, and power loss during a write has not been tested.
 > - If you have never used the tool, do the [practice page](Try-it-safely-with-sample-clips.md) first.
 > - Finish all copying to the drive and close programs that use it.
-> - If you tagged or rated clips on this drive, [save these labels](Undo-a-cleanup-or-get-files-back.md#keep-labels-across-a-cleanup) first. They do not come back by themselves when you bring a file back.
+> - If you tagged or rated clips on this drive with an earlier version of the tool, scan it once with `--profile light` first. Then these labels [come back when you bring a file back](Undo-a-cleanup-or-get-files-back.md#keep-labels-across-a-cleanup).
 
 ## 1. Check the format of the drive
 
@@ -127,10 +127,9 @@ The clip will move and this file will stay. If you need both together, do not us
 
 ## 6. Move the copies to quarantine
 
-> **Do two things before this step.**
+> **Leave the records alone.** Until you finish step 8, do not delete or change the hidden folder `.pyvidsort-quarantine` on the drive or the folder `~/.pyvidsort` on your computer. Without them, the tool cannot bring files back.
 >
-> - **Save the labels.** Did you tag or rate a clip in this plan, or give it a project or notes? When you bring the file back, it has none of them. The file that stays does not get them either. Follow [Keep labels across a cleanup](Undo-a-cleanup-or-get-files-back.md#keep-labels-across-a-cleanup) now. Later is too late. If you tagged other clips on this drive, save each of them in its own file too. One file for the whole drive can fail to load after you remove copies. Step 7 explains when you need these files.
-> - **Leave the records alone.** Until you finish step 8, do not delete or change the hidden folder `.pyvidsort-quarantine` on the drive or the folder `~/.pyvidsort` on your computer. Without them, the tool cannot bring files back.
+> The file that stays does not get the labels of the copy. If you need them there, use a [labels file](../guide/library.md#copy-labels-to-another-drive).
 
 ```sh
 pyvidsort quarantine --plan ~/cleanup.json --apply
@@ -161,13 +160,13 @@ These are the clips that you moved to quarantine, so the number must fit. If som
 **If you disconnect the drive**, macOS can give it a new device number when you connect it again. Then scan, restore and purge all stop. The scan says:
 
 ```text
-Error: 'SHOOT' changed location or identity. Check the drive, then use --confirm-root or choose a new --volume name.
+Error: 'SHOOT' changed location or identity. Check the drive, then use --confirm-root or choose a new --volume name. A scan with --confirm-root gives every clip a new ID. Labels and choices of 12 clips move to the new ID if the recording has not changed. The scan reports the others. A Reject can need a new decision.
 ```
 
 Restore and purge say `The device number at this path changed.` Your files are safe, also those in quarantine. **Do not use `--confirm-root` now.** Do this instead:
 
 1. Eject the drive and connect it again. Sometimes the old number returns, and everything works as before.
-2. If not, bring all files back with [restore after the device number changed](../guide/cleanup.md#restore-after-the-device-number-changed). That guide also tells you when to use `--confirm-root`. This option hides the labels of **all** clips on the drive, so read [When the connected drive is not recognized](Find-an-old-clip-with-the-drive-unplugged.md#when-the-connected-drive-is-not-recognized) before you use it.
+2. If not, bring all files back with [restore after the device number changed](../guide/cleanup.md#restore-after-the-device-number-changed). That guide also tells you when to use `--confirm-root`. After you use it, [the scan moves the labels to the new clip IDs](Find-an-old-clip-with-the-drive-unplugged.md#when-the-connected-drive-is-not-recognized).
 3. Start again with step 2 of this page. The tool does not purge anything before a new scan and a new review.
 
 ## 8. Delete for good
