@@ -135,6 +135,7 @@ Decisions such as Keep or Reject are never in this file. Decide again.
 - **The list is empty**: nothing is in quarantine for this name. Check the volume name with `pyvidsort catalog stats`. Look at earlier events with `pyvidsort restore --volume SHOOT --history`, which also works without the drive.
 - **`Choose outstanding recovery IDs or a pending plan revision`**: the file was already restored or purged, or the ID has a typing error.
 - **`The device number at this path changed.`** or, from a scan, **`changed location or identity`**, although the right drive is connected: macOS can give a drive a new number when you connect it again. Your files are safe. Follow [restore after the device number changed](../guide/cleanup.md#restore-after-the-device-number-changed). Do not use `scan --confirm-root` before that.
+- **`Journal entry … is damaged`**: you can still restore all other files. Do not change anything in the folder `.pyvidsort-quarantine`. [A damaged journal entry](../guide/cleanup.md#a-damaged-journal-entry) says where the file of this entry can be.
 - **The computer or drive stopped during a cleanup**: stop other programs that write to the drive. The next `plan` command names what did not finish and prints the command that fits:
 
   ```text

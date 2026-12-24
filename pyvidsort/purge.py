@@ -25,15 +25,8 @@ MAX_BATCH = 32
 
 def describe(record):
     """Only two journaled objects can ever be targets. Derive their names locally."""
-    run = record["id"]
-    path = live_path(record["path"])
-    if (
-        not re.fullmatch("[0-9a-f]{32}", run)
-        or record["archive"] != f"{storage.VAULT}/{run}"
-        or record["stored"] != "original" + path.suffix
-        or record["output"]
-        and record["output"] != str(path.with_name(f"{path.stem}.review-{run[:8]}.mp4"))
-    ):
+    live_path(record["path"])
+    if not storage.is_layout(record):
         raise Stale("Unexpected recovery layout.")
     state = record["state"]
     if state == "purging":
@@ -54,6 +47,8 @@ def paired_records(session, record):
     peer = next((r for r in rows if r["id"] == peer_id), None)
     if not peer:
         raise Stale("Missing paired operation. Inspect recovery.")
+    if peer.get("damaged"):
+        raise Stale(peer["damaged"])
     master, preview = (peer, record) if record.get("master_id") else (record, peer)
     if (
         master.get("preview_id") != preview["id"]
@@ -294,6 +289,8 @@ def next_step(session, record):
     """Explain an interrupted operation and name the command that fits. This only looks."""
     run = record["id"]
     history = ("restore", "--history")
+    if record.get("damaged"):
+        return "quarantine folder or journal entry not usable", history
     try:
         with storage.directory(session, record["archive"]) as vault:
             if record["state"] != "purging":
@@ -340,6 +337,9 @@ def recover_pending(session, record, journal, *, keep_both=False):
 
 
 def inspect(session, record):
+    if record.get("damaged"):
+        raise Stale(record["damaged"])
+    storage.refuse_damaged(storage.Journal(session).records())
     prior, name, target = describe(record)
     risk = prior == "applied" and bool(record["output"])
     exact_original = None
@@ -557,6 +557,8 @@ def remaining(session, record, prior, db):
 
 def inspect_missing(session, record):
     """Collect evidence for a purge that lost its file. Never move or remove anything."""
+    if record.get("damaged"):
+        raise Stale(record["damaged"])
     if record["state"] != "purging":
         raise Stale("Only an interrupted purge can be closed as missing.")
     prior, name, target = describe(record)
@@ -675,8 +677,9 @@ class Purge:
             history = self.journal.records()
             purged = {r["id"] for r in history if r["state"] in ("purged", "missing")}
             for r in history:
-                eligible = r["state"] in ("applied", "purging") or (
-                    r["state"] == "restored" and bool(r["output"])
+                eligible = not r.get("damaged") and (
+                    r["state"] in ("applied", "purging")
+                    or (r["state"] == "restored" and bool(r["output"]))
                 )
                 waiting = bool(r.get("master_id") and r["master_id"] not in purged and eligible)
                 entries.append(
@@ -688,6 +691,7 @@ class Purge:
                         "output": r["output"],
                         "eligible": eligible and not waiting and not r.get("last_copy"),
                         "purge": r.get("purge"),
+                        **({"damaged": r["damaged"]} if r.get("damaged") else {}),
                     }
                 )
             return {"volume": self.session.root["name"], "entries": entries}
@@ -796,6 +800,9 @@ def terminal(session, args):
         else:
             print("Quarantine history ·", repr(data["volume"]))
             for item in data["entries"]:
+                if item.get("damaged"):
+                    print(item["damaged"], "File", repr(item["path"] or "unknown"))
+                    continue
                 print(item["id"], item["state"], repr(item["path"]))
                 if item["waiting_for_master"]:
                     print("  A paired LRF needs a separate review after master purge.")

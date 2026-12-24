@@ -5,6 +5,32 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · One reader checks each entry of the cleanup journal before
+  recovery, purge, a plan or a page uses it, for
+  [#195](https://github.com/kurok/pyvidsort/issues/195). It replaces an entry by
+  a note if a needed field is absent, has a wrong type or a value that
+  pyvidsort never writes, or belongs to another kind of entry. The note has the
+  ID, the quarantine folder, what else is readable, and where the file can be
+  in that state. Such an entry is never restored, purged or closed, and the
+  on-drive manifest of [0009](0009-reversible-cleanup.md) still cannot repair
+  it. A scan takes only the recorded name and identity of an edited copy from
+  an entry, also from a damaged one, and checks these two fields itself.
+  - Undo works for all other entries. `purge --close-missing` works for them
+    too. It moves and removes nothing, needs a survivor that is read in full,
+    and ends only its own entry.
+  - New plans and the purges of [0010](0010-permanent-purge.md) are refused
+    while an entry is damaged, unless its state is `restored`, `purged` or
+    `missing`. This now also covers an unknown state and a purge of another
+    clip, which some kinds of damage did not stop before. No command can end
+    this block. `scan --confirm-root` with a new location stays refused too.
+  - In these three states a damaged entry blocks only while its paired LRF still
+    depends on it. In other cases plans, purges and Apply in the browser go on
+    beside it, because a healthy entry in these states protects no file either.
+  - Fields that older versions did not write stay optional. New entries split a
+    file name in the same way on every Python version. Python 3.14 finds no
+    extension in a name like `..mp4`, so older versions could write two forms of
+    the recorded names. The reader accepts both on every Python version. The
+    journal format is unchanged.
 - 24 December 2026 · `docs/wiki/` holds how-to pages with worked examples for
   people who are new to pyvidsort. They link to the guides for the details. The
   pages use wiki names, and `docs/wiki/README.md` says how to copy them to a

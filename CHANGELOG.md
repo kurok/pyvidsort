@@ -106,6 +106,15 @@ Cleanup and protection:
   ([#151](https://github.com/kurok/pyvidsort/issues/151),
   [#188](https://github.com/kurok/pyvidsort/issues/188)). See
   [Why a plan is blocked](docs/guide/cleanup.md#why-a-plan-is-blocked).
+- One damaged entry in the cleanup journal no longer stops `restore`, its list, the
+  history or the recovery page for the whole volume. All other clips can be
+  restored. pyvidsort names the damaged entry, says where its file can be, and never
+  restores, purges or closes it. The list from `restore` then ends with exit
+  code 1. If the file can still be in quarantine, the damaged entry blocks new plans
+  and purges on that volume, and some damage blocks them on other volumes too. No
+  command can end that yet
+  ([#195](https://github.com/kurok/pyvidsort/issues/195)). See
+  [A damaged journal entry](docs/guide/cleanup.md#a-damaged-journal-entry).
 
 Copies and imports:
 

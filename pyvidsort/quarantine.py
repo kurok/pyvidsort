@@ -3,7 +3,9 @@
 import ctypes
 import hashlib
 import json
+import math
 import os
+import re
 import sqlite3
 import stat
 import struct
@@ -20,6 +22,7 @@ VAULT = ".pyvidsort-quarantine"
 RESERVE = 64 << 20
 # Entries that no longer need recovery. "missing" is a file that vanished during a purge.
 FINISHED = frozenset({"restored", "purged", "missing"})
+STATES = FINISHED | {"prepared", "applied", "restoring", "purging"}
 
 
 def component(name):
@@ -251,22 +254,247 @@ def journal_volume(root):
     return json.dumps([root[k] for k in ("name", "path", "device", "inode")])
 
 
-def operations(path, volume):
+def saved_entries(path, volume):
+    """Yield the key and the saved fields of each entry. Unreadable parts are None or empty."""
     if not path.exists():
         return
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
-        for row in db.execute(
-            "SELECT data FROM operations WHERE volume=? ORDER BY rowid DESC", (volume,)
+        # Decode here, so that one broken text cannot end the whole query.
+        db.text_factory = bytes
+        for run, data in db.execute(
+            "SELECT id,data FROM operations WHERE volume=? ORDER BY rowid DESC", (volume,)
         ):
-            yield json.loads(row[0])
+            try:
+                run = run.decode()
+            except (AttributeError, ValueError):
+                run = None
+            try:
+                record = json.loads(data)
+            except (TypeError, ValueError, RecursionError):
+                record = None
+            yield run, record if isinstance(record, dict) else {}
+
+
+def is_run(value):
+    return isinstance(value, str) and bool(re.fullmatch("[0-9a-f]{32}", value))
+
+
+def is_path(value):
+    """Accept what a scan can record: a relative path that the catalog could store."""
+    if not isinstance(value, str) or "\0" in value:
+        return False
+    try:
+        value.encode()
+    except UnicodeEncodeError:
+        return False
+    path = Path(value)
+    return bool(path.name) and not path.is_absolute() and ".." not in path.parts
+
+
+def is_identity(value):
+    return (
+        isinstance(value, list)
+        and len(value) == 5
+        and all(type(number) is int for number in value[:4])
+        and 0 <= value[2] < 1 << 63
+        and isinstance(value[4], str)
+    )
+
+
+def is_proof(value):
+    stamp = json.loads(value["stamp"])
+    return is_path(value["path"]) and len(stamp) > 4 and all(type(n) is int for n in stamp)
+
+
+def split_name(name):
+    """Split off the extension as Python before 3.14 did. New entries use only this form."""
+    dot = name.rfind(".")
+    return (name[:dot], name[dot:]) if 0 < dot < len(name) - 1 else (name, "")
+
+
+def name_forms(name):
+    """Older versions on Python 3.14 found no extension in a name like "..mp4"."""
+    return split_name(name), os.path.splitext(name)
+
+
+def is_layout(record):
+    """Every name in an entry follows from its ID and its path."""
+    run, path = record["id"], Path(record["path"])
+    if not is_run(run) or record["archive"] != f"{VAULT}/{run}":
+        return False
+    stems, suffixes = zip(*name_forms(path.name))
+    edits = [str(path.with_name(f"{stem}.review-{run[:8]}.mp4")) for stem in stems]
+    stored = ["original" + suffix for suffix in suffixes]
+    return record["stored"] in stored and record["output"] in (None, *edits)
+
+
+def is_usable(run, record):
+    """Check every field that recovery, purge or a page reads. A wrong type may also raise.
+
+    Fields that older versions did not write are checked only when the entry has them.
+    """
+    state, output, purge = record["state"], record["output"], record.get("purge")
+    whole, batch = record.get("whole"), record.get("batch")
+    survivor, companion = record.get("survivor"), record.get("companion")
+    last_copy = record.get("last_copy", False)
+    if (
+        record["id"] != run
+        or "damaged" in record
+        or state not in STATES
+        or not is_path(record["path"])
+        or not is_layout(record)
+        or not is_identity(record["original"])
+        or not isinstance(record["cuts"], list)
+        or any(not 0 <= start < end < math.inf for start, end in record["cuts"])
+        or type(last_copy) is not bool
+        or batch is not None
+        and not isinstance(batch, str)
+        or "restore_target" in record
+        and not record["restore_target"]
+    ):
+        return False
+    # These two belong to some entries only. In any other entry they are damage.
+    if ("edited" in record) != (output is not None) or output and not is_identity(record["edited"]):
+        return False
+    if ("purge" in record) != (state in ("purging", "purged", "missing")):
+        return False
+    if any(proof is not None and not is_proof(proof) for proof in (survivor, companion)):
+        return False
+    if whole is not None:
+        if not isinstance(whole["id"], str) or type(whole["revision"]) is not int:
+            return False
+        # A lost survivor must not look like a last copy. Then nothing would protect the survivor.
+        if (survivor is None) != last_copy:
+            return False
+    if whole is not None or "decisions" in record:
+        choices = (None, "keep", "trim", "delete")
+        for mark in record["decisions"].values():
+            if mark["choice"] not in choices or type(mark["revision"]) is not int:
+                return False
+    pair = {"master_id", "master_path", "preview_id"} & set(record)
+    if pair == {"preview_id"}:
+        linked = is_run(record["preview_id"]) and companion
+    elif pair:
+        linked = is_run(record["master_id"]) and is_path(record["master_path"]) and len(pair) == 2
+    if pair and not (linked and whole and survivor and batch):
+        return False
+    if "purge" in record and not is_path(purge["survivor"]):
+        return False
+    if state == "purged" and type(purge["delta_bytes"]) is not int:
+        return False
+    if state == "purging":
+        folder = purge.get("folder", [0, 0])
+        if (
+            purge["prior"] != "applied"
+            and not (purge["prior"] == "restored" and output)
+            or not re.fullmatch(r"\.purge-[0-9a-f]{32}", purge["staged"])
+            or [type(n) for n in folder] != [int, int]
+        ):
+            return False
+    return bool(restore_path(record))
+
+
+# Say this wherever a damaged entry stops new work. Nothing in the program can end it.
+STAYS_BLOCKED = (
+    "New plans and purges on this volume stay blocked, and pyvidsort has no command yet to end "
+    "that. You can still scan, review and restore other clips."
+)
+BLOCKED_BY_LRF = (
+    "New plans and purges on this volume stay blocked until you restore the LRF that belongs to "
+    "the damaged entry."
+)
+
+
+def whereabouts(state, folder):
+    """Every place where an operation in this state can have left the file."""
+    stored = f'in {folder} on this volume, named "original" with its old extension'
+    recovered = 'beside that path with ".recovered-" in its name'
+    copy = "Copy the file by hand."
+    return {
+        "prepared": f"The move into quarantine did not finish. The file can still be at its old "
+        f"path, or it can be {stored}. {copy}",
+        "applied": f"The file can be {stored}. {copy}",
+        "restoring": f"The restore did not finish. The file can be {stored}, back at its old "
+        f"path, or {recovered}. {copy}",
+        "purging": f"The purge did not finish. If it was the purge of an edited copy, the original "
+        f"is at its old path, or {recovered}. Look in {folder} on this volume for a file named "
+        '"original" or "edit" with an extension, and for a hidden file whose name starts with '
+        '".purge-" and has no extension. If neither is there, the purge can have removed the file '
+        f"already. {copy}",
+        "restored": f"The file was restored to its old path, or {recovered}. An edited copy can "
+        f"be in {folder} on this volume.",
+        "purged": "A purge removed the file from quarantine for good.",
+        "missing": "The file was already missing when its purge was closed.",
+    }.get(
+        state,
+        f"It is not known how far its last operation went. The file can be at its old path, "
+        f"{recovered}, or {stored}. It can also be there as a hidden file whose name starts with "
+        f'".purge-" and has no extension, or a purge can have removed it. {copy}',
+    )
+
+
+def damaged_entry(run, record):
+    """Keep only what is still known. Nothing here may start or finish an operation."""
+
+    def shown(value):
+        return value if isinstance(value, str) and value.isprintable() else None
+
+    run = shown(run)
+    folders = (f"{VAULT}/{run}", str(record.get("archive")))
+    layout = re.escape(VAULT) + "/[0-9a-f]{32}"
+    archive = next((folder for folder in folders if re.fullmatch(layout, folder)), VAULT)
+    # Trust a state only if the entry certainly belongs to this ID.
+    state = shown(record.get("state")) if run and record.get("id") == run else None
+    note = (
+        f"Journal entry {run or 'without a readable ID'} is damaged. pyvidsort never restores, "
+        f"purges or closes it. {whereabouts(state, archive)} Leave the quarantine folder and the "
+        "journal unchanged."
+    )
+    return {
+        "id": run,
+        "path": shown(record.get("path")),
+        "output": None,
+        "state": state,
+        "batch": shown(record.get("batch")),
+        "archive": archive,
+        "damaged": note if state in FINISHED else f"{note} {STAYS_BLOCKED}",
+    }
+
+
+def operations(path, volume):
+    """Read every entry. One that later code cannot use is replaced by a note about it."""
+    for run, record in saved_entries(path, volume):
+        try:
+            usable = is_usable(run, record)
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            usable = False
+        yield record if usable else damaged_entry(run, record)
+
+
+def damaged_dependencies(records):
+    """Damaged entries that can still protect a file. A finished one matters only to its LRF."""
+    masters = {r.get("master_id") for r in records if r["state"] not in FINISHED}
+    return [
+        r
+        for r in records
+        if r.get("damaged") and (r["state"] not in FINISHED or r["id"] in masters)
+    ]
+
+
+def refuse_damaged(records):
+    found = damaged_dependencies(records)
+    # An unfinished entry comes first, because a restored LRF cannot end its block.
+    for record in sorted(found, key=lambda r: r["state"] in FINISHED):
+        finished = record["state"] in FINISHED
+        raise Stale(record["damaged"] + (" " + BLOCKED_BY_LRF if finished else ""))
 
 
 def edit_identities(home, root):
     """Inventory hints only. Recovery still verifies the full content digest."""
     return {
         (r["output"], *r["edited"][:4])
-        for r in operations(home / "cleanup.sqlite", journal_volume(root))
-        if r.get("output") and r.get("edited")
+        for _, r in saved_entries(home / "cleanup.sqlite", journal_volume(root))
+        if is_path(r.get("output")) and is_identity(r.get("edited"))
     }
 
 
@@ -285,8 +513,10 @@ class Journal:
             return {}
         history = {}
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db:
+            # A broken text in the log must not hide the entries.
+            db.text_factory = lambda raw: raw.decode(errors="replace")
             for run, state, created in db.execute(
-                """SELECT e.id, e.state, e.created FROM events e
+                """SELECT e.id, CAST(e.state AS TEXT), CAST(e.created AS TEXT) FROM events e
                    JOIN operations o ON o.id=e.id WHERE o.volume=? ORDER BY e.rowid""",
                 (self.volume,),
             ):
@@ -423,7 +653,7 @@ def execute_pair(session, plan, journal, recheck, progress, entry):
         "path": str(lrf),
         "original": proof_id(source),
         "archive": f"{VAULT}/{pair['id']}",
-        "stored": "original" + lrf.suffix,
+        "stored": "original" + split_name(lrf.name)[1],
         "survivor": pair["survivor"],
         "companion": None,
     }
@@ -499,7 +729,7 @@ def execute_recording(session, plan, journal, recheck, progress):
         "last_copy": plan.get("last_copy", False),
         "companion": session.sources[plan["source"]].get("companion"),
         "survivor": plan.get("survivor"),
-        "stored": "original" + path.suffix,
+        "stored": "original" + split_name(path.name)[1],
         "decisions": session.store.read(
             key for key, row in session.items.items() if row["cards"][0]["path"] == str(path)
         ),
@@ -566,10 +796,14 @@ def restore_path(record, keep_both=False):
     if not keep_both and not record.get("restore_target"):
         return path
     run = record.get("master_id") or record["id"]
-    target = path.with_name(f"{path.stem}.recovered-{run}{path.suffix}")
-    if record.get("restore_target", str(target)) != str(target):
+    targets = [
+        str(path.with_name(f"{stem}.recovered-{run}{suffix}"))
+        for stem, suffix in name_forms(path.name)
+    ]
+    target = record.get("restore_target", targets[0])
+    if target not in targets:
         raise Stale("Unrecognized recovery destination.")
-    return target
+    return Path(target)
 
 
 def restore(session, record, journal, progress, *, preview=False, keep_both=False):

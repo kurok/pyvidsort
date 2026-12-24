@@ -104,7 +104,8 @@ def recording(session, items, keep, operation, *, guards=None):
     )
     if retained and any(b - a < 0.1 for a, b in retained):
         raise Stale("A retained fragment is shorter than 0.1 seconds. Adjust the cut.")
-    output = str(path.with_name(f"{path.stem}.review-{operation[:8]}.mp4")) if retained else None
+    stem, suffix = storage.split_name(path.name)
+    output = str(path.with_name(f"{stem}.review-{operation[:8]}.mp4")) if retained else None
     proxy = source["companion"]
     if proxy and not card["preview"]:
         with media.open_checked(session.directory, proxy["path"], proxy["stamp"]):
@@ -117,7 +118,7 @@ def recording(session, items, keep, operation, *, guards=None):
         "source": card["id"],
         "path": str(path),
         "output": output,
-        "archive": f"{storage.VAULT}/{operation}/original{path.suffix}",
+        "archive": f"{storage.VAULT}/{operation}/original{suffix}",
         "lrf": proxy["path"] if proxy else None,
         "audio": card["audio"],
         "marks": marks,
@@ -186,6 +187,9 @@ class Cleanup:
         records = self.journal.records()
         survivors = Survivors(session, records, budget)
         for record in records:
+            if record.get("damaged"):
+                history.append({**record, "events": events.get(record["id"], [])})
+                continue
             entry = {k: record[k] for k in ("id", "path", "output", "state", "archive")}
             entry["events"] = events.get(record["id"], [])
             entry["edited_bytes"] = record.get("edited", [0, 0, 0])[2]

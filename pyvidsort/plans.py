@@ -198,7 +198,7 @@ def inspect_whole(session, item, row, run):
         "source": source,
         "path": str(path),
         "output": None,
-        "archive": f"{storage.VAULT}/{run}/original{path.suffix}",
+        "archive": f"{storage.VAULT}/{run}/original{storage.split_name(path.name)[1]}",
         "cuts": [],
         "retain": [],
         "lrf": proxy["path"] if proxy else None,
@@ -241,9 +241,12 @@ def refusal(session, cause, title, rows, advice):
     """Name each blocker and its next step. Show the total when the text is shortened."""
     lines = [title]
     for row in rows[:LISTED]:
-        lines.append(f"  {row['id']} {row['path']!r} · {row['reason']}")
+        name = repr(row["path"]) if row["path"] else "unknown file"
+        lines.append(f"  {row['id'] or 'unknown ID'} {name} · {row['reason']}")
         if row.get("command"):
             lines.append("    " + row["command"])
+        if row.get("folder"):
+            lines.append("    Quarantine folder: " + row["folder"])
     if len(rows) > LISTED:
         lines.append(f"  {len(rows) - LISTED} more. --json lists all of them.")
     named = any("--volume" in row.get("command", "") for row in rows)
@@ -262,9 +265,14 @@ def interrupted(session, records):
                 **{k: record.get(k) for k in ("id", "path", "state")},
                 "reason": reason,
                 "command": suggested(session, *step),
+                **({"folder": record["archive"]} if record.get("damaged") else {}),
             }
         )
     advice = []
+    damaged = [record for record in records if record.get("damaged")]
+    stays_blocked = any(record["state"] not in storage.FINISHED for record in damaged)
+    if damaged:
+        advice.append(storage.STAYS_BLOCKED if stays_blocked else storage.BLOCKED_BY_LRF)
     if any("--history" in step for step in steps):
         advice.append("For restore --history, inspect the quarantine folder by hand first.")
     if any("--close-missing" in step for step in steps):
@@ -282,7 +290,8 @@ def interrupted(session, records):
         "interrupted",
         f"Recover interrupted operations first. This volume has {len(rows)}.",
         rows,
-        [*advice, last],
+        # A new scan cannot help while a damaged entry blocks every plan.
+        advice if stays_blocked else [*advice, last],
     )
 
 
@@ -354,7 +363,10 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
     if not root["complete"]:
         raise Stale("Incomplete scan. Finish scanning before cleanup.")
     history = storage.Journal(session).records()
-    stopped = [r for r in history if r["state"] in {"prepared", "restoring", "purging"}]
+    damaged = storage.damaged_dependencies(history)
+    stopped = [
+        r for r in history if r["state"] in {"prepared", "restoring", "purging"} or r in damaged
+    ]
     if stopped:
         raise interrupted(session, stopped)
     active = {p for r in history if r["state"] == "applied" for p in (r["path"], r["output"]) if p}
@@ -453,10 +465,11 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
                     if not keeper:
                         continue
                     preview_id = paired.get(path) or secrets.token_hex(16)
+                    suffix = storage.split_name(Path(p["lrf"]).name)[1]
                     p["paired_lrf"] = {
                         "id": preview_id,
                         "survivor": keeper,
-                        "archive": f"{storage.VAULT}/{preview_id}/original{Path(p['lrf']).suffix}",
+                        "archive": f"{storage.VAULT}/{preview_id}/original{suffix}",
                     }
                 p["survivor"] = candidate
                 break
@@ -741,6 +754,7 @@ def restore(index, home, args):
                 {
                     **{k: r.get(k) for k in ("id", "state", "batch", "path", "restore_target")},
                     "events": events.get(r["id"], []),
+                    **({k: r[k] for k in ("archive", "damaged")} if r.get("damaged") else {}),
                 }
                 for r in journal.records()
             ],
@@ -762,10 +776,23 @@ def restore(index, home, args):
     if args.batch and args.ids or len(set(args.ids)) != len(args.ids):
         raise Stale("Choose distinct operation IDs or one batch revision.")
 
+    damaged = [r for r in rows if r.get("damaged")]
+    for row in damaged:
+        if row["id"] in args.ids:
+            raise Stale(row["damaged"])
+
     def can_restore(row):
-        return row["state"] in {"prepared", "restoring", "applied"} or (
-            row["state"] == "purging" and row["purge"]["prior"] == "applied"
+        return not row.get("damaged") and (
+            row["state"] in {"prepared", "restoring", "applied"}
+            or (row["state"] == "purging" and row["purge"]["prior"] == "applied")
         )
+
+    def unavailable(rows):
+        """Name damaged entries without stopping the work on the others."""
+        return [
+            {**{k: r[k] for k in ("id", "state", "path", "archive") if r[k]}, "error": r["damaged"]}
+            for r in rows
+        ]
 
     selected = [
         r
@@ -798,7 +825,8 @@ def restore(index, home, args):
         return item
 
     if not (args.ids or args.batch):
-        return {"entries": [listed(r) for r in rows if can_restore(r)]}
+        entries = [listed(r) for r in rows if can_restore(r)]
+        return {"entries": entries, **({"errors": unavailable(damaged)} if damaged else {})}
     for row in selected:
         if renumbered:
             session.check_entry(row)
@@ -806,6 +834,13 @@ def restore(index, home, args):
             session, row, journal, lambda message: None, preview=True, keep_both=args.keep_both
         )
     result = {"entries": [summary(r) for r in selected], "applied": False, "errors": []}
+    if args.batch:
+        # Only an entry with another readable revision is certainly not part of this plan.
+        result["errors"] = unavailable(
+            r
+            for r in damaged
+            if r["state"] not in storage.FINISHED and r["batch"] in (None, args.batch)
+        )
     if not args.apply:
         return result
     interactive(args)

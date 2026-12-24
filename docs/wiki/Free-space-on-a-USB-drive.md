@@ -113,7 +113,7 @@ Error: Changed on disk since the scan: 1 of 2 recordings in this plan.
 
 - **`Changed on disk since the scan`**: scan again as in step 2. Then review the clip again as in step 4, because your decision was only valid for the old version.
 - **`Protected since the review`**: A new file beside the clip protects it. Run the printed command to cancel the reject.
-- **`Recover interrupted operations first`**: an earlier cleanup did not finish. See [Undo a cleanup or get files back](Undo-a-cleanup-or-get-files-back.md#if-it-looks-different).
+- **`Recover interrupted operations first`**: an earlier cleanup did not finish. See [Undo a cleanup or get files back](Undo-a-cleanup-or-get-files-back.md#if-it-looks-different). If new plans stay blocked, read [a damaged journal entry](../guide/cleanup.md#a-damaged-journal-entry).
 
 [Why a plan is blocked](../guide/cleanup.md#why-a-plan-is-blocked) explains the other cases.
 

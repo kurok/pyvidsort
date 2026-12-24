@@ -98,9 +98,10 @@ async function initPurge() {
       checks.push(check);
       const text = el("div");
       const isEdit = row.state === "restored" || row.purge?.prior === "restored";
-      text.append(el("b", null, isEdit && row.output ? row.output : row.path));
-      const label =
-        row.state === "purging"
+      text.append(el("b", null, isEdit && row.output ? row.output : row.path || "Unknown file"));
+      const label = row.damaged
+        ? row.damaged
+        : row.state === "purging"
           ? "Interrupted · verify before retrying"
           : row.state === "purged"
             ? "Purged · measured change " +

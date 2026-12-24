@@ -59,6 +59,9 @@ class Survivors:
         self.identities = {}
         self.archived = defaultdict(set)
         self.unavailable = set()
+        self.history = history
+        # What a damaged entry protects is unknown. check_target refuses every target then.
+        history = [r for r in history if not r.get("damaged")]
         pending = [r for r in history if r["state"] not in storage.FINISHED]
         # A preview still depends on the master keeper after its master purge.
         paired = {r["master_id"] for r in pending if r.get("master_id")}
@@ -81,6 +84,7 @@ class Survivors:
                 self.archived[original[2]].add(original[-1])
 
     def check_target(self, path, stamp):
+        storage.refuse_damaged(self.history)
         if str(path) in self.pinned or tuple(json.loads(stamp)[:4]) in self.identities:
             raise Stale(
                 "This recording is a survivor for an earlier quarantine. Check recovery history."

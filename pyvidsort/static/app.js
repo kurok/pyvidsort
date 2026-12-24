@@ -1101,10 +1101,11 @@ function displayPlan(plan) {
     for (const entry of plan.history) {
       const card = el("article", "planCard");
       card.append(
-        el("span", "eyebrow", entry.state),
-        el("h3", null, entry.path),
+        el("span", "eyebrow", entry.state || "unknown state"),
+        el("h3", null, entry.path || "Unknown file"),
         el("div", "muted", entry.archive),
       );
+      if (entry.damaged) card.append(el("p", "modeNote", entry.damaged));
       if (entry.restore_target)
         card.append(el("p", null, "Recovery destination · " + entry.restore_target));
       if (entry.paired_path) {

@@ -210,13 +210,79 @@ each operation, says where it stopped and prints a command that fits:
 | `move to quarantine stopped`, `restore stopped` or `purge stopped, file still there` | `restore … --preview` | Restore checks the original. It moves it back, or leaves it if it never moved. See [when a move stops](#when-a-move-stops-after-confirmation) and [if a purge stops](#if-a-purge-stops). |
 | `purge stopped, file missing` or `purge of its edited copy stopped, file missing` | `purge … --close-missing --preview` | First [look for the file](#close-a-purge-whose-file-is-missing). |
 | `purge of its edited copy stopped. --apply permanently deletes that copy` | `purge … --preview` | The original is back in its place. **`--apply` permanently deletes the edited copy.** |
-| `quarantine folder or journal entry not usable` or `two files claim this entry` | `restore … --history` | This only lists the history. Inspect the quarantine folder by hand first, with the [recovery runbook](../results/macos-validation.md#recovery-runbook). |
+| `quarantine folder or journal entry not usable` or `two files claim this entry` | `restore … --history` | This only lists the history. Inspect the quarantine folder by hand first, with the [recovery runbook](../results/macos-validation.md#recovery-runbook). If the message also says that new plans stay blocked, see [a damaged journal entry](#a-damaged-journal-entry). |
 
 1. Run the printed command. It is a preview or a list and changes nothing.
 2. If it was a preview, read it. Then run the same command with `--apply` instead of
    `--preview`.
 3. Scan again before you make a new plan. A restored clip can lose its decision. Review it
    again, or the next plan can leave it out.
+
+### A damaged journal entry
+
+If pyvidsort cannot read an entry in its journal, it says `Journal entry … is damaged.`
+and names the quarantine folder. It never restores, purges or closes that entry. You can
+still scan, review and restore all other clips.
+
+**New plans and purges on this volume stay blocked, unless the state of the entry is
+`restored`, `purged` or `missing`.** pyvidsort has no command yet to end that. A second
+volume name for the same folder is refused too. Do not use a second work directory for
+this drive, because it does not know what is in quarantine.
+
+**Plans and purges on your other drives can stop too.** pyvidsort checks there if the
+damaged entry needs the same file, and some damage makes this impossible. The message is
+then `Volume 'SHOOT' has a damaged recovery journal entry.` with the name of the volume
+that has the damaged entry. You can still scan and restore clips on these drives.
+
+First find the file. The place depends on the state that
+`pyvidsort restore --volume SHOOT --history` shows for the entry:
+
+| State | Where the file can be |
+| --- | --- |
+| `prepared` | Still at its old path, or in the quarantine folder as `original` with its old extension. |
+| `applied` | In the quarantine folder as `original` with its old extension. |
+| `restoring` | In the quarantine folder, back at its old path, or beside that path with `.recovered-` in its name. |
+| `purging` | In the quarantine folder as `original` or `edit` with an extension, or as a hidden `.purge-…` file without one. If neither is there, the purge can have removed it already. If it was the purge of an edited copy, the original is at its old path, or beside it with `.recovered-` in its name. |
+| `restored` | At its old path, or beside it with `.recovered-` in its name. An edited copy can be in the quarantine folder. |
+| `purged` or `missing` | No longer in quarantine. |
+| `null` or unknown | In any of these places. The last event in the history can show how far the operation went. |
+
+If you cut the clip, its edited copy is `edit.mp4` in the quarantine folder, or a file with
+`.review-` in its name beside the old path.
+
+1. List all files in the quarantine folder. Finder and a plain `ls` do not show names that
+   start with a dot.
+
+   ```sh
+   ls -lA /Volumes/SHOOT/.pyvidsort-quarantine/OPERATION_ID
+   ```
+
+2. Copy the file to another place. Give the copy of a `.purge-…` file its old extension, or
+   a player may not open it. `recovery.json` in the same folder can show the old name.
+
+   ```sh
+   cp -n /Volumes/SHOOT/.pyvidsort-quarantine/OPERATION_ID/.purge-NAME ~/Videos/clip.mp4
+   ```
+
+3. Play the copy. Leave the quarantine folder and the journal unchanged.
+
+You can end the block only with a [backup of the work directory](library.md#back-up-and-upgrade-the-catalog).
+All volumes share one journal, the file `cleanup.sqlite`. So the backup must be newer than
+the last quarantine, restore and purge on **any** of your drives. The history of each volume
+shows the times in UTC.
+
+**Never use an older backup.** pyvidsort cannot notice it and gives no warning. The old
+journal does not know the clips that you quarantined later. `restore` can then no longer
+bring them back, and a plan can pass that the current journal would stop.
+
+1. Stop all pyvidsort commands and browser sessions.
+2. Move `cleanup.sqlite` out of the work directory and keep it, together with
+   `cleanup.sqlite-journal` if there is one.
+3. Copy `cleanup.sqlite` from the backup into the work directory.
+
+An entry with the state `restored`, `purged` or `missing` blocks nothing, with one
+exception. If the LRF that belongs to it is still in quarantine, new plans and purges stay
+blocked until you [restore that LRF](#step-4-restore).
 
 ## Quarantine and restore
 
