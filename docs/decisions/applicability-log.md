@@ -5,6 +5,27 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · A tags file for a whole drive can be imported in parts, for
+  [#184](https://github.com/kurok/pyvidsort/issues/184). The rule of
+  [0013](0013-batches-and-exchange.md) stays: an ambiguous match is never applied. A clip
+  gets labels only if it is the one exact match of one row with labels, or if a person
+  selects the row and the clip. A row that shares its clip with another row is ambiguous
+  too, and equal paths decide nothing. The preview now names these rows, and `--apply`
+  still refuses the file. `--skip-unclear` imports the clear rows in one batch and ends
+  with status 1, so a part never looks like the whole. A repeated partial import saves no
+  revision for a clip that has its labels, so the undo of the first one still works. A
+  row counts as done only if a copy has its labels and still has the hold of its ranges.
+  One copy settles one row, unless every copy has the labels, so two rows with equal
+  labels need two copies. If several rows compete for too few copies, all of them stay in
+  the list, in any order of the file. An import does not bring back a released hold; the
+  report names the clip and says what does, and the exit status stays 0, because a person
+  released it. A rejected clip cannot get the hold of ranges, so its row needs a decision
+  too. A clip that cannot be compared can be a copy too, so it makes the rows of its size
+  ambiguous. Rows without labels carry nothing and do not count as ambiguous. A complete
+  import saves the same as before. The file still has no Keep, favorite or project hold
+  ([0012](0012-creator-library.md)), and the report says so when it leaves out a row. 700
+  random series of imports, choices and released holds with generated files gave the same
+  result as a simple model.
 - 24 December 2026 · Saved searches can be listed, renamed, replaced and deleted, for
   [#204](https://github.com/kurok/pyvidsort/issues/204). Under
   [0012](0012-creator-library.md), a saved search still holds filters and no clips, so

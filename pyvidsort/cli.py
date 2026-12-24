@@ -802,6 +802,7 @@ def display(args, data, status):
                 "labels",
                 "replaced_choices",
                 "skipped_choices",
+                "file_rows",
                 "logical_potential_bytes",
                 "database_bytes",
                 "review_bytes",
@@ -897,6 +898,10 @@ def display(args, data, status):
         ):
             if key in data:
                 summary[key + "_count"] = len(data[key])
+        for error in data.get("errors", []):
+            # A refused import has its counts here. The rest of the entry names clips.
+            if isinstance(error, dict) and isinstance(error.get("file_rows"), dict):
+                summary["file_rows"] = error["file_rows"]
         data = summary
     if args.json or args.redact:
         print(json.dumps({"schema": 1, "command": args.command, "status": status, **data}))
@@ -926,6 +931,8 @@ def display(args, data, status):
         print(data["files"], "rows saved to", repr(data["output"]))
         if data["limitations"]:
             print(data["limitations"])
+    elif args.command == "tags":
+        exchange.display(data, args)
     elif args.command == "review" and "queue" in data:
         from .priority import display as display_priority
 

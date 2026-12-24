@@ -257,6 +257,18 @@ Copies and imports:
 - The preview of an archive is much faster for a folder with many clips. For 3,000 clips
   in one folder, it took 0.6 instead of 16 seconds on the test computer
   ([#194](https://github.com/kurok/pyvidsort/issues/194)).
+- `tags import --match-by-content` names each clip that has several identical copies on
+  the drive, or none, with the paths and a command for each copy. Before, one such clip
+  stopped the whole import, and the message named nothing. With `--skip-unclear`, the
+  other rows are imported, the rest is counted, and the exit status is 1. `--row ID`
+  then imports one row for the clip that you choose. Without these options, `--apply`
+  is still refused, and labels never go to one of several copies by themselves. The report
+  also names the clips that already have their labels, the ones whose range hold you
+  released, a rejected clip, a clip that cannot be read, and a volume that is not
+  connected. Its commands name the work folder if you gave one, and also work in zsh for a
+  name that starts with `=`. Rows without labels no longer stop an import
+  ([#184](https://github.com/kurok/pyvidsort/issues/184)). See
+  [Import labels for a drive with identical copies](docs/guide/library.md#import-labels-for-a-drive-with-identical-copies).
 - A private tag import no longer drops notes on time ranges without a message
   ([#136](https://github.com/kurok/pyvidsort/pull/136)).
 

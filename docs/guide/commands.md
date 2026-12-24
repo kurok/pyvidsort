@@ -472,6 +472,8 @@ changes the catalog only with `--apply`. See
 | `--format` | File format. |
 | `--private` | For `tags`: includes notes, location and client. |
 | `--portable`, `--match-by-content` | For `tags`: writes, or uses, a checksum of the whole file to find the same clip on another drive. |
+| `--skip-unclear` | For `tags import` with `--match-by-content`: imports the rows that match exactly one clip, and lists the others. Without it, one such row stops the import. See [a drive with identical copies](library.md#import-labels-for-a-drive-with-identical-copies). |
+| `--row ID` | For `tags import` with `--match-by-content`: uses only this row of the file, named by its clip ID in the file. Repeatable. |
 | `--merge keep-local` or `prefer-incoming` | For `tags import`: decides which value wins. |
 | `--adjacent` | For `tags export`: allows one new sidecar file next to the recording. |
 

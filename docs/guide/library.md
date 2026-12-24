@@ -686,12 +686,83 @@ pyvidsort tags import labels.json --volume BACKUP --clip NEW_CLIP_ID --match-by-
 ```
 
 Export and import read the complete recording to compare its content. A matching name or
-picture is not enough. An import with two exact matches fails, so name one clip. Check
-the paths and ranges before you apply. Add `--private` to all three `tags` commands if you
-need client, location and notes, and keep the file private.
+picture is not enough. With two exact matches, name one clip, or follow the next section.
+Check the paths and ranges before you apply. Add `--private` to all three `tags` commands
+if you need client, location and notes, and keep the file private.
 
 The import copies metadata only. Imported ranges hold the clip against cleanup. Keep,
-Later and Reject decisions, approvals and quarantine history do not move.
+Protected, Later and Reject decisions, favorites, project holds, approvals and quarantine
+history do not move.
+
+### Import labels for a drive with identical copies
+
+One file can hold the labels of a whole drive. It has one row for each clip:
+
+```sh
+pyvidsort tags export --volume SHOOT --portable --output labels.json
+pyvidsort tags import labels.json --volume BACKUP --match-by-content --preview
+```
+
+pyvidsort never guesses which copy gets the labels. The preview shows the clips with
+exactly one match first. Then it lists each row that needs you: several clips have the same
+content, another row with labels matches the same clip, or no clip matches. For each clip
+that fits, it prints its path, its ID and a command. If there is such a row, the preview
+ends with status 1, and `--apply` alone saves nothing and ends with status 2.
+If a command shows `NAME`, the name of your file has a character that is not safe to print.
+Rename the file, or let the terminal complete its name. A clip ID works for every name.
+
+1. Import the rows with exactly one match:
+
+   ```sh
+   pyvidsort tags import labels.json --volume BACKUP --match-by-content --skip-unclear --apply
+   ```
+
+   This counts and lists the rows that it left out, and then ends with status 1. If no row
+   has exactly one match, it saves nothing and ends with status 2.
+2. For each row in the list, choose a clip and copy its command. It is a preview and looks
+   like this:
+
+   ```sh
+   pyvidsort tags import labels.json --match-by-content --row ROW_ID --clip CLIP_ID
+   ```
+
+3. Run it again with `--apply`. If another copy needs the same labels, run its command too.
+4. Repeat step 1. It changes no clip that already has its labels. It lists the rows that
+   are done, each with its clip and the other copies that do not have the labels, and then
+   the rows that are left. If there are none left, it ends with status 0.
+
+A row is done if a clip has all its labels and, for saved ranges, still has their hold. One
+clip counts for one row only. If two clips had the same labels on the old drive, two clips
+need them on the new one. Rows are also done if every clip with their content has their
+labels, for example if the new drive has only one copy. With `--merge keep-local`, a row
+with several copies stays in the list if your clip keeps another value, because the clip
+does not have the labels of the file.
+
+**A row that was left out protects no clip.** If it has saved ranges, they hold a clip
+against cleanup only after you import them. The report counts these rows.
+
+**An import does not bring back a hold that you released.** If a clip has the ranges but not
+their hold, the report names it. You released the hold yourself, so this does not change the
+exit status. If the row has several copies, it stays in the list. To hold the clip again, add
+a range with `pyvidsort tag add CLIP_ID --in START --out END`. If the release was the last
+change of the clip, you can undo it instead.
+
+**A rejected clip cannot get the hold of saved ranges.** If it is the only match, its row stays
+in the list. Take back the reject with `pyvidsort decide CLIP_ID --undecided`, or leave the
+row out.
+
+**A clip that cannot be read is named.** It can be a copy of a clip with labels, so nothing is
+imported without `--skip-unclear`. With it, the rows of the same size stay in the list with the path
+of that clip, and the others are imported. If a clip was changed, moved or deleted, scan the
+volume again. If a whole volume is not connected, the message says so.
+
+- Each import has its own batch ID, and `pyvidsort tag undo BATCH_ID --apply` takes back
+  that import only. To import a row again after an undo, or for a clip that was changed
+  before, add [`--merge`](batch-and-exchange.md#import). The command for such a clip has
+  `--merge keep-local`, which replaces none of its values.
+- The text shows up to 20 rows, and up to 5 clips for a row. It says how many more there
+  are and prints the command with `--json` that lists all of them.
+- Rows without labels do not stop an import. The report counts the ones that it left out.
 
 ## Back up and upgrade the catalog
 

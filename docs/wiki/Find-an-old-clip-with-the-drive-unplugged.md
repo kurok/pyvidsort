@@ -54,7 +54,7 @@ pyvidsort tags export --volume SHOOT --portable --private --output ~/SHOOT-label
 
 If the drive gets a new number later, a scan moves the labels by itself. This file is a second copy, for example for labels that cannot move. `--private` adds your notes, the client and the location. The command reads every video in full, so it takes a while on a large drive. Keep the file private, because it contains your notes. You must make it while the drive is connected.
 
-**Does the drive hold exact copies of any clip, or do you plan to remove copies?** Then save every tagged clip in its own file, as in [copy labels to another drive](../guide/library.md#copy-labels-to-another-drive). The tool cannot tell copies apart in a file for the whole drive, and refuses it.
+**Does the drive hold exact copies of any clip, or do you plan to remove copies?** One file is still enough, but the tool cannot tell copies apart. When you load the file, you choose the clip for each of them. See [a drive with identical copies](../guide/library.md#import-labels-for-a-drive-with-identical-copies).
 
 ## With the drive unplugged
 

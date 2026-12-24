@@ -253,7 +253,9 @@ the clip against cleanup, like your own.
 To move tags to another catalog, scan the destination first. If files have moved or have
 new names, use `--portable` for the export and `--match-by-content` for the import. Both
 read the complete files. Each clip needs exactly one identical file at the destination.
-Use `--volume` or `--clip` if there are several.
+Use `--volume` or `--clip` if there are several. The preview names the others, and
+[a drive with identical copies](library.md#import-labels-for-a-drive-with-identical-copies)
+shows how to go on.
 
 If both sides have a value, choose who wins:
 
@@ -295,6 +297,27 @@ revision, byte length, an optional SHA-256, keywords, rating, project, camera, s
 shot type and ranges. Each range has start and end in seconds, name, keywords, notes and
 origin. CSV has the same fields and stores lists as JSON. Text that a spreadsheet could
 read as a formula gets an apostrophe in front.
+
+With `--match-by-content --json`, an import also reports these fields. If `--apply` is
+refused, they are in the entry under `errors`:
+
+| Field | What it holds |
+| --- | --- |
+| `file_rows` | Counts. `total` is the whole file and `selected` the rows that you chose with `--row`, or all. Each selected row counts once in `matched`, `unchanged`, `unclear` or `without_labels`. `unclear_with_ranges` counts the unclear rows with saved ranges. `hold_released` counts the imported or unchanged clips whose ranges no longer hold them; a refused import does not have it. `--redact` shows these counts too, also if `--apply` is refused. |
+| `unchanged` | Each row that needs no import: its ID, volume, path and labels, and its `clips`. `other_copies` has the clips with the same content that have the labels of no row. |
+| `unclear` | Each row with labels that needs a decision: its ID, volume and path in the file, its labels, the `reason` and the `candidates` |
+| `unclear_without_labels` | The same for rows without labels. They never stop an import. |
+| `source` in each of the `items` | The row that the labels come from, if the clip has another ID |
+| `not_compared` | The clips of the same size that could not be read, each with its path and the `error`. It is in a row with this reason, or in the entry under `errors`. |
+| `not_connected` | The volumes that are not connected, or whose scan did not finish, and that have a clip of this size |
+
+Each clip in `clips`, `other_copies` and `candidates` has its ID, volume, path, revision and
+`choice`. `has_labels` says whether it has all labels of the row, and `hold_released` whether
+the hold of its saved ranges was released. The `items` have `hold_released` too, also without
+`--match-by-content`.
+
+The reasons are `several matches`, `shared match`, `rejected`, `not compared`,
+`not connected`, `no match` and `no checksum`.
 
 ## Verified keeper archives
 

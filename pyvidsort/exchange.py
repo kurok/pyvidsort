@@ -9,16 +9,20 @@ import math
 import os
 import re
 import subprocess
+from collections import Counter
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from . import catalog, media
+from . import catalog, library_cli, media
 from . import library as lib
+from .commands import option, shell, work_dir
+from .holds import brief
 from .library_cli import collection
-from .review import Stale
+from .review import Blocked, Stale
 
 COMMANDS = ("tags", "decisions", "export")
-IDENTITY = ("id", "volume", "path", "revision")
+SOURCE = ("id", "volume", "path")
+IDENTITY = (*SOURCE, "revision")
 TAG_FIELDS = ("keywords", "rating", "ranges", "project", "camera", "subject", "shot_type")
 PRIVATE = ("notes", "client", "location")
 DECISIONS = ("choice", "reason", "notes", "remind", "evidence")
@@ -26,6 +30,23 @@ MAX_FILE = 16 * 1024 * 1024
 DC = "{http://purl.org/dc/elements/1.1/}"
 RDF = "{http://www.w3.org/1999/02/22-rdf-syntax-ns#}"
 XMP = "{http://ns.adobe.com/xap/1.0/}"
+# Why a row of a tags file has no clip of its own. A report lists the rows in this order.
+UNCLEAR = {
+    "several matches": "Several clips have the same content",
+    "shared match": "Another row of the file matches the same clip",
+    "rejected": "The only clip with the same content is rejected",
+    "not compared": "A clip of the same size could not be read, so it can be another copy",
+    "not connected": "No connected clip has the same content. A volume that is not connected, or "
+    "whose scan did not finish, has a clip of this size",
+    "no match": "No selected clip has the same content",
+    "no checksum": "The file has no checksum for this clip. Export it with --portable",
+}
+RESCAN = (
+    "If a clip was changed, moved or deleted, scan its volume again. If you have no access to it, "
+    "change that. Then repeat the import."
+)
+# The text names this many clips for one row. JSON has all of them.
+CANDIDATES = 5
 
 
 def add_commands(commands, common):
@@ -66,6 +87,18 @@ def add_commands(commands, common):
                 help="read the full content for portable identity",
             )
             p.add_argument("--match-by-content", action="store_true")
+            p.add_argument(
+                "--skip-unclear",
+                action="store_true",
+                help="with import and --match-by-content: import the rows that match exactly one "
+                "clip, and list the others",
+            )
+            p.add_argument(
+                "--row",
+                action="append",
+                metavar="ID",
+                help="with import: use only the row of the file with this clip ID. Repeatable",
+            )
             p.add_argument("--merge", choices=("keep-local", "prefer-incoming"))
             p.add_argument("--adjacent", action="store_true")
             p.add_argument("--xmp", type=Path, help="inspect this XMP instead of embedded keywords")
@@ -362,7 +395,482 @@ def merge(item, source, policy, private):
     return current
 
 
-def incoming(index, db, home, args, items):
+def labels_of(row, private):
+    """Return the checked labels of a row, also if no clip gets them. Its duration is unknown."""
+    fields = {k: copy.deepcopy(row[k]) for k in TAG_FIELDS + PRIVATE if k in row}
+    labels = {**copy.deepcopy(lib.EMPTY), **fields}
+    lib.validate(labels, math.inf)
+    return labels if private else {**labels, **dict.fromkeys(PRIVATE, "")}
+
+
+def describe_row(row, private):
+    labels = labels_of(row, private)
+    shown = {k: labels[k] for k in TAG_FIELDS if labels[k]}
+    if labels["ranges"]:
+        shown["ranges"] = len(labels["ranges"])
+    return {**{k: row[k] for k in SOURCE}, "labels": shown}
+
+
+def describe_clip(item, row, args):
+    """Say what a clip has of a row: all labels if an import would change nothing, and the hold.
+
+    An import adds only the ranges that are missing. It never holds a released range again.
+    """
+    try:
+        has_labels = merge(item, row, None, args.private) == item["data"]
+    except ValueError:
+        has_labels = False
+    try:
+        held = merge(item, row, args.merge or "keep-local", args.private)["range_hold"]
+    except ValueError:
+        held = True
+    return {
+        **{k: item[k] for k in IDENTITY},
+        "choice": item["data"]["choice"],
+        "has_labels": has_labels,
+        "hold_released": bool(row["ranges"]) and not held,
+    }
+
+
+def barred(item, row, args):
+    """Say whether the hold of new saved ranges is impossible, because the clip is rejected."""
+    if item["data"]["choice"] != "reject":
+        return False
+    try:
+        return merge(item, row, args.merge, args.private)["range_hold"]
+    except ValueError:
+        return False
+
+
+def away(root):
+    """Say why no clip of a volume can be compared. Empty if it is connected and scanned."""
+    if not catalog.online(root):
+        return f"Volume {brief(root['name'])} is not connected. Connect the drive"
+    return "" if root["complete"] else f"The last scan of {brief(root['name'])} did not finish"
+
+
+def stop_if_away(index, volume):
+    root = index.execute("SELECT * FROM roots WHERE name=?", (volume,)).fetchone()
+    if away(root):
+        raise Stale(away(root) + ". Scan the volume again, then repeat this command.")
+
+
+def compare(index, items, rows, args, filled):
+    """Read each clip that can match a row once. Return the checksums, and the clips without one.
+
+    A clip that cannot be read stops the import only if a row with labels could need it.
+    """
+    ids = {i["id"] for i in items}
+    named = {row["id"]: row["sha256"] for row in rows if row["id"] in ids}
+    sizes = {row["bytes"] for row in rows if row["sha256"] and row["id"] not in ids}
+    opened = [i for i in items if i["id"] in named or i["bytes"] in sizes]
+    hashed = [i for i in opened if named.get(i["id"]) or i["bytes"] in sizes]
+    needed = filled | {row["bytes"] for row in rows if row["id"] in filled - ids and row["sha256"]}
+    sums, unread = {}, {}
+    # Open all of them first. That is quick, and reading a whole drive can take hours.
+    for step, clips in ((lib.checked, opened), (digest, hashed)):
+        for item in clips:
+            if item["id"] in unread:
+                continue
+            try:
+                sums[item["id"]] = step(index, item)
+            except (OSError, ValueError) as exc:
+                stop_if_away(index, item["volume"])
+                damaged = catalog.DAMAGED in item["protections"]
+                error = catalog.DAMAGED if damaged else getattr(exc, "strerror", None) or str(exc)
+                unread[item["id"]] = {**{k: item[k] for k in SOURCE}, "error": error}
+        lost = [
+            unread[i["id"]] for i in opened if i["id"] in unread and needed & {i["id"], i["bytes"]}
+        ]
+        if lost and not args.skip_unclear:
+            count = "1 clip" if len(lost) == 1 else f"{len(lost)} clips"
+            lines = [f"{count} could not be read and compared, so nothing was imported."]
+            lines += unread_lines(lost)
+            lines.append(RESCAN)
+            lines.append("To import the rows of other sizes: " + again(args, "--skip-unclear"))
+            lines += explain(args, lines)
+            raise Blocked("\n".join(lines), not_compared=lost)
+    return sums, unread
+
+
+def settled(copies):
+    """Return the rows that keep a copy of their own, however the copies are shared out.
+
+    The argument has the copies with the labels of each row. One copy can settle one row only. If
+    several rows compete for too few copies, none of these rows is settled, in any order.
+    """
+    owner, own, lost, dead = {}, {}, set(), set()
+    for start in copies:
+        via, queue, free = {}, [start], None
+        for row in queue:
+            for clip in copies[row]:
+                if clip in via or clip in dead:
+                    continue
+                via[clip] = row
+                if clip not in owner:
+                    free = clip
+                    break
+                queue.append(owner[clip])
+            if free:
+                break
+        else:
+            # Each of these rows can take the place of another one, so one is always left over.
+            lost.update(queue)
+            dead.update(via)
+        while free:
+            row = via[free]
+            owner[free] = row
+            own[row], free = free, own.get(row)
+    return copies.keys() - lost
+
+
+def match(index, items, rows, args, volume):
+    """Find the clip of each row: the clip with its ID, or the only one with the same content.
+
+    If several clips fit a row, or one clip fits several rows with labels, a person must decide.
+    Return the clear pairs, a report about the other rows, and whether this is a partial import.
+    """
+    # Check every row before the first clip is read.
+    for row in rows:
+        if type(row["bytes"]) is not int or not isinstance(row["sha256"], str):
+            raise ValueError("Invalid recording size or digest.")
+    filled = {row["id"] for row in rows if labels_of(row, args.private) != lib.EMPTY}
+    if volume:
+        stop_if_away(index, volume)
+    sums, unread = compare(index, items, rows, args, filled)
+    by_id, by_size, elsewhere = {i["id"]: i for i in items}, {}, {}
+    for item in items:
+        by_size.setdefault(item["bytes"], []).append(item)
+    if not (volume or args.clip):
+        missing = {r["name"] for r in index.execute("SELECT * FROM roots") if away(r)}
+        for name, size in index.execute("SELECT DISTINCT root,size FROM clips ORDER BY root"):
+            if name in missing:
+                elsewhere.setdefault(size, []).append(name)
+    found = []
+    for row in sorted(rows, key=lambda row: [row[k] for k in ("volume", "path", "id")]):
+        own = by_id.get(row["id"])
+        peers = [own] if own else by_size.get(row["bytes"], []) if row["sha256"] else []
+        clips = [i for i in peers if i["id"] in sums and (own or sums[i["id"]] == row["sha256"])]
+        if own and clips and row["sha256"] and sums[own["id"]] != row["sha256"]:
+            raise Stale("Portable content check failed.")
+        found.append((row, clips, [unread[i["id"]] for i in peers if i["id"] in unread]))
+    alone = [
+        (row["id"], clips[0]["id"]) for row, clips, lost in found if len(clips) == 1 and not lost
+    ]
+    wanted = Counter(clip for uid, clip in alone if uid in filled)
+    claimed = Counter(clip for _, clip in alone)
+    clear = {uid: clip for uid, clip in alone if (wanted if uid in filled else claimed)[clip] == 1}
+    rejected = {
+        row["id"]
+        for row, clips, _ in found
+        if row["id"] in clear and row["id"] in filled and barred(clips[0], row, args)
+    }
+    clear = {uid: clip for uid, clip in clear.items() if uid not in rejected}
+    taken = {clip for uid, clip in clear.items() if uid in filled}
+    done, copies, others = {}, {}, []
+    for row, clips, lost in found:
+        if row["id"] in clear:
+            continue
+        if lost:
+            reason = "not compared"
+        elif row["id"] in rejected:
+            reason = "rejected"
+        elif clips:
+            reason = "several matches" if len(clips) > 1 else "shared match"
+        elif not row["sha256"]:
+            reason = "no checksum"
+        else:
+            reason = "not connected" if row["bytes"] in elsewhere else "no match"
+        entry = {
+            **describe_row(row, args.private),
+            "reason": reason,
+            "candidates": [describe_clip(clip, row, args) for clip in clips],
+        }
+        if lost:
+            entry["not_compared"] = lost
+        if reason == "not connected":
+            entry["not_connected"] = elsewhere[row["bytes"]]
+        others.append(entry)
+        # As long as a clip cannot be compared, the row stays in the list and names it.
+        if row["id"] in filled and not lost:
+            ready = [c for c in entry["candidates"] if c["has_labels"] and not c["hold_released"]]
+            done[row["id"]] = ready
+            if not clips or len(ready) < len(clips):
+                copies[row["id"]] = [c["id"] for c in ready if c["id"] not in taken]
+    # A row with its labels on every copy needs no copy of its own.
+    for uid in copies.keys() - settled(copies):
+        del done[uid]
+    # Name the copies that have the labels of no row. They have no hold from this file.
+    settling = taken.union(clip["id"] for clips in done.values() for clip in clips)
+    unchanged = [
+        {
+            **{k: e[k] for k in (*SOURCE, "labels")},
+            "clips": done[e["id"]],
+            "other_copies": [c for c in e["candidates"] if c["id"] not in settling],
+        }
+        for e in others
+        if e["id"] in done
+    ]
+    unclear = [e for e in others if e["id"] in filled and e["id"] not in done]
+    unlabeled = [e for e in others if e["id"] not in filled]
+    # The text can be cut, so name first what a person can decide, and then what blocks cleanup.
+    order = list(UNCLEAR)
+    unclear.sort(key=lambda row: (order.index(row["reason"]), "ranges" not in row["labels"]))
+    # A partial import can be repeated. It touches only the clips that get a label.
+    partial = bool(args.skip_unclear or args.row or unclear or unchanged)
+    pairs = [
+        (row, by_id[clear[row["id"]]])
+        for row in rows
+        if row["id"] in clear and (row["id"] in filled or not partial)
+    ]
+    counts = {
+        "selected": len(rows),
+        "matched": len(pairs),
+        "unchanged": len(unchanged),
+        "unclear": len(unclear),
+        "unclear_with_ranges": sum("ranges" in row["labels"] for row in unclear),
+        "without_labels": len(rows) - len(pairs) - len(unchanged) - len(unclear),
+    }
+    report = {
+        "file_rows": counts,
+        "unchanged": unchanged,
+        "unclear": unclear,
+        "unclear_without_labels": unlabeled,
+    }
+    return pairs, report, partial
+
+
+def command(*parts):
+    """Return a command to copy. A terminal could act on a control character in a name."""
+    return shell(["pyvidsort", *(part if part.isprintable() else "NAME" for part in parts)])
+
+
+def again(args, *options, row=None, clip=None, merge=None):
+    """Return this import as a command to copy, or the same for one row and one clip."""
+    name = "./" + args.input if args.input.startswith("-") else args.input
+    values = [("--format", args.format), ("--merge", args.merge or merge)]
+    if clip:
+        values += [("--row", row), ("--clip", clip)]
+    else:
+        if args.skip_unclear:
+            options = ("--skip-unclear", *options)
+        values += [("--volume", args.volume), ("--collection", args.collection)]
+        values += [("--clip", uid) for uid in args.clip or ()]
+        values += [("--row", uid) for uid in args.row or ()]
+    parts = [name, "--match-by-content", *(["--private"] if args.private else [])]
+    parts += [word for key, value in values if value for word in option(key, value)]
+    return command("tags", "import", *parts, *work_dir(args), *options)
+
+
+def explain(args, lines):
+    """Return what a person must know to use the commands in these lines."""
+    text = []
+    if any(line.startswith("    pyvidsort tags import") for line in lines):
+        text.append(
+            "Each import command for one clip shows a preview. Add --apply to save the labels there."
+        )
+    names = (args.input, *work_dir(args), args.volume, args.collection)
+    unsafe = not all((name or "").isprintable() for name in names)
+    if unsafe and any("pyvidsort " in line and "NAME" in line for line in lines):
+        text.append(
+            "NAME stands for a name with characters that are not safe to print. Rename the file or "
+            "folder, or let the terminal complete its name with the Tab key. In place of a volume "
+            "or a collection, use --clip with clip IDs."
+        )
+    return text
+
+
+def carried(labels):
+    """Say in one line which labels a row has."""
+    parts = []
+    for field, value in labels.items():
+        if field == "keywords":
+            parts.append(brief(", ".join(value), 80))
+        elif field == "rating":
+            parts.append(f"{value} stars")
+        elif field == "ranges":
+            parts.append("1 saved range" if value == 1 else f"{value} saved ranges")
+        else:
+            parts.append(f"{field} {brief(value, 80)}")
+    return " · ".join(parts or ["private fields"])
+
+
+def cut(entries, limit, name):
+    """Return the first entries, and a line that counts the others."""
+    more = len(entries) - limit
+    return entries[:limit], [f"{more} more {name}"] if more > 0 else []
+
+
+def unread_lines(clips):
+    shown, more = cut(clips, CANDIDATES, "clips")
+    lines = [
+        f"{c['id']} {brief(c['volume'])} {brief(c['path'])} · {brief(c['error'])}" for c in shown
+    ]
+    return ["  " + line for line in lines + more]
+
+
+def hold_lines(clip, args):
+    """Say why the saved ranges of a clip do not hold it, and what a person can do."""
+    clip, lines = {**clip.get("data", {}), **clip}, []
+    if clip["choice"] == "reject":
+        lines.append(
+            "A rejected clip cannot have the hold of saved ranges. To take back the reject first: "
+            + command("decide", clip["id"], *work_dir(args), "--undecided")
+        )
+    if clip.get("hold_released"):
+        add = ("tag", "add", clip["id"], *work_dir(args), "--in", "START", "--out", "END")
+        lines.append(
+            "The hold of its saved ranges was released, and an import does not bring it back. To "
+            "hold the clip again, add a range: " + command(*add)
+        )
+    return lines
+
+
+def clip_lines(clip, row, args, unclear):
+    """Name one clip of a row, what it has of the labels, and what a person can do."""
+    uid = clip["id"]
+    choice = "" if clip["choice"] == "undecided" else " · " + clip["choice"]
+    lines = [f"{uid} {brief(clip['volume'])} {brief(clip['path'])}{choice}"]
+    if "ranges" in row["labels"]:
+        lines += ["  " + line for line in hold_lines(clip, args)]
+    if clip["has_labels"] and unclear and not clip["hold_released"]:
+        if row["reason"] == "not compared":
+            end = " and the hold of its saved ranges." if "ranges" in row["labels"] else "."
+        else:
+            end = ", but one clip can count for one row only."
+        lines.append("  It has these labels" + end)
+    elif not clip["has_labels"] and not unclear:
+        lines.append("  It keeps its own values where they differ, because of --merge keep-local.")
+    if unclear and not clip["has_labels"]:
+        # Such a clip needs a merge option. This one replaces nothing.
+        merge = "keep-local" if clip["revision"] and not args.merge else None
+        if merge:
+            lines.append(
+                "  This clip was changed before. With --merge keep-local, its own values win over "
+                "the values of the file."
+            )
+        lines.append("  " + again(args, row=row["id"], clip=uid, merge=merge))
+    return ["  " + line for line in lines]
+
+
+def describe_rows(rows, args, unclear=False):
+    """Name rows of the file with their clips. Add a command for each clip that needs a decision."""
+    lines, short = [], False
+    shown, more_rows = cut(rows, lib.LISTED, "rows")
+    for row in shown:
+        lines.append(f"{row['id']} {brief(row['volume'])} {brief(row['path'])}")
+        clips = row["candidates" if unclear else "clips"]
+        lists = [(clips, unclear)]
+        if unclear:
+            volumes = ", ".join(map(brief, row.get("not_connected", ())))
+            end = f": {volumes}." if volumes else ":" if clips or "not_compared" in row else "."
+            lines += ["  " + carried(row["labels"]), "  " + UNCLEAR[row["reason"]] + end]
+            if "not_compared" in row:
+                lines += unread_lines(row["not_compared"])
+                lines += ["  These clips have the same content:"] if clips else []
+                short = short or len(row["not_compared"]) > CANDIDATES
+        elif row["other_copies"]:
+            lists.append((row["other_copies"], True))
+        for n, (clips, open_) in enumerate(lists):
+            lines += ["  Other copies without these labels or their hold:"] if n else []
+            clips, more = cut(clips, CANDIDATES, "clips")
+            for clip in clips:
+                lines += clip_lines(clip, row, args, open_)
+            lines += ["  " + line for line in more]
+            short = short or bool(more)
+    lines += more_rows
+    if short or more_rows:
+        lines.append("To list all of them: " + again(args, "--json"))
+    return lines
+
+
+def describe_unclear(report, args):
+    """Name the rows that need a decision, and say how to go on."""
+    rows = report["unclear"]
+    lines = describe_rows(rows, args, unclear=True)
+    if any("not_compared" in row for row in rows):
+        lines.append(RESCAN)
+    if rows and report["file_rows"]["matched"] and not args.skip_unclear:
+        lines.append(
+            "To import only the rows with exactly one match: "
+            + again(args, "--skip-unclear", "--apply")
+        )
+    return lines
+
+
+def summary(report, end):
+    """Say how many rows need a decision, and which protection is missing for that."""
+
+    def rows(count):
+        return "1 row" if count == 1 else f"{count} rows"
+
+    unclear, total = report["unclear"], report["file_rows"]["selected"]
+    rejected = sum(row["reason"] == "rejected" for row in unclear)
+    parts = []
+    for count, one, many in (
+        (
+            len(unclear) - rejected,
+            "does not match exactly one clip",
+            "do not match exactly one clip",
+        ),
+        (rejected, "is for a rejected clip", "are for a rejected clip"),
+    ):
+        if count:
+            who = f"{count} of {total} rows" if total > 1 else "The row"
+            parts.append(f"{who} {one if count == 1 else many}")
+    text = ", and ".join(parts) + end
+    ranged = [row["candidates"] for row in unclear if "ranges" in row["labels"]]
+    held = sum(any(c["has_labels"] and not c["hold_released"] for c in clips) for clips in ranged)
+    if held < len(ranged):
+        text += (
+            " Saved ranges hold a clip against cleanup. This import gives no clip the hold of "
+            f"{rows(len(ranged) - held)} with saved ranges."
+        )
+    if held:
+        text += (
+            f" For {rows(held)} with saved ranges, a clip already has the hold, but another copy "
+            "can be without it."
+        )
+    return text + (
+        " A tags file never contains Keep, Protected, Later, favorites or project holds. "
+        "Set these yourself."
+    )
+
+
+def display(data, args):
+    """Show an import: first the clips that match, then the rows that need a person."""
+    undo = command("tag", "undo", "BATCH_ID", *work_dir(args), "--apply")
+    counts = data.get("file_rows")
+    if counts and not data["files"]:
+        print("Nothing to import")
+    else:
+        library_cli.display({**data, "undo_command": undo})
+    released = [item for item in data.get("items", []) if item.get("hold_released")]
+    released, more = cut(released, lib.LISTED, "clips")
+    lines = ["Clips with these ranges, but without their hold:"] if released else []
+    for item in released:
+        lines.append(f"{item['id']} {brief(item['volume'])} {brief(item['path'])}")
+        lines += ["  " + line for line in hold_lines(item, args)]
+    lines += more
+    if counts:
+        if counts["selected"] < counts["total"]:
+            lines.append(f"Rows used from the file: {counts['selected']} of {counts['total']}")
+        for field, text in (
+            ("without_labels", "Rows left out because they have no labels to import"),
+            ("hold_released", "Clips with saved ranges that do not hold them any more"),
+            ("unchanged", "Rows whose clip needs no change"),
+        ):
+            if counts[field]:
+                lines.append(f"{text}: {counts[field]}")
+        lines += describe_rows(data["unchanged"], args)
+        if data["unclear"]:
+            lines.append("Not imported:" if data["applied"] else "Rows that need a decision:")
+            lines += describe_unclear(data, args)
+    for line in lines + explain(args, [*lines, undo] if data.get("files") else lines):
+        print(line)
+
+
+def incoming(index, db, home, args, items, volume=None):
     by_id = {i["id"]: i for i in items}
     if args.operation == "inspect":
         item = by_id.get(args.input)
@@ -384,18 +892,24 @@ def incoming(index, db, home, args, items):
     if fmt not in ("json", "csv"):
         raise ValueError("Choose JSON or CSV. For XMP use tags inspect CLIP --xmp FILE.")
     rows = load(path, args.command, fmt)
-    batch = []
-    for row in rows:
-        item = by_id.get(row["id"])
-        relink = False
-        if args.command == "tags" and not item and args.match_by_content and row["sha256"]:
-            matches = [
-                i for i in items if i["bytes"] == row["bytes"] and digest(index, i) == row["sha256"]
-            ]
-            if len(matches) != 1:
-                raise Stale("No unique exact content match. Limit the destination selection.")
-            item = matches[0]
-            relink = True
+    report, partial = None, False
+    if args.command == "tags" and args.match_by_content:
+        named = set(args.row or (row["id"] for row in rows))
+        unknown = named.difference(row["id"] for row in rows)
+        if unknown:
+            raise ValueError("The file has no row " + ", ".join(map(brief, sorted(unknown))) + ".")
+        total, rows = len(rows), [row for row in rows if row["id"] in named]
+        pairs, report, partial = match(index, items, rows, args, volume)
+        counts = report["file_rows"] = {"total": total, **report["file_rows"]}
+        ready = pairs or counts["unchanged"]
+        if args.apply and report["unclear"] and not (args.skip_unclear and ready):
+            lines = [summary(report, ", so nothing was imported."), *describe_unclear(report, args)]
+            raise Blocked("\n".join(lines + explain(args, lines)), **report)
+    else:
+        pairs = [(row, by_id.get(row["id"])) for row in rows]
+    batch, extra = [], []
+    for row, item in pairs:
+        relink = bool(item) and item["id"] != row["id"]
         if not item or not relink and any(row[k] != item[k] for k in ("volume", "path")):
             raise Stale("Unknown, offline or changed recording.")
         if args.command == "decisions":
@@ -417,16 +931,63 @@ def incoming(index, db, home, args, items):
                 or not isinstance(row["sha256"], str)
             ):
                 raise ValueError("Invalid recording size or digest.")
-            if row["sha256"] and not relink and row["sha256"] != digest(index, item):
+            if report is None and row["sha256"] and row["sha256"] != digest(index, item):
                 raise Stale("Portable content check failed.")
+            if partial and merge(item, row, args.merge, args.private) == item["data"]:
+                # A person can repeat a partial import. A new revision would block the undo of
+                # the first one.
+                clips = [describe_clip(item, row, args)]
+                report["unchanged"].append(
+                    {**describe_row(row, args.private), "clips": clips, "other_copies": []}
+                )
+                counts["matched"] -= 1
+                counts["unchanged"] += 1
+                continue
             if item["revision"] and row["revision"] != item["revision"] and not args.merge:
                 raise Stale("Divergent versions. Choose an explicit merge policy.")
             d = merge(item, row, args.merge, args.private)
+            if barred(item, row, args):
+                name = f"{item['id']} {brief(item['volume'])} {brief(item['path'])}"
+                raise Stale(f"Nothing was imported. {name}\n{hold_lines(item, args)[0]}")
         batch.append((item, d))
-    return lib.save(index, home, db, batch, args.command + " import", apply=args.apply)
+        extra.append({"source": {k: row[k] for k in SOURCE}} if relink else {})
+        if args.command == "tags":
+            extra[-1]["hold_released"] = describe_clip(item, row, args)["hold_released"]
+    if report is None or batch:
+        result = lib.save(index, home, db, batch, args.command + " import", apply=args.apply)
+    else:
+        result = lib.outcome([], None)
+    for entry, fields in zip(result["items"], extra):
+        entry.update(fields)
+    if report is None:
+        return result
+    # The text can be cut, so name first the clips that lost their hold.
+    report["unchanged"].sort(
+        key=lambda row: (
+            not any(clip["hold_released"] for clip in row["clips"]),
+            *(row[k] for k in ("volume", "path", "id")),
+        )
+    )
+    clips = [clip for row in report["unchanged"] for clip in row["clips"]] + result["items"]
+    counts["hold_released"] = sum(clip["hold_released"] for clip in clips)
+    if report["unclear"]:
+        them = "it" if counts["unclear"] == 1 else "them"
+        if args.apply:
+            end = f". This import left {them} out."
+        elif args.skip_unclear:
+            end = f". --skip-unclear leaves {them} out."
+        else:
+            end = f". With --apply, nothing is imported unless --skip-unclear leaves {them} out."
+        report["warnings"] = [summary(report, end)]
+    return {**result, **report}
 
 
 def execute(index, home, args):
+    if getattr(args, "row", None) or getattr(args, "skip_unclear", False):
+        if args.operation != "import":
+            raise ValueError("Use --row and --skip-unclear only with tags import.")
+        if not args.match_by_content:
+            raise ValueError("Use --row and --skip-unclear together with --match-by-content.")
     with lib.connect(home) as db:
         if args.operation == "embed":
             from . import embed
@@ -447,7 +1008,7 @@ def execute(index, home, args):
             if args.output:
                 raise ValueError("Import only changes the local catalog.")
             try:
-                return incoming(index, db, home, args, items)
+                return incoming(index, db, home, args, items, filters.get("volume"))
             except (csv.Error, RecursionError, OverflowError, TypeError) as exc:
                 raise ValueError("Invalid exchange data.") from exc
         if args.input or getattr(args, "apply", False) or getattr(args, "preview", False):

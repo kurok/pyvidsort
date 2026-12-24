@@ -324,10 +324,12 @@ def display_choices(data):
         print(line)
     if data.get("earlier_hold", {}).get("action") == "undo":
         return
+    # An import gives the command with its work folder.
+    undo = data.get("undo_command", "pyvidsort tag undo BATCH_ID --apply")
     if data["applied"]:
-        print(f"To undo: pyvidsort tag undo {data['batch']} --apply")
+        print("To undo:", undo.replace("BATCH_ID", data["batch"], 1))
     elif data["files"]:
-        print("After you save it, you can undo it: pyvidsort tag undo BATCH_ID --apply")
+        print("After you save it, you can undo it:", undo)
 
 
 def display(data):
@@ -375,6 +377,8 @@ def display(data):
             i.get("seek", 0),
             "s",
         )
+        if "source" in i:
+            print("  Labels from", repr(i["source"]["volume"]), repr(i["source"]["path"]))
         print(
             " ",
             d["choice"],
