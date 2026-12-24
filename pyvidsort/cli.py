@@ -13,7 +13,7 @@ from . import archive, batch, catalog, exchange, library_cli, media, organize, p
 from .duplicates import duplicates
 from .edit_windows import SOFTWARE, VIDEOTOOLBOX
 from .resources import Budget, BudgetReached, media_job
-from .scan import scan
+from .scan import describe_unlisted, scan
 from .visual import similar
 
 # These accept relative paths with --clip. Library commands accept clip IDs.
@@ -61,7 +61,13 @@ def parser():
     commands.add_parser("doctor", parents=[common], help="check local capabilities")
     inv = commands.add_parser("scan", parents=[controls], help="index a folder without changing it")
     inv.add_argument("root", type=Path)
-    inv.add_argument("--recursive", "-r", action="store_true")
+    inv.add_argument(
+        "--recursive",
+        "-r",
+        action=argparse.BooleanOptionalAction,
+        help="include subfolders. --no-recursive lists only the top folder, "
+        "even if the catalog has clips in its subfolders",
+    )
     inv.add_argument("--volume", help="catalog name, defaults to the folder name")
     inv.add_argument(
         "--confirm-root", action="store_true", help="replace an existing volume mapping"
@@ -760,6 +766,8 @@ def display(args, data, status):
                 "logical_bytes",
                 "excluded_edits",
                 "excluded_edit_bytes",
+                "unlisted",
+                "remapped",
                 "logical_potential_bytes",
                 "database_bytes",
                 "review_bytes",
@@ -931,6 +939,8 @@ def display(args, data, status):
             print(f"  Protected {path}: {', '.join(reasons)}")
         for clip in data.get("clips", []):
             print(json.dumps(clip, ensure_ascii=False))
+        for line in describe_unlisted(data):
+            print(line)
     elif args.command == "rank":
         display_rank(data, args.limit)
     elif args.command == "reference":
@@ -1140,6 +1150,8 @@ def main(argv=None, legacy=False):
                         "resumed" if step.get("resumed") else "",
                         repr(step.get("error", "")),
                     )
+                    for line in describe_unlisted(step.get("report", {})):
+                        print(" ", line)
                 print(data["cpu_seconds"], "CPU seconds")
             return int(bool(data["errors"]))
         if args.command == "purge":

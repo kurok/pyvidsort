@@ -210,10 +210,53 @@ to update the estimates. You can also protect a clip
 Repeat the same command after you add, move or delete files. Unchanged clips keep
 their saved results.
 
-**Use the same folder and the same options each time.** Every completed scan
-replaces the list for that volume. If you leave out `-r` or add an `--exclude`,
-the clips it no longer reaches leave the catalog. pyvidsort gives no warning.
-Your files stay as they are, and another full scan brings the clips back.
+**Use the same folder, the same `-r` and the same `--exclude` options each time.**
+Every completed scan replaces the list for that volume. Clips that it does not reach
+leave the list, and `find` no longer shows them or their tags. Your files stay as they
+are.
+
+If you forget `-r`, the scan stops before it changes anything:
+
+```text
+Error: This scan has no -r, so 2 clips in subfolders would leave the list of 'SHOOT' (1 with labels or a choice). Nothing was changed. Add -r to scan the subfolders too, or --no-recursive to list only the top folder.
+```
+
+- To keep the subfolders, repeat the command with `-r`.
+- To list only the top folder, add `--no-recursive`. You can keep this option in a
+  script.
+
+The scan stops only if listed clips in subfolders still exist and no `--exclude`
+covers them.
+
+A new `--exclude` applies at once. After every completed scan, pyvidsort says how many
+clips left the list and why:
+
+```text
+1 clip left the list (1 with labels or a choice): covered by --exclude.
+Labels and choices stay saved. Scan with the earlier options to list the clips that are still there.
+```
+
+| Text | In JSON | What it means |
+| --- | --- | --- |
+| `not found under the listed name` | `gone` | The scan found no such clip. You may have deleted, moved or renamed it, or it is in quarantine. |
+| `probably listed under another name, folder or spelling` | `renamed` | A new clip in the list has the same file details, for example after you changed the letter case of a folder. [Check it and mark it again](#clips-with-another-name). |
+| `not found ... in the folder that --confirm-root accepted` | `changed_root` | You confirmed another place for this volume name, and the clip is not there. It can still be in the earlier folder. |
+| `in subfolders, which this scan did not read` | `subfolders` | You used `--no-recursive`. |
+| `covered by --exclude` | `exclude` | A pattern matches the clip or its folder. |
+| `edits made by pyvidsort` | `edits` | An earlier scan used `--include-edits`, and this one did not. |
+
+Tags, ratings, ranges and choices of these clips stay saved, and their holds keep
+blocking cleanup at the same file path. When a scan with the earlier options lists an
+untouched file again, its labels are back. This does not work
+[after `--confirm-root`](#when-a-drive-moves-or-looks-different), because the clips then
+have new IDs.
+
+The saved details of a clip that leaves the list are lost. A later light or deep scan
+reads them again. On a large drive this takes time.
+
+**Rescan drive** in the browser workspace reads all subfolders and does not know your
+`--exclude` patterns, so it can add clips that your own scan leaves out. It leaves out
+the [edits that pyvidsort made](#scan-after-a-trim).
 
 FAT32 and exFAT drives can store file times in coarse steps. pyvidsort cannot be
 sure that such a file is unchanged. A light or deep scan then reads the details
@@ -229,6 +272,22 @@ This clears the saved details and measurements of that volume before the scan
 starts. It also stops an old [batch report](batch-and-exchange.md) from being
 used again. Use the light or deep profile here. An inventory scan cannot clear
 the protection of a clip that ffprobe failed to read earlier.
+
+### Clips with another name
+
+The scan says `probably listed under another name` when a new clip in the list has the
+file number, size and time of a clip that left it. It also says so for a clip of the same
+size and name whose accents are stored in another form, for example after a copy to
+another drive. It does not compare the pictures. A FAT32 drive can give the file
+number of a deleted recording to a new one, so in rare cases this is another recording.
+
+The report gives only the number of clips. Look for a recording that you renamed or
+moved:
+
+1. Find it in the [library](library.md#offline-and-browser-search) and play it. Do this
+   before you delete any other copy.
+2. Mark it again. Labels, choices and holds stay with the old path, and the clip is
+   `undecided`. Do not rely on an earlier choice to protect it from cleanup.
 
 ### Scan after a trim
 
@@ -416,5 +475,14 @@ The [exit status](commands.md#exit-status) tells a script how the command ended.
 light or deep scan can list every folder and still exit with status 1, because one
 recording could not be read or holds only a thumbnail. The list is usable. In JSON,
 `complete` is then `true`, and `errors` and `warnings` say what happened.
+
+`unlisted` counts the clips that left the list, for each
+[reason](#scan-again). `clips` is the number of clips, and `labeled` is how many of them
+have labels, ranges or a choice. `remapped` is `true` if `--confirm-root` gave the volume
+name another place. These counts alone do not change the exit status. If pyvidsort cannot
+read the labels, `labeled` is `null` and the scan ends with status 1.
+
+A scan that stops because `-r` is missing ends with status 2. Its error has the fields
+`cause`, `clips` and `labeled`.
 
 See [all commands and options](commands.md).

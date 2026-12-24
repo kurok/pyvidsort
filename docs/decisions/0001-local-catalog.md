@@ -88,6 +88,43 @@ transaction as pruning absent rows and completing the generation.
 Keep checkpointing new and unchanged files. The detailed scan report
 describes observed rows. Offline search uses the persistent catalog.
 
+### Clips that leave the list
+
+A completed scan replaces the list of its root. A forgotten `-r` therefore
+removed every clip in a subfolder, with its saved probe, and labels vanished
+from search without a message. Compare the options with the listed paths
+before the generation advances. Use the exclusion rule of the traversal. Read
+the names in each folder that holds an affected clip once. Read nothing if no
+clip is affected.
+
+Refuse a scan without `-r` if it would drop clips that still exist. The mapping,
+the generation, saved probes and frozen plans then stay valid. An option that
+names the scope is a choice and is not questioned: `--no-recursive`,
+`--exclude` and the `recursive` field of a batch job. After a completed scan,
+count the dropped clips by reason and say how many have labels or a choice.
+Treat a clip in an unreadable folder as existing. A clip that is both excluded
+and deleted counts as gone.
+
+State only what the scan knows. Compare the dropped clips with the paths that
+are new in the list. The same file number, size and modification time, or the
+same name in another accent form with the same size, means that the clip is
+probably listed again under another name. This reads only the saved stamps. They
+cannot prove it: FAT32 can give the number of a deleted file to another recording
+with the same size and time. So say "probably", and ask the user to check the
+clip and mark it again. Labels, choices and holds stay with the old path. After a
+confirmed root change, a clip that is not found can still exist in the earlier
+folder, so it has a separate reason. Say then that labels do not move, and do
+not suggest a scan with the earlier options. If the review database cannot be
+read, report the clips without the number of labels, add a warning and do not say
+that labels stay saved. Counting labels adds no tables to that database.
+
+A warning alone would come after the list and its probes are lost, and would
+end each deliberate scan with status 1. A refusal for `--exclude` would ask
+twice about a pattern that the user just typed. It would also stop a script
+each time after a browser rescan, which never excludes folders. Keeping the
+unvisited rows would mix two scans in one list, while comparison and cleanup
+rely on a single complete generation.
+
 ### Confirmed root changes
 
 The root path, device and inode contribute to every clip ID and identify
@@ -125,6 +162,8 @@ media access requirements stay unchanged.
 
 [Inventory tests](../../tests/test_inventory.py) cover unsupported catalog versions,
 cache pruning, root moves, links, read-only inputs and interrupted scans.
+[Scope tests](../../tests/test_scan_scope.py) cover a missing `-r`, exclusions,
+deleted files, holds and the number of folder reads.
 [Interruption tests](../../tests/test_scan_disconnect.py) replace directories
 temporarily, end traversal early and simulate device loss before and
 during probing. They also distinguish a decoder deadline from a device

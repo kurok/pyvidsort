@@ -123,6 +123,16 @@ Copies and imports:
 
 Scans and comparisons:
 
+- A scan without `-r` no longer drops the clips in subfolders from the catalog
+  without a message. If such clips are listed, still exist and are not covered by
+  `--exclude`, the scan stops with status 2 and changes nothing. Add `-r`, or add
+  `--no-recursive` to list only the top folder. A script that needs this has to
+  add the option. Batch jobs and the browser are not stopped. Every complete scan
+  now says how many clips left the list, why, and how many of them have labels or
+  a choice. A clip that is probably listed under another name is counted
+  separately. Check it and mark it again, because labels, choices and holds stay
+  with the old path. In JSON, look for `unlisted` and `remapped`
+  ([#198](https://github.com/kurok/pyvidsort/issues/198)).
 - One file without read access no longer stops a scan, and one damaged clip no
   longer empties the storage review
   ([#132](https://github.com/kurok/pyvidsort/pull/132),

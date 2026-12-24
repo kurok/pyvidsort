@@ -148,6 +148,27 @@ def held_paths(home, volume, target=None):
     return {path for path in paths if catalog.name_key(path) == target}
 
 
+def labeled(home, root, rows):
+    """Return the paths of the given catalog rows whose clip has labels, ranges or a choice."""
+    store = home / "review.sqlite"
+    if not rows or not store.exists():
+        return set()
+    # connect() would add the library tables, and mode=ro can fail after an interrupted edit.
+    with closing(sqlite3.connect(store.as_uri() + "?mode=rw", uri=True)) as db:
+        if not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='library'"
+        ).fetchone():
+            return set()
+        saved = {
+            clip
+            for clip, data in db.execute(
+                "SELECT id,data FROM library WHERE volume=?", (root["name"],)
+            )
+            if {**EMPTY, **json.loads(data)} != EMPTY
+        }
+    return {path for path, stamp in rows if clip_id(root, path, stamp) in saved}
+
+
 def check_hold(home, volume, path):
     if held_paths(home, volume, path):
         raise Stale("A creator decision, favorite, project hold or saved range protects this path.")

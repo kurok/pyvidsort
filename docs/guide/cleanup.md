@@ -660,9 +660,9 @@ pyvidsort restore --at-root /Volumes/SHOOT --batch REVISION --volume SHOOT --app
 pyvidsort scan /Volumes/SHOOT -r --volume SHOOT --profile light --confirm-root
 ```
 
-Give the scan the same options as your first scan. Without `-r`, recordings in
-subfolders leave the catalog. Restore all pending entries before you scan. Purge
-stays blocked until that scan and a new review.
+Give the scan the same options as your first scan. Without `-r`, it stops if listed
+recordings in subfolders still exist and no `--exclude` covers them. Restore all pending
+entries before you scan. Purge stays blocked until that scan and a new review.
 
 The scan gives every clip a new ID. Tags do not move to the new IDs, and old holds stay in
 force. See [when a drive moves or looks different](scanning.md#when-a-drive-moves-or-looks-different).

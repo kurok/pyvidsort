@@ -54,8 +54,9 @@ view brings you back. **Refresh** checks the connection and the latest decisions
    the first scan, the button is called **Rescan drive**. A scan starts only when you
    click it. **Light** collects durations and tracks. **Inventory only** is faster, and
    enough for exact copies. **Deep** adds media checks. To exclude folders, or to scan
-   without subfolders, use the [scan command](scanning.md) instead. Scan again after you
-   move files.
+   without subfolders, use the [scan command](scanning.md) instead. If the list has clips
+   in subfolders, a scan without subfolders needs `--no-recursive`. The message also says
+   how many clips [left the list](scanning.md#scan-again). Scan again after you move files.
 2. **Open library** opens the [search and tag view](#offline-and-browser-search).
 3. **Review storage** looks for files that can free space.
    [Rank a storage review](#rank-a-storage-review) explains the evidence. Enter a
@@ -269,8 +270,8 @@ plan. The message names the clip and prints the command that takes back the reje
 
 **A hold belongs to the path of the file.** This matters when files change places:
 
-- **You rename or move a clip.** After the next scan, the clip has a new ID and no hold.
-  Decide again.
+- **You rename or move a clip.** After the next scan, the clip has a new ID without
+  labels, choice or hold. [Check it and mark it again](scanning.md#clips-with-another-name).
 - **Another file takes the place of a clip.** The new file shows `undecided`, but the old
   hold still blocks cleanup at that path. No command lists or removes such a hold. So
   take back a hold that you no longer need *before* you replace the file. Afterwards, the

@@ -5,14 +5,16 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import stat
 from collections import Counter, defaultdict
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-from . import catalog, media
+from . import catalog, library, media
 from .organize import FORMATS
 from .resources import BudgetReached
+from .review import Blocked
 
 RAW = {".braw", ".r3d", ".ari", ".arx", ".crm", ".mxf", ".cine", ".mlv", ".dng"}
 VIDEO = FORMATS | RAW | {".ts", ".m2v", ".vob", ".insv", ".lrv", ".mts", ".m2t", ".m2ts"}
@@ -57,6 +59,19 @@ IGNORE = {
     ".spotlight-v100",
     ".fseventsd",
 }
+# Why a listed clip can be missing from the next complete scan. Each text must be true for
+# every way to get there. A clip that is not found can have more causes than the scan sees.
+UNLISTED = {
+    "gone": "not found under the listed name, for example after a deletion, move, rename or "
+    "quarantine.",
+    "renamed": "probably listed under another name, folder or spelling. Labels, choices and "
+    "holds stay with the old path. Play the clip to check it, then mark it again.",
+    "changed_root": "not found under the listed name in the folder that --confirm-root accepted. "
+    "The earlier folder can still hold such clips.",
+    "subfolders": "in subfolders, which this scan did not read.",
+    "exclude": "covered by --exclude.",
+    "edits": "edits made by pyvidsort. Use --include-edits to list them.",
+}
 
 
 def split_exclusions(exclusions):
@@ -77,11 +92,8 @@ def split_exclusions(exclusions):
     return literals, patterns
 
 
-def inventory(root, device, inode, recursive, exclusions, errors, budget, previews):
+def exclusion_rule(exclusions):
     literals, patterns = split_exclusions(exclusions)
-
-    def failed(exc):
-        errors.append({"path": str(exc.filename or root), "error": str(exc)})
 
     def excluded(path):
         if path.name.casefold() in IGNORE:
@@ -92,6 +104,112 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
         return not names.isdisjoint(literals) or any(
             fnmatchcase(name, pattern) for name in names for pattern in patterns
         )
+
+    return excluded
+
+
+def left_out(db, name, recursive, exclusions):
+    """Find listed clips that the options leave out, by folder. This reads only the catalog."""
+    folders = defaultdict(dict)
+    if recursive and not exclusions:
+        return folders
+    excluded = exclusion_rule(exclusions)
+    hidden = {Path("."): False}
+
+    def is_hidden(folder):
+        if folder not in hidden:
+            hidden[folder] = excluded(folder) or is_hidden(folder.parent)
+        return hidden[folder]
+
+    for (path,) in db.execute("SELECT path FROM clips WHERE root=?", (name,)):
+        clip = Path(path)
+        if is_hidden(clip.parent) or excluded(clip):
+            folders[clip.parent][path] = "exclude"
+        elif not recursive and clip.parent != Path("."):
+            folders[clip.parent][path] = "subfolders"
+    return folders
+
+
+def still_there(root, folders, budget):
+    """Map the clips that still exist to the reason. This reads the names in each folder once."""
+    found = {}
+    for folder, reasons in folders.items():
+        budget.check()
+        try:
+            # A scan follows no links, so a linked folder cannot hold a listed clip.
+            linked = any(os.path.islink(root / part) for part in (folder, *folder.parents))
+            names = () if linked else os.listdir(root / folder)
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError:
+            # Never call a clip gone because its folder cannot be read.
+            found.update(reasons)
+            continue
+        names = set(map(catalog.name_key, names))
+        found.update((p, r) for p, r in reasons.items() if catalog.name_key(Path(p).name) in names)
+    return found
+
+
+def listed_again(dropped, arrived):
+    """Find dropped paths whose file is probably new at another path.
+
+    This reads only saved stamps. A drive can give the number of a deleted file to a new one,
+    so another recording with the same size and time also matches.
+    """
+    # Some drives give every empty file the same number.
+    files = {tuple(state) for _, state in arrived if state[1]}
+    # A copied folder has new file numbers, and can return accents in another form.
+    names = {(catalog.name_key(path), state[1]) for path, state in arrived}
+    found = set()
+    for path, stamp in dropped:
+        state = json.loads(stamp)[1:4]
+        if tuple(state) in files or (catalog.name_key(path), state[1]) in names:
+            found.add(path)
+    return found
+
+
+def labeled_paths(home, root, rows):
+    """Return None if the labels cannot be read. A scan must still report the clips."""
+    try:
+        return library.labeled(home, root, rows)
+    except (OSError, ValueError, sqlite3.Error):
+        return None
+
+
+def count_text(clips, labeled):
+    """Return the number of clips and the remark about their labels."""
+    known = "labels could not be read" if labeled is None else f"{labeled} with labels or a choice"
+    return f"{clips} {'clip' if clips == 1 else 'clips'}", known
+
+
+def describe_unlisted(report):
+    """Say how many clips left the list and why. Empty when none did."""
+    counts = {r: count for r, count in report.get("unlisted", {}).items() if count["clips"]}
+    lines = []
+    for reason, count in counts.items():
+        clips, known = count_text(**count)
+        lines.append(f"{clips} left the list ({known}): {UNLISTED[reason]}")
+    if any(count["labeled"] is None for count in counts.values()):
+        # Without the labels, nobody can promise that they are still saved.
+        return lines
+    if counts and report["remapped"]:
+        lines.append(
+            "Labels and choices stay saved, but they do not move to the new list after "
+            "--confirm-root."
+        )
+    elif counts.keys() & {"subfolders", "exclude", "edits"}:
+        lines.append(
+            "Labels and choices stay saved. Scan with the earlier options to list the clips "
+            "that are still there."
+        )
+    return lines
+
+
+def inventory(root, device, inode, recursive, exclusions, errors, budget, previews):
+    excluded = exclusion_rule(exclusions)
+
+    def failed(exc):
+        errors.append({"path": str(exc.filename or root), "error": str(exc)})
 
     # A mount can disappear and return between the two path-based root checks.
     # Bind each descent to the directory we actually selected in its parent.
@@ -223,7 +341,7 @@ def scan(
     name,
     budget,
     *,
-    recursive=False,
+    recursive=None,
     exclusions=(),
     include_edits=False,
     profile="inventory",
@@ -248,6 +366,27 @@ def scan(
                     "changed. Choose a new volume name for another drive."
                 )
 
+    old = db.execute("SELECT * FROM roots WHERE name=?", (name,)).fetchone()
+    outside = left_out(db, name, recursive, exclusions)
+    skipped = {}
+    # Without a confirmation, begin() must refuse another folder or drive first.
+    if outside and (confirm or old["path"] == str(root) and catalog.online(old)):
+        skipped = still_there(root, outside, budget)
+    waiting = [path for path, reason in skipped.items() if reason == "subfolders"]
+    if waiting and recursive is None:
+        # A forgotten flag must not cost the list. An explicit choice may.
+        rows = db.execute("SELECT path,stamp FROM clips WHERE root=?", (name,)).fetchall()
+        labels = labeled_paths(budget.home, old, rows)
+        labeled = None if labels is None else len(labels.intersection(waiting))
+        clips, known = count_text(len(waiting), labeled)
+        raise Blocked(
+            f"This scan has no -r, so {clips} in subfolders would leave the list of "
+            f"{name!r} ({known}). Nothing was changed. "
+            "Add -r to scan the subfolders too, or --no-recursive to list only the top folder.",
+            cause="subfolders",
+            clips=len(waiting),
+            labeled=labeled,
+        )
     generation, device, inode, remap = catalog.begin(
         db, name, root, confirm, force=force, check_remap=check_remap, expected_root=expected_root
     )
@@ -275,6 +414,8 @@ def scan(
         "reused_probes": 0,
         "excluded_edits": 0,
         "excluded_edit_bytes": 0,
+        "unlisted": {reason: {"clips": 0, "labeled": 0} for reason in UNLISTED},
+        "remapped": remap,
         "complete": False,
     }
     probe_key = None
@@ -287,6 +428,7 @@ def scan(
                 "ffprobe with fd protocol unavailable. Only file statistics were collected."
             )
     replacements = False
+    arrived = []
     try:
         result["free_bytes"] = shutil.disk_usage(root).free
         pending = []
@@ -298,6 +440,7 @@ def scan(
                     budget.skipped += 1
                     result["excluded_edits"] += 1
                     result["excluded_edit_bytes"] += info.st_size
+                    skipped[path] = "edits"
                     continue
                 reasons.append("generated review edit")
             if lrf:
@@ -311,6 +454,9 @@ def scan(
             key = metadata = None
             coarse = catalog.coarse_stamp(stamp)
             unchanged = prev and prev["stamp"] == stamp
+            state = [info.st_ino, info.st_size, info.st_mtime_ns]
+            if old and not unchanged and not (prev and json.loads(prev["stamp"])[1:4] == state):
+                arrived.append((path, state))
             table = "clips"
             if remap or (prev and not unchanged):
                 # A different root changes every clip ID. No candidate row can
@@ -424,6 +570,10 @@ def scan(
             with db:
                 if replacements:
                     db.execute("INSERT OR REPLACE INTO clips SELECT * FROM temp.replacements")
+                dropped = db.execute(
+                    "SELECT path,stamp FROM clips WHERE root=? AND generation<>?",
+                    (name, generation),
+                ).fetchall()
                 db.execute(
                     "DELETE FROM signatures WHERE root=? AND path NOT IN "
                     "(SELECT path FROM clips WHERE root=? AND generation=?)",
@@ -435,6 +585,16 @@ def scan(
                     (str(root), device, str(inode), name),
                 )
             result["complete"] = True
+            again = listed_again(dropped, arrived)
+            labels = labeled_paths(budget.home, old, dropped)
+            if labels is None:
+                warnings.append("Could not read the labels of the clips that left the list.")
+            for path, _ in dropped:
+                missing = "changed_root" if remap else "gone"
+                reason = "renamed" if path in again else skipped.get(path, missing)
+                count = result["unlisted"][reason]
+                count["clips"] += 1
+                count["labeled"] = None if labels is None else count["labeled"] + (path in labels)
     except (BudgetReached, OSError) as exc:
         errors.append({"path": str(root), "error": str(exc)})
     finally:

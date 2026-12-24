@@ -13,6 +13,7 @@ from . import archive, catalog, library, plans
 from .quarantine import FINISHED, Journal
 from .resources import BudgetReached
 from .review import Session, Stale
+from .scan import describe_unlisted
 
 
 def configure_library(session, args):
@@ -236,6 +237,8 @@ class Workspace:
                     f"Scanned {result['files']} clips. {len(result['errors'])} errors and "
                     f"{len(result['warnings'])} warnings. {result['lrf']['paired']} paired previews."
                 )
+                for line in describe_unlisted(result):
+                    self.message += " " + line
                 if not result["complete"]:
                     self.error = "Scan incomplete. Reconnect the drive and repeat the scan."
             else:

@@ -176,8 +176,8 @@ def invocation(parser, home, entry, stage, budget):
     flags = STAGES[stage] + ["--volume=" + entry["name"], "--work-dir", str(home)]
     if stage == "scan":
         flags.extend([entry["path"], "--profile", entry.get("profile", "inventory")])
-        if entry.get("recursive", True):
-            flags.append("-r")
+        # A job file names its scope. A repeated run must not stop to ask about it.
+        flags.append("-r" if entry.get("recursive", True) else "--no-recursive")
         if entry.get("include_edits"):
             flags.append("--include-edits")
         flags.extend("--exclude=" + pattern for pattern in entry.get("exclude", []))

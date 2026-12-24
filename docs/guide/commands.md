@@ -125,7 +125,8 @@ Reads a folder and replaces the list for that volume. See [scan a drive](scannin
 
 | Option | Default | What it does |
 | --- | --- | --- |
-| `-r`, `--recursive` | off | Includes subfolders. |
+| `-r`, `--recursive` | off | Includes subfolders. If you leave it out, the scan can [stop to protect your list](scanning.md#scan-again). |
+| `--no-recursive` | off | Lists only the top folder. Listed clips in subfolders leave the list. |
 | `--volume NAME` | folder name | Name for later commands. |
 | `--profile` | `inventory` | `inventory`, `light` or `deep`. |
 | `--exclude GLOB` | none | Leaves out matching files and folders. Repeatable. |

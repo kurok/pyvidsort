@@ -62,6 +62,9 @@ and types.
   real folder.
 - `profile` is `inventory`, `light` or `deep`. If you leave it out, the job uses
   `inventory`. If you leave out `stages`, it runs `scan` and `exact`.
+- With `recursive = false`, clips in subfolders leave the list. The job does not stop for
+  this. The report says [how many clips left and why](scanning.md#scan-again), but not
+  with `--redact`.
 - `include_edits = true` also lists the edits that pyvidsort made itself, as protected
   clips. The default [skips them](scanning.md#scan-after-a-trim). Exclude other folders
   with generated files yourself.

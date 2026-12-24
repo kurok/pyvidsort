@@ -5,6 +5,16 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · A scan compares its options with the
+  [catalog](0001-local-catalog.md) before it changes anything, for
+  [#198](https://github.com/kurok/pyvidsort/issues/198). A missing `-r` that
+  would drop existing clips is refused, and `--no-recursive` states the choice.
+  `--exclude` and `recursive = false` in a [batch job](0013-batches-and-exchange.md)
+  are explicit, so they still apply. The report counts the clips that left the
+  list by reason. A clip that is probably listed again under another name, and a
+  clip that is missing after a confirmed root change, have their own reasons. The holds of
+  [0012](0012-creator-library.md) use the review database and do not depend on
+  the list. The catalog schema is unchanged.
 - 24 December 2026 · `organize --apply` now compares an existing target of the
   same size by content, for
   [#196](https://github.com/kurok/pyvidsort/issues/196). It reuses the full byte
