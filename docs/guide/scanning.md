@@ -152,7 +152,7 @@ that you would be happy to delete.
 
 | Reason in the report | What it means |
 | --- | --- |
-| `camera structure or possible span` | The clip is inside a camera card folder, such as `DCIM`, `AVCHD` or the Sony `M4ROOT`, or it has an extension such as `.mts` that cameras use for split recordings. |
+| `camera structure or possible span` | The clip is inside a folder of a camera card, such as `DCIM`, `AVCHD` or the Sony `M4ROOT`, or of an [exported Blu-ray disc](#exported-blu-ray-folders). Or it has an extension such as `.mts` that cameras use for split recordings. |
 | `companion` | A file with the same name belongs to it, such as `.srt`, `.xmp`, `.xml`, `.thm` or `.wav`. The [Sony metadata files](#sony-metadata-files) `C0001M01.XML` and `C0001R01.BIM` also belong to `C0001.MP4`. |
 | `camera original` | It is a raw camera format, such as BRAW or R3D. |
 | `hold marker` | You placed a [marker file](#hold-a-recording) next to it. |
@@ -174,8 +174,15 @@ still includes those clips.
 
 Programs that make Blu-ray discs also create folders named `BDMV` and `CLIPINF`. From the
 name alone, pyvidsort cannot tell such an export from a camera card. So it protects the clips
-in it in the same way. The exact report leaves them out, you cannot reject them, and an
-archive refuses them. No option turns this off.
+in it in the same way. A scan with `--details` names the reason:
+
+```text
+  Protected BDMV/STREAM/a.mp4: camera structure or possible span
+```
+
+The exact report leaves these clips out and you cannot reject them. An archive refuses them
+with `Unsupported camera structure, recording lock or protected media.` No option turns this
+off.
 
 - **To keep the export**, copy the whole folder yourself. A disc needs all of its files.
 - **To free its space**, first check that you still have the source clips and a backup. Then

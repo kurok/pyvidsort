@@ -283,6 +283,21 @@ class InventoryTests(unittest.TestCase):
         (group,) = self.duplicates("--prefer", "copy.mp4")["groups"]
         self.assertEqual(group["copies"], ["edit/CLIP/C0001.MP4"])
 
+    def test_each_folder_name_of_a_card_protects_its_clips(self):
+        names = ["AVCHD", "BDMV", "DCIM", "PANA_PRIVATE", "PANA_GRP", "XDROOT", "BPAV"]
+        names += ["CLIPINF", "M4ROOT", "MP_ROOT", "XFVC"]
+        for name in names:
+            self.video(f"{name}/sub/a.mp4")
+        self.assertEqual(set(self.scan()["protected"]), {f"{n}/sub/a.mp4" for n in names})
+
+    def test_exported_blu_ray_folder_is_protected_like_a_card(self):
+        disc = ["BDMV/STREAM/a.mp4", "BDMV/CLIPINF/b.mp4", "export/clipinf/c.mp4"]
+        # Generic names stay out of the list. Ordinary folders can have them too.
+        for path in [*disc, "STREAM/a.mp4", "CONTENTS/CLIP/d.mp4"]:
+            self.video(path)
+        expected = {p: ["camera structure or possible span"] for p in disc}
+        self.assertEqual(self.scan()["protected"], expected)
+
     def test_sony_metadata_protects_a_clip_outside_a_card(self):
         composed, decomposed = (unicodedata.normalize(f, "Café") for f in ("NFC", "NFD"))
         pairs = {

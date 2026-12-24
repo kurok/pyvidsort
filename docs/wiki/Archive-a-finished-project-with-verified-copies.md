@@ -139,7 +139,7 @@ An interruption by Ctrl-C was tested. Loss of power during the copy was not. If 
 - **`Tracked destination … Resume requires the original selection and sources.`**: these clips are already in the folder. Add `--resume`. The tool then checks them again and copies only the clips that are new in the collection.
 - **`This volume lacks verified exclusive rename support. Review only.`**: the second drive is exFAT or FAT32. Use an APFS drive. Do not reformat a drive that holds files.
 - **`Archive and source or work folders must be separate.`**: the destination is inside a folder that you scanned with the tool, or the reverse. Choose a destination that was never scanned.
-- **`Unsupported camera structure, recording lock or protected media.`**: the clip is in a camera folder such as `DCIM`. Copy the whole card first. See [Copy a camera card into dated folders](Copy-a-camera-card-into-dated-folders.md).
+- **`Unsupported camera structure, recording lock or protected media.`**: the clip is protected, for example by a camera folder such as `DCIM`, a raw format or a `.lock` file. Repeat your scan with `--details` and look up the reason in [why a recording is protected](../guide/scanning.md#why-a-recording-is-protected). For a camera folder, copy the whole card. See [Copy a camera card into dated folders](Copy-a-camera-card-into-dated-folders.md).
 - **`No such file or directory`** for the destination: create the folder as in step 3.
 
 ## How to undo

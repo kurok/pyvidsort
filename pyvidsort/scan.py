@@ -50,7 +50,8 @@ WORD = re.compile(r"\s[^\W\d]")
 EXPORTED = re.compile(r"\.pyvidsort\.(?:json|xmp)$")
 # A message names this many files. JSON reports list all of them.
 LISTED = 5
-# Folder names that only cameras create. Do not add generic names such as CONTENTS or CLIP.
+# Folder names from the layouts of camera cards and discs. Programs that make Blu-ray discs also
+# create BDMV and CLIPINF. Do not add generic names such as CONTENTS or CLIP.
 CARD = {
     "avchd",
     "bdmv",

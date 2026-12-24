@@ -5,6 +5,13 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · The comment about the protected folder names and the scanning guide
+  say that the names come from camera cards and discs, for
+  [#166](https://github.com/kurok/pyvidsort/issues/166). Programs that make Blu-ray discs
+  also create `BDMV` and `CLIPINF`. The list of names and the protection of these clips in
+  the [inventory](0001-local-catalog.md) are unchanged. Generated clips in `BDMV/STREAM`
+  and `STREAM` were scanned: the first is protected, the second is not. An archive under
+  [0014](0014-verified-archives.md) refuses the first.
 - 24 December 2026 · Three checks compare folders by device and file number, no longer by
   text alone, for [#154](https://github.com/kurok/pyvidsort/issues/154). A job under
   [0013](0013-batches-and-exchange.md) with the same folder in two spellings is refused
