@@ -189,7 +189,10 @@ class InventoryTests(unittest.TestCase):
             "separate output directory",
             *("export", "selects", *volume, "--output", inside / "out.csv"),
         )
-        self.refused("must be separate", "archive", "--collection", "favorites", "--dest", inside)
+        self.refused(
+            f"overlaps a scanned folder: volume 'USB' at {str(self.root)!r}",
+            *("archive", "--collection", "favorites", "--dest", inside),
+        )
         with closing(catalog.connect(self.work)) as db:
             with self.assertRaisesRegex(Stale, "outside source folders"):
                 plans.write(db, None, inside / "plan.json", {})

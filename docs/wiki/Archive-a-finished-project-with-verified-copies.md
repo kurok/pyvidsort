@@ -7,7 +7,7 @@ The archive command copies. It never moves or deletes the originals. After each 
 ## Before you start
 
 - The second drive must have the format APFS on macOS. In Finder, select it and choose **File > Get Info**. exFAT and FAT32 are refused.
-- Do not scan the archive folder with the tool, neither before nor after. See [If it looks different](#if-it-looks-different).
+- Do not scan the archive folder, or the whole second drive, with the tool, neither before nor after. See [If it looks different](#if-it-looks-different).
 - The second drive needs room for the copies plus 64 MiB.
 - If you also want to look for exact copies on SHOOT, do [Free space on a USB drive](Free-space-on-a-USB-drive.md) first. Clips that you mark Keep are left out of that search.
 
@@ -136,9 +136,11 @@ An interruption by Ctrl-C was tested. Loss of power during the copy was not. If 
 
 - **`Archive needs an explicit whole-clip Keep decision.`**: this clip is not marked Keep. Go back to step 1.
 - **`An untracked archive destination exists`**: see [If the tool does not know the archive any more](#if-the-tool-does-not-know-the-archive-any-more).
-- **`Tracked destination … Resume requires the original selection and sources.`**: these clips are already in the folder. Add `--resume`. The tool then checks them again and copies only the clips that are new in the collection.
+- **`Tracked destination … Repeat the command with --resume to check or complete this copy and to add new clips.`**: these clips are already in the folder. Add `--resume`. The tool then checks them again and copies only the clips that are new in the collection.
+- **`Tracked destination … Resume requires the original selection and sources.`**: the original is no longer the file that was copied, or SHOOT has a new device number. The tool leaves the copy as it is. To archive the present file, choose a new, empty folder with `--dest`.
 - **`This volume lacks verified exclusive rename support. Review only.`**: the second drive is exFAT or FAT32. Use an APFS drive. Do not reformat a drive that holds files.
-- **`Archive and source or work folders must be separate.`**: the destination is inside a folder that you scanned with the tool, or the reverse. Choose a destination that was never scanned.
+- **`The destination overlaps a scanned folder: volume 'VAULT' at …`**: the destination is inside a folder that you scanned with the tool, or the reverse. Your copies are not damaged by this. Choose a new folder outside every scanned folder. If you scanned the whole drive, use another drive. The guide says [what else you can do](../guide/batch-and-exchange.md#if-you-scanned-the-archive-folder).
+- **`Archive and source or work folders must be separate.`**: the destination is inside the private work directory of the tool, or the reverse. Choose a folder on the second drive.
 - **`Unsupported camera structure, recording lock or protected media.`**: the clip is protected, for example by a camera folder such as `DCIM`, a raw format or a `.lock` file. Repeat your scan with `--details` and look up the reason in [why a recording is protected](../guide/scanning.md#why-a-recording-is-protected). For a camera folder, copy the whole card. See [Copy a camera card into dated folders](Copy-a-camera-card-into-dated-folders.md).
 - **`No such file or directory`** for the destination: create the folder as in step 3.
 

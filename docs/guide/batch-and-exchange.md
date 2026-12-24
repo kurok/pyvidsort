@@ -305,6 +305,9 @@ Choose an existing folder on another drive. It must be outside your scanned fold
 your work directory. The drive must support a move that never replaces a file. On macOS,
 the tested exFAT driver does not. APFS does.
 
+**Do not scan the archive folder with your usual work directory.** The archive then stops,
+see [if you scanned the archive folder](#if-you-scanned-the-archive-folder).
+
 ```sh
 pyvidsort decide CLIP_ID --keep --favorite
 pyvidsort archive --collection favorites --dest /Volumes/ARCHIVE/Keepers --preview
@@ -418,6 +421,11 @@ pyvidsort archive --collection favorites --dest /Volumes/ARCHIVE/Keepers --resum
 pyvidsort archive --collection favorites --dest /Volumes/ARCHIVE/Keepers --resume --apply
 ```
 
+Use `--resume` also to add clips to a finished archive. Repeat the command with the old and the
+new clips. pyvidsort checks the copies that are already there and copies the new clips.
+Without `--resume`, you get `Tracked destination 'SHOOT/Camera/clip.mp4'. Repeat the command
+with --resume to check or complete this copy and to add new clips.`
+
 Connect both drives first. If the destination was lost during the copy, the message names it.
 If the source was lost, the message can also be `[Errno 5] Input/output error`. A resume works
 in both cases. It checks the finished copies again and completes the rest.
@@ -437,3 +445,41 @@ Ctrl-C, the path of the `.jsonl` file is printed. Its last line usually names th
 unfinished file with the status `interrupted`. The line can be missing if the process was
 killed or the disk was full. A resume works in each case, because `archive.sqlite` tracks
 the file. See [decision record 0014](../decisions/0014-verified-archives.md).
+
+### If you scanned the archive folder
+
+pyvidsort never archives into a folder that you scanned, so that a copy cannot land among
+your sources. This also counts for a folder inside a scanned folder, and for a folder that
+contains one. If you scan the archive folder with the same work directory, every later
+`archive` to it stops, also with `--resume`. `web --archive-dest` does not start:
+
+```text
+Error: The destination overlaps a scanned folder: volume 'ARCHIVE' at '/Volumes/ARCHIVE/Keepers'. Choose a new folder outside every scanned folder. Files that are already in the destination stay as they are.
+```
+
+Your finished copies are not affected, but as long as the folder is in the catalog, `--resume`
+cannot check or complete them. No command removes a volume from the catalog. Use a new folder
+for all later copies:
+
+```sh
+mkdir /Volumes/ARCHIVE/Keepers-2
+pyvidsort archive --collection favorites --dest /Volumes/ARCHIVE/Keepers-2 --apply
+```
+
+This copies every selected clip again. To copy only the new clips, name them with `--clip`. If
+you scanned the whole drive ARCHIVE, each folder on it is inside a scanned folder. Then use
+another drive.
+
+**To compare an archive with its source, scan both with a separate work directory.** Your usual
+catalog then does not know the archive folder, and you can continue the archive:
+
+```sh
+pyvidsort scan /Volumes/SHOOT -r --volume SHOOT --work-dir ~/archive-check
+pyvidsort scan /Volumes/ARCHIVE/Keepers -r --volume ARCHIVE --work-dir ~/archive-check
+pyvidsort duplicates --exact --volume SHOOT --keeper-volume ARCHIVE --work-dir ~/archive-check
+```
+
+A clip has an identical copy only if it has its own line `Identical: [SHOOT] ...` below a line
+that starts with `Keep [ARCHIVE]`. Clips with sidecar files and other
+[protected clips](scanning.md#why-a-recording-is-protected) are left out. With your usual work
+directory, the comparison would also leave out each clip that you marked Keep.

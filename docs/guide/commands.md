@@ -476,11 +476,11 @@ It never removes the originals. See
 | Option | What it does |
 | --- | --- |
 | `--clip CLIP_ID` or `--collection NAME` | Required. Chooses the clips. `--clip` is repeatable. |
-| `--dest DIR` | Required. An existing folder outside your scanned folders. |
+| `--dest DIR` | Required. An existing folder outside your scanned folders. [Do not scan it](batch-and-exchange.md#if-you-scanned-the-archive-folder). |
 | `--volume NAME` | Limits the choice to one drive. |
 | `--preview` | Shows what would be copied. This is the default. |
 | `--apply` | Makes the copies. |
-| `--resume` | Continues an interrupted archive. |
+| `--resume` | Continues an interrupted archive, or adds clips to a finished one. Checks the copies that are already there. |
 
 ### suggest-tags and suggestions
 

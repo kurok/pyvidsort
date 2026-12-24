@@ -7,6 +7,7 @@ import os
 import secrets
 import sqlite3
 import stat
+from collections import defaultdict
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
@@ -53,12 +54,25 @@ def add_command(commands, common):
 
 
 def destination(index, home, path):
+    def overlaps(folder):
+        return catalog.inside(path, folder) or catalog.inside(folder, path)
+
     if path.is_symlink():
         raise Stale("Choose a real archive directory.")
     path = path.expanduser().resolve(strict=True)
-    for root in [home, *(Path(r[0]) for r in index.execute("SELECT path FROM roots"))]:
-        if catalog.inside(path, root) or catalog.inside(root, path):
-            raise Stale("Archive and source or work folders must be separate.")
+    if overlaps(home):
+        raise Stale("Archive and source or work folders must be separate.")
+    scanned = [
+        f"volume {name!r} at {root!r}"
+        for name, root in index.execute("SELECT name,path FROM roots ORDER BY name")
+        if overlaps(Path(root))
+    ]
+    if scanned:
+        raise Stale(
+            f"The destination overlaps a scanned folder: {', '.join(scanned)}. Choose a new "
+            "folder outside every scanned folder. Files that are already in the destination "
+            "stay as they are."
+        )
     device, inode = catalog.identity(path)
     dest = SimpleNamespace(directory=path, root={"device": device, "inode": str(inode)})
     with storage.directory(dest) as fd:
@@ -88,19 +102,47 @@ def archive_prefix(item, path, layout):
     return prefix
 
 
-def check_owner(name, names):
+class Listing:
+    """The names in one folder, sorted by the side keys of the recordings."""
+
+    def __init__(self, names):
+        self.names = names
+        self.companions = defaultdict(list)
+        self.videos = defaultdict(list)
+        for name in names:
+            suffix = Path(name).suffix.casefold()
+            if suffix in COMPANIONS or suffix == ".lrf":
+                for key in catalog.companion_keys(name):
+                    self.companions[key].append(name)
+            if suffix in VIDEO:
+                self.videos[catalog.side_key(Path(name).stem)].append(name)
+
+
+def listed(folder, place, listings, live):
+    """List a folder, and sort its names only once. Thousands of clips can share one folder.
+
+    A preview also reads the folder only once. With live, each call reads it again.
+    """
+    saved = listings.get(place)
+    if saved and not live:
+        return saved
+    names = os.listdir(folder)
+    if not saved or saved.names != names:
+        saved = listings[place] = Listing(names)
+    return saved
+
+
+def check_owner(name, videos):
     """Refuse a file that differently named recordings can claim, such as C0001M01.XML."""
-    keys = catalog.companion_keys(name)
-    videos = [v for v in names if Path(v).suffix.casefold() in VIDEO]
-    videos = [v for v in videos if catalog.side_key(Path(v).stem) in keys]
-    if len({catalog.side_key(Path(v).stem) for v in videos}) > 1:
+    owners = catalog.companion_keys(name) & videos.keys()
+    if len(owners) > 1:
+        found = sorted(video for key in owners for video in videos[key])
         raise Stale(
-            f"{name!r} can belong to {' or '.join(map(repr, sorted(videos)))}. "
-            "Copy these files yourself."
+            f"{name!r} can belong to {' or '.join(map(repr, found))}. Copy these files yourself."
         )
 
 
-def members(index, item, layout="source", folders=None):
+def members(index, item, layout="source", folders=None, listings=None, live=True):
     if item["data"]["choice"] != "keep":
         raise Stale("Archive needs an explicit whole-clip Keep decision.")
     if set(item["protections"]) - {"companion"}:
@@ -118,15 +160,10 @@ def members(index, item, layout="source", folders=None):
         expected.add(Path(proxy["path"]).name)
     files = []
     with storage.directory(source, path.parent) as folder:
-        names = os.listdir(folder)
+        place = Path(item["volume"]) / path.parent
+        listing = listed(folder, place, {} if listings is None else listings, live)
         keys = {catalog.side_key(path.stem), catalog.side_key(path.name)}
-        found = {
-            s
-            for s in names
-            if s != path.name
-            and not keys.isdisjoint(catalog.companion_keys(s))
-            and Path(s).suffix.casefold() in COMPANIONS | {".lrf"}
-        }
+        found = {s for key in keys for s in listing.companions.get(key, ()) if s != path.name}
         wrong = found ^ expected | {s for s in found if Path(s).suffix.casefold() not in SUPPORTED}
         if wrong:
             raise Stale(
@@ -134,9 +171,9 @@ def members(index, item, layout="source", folders=None):
                 "Inspect and rescan."
             )
         for name in sorted(found):
-            check_owner(name, names)
+            check_owner(name, listing.videos)
         if folders is not None:
-            _, clips = folders.setdefault(Path(item["volume"]) / path.parent, (names, []))
+            _, clips = folders.setdefault(place, (listing.names, []))
             clips.append(path.name)
         for name in [path.name, *sorted(found)]:
             info = storage.info_at(folder, name)
@@ -211,7 +248,13 @@ def existing(db, dest, entry, resume):
                 if info:
                     raise Stale(f"An untracked archive destination exists: {entry['output']!r}.")
                 return "new", 0
-            if not resume or not same_transfer(record["entry"], entry):
+            same = same_transfer(record["entry"], entry)
+            if same and not resume:
+                raise Stale(
+                    f"Tracked destination {entry['output']!r}. Repeat the command with --resume "
+                    "to check or complete this copy and to add new clips."
+                )
+            if not same:
                 raise Stale(
                     f"Tracked destination {entry['output']!r}. "
                     "Resume requires the original selection and sources."
@@ -236,7 +279,8 @@ def existing(db, dest, entry, resume):
         return "new", 0
 
 
-def prepare(index, home, items, dest, resume, *, layout="source"):
+def prepare(index, home, items, dest, resume, *, layout="source", live=False):
+    """Plan the copies. Directly before a copy, live reads the source folder for each clip."""
     if layout not in ("source", "date", "format"):
         raise ValueError("Archive layout must be source, date or format.")
     if not items:
@@ -245,12 +289,13 @@ def prepare(index, home, items, dest, resume, *, layout="source"):
     errors = []
     seen = set()
     folders = {}
+    listings = {}
     required = 0
     with closing(journal(home)) as db, storage.directory(dest) as fd:
         free = storage.available(fd)
         for item in items:
             try:
-                for entry in members(index, item, layout, folders):
+                for entry in members(index, item, layout, folders, listings, live):
                     normalized = library.key(entry["output"])
                     if normalized in seen:
                         raise Stale(f"Overlapping archive names: {entry['output']!r}.")
@@ -418,7 +463,8 @@ def problem(dest, exc):
 
 
 def apply(index, home, items, dest, resume, plan):
-    fresh = prepare(index, home, items, dest, resume, layout=plan.get("layout", "source"))
+    layout = plan.get("layout", "source")
+    fresh = prepare(index, home, items, dest, resume, layout=layout, live=True)
     if fresh["errors"] or fresh["members"] != plan["members"] or plan["errors"]:
         raise Stale("Archive plan changed or blocked. Preview again.")
     report = {**fresh, "applied": True, "verified": 0}

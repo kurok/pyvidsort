@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import random
 import resource
 import unicodedata
 from contextlib import closing, redirect_stderr, redirect_stdout
@@ -232,16 +233,19 @@ class ArchiveTests(ReviewFixture):
 
     def test_unmatched_files_of_two_volumes_are_both_named(self):
         ids = []
-        for volume in ("One", "Two"):
+        for volume, side in (("One", "a.xmp"), ("Two", "a.srt")):
             folder = self.home.parent / volume
             folder.mkdir()
             (folder / "a.mp4").write_bytes(volume.encode())
             (folder / "a 2.xmp").write_bytes(b"x")
+            (folder / side).write_bytes(b"side")
             self.invoke("scan", folder, "--volume", volume)
             (item,) = self.invoke("find", "--volume", volume)["items"]
             self.invoke("decide", item["id"], "--keep")
             ids += ["--clip", item["id"]]
         data = self.invoke("archive", *ids, "--dest", self.dest, "--apply", code=1)
+        copied = {m["output"] for m in data["members"] if m["status"] == "verified"}
+        self.assertEqual(copied, {"One/a.mp4", "One/a.xmp", "Two/a.mp4", "Two/a.srt"})
         self.assertEqual(data["unmatched"], ["One/a 2.xmp", "Two/a 2.xmp"])
         self.assertIn("2 files look like parts of clips", data["warnings"][0])
 
@@ -369,6 +373,189 @@ class ArchiveTests(ReviewFixture):
         (self.root / (decomposed + ".xmp")).touch()
         with self.assertRaisesRegex(Stale, "Companion set changed"):
             archive.members(self.db, item)
+
+    def said(self, *args, code=2):
+        """Run a command without --json. Return all that it prints."""
+        text = io.StringIO()
+        with redirect_stdout(text), redirect_stderr(text):
+            rc = main([*map(str, args), "--work-dir", str(self.home)])
+        self.assertEqual(rc, code, text.getvalue())
+        return text.getvalue()
+
+    def test_scanned_archive_is_refused_by_name_and_a_new_folder_works(self):
+        clips = self.folder("a.mp4", "a.xmp", "a.mp4.xmp", "c.mp4")
+        ids = [arg for uid in clips.values() for arg in ("--clip", uid)]
+        self.copy(clips["a.mp4"])
+        inner = self.dest / "Trip"
+        self.invoke("scan", self.dest, "-r", "--volume", "VAULT")
+        self.invoke("scan", inner, "--volume", "Inner's")
+        (inner / "empty").mkdir()
+        before = snapshot(self.dest)
+        vault, nested = f"volume 'VAULT' at {str(self.dest)!r}", f'"Inner\'s" at {str(inner)!r}'
+        web = ("web", "--volume", "Trip")
+        for command in (
+            ("archive", *ids, "--dest", self.dest, "--preview"),
+            ("archive", *ids, "--dest", self.dest, "--resume", "--apply"),
+            ("archive", *ids, "--dest", inner / "empty", "--apply"),
+            (*web, "--library", "--archive-dest", self.dest),
+            (*web, "--workspace", "--archive-dest", self.dest),
+        ):
+            with self.subTest(command=command), patch("pyvidsort.web.serve", return_value=0):
+                text = self.said(*command)
+                self.assertIn(vault, text)
+                self.assertIn(nested, text)
+                self.assertIn("Choose a new folder outside every scanned folder.", text)
+                self.assertNotIn("Trip' at", text)
+                if command[0] == "archive":
+                    text = self.said(*command, "--redact")
+                    self.assertEqual(json.loads(text)["errors_count"], 1)
+                    for private in ("VAULT", "Inner", str(self.home.parent), self.dest.name + "'"):
+                        self.assertNotIn(private, text)
+        self.assertEqual(snapshot(self.dest), before)
+        # The next step of the message, as written.
+        fresh = self.home.parent / "archive-2"
+        fresh.mkdir()
+        data = self.invoke("archive", *ids, "--dest", fresh, "--apply")
+        self.assertEqual({m["status"] for m in data["members"]}, {"verified"})
+        self.assertEqual(
+            {p.name: p.read_bytes() for p in fresh.rglob("*") if p.is_file()},
+            {p.name: p.read_bytes() for p in self.trip.iterdir()},
+        )
+        self.assertEqual(self.invoke("archive", *ids, "--dest", fresh, "--resume")["errors"], [])
+        self.assertEqual(snapshot(self.dest), before)
+
+    def test_archive_never_writes_into_a_source_of_the_run(self):
+        self.folder("Day 1/a.mp4", "Day 1/Boat/b.mp4")
+        outer = self.home.parent / "outer"
+        outer.mkdir()
+        self.trip.rename(outer / "Trip")
+        self.trip = outer / "Trip"
+        self.invoke("scan", self.trip, "-r", "--volume", "Trip", "--confirm-root")
+        clips = [i["id"] for i in self.invoke("find", "--volume", "Trip")["items"]]
+        ids = [arg for uid in clips for arg in ("--clip", uid)]
+        before = snapshot(outer)
+        for dest in (self.trip, self.trip / "Day 1", self.trip / "Day 1/Boat", outer):
+            for mode in (("--preview",), ("--apply",), ("--resume", "--apply")):
+                with self.subTest(dest=dest.name, mode=mode):
+                    (error,) = self.invoke("archive", *ids, "--dest", dest, *mode, code=2)["errors"]
+                    self.assertIn(f"volume 'Trip' at {str(self.trip)!r}", error["error"])
+        self.assertEqual(snapshot(outer), before)
+        # The private work folder is no volume.
+        for dest in (self.home, self.home.parent):
+            (error,) = self.invoke("archive", *ids, "--dest", dest, "--apply", code=2)["errors"]
+            self.assertEqual(error["error"], "Archive and source or work folders must be separate.")
+
+    def test_second_run_names_resume_and_resume_adds_a_clip(self):
+        clips = self.folder("a.mp4", "c.mp4")
+        args = ("archive", "--clip", clips["a.mp4"], "--dest", self.dest)
+        self.invoke(*args, "--apply")
+        args = (*args, "--clip", clips["c.mp4"])
+        before = snapshot(self.dest)
+        for mode in ("--preview", "--apply"):
+            (error,) = self.invoke(*args, mode, code=1)["errors"]
+            self.assertEqual(error["path"], "a.mp4")
+            self.assertIn("Tracked destination 'Trip/a.mp4'", error["error"])
+            self.assertIn("with --resume to check or complete this copy", error["error"])
+            self.assertIn("add new clips", error["error"])
+            text = self.said(*args, mode, "--redact", code=1)
+            self.assertEqual(json.loads(text)["errors_count"], 1)
+            self.assertNotIn("mp4", text)
+        self.assertEqual(snapshot(self.dest), before)
+        data = self.invoke(*args, "--resume", "--apply")
+        self.assertEqual(
+            [(m["source"], m["status"]) for m in data["members"]],
+            [("a.mp4", "reverified"), ("c.mp4", "verified")],
+        )
+        self.assertEqual(self.archived(), {p.name: p.read_bytes() for p in self.trip.iterdir()})
+
+    def test_time_grows_with_the_number_of_clips_not_with_its_square(self):
+        names = [f"C{n:04}{end}" for n in range(60) for end in (".MP4", "M01.XML")]
+        clips = self.folder(*names, "Day 2/a.mp4", "Day 2/b.mp4")
+        args = ["--dest", self.dest, *(a for uid in clips.values() for a in ("--clip", uid))]
+        with (
+            patch.object(archive.os, "listdir", wraps=os.listdir) as lists,
+            patch.object(catalog, "companion_keys", wraps=catalog.companion_keys) as keys,
+        ):
+            self.assertEqual(self.invoke("archive", *args)["files"], len(names) + 2)
+            self.assertEqual(lists.call_count, 2)
+            self.assertLess(keys.call_count, 4 * len(names))
+            lists.reset_mock()
+            keys.reset_mock()
+            self.assertEqual(self.invoke("archive", *args, "--apply")["verified"], len(names) + 2)
+        # The check directly before the copies reads the folder for each clip.
+        self.assertEqual(lists.call_count, 2 + len(clips))
+        self.assertLess(keys.call_count, 8 * len(names))
+
+    def test_companion_that_appears_before_the_copy_stops_it(self):
+        clips = self.folder("a.mp4", "b.mp4", "b.txt", "c.mp4", "Day 2/b.mp4")
+        dest = archive.destination(self.db, self.home, self.dest)
+        with library.connect(self.home) as db:
+            items = library.records(self.db, db, ids=list(clips.values()))
+        items.sort(key=lambda item: item["path"], reverse=True)
+        self.assertEqual([i["path"] for i in items], ["c.mp4", "b.mp4", "a.mp4", "Day 2/b.mp4"])
+        checked = library.checked
+        for late, reason in (
+            (None, "after the preview"),
+            ("b.mp4", "after the folder was listed for c.mp4"),
+        ):
+
+            def appear(index, item, late=late):
+                if item["path"] == late:
+                    # As many names as before.
+                    (self.trip / "b.txt").rename(self.trip / "b.xmp")
+                return checked(index, item)
+
+            with self.subTest(reason):
+                plan = archive.prepare(self.db, self.home, items, dest, False)
+                self.assertEqual((plan["files"], plan["errors"]), (4, []))
+                if not late:
+                    (self.trip / "b.txt").rename(self.trip / "b.xmp")
+                with (
+                    patch.object(library, "checked", appear),
+                    self.assertRaisesRegex(Stale, "Archive plan changed or blocked"),
+                ):
+                    archive.apply(self.db, self.home, items, dest, False, plan)
+                self.assertEqual(list(self.dest.iterdir()), [])
+                (error,) = archive.prepare(self.db, self.home, items, dest, False)["errors"]
+                self.assertEqual(error["path"], "b.mp4")
+                self.assertIn("Companion set changed or unsupported: 'b.xmp'", error["error"])
+                (self.trip / "b.xmp").rename(self.trip / "b.txt")
+        self.assertEqual(archive.apply(self.db, self.home, items, dest, False, plan)["verified"], 4)
+
+    def test_sorted_names_give_the_same_files_as_a_search_of_all_names(self):
+        accent = unicodedata.normalize("NFD", "É")
+        stems = (
+            *("C0001", "c0001", "C0001M01", "C0001m01 2", "C0001 2", "C0001R01", "C0001M01M01"),
+            *("É", accent, "éM01", "clip.mp4", "Straße", "STRASSE", "._C0001", ".C0001"),
+        )
+        ends = (".MP4", ".mov", ".lrv", ".ts", ".XML", ".xml", ".BIM", ".LRF", ".thm", ".txt", "")
+        everything = [stem + end for stem in stems for end in ends]
+        kinds = archive.COMPANIONS | {".lrf"}
+        found = 0
+        for seed in range(40):
+            names = random.Random(seed).sample(everything, 60)
+            listing = archive.Listing(names)
+            videos = [n for n in names if Path(n).suffix.casefold() in archive.VIDEO]
+            for video in videos:
+                for key in {catalog.side_key(Path(video).stem), catalog.side_key(video)}:
+                    expected = [
+                        n
+                        for n in names
+                        if Path(n).suffix.casefold() in kinds and key in catalog.companion_keys(n)
+                    ]
+                    self.assertEqual(listing.companions.get(key, []), expected)
+                    found += len(expected)
+            for name in names:
+                keys = catalog.companion_keys(name)
+                owners = [v for v in videos if catalog.side_key(Path(v).stem) in keys]
+                if len({catalog.side_key(Path(v).stem) for v in owners}) > 1:
+                    with self.assertRaises(Stale) as caught:
+                        archive.check_owner(name, listing.videos)
+                    self.assertIn(" or ".join(map(repr, sorted(owners))), str(caught.exception))
+                    found += 1
+                else:
+                    archive.check_owner(name, listing.videos)
+        self.assertGreater(found, 1000)
 
     def test_copy_keep_companion_and_reverify(self):
         self.keep()
@@ -499,6 +686,10 @@ class ArchiveTests(ReviewFixture):
                             )
                         (error,) = self.invoke(*self.args, "--resume", code=1)["errors"]
                         self.assertIn("original selection and sources", error["error"])
+                        self.assertNotIn("--resume", error["error"])
+                        if saved["entry"]["source"] == self.target.name:
+                            # This file is checked first. Do not advise what cannot help.
+                            self.assertEqual(self.invoke(*self.args, code=1)["errors"], [error])
                 with db:
                     db.execute("UPDATE transfers SET data=? WHERE target=?", (data, target))
         self.assertEqual(self.invoke(*self.args, "--resume", "--apply")["verified"], 2)

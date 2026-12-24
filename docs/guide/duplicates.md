@@ -95,6 +95,10 @@ Read-only estimate for [SHOOT] only. External keepers cannot authorize cleanup.
 Both drives must be connected and completely scanned. The two folders must not
 overlap. To name several drives, repeat `--keeper-volume` in order of preference.
 
+If you make [verified keeper archives](batch-and-exchange.md#verified-keeper-archives) on the
+second drive, scan both drives with a separate work directory instead. An archive
+[cannot continue in a scanned folder](batch-and-exchange.md#if-you-scanned-the-archive-folder).
+
 **A volume name stands for a folder, not a drive.** Two volumes can be on the
 same drive and be lost together. Confirm that you have an independent backup
 before you decide anything.

@@ -693,6 +693,31 @@ is copied. Check that the printed manifest names the file as
 and verifies a confirmed copy. See [the archive
 guide](../guide/batch-and-exchange.md#verified-keeper-archives).
 
+On 24 December 2026, the archive of 3,000 clips in one folder was measured
+for [#194](https://github.com/kurok/pyvidsort/issues/194), before the change
+(commit 3fc37fd) and after it. Each generated file had a few bytes, so the
+time is that of the checks. The clips were scanned, saved with `find --save-as`
+and marked with `decide --collection NAME --keep --apply`. Then `archive
+--collection NAME --dest FOLDER --preview --json` ran twice. The check before
+the copy was timed inside Python, once, without the copies. The Apple M5 Max
+with macOS 27.2.1 and Python 3.14 used its internal APFS drive and also ran
+other jobs.
+
+| Step | Files | Before, wall / CPU s | After, wall / CPU s |
+| --- | ---: | ---: | ---: |
+| Preview of 3,000 clips, first run | 3,000 | 16.16 / 15.78 | 0.72 / 0.56 |
+| The same, second run | 3,000 | 15.53 / 15.27 | 0.58 / 0.57 |
+| Preview, each clip with a Sony XML file, first run | 6,000 | 47.34 / 47.14 | 0.68 / 0.64 |
+| The same, second run | 6,000 | 45.13 / 45.09 | 0.68 / 0.67 |
+| Check directly before the copy | 3,000 | 15.25 / 15.00 | 3.92 / 3.88 |
+| The same with the XML files | 6,000 | not measured | 6.59 / 6.57 |
+
+The largest peak RSS of a command was 53,985,280 bytes before and 53,526,528
+after, and 58,163,200 and 59,817,984 with the XML files. The check before the copy
+still reads the folder once for each clip, so its time grows faster than the
+number of clips. `tests.test_archive` counts the folder reads and the name
+comparisons instead of the time.
+
 ## Creator library
 
 Run `python -m unittest -v tests.test_library` and `python -m tools.benchmark_library`.

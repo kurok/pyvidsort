@@ -246,6 +246,17 @@ Copies and imports:
   archive names its manifest and the unfinished file
   ([#131](https://github.com/kurok/pyvidsort/pull/131),
   [#138](https://github.com/kurok/pyvidsort/pull/138)).
+- `archive` names each scanned folder that overlaps the destination, with its volume,
+  and says to choose a new folder. `web --archive-dest` and `tags embed` do the same.
+  Before, the message named no folder. If you repeat an archive without `--resume`, the
+  message now names this option. With it, you can also add clips to a finished archive.
+  Do not scan an archive folder with your usual work directory, because no later archive
+  can use it. See
+  [If you scanned the archive folder](docs/guide/batch-and-exchange.md#if-you-scanned-the-archive-folder)
+  ([#187](https://github.com/kurok/pyvidsort/issues/187)).
+- The preview of an archive is much faster for a folder with many clips. For 3,000 clips
+  in one folder, it took 0.6 instead of 16 seconds on the test computer
+  ([#194](https://github.com/kurok/pyvidsort/issues/194)).
 - A private tag import no longer drops notes on time ranges without a message
   ([#136](https://github.com/kurok/pyvidsort/pull/136)).
 

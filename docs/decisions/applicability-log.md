@@ -5,6 +5,26 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · `archive` says why a folder is refused and what to do, for
+  [#187](https://github.com/kurok/pyvidsort/issues/187), and its preview reads each source
+  folder once, for [#194](https://github.com/kurok/pyvidsort/issues/194). The checks of
+  [0014](0014-verified-archives.md) are unchanged, and they refuse the same folders and
+  clips. An archive folder that was scanned still cannot be continued, because a scanned
+  folder is a possible source. The guide now says not to scan it, and how to compare an
+  archive with a separate work directory. The message names each volume that overlaps. It
+  advises a new folder, because no command removes a volume from the catalog. `--resume`
+  is named only if the saved transfer fits the clip itself. If one of its companions
+  changed, `--resume` still refuses that file by name.
+  - The preview sorts the names of a folder once and looks up each clip. The check directly
+    before the copies still reads the folder again for each clip. It uses the sorted names
+    again only if all names are the same, so it notices a companion that appears later.
+  - The old and the new code gave the same refusals, word for word except for the two new
+    messages, on 4,300 random folders on Linux and macOS. The folders had companions, Sony
+    files, names that differ only by case or accents, links, hidden files or no read access.
+    In some runs, files appeared or went away during the check before the copies.
+  - The [measurement](../results/test-history.md#verified-archive-copies) used small
+    generated files on the internal drive of one Mac. A slow or external drive was not
+    measured.
 - 24 December 2026 · The browser library names the limit of 100 characters and finds a
   saved keyword with a comma, for [#228](https://github.com/kurok/pyvidsort/issues/228).
   Under [0012](0012-creator-library.md), the limit is unchanged and the server still
