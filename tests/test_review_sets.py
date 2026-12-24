@@ -448,6 +448,45 @@ class ReviewSetsTests(unittest.TestCase):
                         (json.dumps(self.metadata),),
                     )
 
+    def test_comparison_stays_out_of_every_registered_folder(self):
+        """The folder of a volume that is not in the trial has private clips too."""
+        other = self.base / "other"
+        (other / "notes").mkdir(parents=True)
+        (other / "clip.mp4").write_bytes(b"clip")
+        words = ("scan", str(other), "--volume", "other", "--work-dir", str(self.home))
+        run(parser().parse_args(words))
+        for folder in (other, other / "notes"):
+            self.path = folder / "sets.json"
+            with (
+                self.subTest(folder.name),
+                patch.object(prepare_review, "inspect", side_effect=AssertionError("compared")),
+                self.assertRaises(ValueError),
+            ):
+                self.prepare()
+            self.assertFalse(self.path.exists())
+        self.path = self.base / "sets.json"
+        self.prepare()
+        self.assertTrue(self.path.exists())
+
+    def test_comparison_is_written_to_the_folder_that_was_checked(self):
+        """A link in the path of the output can lead to the clips when the comparison ends."""
+        private, link = self.base / "private", self.base / "link"
+        private.mkdir()
+        link.symlink_to(private, target_is_directory=True)
+        inspect = prepare_review.inspect
+
+        def switched(*args):
+            report = inspect(*args)
+            link.unlink()
+            link.symlink_to(self.base / "manual", target_is_directory=True)
+            return report
+
+        self.path = link / "sets.json"
+        with patch.object(prepare_review, "inspect", switched):
+            self.prepare()
+        self.assertFalse((self.base / "manual" / "sets.json").exists())
+        self.assertEqual([file.name for file in private.iterdir()], ["sets.json"])
+
     def test_cannot_overwrite_or_write_in_source_or_continue_after_change(self):
         self.path = self.base / "manual" / "output.json"
         with self.assertRaises(ValueError):

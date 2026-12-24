@@ -21,6 +21,7 @@ from pyvidsort.cli import main
 from pyvidsort.duplicates import Clip, report_group
 from pyvidsort.organize import is_helper
 from pyvidsort.quarantine import check_neighbors, check_pair
+from pyvidsort.resources import Budget, BudgetReached
 from pyvidsort.review import Stale
 from pyvidsort.scan import COMPANIONS, unmatched
 from pyvidsort.workspace import Workspace
@@ -1097,6 +1098,49 @@ class InventoryTests(unittest.TestCase):
                 self.assertEqual([e["path"] for e in report["errors"]], ["a.mp4"])
                 (group,) = report["groups"]
                 self.assertEqual([group["keeper"], *group["copies"]], names[1:])
+
+    def test_limit_or_pause_stops_the_comparison_after_a_failed_read(self):
+        """A lost drive can fail slowly, and each clip then fails before the next budget check."""
+        names = ["a.mp4", "b.mp4", "c.mp4", "d.mp4"]
+        for name in names:
+            self.video(name)
+        self.scan()
+        with closing(catalog.connect(self.work)) as db:
+            clips = [
+                Clip(self.root, path, stamp, size, "USB")
+                for path, stamp, size in db.execute(
+                    "SELECT path,stamp,size FROM clips ORDER BY path"
+                )
+            ]
+        pause = self.work / "pause"
+
+        def expire(budget):
+            budget.start -= 60
+
+        for stop, reason in (
+            (expire, "Time budget reached"),
+            (lambda budget: pause.touch(), "Paused"),
+            (lambda budget: None, None),
+        ):
+            budget, opened, errors = Budget(self.work, seconds=60), [], []
+
+            def lost(root, path, stamp, stop=stop, budget=budget, opened=opened):
+                opened.append(path)
+                stop(budget)
+                raise OSError(errno.EIO, "Input/output error")
+
+            compare = duplicates.partition(clips, budget, errors)
+            with self.subTest(reason), patch.object(media, "open_checked", lost):
+                if reason:
+                    with self.assertRaisesRegex(BudgetReached, reason):
+                        list(compare)
+                else:
+                    self.assertEqual(list(compare), [])
+                # Without a reason to stop, every clip but the last one gets its turn.
+                tried = names[:1] if reason else names[:-1]
+                self.assertEqual(opened, tried)
+                self.assertEqual([error["path"] for error in errors], tried)
+            pause.unlink(missing_ok=True)
 
     def test_failed_copies_on_two_volumes_are_named_with_their_volume(self):
         content = b"x" * (3 * duplicates.EDGE)

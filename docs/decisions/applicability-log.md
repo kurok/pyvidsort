@@ -5,6 +5,31 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · A [purge](0010-permanent-purge.md) refuses a journal entry whose state from
+  the start of the purge belongs to another file, for
+  [#267](https://github.com/kurok/pyvidsort/issues/267). More safety checks have a test that
+  fails without them, for [#193](https://github.com/kurok/pyvidsort/issues/193) and
+  [#164](https://github.com/kurok/pyvidsort/issues/164).
+  - `purge.stamp` finds the holds that name the file before it got its hidden name. The purge now
+    compares its device number, file number, size and modification time with the entry, as it
+    does for `stamp` and `stored_stamp`. If one differs, it refuses and names the file. A
+    restore still works.
+  - A missing or unreadable `purge.stamp` does not stop the purge. The four numbers of the entry
+    then stand for each state of the file, so they match more holds and not fewer. Entries of
+    earlier versions have no such field.
+  - For the archived edit of a restored trim, the purge does not use `purge.stamp`, so a wrong
+    one does not matter. A refusal would block the volume for good, because nothing can restore
+    an edit.
+  - A wrong change time or link count in `purge.stamp` cannot be found. No other field of the
+    entry has them.
+  - Purges that main and earlier versions began, before and after the hidden name, were finished
+    with this change. This was done for clips, LRF files and archived edits.
+  - The new tests for archived edits cover the restored original, overlapping volumes, saved
+    marks, holds and ranges, the catalog, unfinished scans and hold files. The
+    [test history](../results/test-history.md#saved-marks-across-queues) says at which times.
+    Other new tests cover files that are replaced during a permission error, the
+    [archive](0014-verified-archives.md), the time limit and pause of an exact comparison, and the
+    place of private trial files. No check was changed for them.
 - 24 December 2026 · One check decides where the checkout tools can write a private
   worksheet or comparison, for [#249](https://github.com/kurok/pyvidsort/issues/249).
   `tools.observe_tags --label` under [0030](0030-tag-trials.md) refused only the folder of

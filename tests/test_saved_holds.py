@@ -1,14 +1,17 @@
 """Saved intervals must survive a change of queue and a restart."""
 
+import io
 import json
 import os
+from contextlib import redirect_stdout
 from unittest.mock import patch
 
-from pyvidsort import catalog, plans, quarantine
+from pyvidsort import catalog, library, plans, quarantine
 from pyvidsort.cleanup import Cleanup
+from pyvidsort.cli import main
 from pyvidsort.purge import Purge
 from pyvidsort.review import Session, Stale
-from tests.test_purge import confirmation
+from tests.test_purge import confirmation, interrupt_final_check
 from tests.test_web import ReviewFixture
 
 
@@ -529,6 +532,210 @@ class SavedHoldTests(ReviewFixture):
         self.assertNotIn("ticket", preview)
         self.assertIn("Keep", preview["blocked"][0]["error"])
         self.assertEqual(edit.read_bytes(), b"edited")
+
+    def refusal(self, service, selection):
+        """Preview the purge. Return the text of its refusal, or an empty one."""
+        return "".join(item["error"] for item in service.preview(selection)["blocked"])
+
+    def refuse_archived_edit(self, archived, block, unblock, reason):
+        """Refuse the purge of an edit for one reason at three times. Then purge the same edit."""
+        service, selection, edit = archived
+        move = quarantine.move
+
+        def refused(error, file):
+            unblock()
+            self.assertRegex(error, reason)
+            self.assertEqual(file.read_bytes(), b"edited")
+            self.assertEqual(self.target.read_bytes(), b"0123456789")
+
+        with self.subTest("before the preview"):
+            block()
+            preview = service.preview(selection)
+            self.assertNotIn("ticket", preview)
+            refused(preview["blocked"][0]["error"], edit)
+
+        with self.subTest("between the preview and the purge"):
+            permit = confirmation(service.preview(selection))
+            block()
+            result = service.commit(permit)
+            self.assertEqual((result["removed"], result["logical_bytes"]), ([], 0))
+            refused(result["errors"][0]["error"], edit)
+
+        def staging(*args):
+            move(*args)
+            block()
+
+        with self.subTest("directly before the removal"):
+            permit = confirmation(service.preview(selection))
+            with patch.object(quarantine, "move", staging):
+                result = service.commit(permit)
+            self.assertEqual((result["removed"], result["logical_bytes"]), ([], 0))
+            (staged,) = edit.parent.glob(".purge-*")
+            refused(result["errors"][0]["error"], staged)
+            # Nothing else is in the way.
+            self.purge_archived_edit(service, selection, staged)
+
+    def listed_edit(self, edit):
+        """List the edit, as a scan before the restore does."""
+        with patch.object(self, "target", edit):
+            self.inventory()
+
+    def command(self, *args):
+        with redirect_stdout(io.StringIO()) as out:
+            code = main([*args, "--work-dir", str(self.home), "--json"])
+        self.assertEqual(code, 0, out.getvalue())
+        return json.loads(out.getvalue())
+
+    def test_changed_original_preserves_its_archived_edit(self):
+        """Only the content shows that this is not the original that was restored."""
+        archived = self.archived_edit()
+        info = self.target.stat()
+
+        def write(content):
+            self.target.write_bytes(content)
+            os.utime(self.target, ns=(info.st_atime_ns, info.st_mtime_ns))
+            now = self.target.stat()
+            self.assertEqual(
+                (now.st_ino, now.st_size, now.st_mtime_ns),
+                (info.st_ino, info.st_size, info.st_mtime_ns),
+            )
+
+        self.refuse_archived_edit(
+            archived,
+            lambda: write(b"9876543210"),
+            lambda: write(b"0123456789"),
+            "File identity or contents changed|A checked file changed",
+        )
+
+    def test_alias_at_any_time_preserves_an_archived_edit(self):
+        def remove():
+            with self.db:
+                self.db.execute("DELETE FROM roots WHERE name='Alias'")
+
+        self.refuse_archived_edit(
+            self.archived_edit(),
+            lambda: catalog.begin(self.db, "Alias", self.root, False),
+            remove,
+            "belongs to ambiguous volume roots",
+        )
+
+    def test_keep_at_any_time_preserves_an_archived_edit(self):
+        saved = []
+
+        def review(edit):
+            self.listed_edit(edit)
+            with patch.object(self, "target", edit), patch.dict(self.row, path=edit.name):
+                session = self.queue([0, 2])
+            (key,) = session.items
+            saved.append((session.store, key, session.context(key)))
+
+        archived = self.archived_edit(review)
+        ((store, key, context),) = saved
+
+        def mark(choice):
+            store.save(key, store.read([key])[key]["revision"], choice, None, context)
+
+        self.refuse_archived_edit(
+            archived, lambda: mark("keep"), lambda: mark(None), "A saved Keep range protects"
+        )
+
+    def held_edit(self, *command):
+        """Hold the edit with a command before the restore. The refusal can come back later."""
+        held = []
+
+        def hold(edit):
+            self.listed_edit(edit)
+            (clip,) = self.command("find", "--volume", "Test", "--path", edit.name)["items"]
+            action, *options = command
+            words = action.split()
+            self.command(*words, clip["id"], *options)
+            held.append(clip["id"])
+
+        archived = self.archived_edit(hold)
+        # The next scan does not list the edit any more.
+        with self.db:
+            self.db.execute("DELETE FROM clips WHERE path LIKE 'edit.review-%'")
+        (uid,) = held
+        batches = []
+
+        def end():
+            words = ("tag", "release", uid, "--earlier", "--apply")
+            batches.append(self.command(*words)["batch"])
+
+        def again():
+            # As tag undo does. The command itself waits for the end of a purge.
+            with library.connect(self.home) as review:
+                library.undo(self.db, self.home, review, batches.pop(), True)
+
+        self.assertIn("saved range protects this path", self.refusal(*archived[:2]))
+        end()
+        self.refuse_archived_edit(archived, again, end, "saved range protects this path")
+
+    def test_creator_hold_at_any_time_preserves_an_archived_edit(self):
+        self.held_edit("decide", "--protect")
+
+    def test_saved_range_at_any_time_preserves_an_archived_edit(self):
+        self.held_edit("tag add", "--in", "1", "--out", "2", "--name", "select")
+
+    def test_catalog_protection_at_any_time_preserves_an_archived_edit(self):
+        archived = self.archived_edit(self.listed_edit)
+        service, selection, _ = archived
+        reason = "Catalog protection or companion blocks purge"
+
+        def save(column, value):
+            with self.db:
+                changed = self.db.execute(
+                    f"UPDATE clips SET {column}=? WHERE path LIKE 'edit.review-%'", (value,)
+                )
+            self.assertEqual(changed.rowcount, 1)
+
+        for column, value, free in (
+            ("companions", '["edit.xmp"]', "[]"),
+            ("failure", "Unreadable video", None),
+        ):
+            with self.subTest(column):
+                save(column, value)
+                self.assertIn(reason, self.refusal(service, selection))
+                save(column, free)
+                self.assertEqual(self.refusal(service, selection), "")
+        self.refuse_archived_edit(
+            archived,
+            lambda: save("protections", '["recording lock"]'),
+            lambda: save("protections", "[]"),
+            reason,
+        )
+
+    def test_incomplete_scan_preserves_an_archived_edit(self):
+        service, selection, edit = self.archived_edit()
+
+        def complete(value):
+            with self.db:
+                self.db.execute("UPDATE roots SET complete=?", (value,))
+            return Purge(Session.recovery(self.db, self.home, "Test"))
+
+        permit = confirmation(service.preview(selection))
+        self.assertIn("Complete the scan before purging", self.refusal(complete(0), selection))
+        # A session from before this scan stops too.
+        with self.assertRaisesRegex(Stale, "The catalog was rescanned"):
+            service.commit(permit)
+        self.assertEqual(edit.read_bytes(), b"edited")
+        self.purge_archived_edit(complete(1), selection, edit)
+
+    def test_hold_file_at_any_time_preserves_an_archived_edit(self):
+        archived = self.archived_edit()
+        hold = archived[2].parent / "late.KEEP"
+        self.refuse_archived_edit(archived, hold.touch, hold.unlink, "Hold present in the quar")
+
+    def test_hold_file_during_the_final_checks_preserves_an_archived_edit(self):
+        service, selection, edit = self.archived_edit()
+        (uid,) = selection["ids"]
+        hold = edit.parent / ".keep"
+        staged = edit.with_name(interrupt_final_check(self, service, uid, hold.touch))
+        failure = service.journal.events()[uid][-1]["state"]
+        self.assertIn("Hold present in the quarantine folder", failure)
+        self.assertEqual(staged.read_bytes(), b"edited")
+        hold.unlink()
+        self.purge_archived_edit(service, selection, staged)
 
     def test_legacy_quarantine_with_unlisted_keep_can_only_restore(self):
         recovery, selection, old_mark = self.archived()

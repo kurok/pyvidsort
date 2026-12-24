@@ -594,10 +594,19 @@ the same path, unresolved legacy marks and ambiguous volume roots.
 The purge checks reconstruct an older journal that omitted a Keep.
 They test refusal before approval and immediately before unlink. Verify
 zero credited bytes and byte-identical Undo, even for an interrupted
-staged operation. The archived edit of a restored trim gets the same
-checks. An overlapping volume, added before or after the preview, and a
-Keep on the edit must each block its purge. Without them the purge must
-succeed. The [Docker benchmark](#measuring-recovery-and-purge)
+staged operation.
+
+For the archived edit of a restored trim, each of these must block the
+purge: a restored original whose content changed under the same size and
+time, an overlapping volume, a Keep, a creator hold or a saved range on
+the edit, a protection in the catalog and a hold file in the quarantine
+folder. Each one appears at three times: before the preview, between the
+preview and the purge, and after the edit has its hidden name. A hold
+file must also block during the last checks of the folders. An unfinished
+scan is tested before the preview and between preview and purge. A
+companion and a failed scan of the clip in the catalog are tested before
+the preview only. After each block ends, the same edit must be purged.
+The [Docker benchmark](#measuring-recovery-and-purge)
 also adds a Keep after preview on real generated H.264/AAC video. It
 checks both copies and requires zero journal entries and no quarantine
 folder before clearing the test mark and starting a fresh preview.

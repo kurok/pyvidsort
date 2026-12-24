@@ -310,6 +310,24 @@ class WorksheetTests(unittest.TestCase):
         self.assertEqual(self.source.read_bytes(), b"sample")
         self.assertEqual(json.loads(self.path.read_text()), self.sheet)
 
+    def test_worksheet_inside_the_source_is_not_scored(self):
+        """Private labels next to the clips can be shared or lost together with them."""
+        (self.root / "notes").mkdir()
+        again = self.base / "again"
+        again.symlink_to(self.root, target_is_directory=True)
+        with patch.object(trial, "roster", side_effect=AssertionError("scanned")):
+            for folder in (self.root, self.root / "notes", again / "notes"):
+                sheet = folder / "labels.json"
+                sheet.write_bytes(self.path.read_bytes())
+                with (
+                    self.subTest(folder.relative_to(self.base)),
+                    self.assertRaisesRegex(ValueError, "Missing or inconsistent"),
+                ):
+                    trial.measure(self.root, sheet)
+            # The same worksheet outside the source gets to the scan.
+            with self.assertRaisesRegex(AssertionError, "scanned"):
+                trial.measure(self.root, self.path)
+
     def test_worksheet_stays_outside_the_checkout_under_any_spelling(self):
         checkout = self.base / "Checkout"
         (checkout / "private").mkdir(parents=True)

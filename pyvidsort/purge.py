@@ -245,8 +245,10 @@ def check_holds(session, record, prior, db):
     identity = record["original"] if prior == "applied" else record["edited"]
     cuts = record["cuts"] if prior == "applied" and record["output"] else []
     guards = CleanupGuards(session)
+    earlier = earlier_states(record, state)
     if prior == "applied":
-        states = list(moved_states(record))
+        # After an interrupted purge, the last one is the state before the hidden name.
+        states = [*moved_states(record), *earlier]
         if None in states or any(known[:4] != identity[:4] for known in states):
             raise Stale(
                 f"The journal entry of {record['path']!r} has a damaged file state, so its "
@@ -271,7 +273,7 @@ def check_holds(session, record, prior, db):
         cuts,
         lrf=record.get("companion"),
         purge=True,
-        earlier=earlier_states(record, state),
+        earlier=earlier,
     )
     if not session.root["complete"]:
         raise Stale("Complete the scan before purging.")

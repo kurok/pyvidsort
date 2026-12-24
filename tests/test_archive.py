@@ -787,6 +787,78 @@ class ArchiveTests(ReviewFixture):
             os.utime(changed, ns=(info.st_atime_ns, info.st_mtime_ns))
             self.assertIn(reason, refused())
 
+    def test_recording_that_changes_after_its_first_check_is_refused(self):
+        """library.checked opens it first. The list of files is made after that."""
+        self.keep()
+        checked = library.checked
+
+        def change(index, item):
+            root = checked(index, item)
+            if self.target.read_bytes() == b"0123456789":
+                self.target.write_bytes(b"9876543210")
+            return root
+
+        with patch.object(library, "checked", change):
+            (error,) = self.invoke(*self.args, "--apply", code=1)["errors"]
+        self.assertIn("Recording or LRF changed", error["error"])
+        self.assertEqual(self.archived(), {})
+        # After a scan and a new review, the same file can be copied.
+        self.inventory()
+        self.uid = self.invoke("find", "--path", self.target.name)["items"][0]["id"]
+        self.keep()
+        args = ("archive", "--clip", self.uid, "--dest", self.dest, "--apply")
+        self.assertEqual(self.invoke(*args)["verified"], 2)
+        self.assertEqual(self.output.read_bytes(), b"9876543210")
+
+    def change_record(self, change):
+        """Change the journal record of the copied recording, not that of its LRF."""
+        with closing(archive.journal(self.home)) as db, db:
+            for target, data in db.execute("SELECT target,data FROM transfers").fetchall():
+                record = json.loads(data)
+                if record["entry"]["source"] == self.target.name:
+                    change(record)
+                    db.execute(
+                        "UPDATE transfers SET data=? WHERE target=?", (json.dumps(record), target)
+                    )
+
+    def test_resume_reads_the_source_again(self):
+        """The copy and its record agree with each other, but not with the source."""
+        self.keep()
+        self.invoke(*self.args, "--apply")
+
+        def write(content):
+            self.output.write_bytes(content)
+            with self.output.open("rb") as copy:
+                proof = archive.storage.fingerprint(copy)
+            self.change_record(lambda record: record.update(verified=proof))
+
+        write(b"9876543210")
+        (error,) = self.invoke(*self.args, "--resume", "--apply", code=1)["errors"]
+        self.assertIn("Archive no longer matches the source", error["error"])
+        self.assertEqual(self.output.read_bytes(), b"9876543210")
+        write(self.target.read_bytes())
+        data = self.invoke(*self.args, "--resume", "--apply")
+        self.assertEqual([m["status"] for m in data["members"]], ["reverified"] * 2)
+
+    def test_unverified_file_at_the_destination_is_refused(self):
+        """A power loss can keep the final name of a file and lose the record that it is complete."""
+        self.keep()
+        self.invoke(*self.args, "--apply")
+        saved = {}
+
+        def forget(record):
+            saved.update(record)
+            del record["verified"], record["published"]
+
+        self.change_record(forget)
+        for mode in ("--preview", "--apply"):
+            with self.subTest(mode):
+                (error,) = self.invoke(*self.args, "--resume", mode, code=1)["errors"]
+                self.assertIn("An unverified file occupies the destination", error["error"])
+                self.assertEqual(self.output.read_bytes(), self.target.read_bytes())
+        self.change_record(lambda record: record.update(saved))
+        self.assertEqual(self.invoke(*self.args, "--resume", "--apply")["verified"], 2)
+
     def interrupted(self, *args):
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):

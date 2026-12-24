@@ -1059,6 +1059,146 @@ class OtherPathTests(unittest.TestCase):
                     # Do what the message says. A finished entry blocks nothing.
                     self.assertIsNone(self.purge(self.rejected()))
 
+    def save_start(self, uid, stamp):
+        """Save another state of the file as the one from before its purge began."""
+
+        def change(entry):
+            if entry["id"] == uid:
+                entry["purge"]["stamp"] = stamp
+            return entry
+
+        self.journal(change)
+
+    def held_and_interrupted(self, kind):
+        """Interrupt the purge of a file that changed in quarantine, then protect that file again.
+
+        Only the start of the purge saved the state that the hold names.
+        """
+        uid, stored, home = self.in_quarantine(kind)
+        stored.chmod(0o600)
+        self.protect_at(stored)
+        batch = self.end_hold(self.purge(uid))
+        record = self.interrupt(uid)
+        self.invoke("tag", "undo", batch, "--apply")
+        return record, stored.with_name(record["purge"]["staged"]), home
+
+    def test_start_of_a_purge_with_the_state_of_another_file(self):
+        """Another valid state would hide the hold. The purge names the file and leaves it."""
+        for kind in ("clip", "LRF"):
+            record, staged, home = self.held_and_interrupted(kind)
+            uid, content = record["id"], staged.read_bytes()
+            state = json.loads(record["purge"]["stamp"])
+            changed = [[*state[:i], state[i] + 1, *state[i + 1 :]] for i in range(4)]
+            for wrong in ([1, 2, 3, 4, 5, 1], *changed):
+                with self.subTest(kind, wrong=wrong):
+                    self.save_start(uid, json.dumps(wrong))
+                    error = self.purge(uid) or "purged"
+                    path = str(home.relative_to(self.root))
+                    self.assertIn(f"The journal entry of {path!r} has a damaged file state", error)
+                    self.assertIn("Restore it first. Then make a new plan.", error)
+                    self.assertEqual(staged.read_bytes(), content)
+            # The right state finds the hold. With a wrong one, the way out of the message works.
+            self.save_start(uid, record["purge"]["stamp"])
+            self.assertIn("is the same file as 'w/other.mp4'", self.purge(uid))
+            self.save_start(uid, "[1, 2, 3, 4, 5, 1]")
+            self.restore(uid)
+            self.assertEqual(home.read_bytes(), content)
+
+    def test_start_of_a_purge_without_a_usable_state(self):
+        """Then each hold with the number, size and time of the file counts. Nothing else stops."""
+        for kind in ("clip", "LRF", "edit"):
+            for value in (None, 7, "", "{", "[1]", "[1, 2, 3, 4, 5.5, 1]"):
+                with self.subTest(kind, value=value):
+                    record, staged, _ = self.held_and_interrupted(kind)
+                    uid, content = record["id"], staged.read_bytes()
+                    self.save_start(uid, value)
+                    error = self.purge(uid)
+                    self.assertIn("is the same file as 'w/other.mp4'", error)
+                    self.assertEqual(staged.read_bytes(), content)
+                    self.end_hold(error)
+                    # A purge of an earlier version can stop again in this one.
+                    self.interrupt(uid)
+                    self.assertIsNone(self.purge(uid))
+                    self.assertFalse(staged.exists())
+
+    def test_purge_of_an_edit_does_not_use_the_state_from_its_start(self):
+        """Each hold with the number, size and time of the edit counts, as without this state.
+
+        A refusal would block the volume for good, because nothing can restore an edit.
+        """
+        record, staged, _ = self.held_and_interrupted("edit")
+        self.save_start(record["id"], "[1, 2, 3, 4, 5, 1]")
+        error = self.purge(record["id"])
+        self.assertIn("is the same file as 'w/other.mp4'", error)
+        self.assertEqual(staged.read_bytes(), b"edited")
+        self.end_hold(error)
+        self.assertIsNone(self.purge(record["id"]))
+        self.assertFalse(staged.exists())
+        self.assertEqual(self.clip.read_bytes(), b"0123456789")
+
+    def test_file_that_changes_between_two_starts_of_a_purge(self):
+        """The first start stopped before the file had its hidden name. The second saves anew."""
+        for kind in ("clip", "LRF"):
+            with self.subTest(kind):
+                uid, stored, home = self.in_quarantine(kind)
+                content = stored.read_bytes()
+                first = self.interrupt(uid, "storage.move")
+                self.assertTrue(stored.exists())
+                stored.chmod(0o600)
+                self.assertNotEqual(first["purge"]["stamp"], catalog.stamp(stored.stat()))
+                self.protect_at(stored)
+                batch = self.end_hold(self.purge(uid))
+                self.interrupt(uid)
+                self.assertFalse(stored.exists())
+                self.invoke("tag", "undo", batch, "--apply")
+                error = self.purge(uid) or "purged"
+                self.assertIn("is the same file as 'w/other.mp4'", error)
+                self.restore(uid)
+                self.assertEqual(home.read_bytes(), content)
+
+    def test_damaged_entry_from_an_earlier_place_of_the_volume(self):
+        """It comes first in the journal. The states of the entries after it still count."""
+        for damaged in (
+            "7",
+            "null",
+            '"text"',
+            "[]",
+            "{}",
+            "{",
+            "[" * 200_000,
+            '{"state": "restored", "stamp": 7, "original": 7}',
+            '{"state": "restored", "stamp": 7, "original": "text"}',
+            '{"state": ["purged"], "stamp": "[1]"}',
+        ):
+            with self.subTest(damaged=damaged[:60]):
+                uid = self.protect_in_quarantine("protected", "b.mp4")
+                self.restore(uid)
+                place = json.dumps(["T", "/an/earlier/place", 1, "2"])
+                with closing(sqlite3.connect(self.home / "cleanup.sqlite")) as db, db:
+                    db.execute(
+                        "INSERT INTO operations(rowid,id,volume,data) VALUES(-1,?,?,?)",
+                        ("0" * 32, place, damaged),
+                    )
+                self.scan()
+                self.decide("T", "v/b.mp4", "--reject")
+                # Only the entry of the restored clip knows the state that the hold names.
+                (error,) = self.freeze(code=2)["errors"]
+                self.assertIn("'v/b.mp4' is the same file as 'w/b.mp4'", error["error"])
+                self.end_hold(error["error"])
+                self.assertIsNone(self.purge(self.rejected()))
+
+    def test_damaged_hold_on_a_clip_with_the_name_of_a_purged_one(self):
+        """The journal has no state of the purged clip. So the hold cannot be one on it."""
+        uid, lrf = self.pair()
+        self.assertIsNone(self.purge(uid))
+        (self.root / "x").mkdir()
+        (self.root / "x" / "b.mp4").write_bytes(b"another recording")
+        self.scan()
+        self.decide("T", "x/b.mp4", "--protect")
+        with closing(sqlite3.connect(self.home / "review.sqlite")) as review, review:
+            review.execute("UPDATE versions SET stamp='[1]'")
+        self.assertIsNone(self.purge(lrf))
+
     def test_refusal_stops_only_its_own_clip(self):
         uid = self.protect_in_quarantine("protected", "other.mp4")
         self.decide("T", "v/c.mp4", "--reject")

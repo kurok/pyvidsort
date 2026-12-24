@@ -4,6 +4,7 @@ import errno
 import io
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -462,6 +463,48 @@ scan(catalog.connect(home), root, "Trial", Budget(home), recursive=True, progres
                     self.assertEqual(report["recording_issues"], {})
             finally:
                 away.replace(first)
+            self.verify_interruption()
+
+    def test_permission_error_in_a_replaced_folder_stops_the_scan(self):
+        """The known file is at its path again, or a link leads to it. The denied one is another."""
+        folder, away, other = self.root / "a", self.base / "away", self.base / "other"
+        opened, checked = os.open, media.open_checked
+        for link in (False, True):
+            other.mkdir()
+            if link:
+                (other / "take.mp4").symlink_to(away / "take.mp4")
+            else:
+                (other / "take.mp4").write_bytes(b"another drive")
+
+            def replaced(root, path, stamp):
+                if path == "a/take.mp4":
+                    folder.rename(away)
+                    other.rename(folder)
+                return checked(root, path, stamp)
+
+            def denied(path, *args, link=link, **kwargs):
+                if path == "take.mp4" and away.exists():
+                    if not link:
+                        folder.rename(other)
+                        away.rename(folder)
+                    raise PermissionError(errno.EACCES, "Permission denied", path)
+                return opened(path, *args, **kwargs)
+
+            with (
+                self.subTest(link=link),
+                patch.object(media, "tool", return_value="test fd"),
+                patch.object(media, "probe", return_value={"duration": 4, "streams": []}),
+                patch.object(media, "open_checked", replaced),
+                patch.object(os, "open", denied),
+            ):
+                report = self.scan("--profile", "light", code=1)
+                self.assertEqual(report["recording_issues"], {})
+                self.assertFalse(report["complete"])
+                self.assertIn("File changed since inventory", json.dumps(report["errors"]))
+            if link:
+                folder.rename(other)
+                away.rename(folder)
+            shutil.rmtree(other)
             self.verify_interruption()
 
     def test_disappearance_in_decoder_error_still_checks_the_open_file(self):

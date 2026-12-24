@@ -99,6 +99,10 @@ Cleanup and protection:
   restore now say where it must go. A new clip with the file number of a removed one
   no longer stops the purge of an LRF file, and no longer hides the advice to use
   `--close-missing` ([#225](https://github.com/kurok/pyvidsort/issues/225)).
+- An interrupted `purge` stops if its journal entry names the state of another file, and
+  the message names the clip. Before, such a damaged entry could hide a protection, and
+  the purge removed the clip for good. You can still restore the clip
+  ([#267](https://github.com/kurok/pyvidsort/issues/267)).
 - If a damaged journal entry no longer names the copy that must stay, plans and
   purges on other volumes stop for each clip that can be that copy. Before, a second
   mount or a second volume name of the same folder could remove it. See
