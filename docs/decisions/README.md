@@ -65,6 +65,15 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 24 December 2026 · A refused plan names each changed or protected clip and
+  each interrupted operation. A protected clip and an operation come with a
+  command that fits, for
+  [#151](https://github.com/kurok/pyvidsort/issues/151). JSON errors gain
+  `cause` and `blocked`. The refusals of [0016](0016-frozen-plans.md) are the
+  same, and nothing is left out of a plan. All changed clips, or else all
+  protected ones, are now reported at once, before any file is read in full.
+  Recovery and purge keep the rules of [0009](0009-reversible-cleanup.md) and
+  [0010](0010-permanent-purge.md).
 - 24 December 2026 · The companion rule in the
   [inventory](0001-local-catalog.md) now connects `C0001M01.XML` to
   `C0001.MP4`, for [#148](https://github.com/kurok/pyvidsort/issues/148).

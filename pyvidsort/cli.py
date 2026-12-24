@@ -1181,7 +1181,8 @@ def main(argv=None, legacy=False):
         return 130
     except (OSError, ValueError, sqlite3.Error, BudgetReached) as exc:
         if getattr(args, "json", False) or getattr(args, "redact", False):
-            display(args, {"errors": [{"error": str(exc)}]}, "error")
+            details = getattr(exc, "details", {})
+            display(args, {"errors": [{"error": str(exc), **details}]}, "error")
         else:
             print(f"Error: {exc}", file=sys.stderr)
         return 2

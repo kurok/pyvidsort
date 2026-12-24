@@ -82,6 +82,30 @@ Keep an independent backup. A unique rejection requires
 projected bytes and cannot be purged under this decision. The selected
 members of an exact group cannot all be isolated as unique.
 
+### When something blocks the plan
+
+One blocked clip or operation stops the whole plan. In the three cases below,
+the message names what blocks the plan and says what to do next. It shows up
+to five entries and the total. Use `--json` for the full list. If you use
+`--work-dir`, add it to a suggested command. Some other refusals do not name
+the clip.
+
+- **Protected since the review.** A clip got protection after your decision,
+  such as a `.keep` file. It stays out of cleanup. Change the decision with
+  the suggested command, or plan only other clips with `--clip`. To clear
+  segment marks, open the workspace, choose **Preview cleanup**, close that
+  window, select the segment and press **Clear**. A rescan helps only after
+  the cause is gone.
+- **Changed on disk since the scan.** Rescan, then review the clip again.
+- **Recover interrupted operations first.** A move, restore or purge stopped
+  early. The suggested command fits its state and only shows a preview. Then
+  use `--apply` instead of `--preview`, and rescan. Review a restored clip
+  again, or the next plan can leave it out. For an edited copy, `purge` with
+  `--apply` permanently deletes that copy. If a file is missing,
+  [look for it first](#close-a-purge-whose-file-is-missing). If the command is
+  `restore --history`, the quarantine folder needs a
+  [manual inspection](../results/macos-validation.md#recovery-runbook) first.
+
 ## Keep a live original
 
 Suppose A and B are exact copies. You quarantine A with B as the

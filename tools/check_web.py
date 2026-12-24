@@ -375,6 +375,8 @@ def check_batch(browser, source, *, refresh=False):
                         )
                         page.get_by_role("button", name="Cancel batch").press("Enter")
                         expect(page.locator("#planNotice")).to_contain_text("canceled")
+                        # A refusal lists one blocked clip or operation per line.
+                        expect(page.locator("#planNotice")).to_have_css("white-space", "pre-line")
                         assert (media / "a.mp4").read_bytes() == raw
                 prompt = page.locator(".batchPrompt input")
                 prompt.fill(page.locator(".batchPrompt code").inner_text())

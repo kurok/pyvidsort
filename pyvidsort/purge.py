@@ -288,6 +288,30 @@ def locate(folder, record, name):
     return name if a else staged
 
 
+def next_step(session, record):
+    """Explain an interrupted operation and name the command that fits. This only looks."""
+    run = record["id"]
+    history = ("restore", "--history")
+    try:
+        with storage.directory(session, record["archive"]) as vault:
+            if record["state"] != "purging":
+                step = "restore" if record["state"] == "restoring" else "move to quarantine"
+                return f"{step} stopped", ("restore", run, "--preview")
+            prior, name, _ = describe(record)
+            found = [n for n in (name, staged_name(record)) if storage.info_at(vault, n)]
+    except (OSError, ValueError, KeyError, TypeError):
+        return "quarantine folder or journal entry not usable", history
+    step = "purge" if prior == "applied" else "purge of its edited copy"
+    if len(found) > 1:
+        return f"{step} stopped, two files claim this entry", history
+    if not found:
+        return f"{step} stopped, file missing", ("purge", run, "--close-missing", "--preview")
+    if prior == "applied":
+        return f"{step} stopped, file still there", ("restore", run, "--preview")
+    # The original is back already. Nothing can restore its archived edit, only the purge can end.
+    return f"{step} stopped. --apply permanently deletes that copy", ("purge", run, "--preview")
+
+
 def recover_pending(session, record, journal, *, keep_both=False):
     """Cancel an interrupted purge before Undo. Only the verified original may move."""
     prior, name, expected = describe(record)

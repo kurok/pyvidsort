@@ -92,6 +92,13 @@ Cleanup and protection:
 - `purge --close-missing` closes a purge that stopped after the file was removed.
   Before, it blocked every later cleanup on that volume
   ([#128](https://github.com/kurok/pyvidsort/pull/128)).
+- A cleanup plan that is refused names the protected clips, the changed clips or
+  the interrupted operations that block it, and says what to do next. `--json`
+  lists all of them. Before, one protected clip stopped the plan with advice to
+  rescan, which could not help. Some other refusals still do not name the clip
+  ([#151](https://github.com/kurok/pyvidsort/issues/151),
+  [#188](https://github.com/kurok/pyvidsort/issues/188)). See
+  [When something blocks the plan](docs/guide/cleanup.md#when-something-blocks-the-plan).
 
 Copies and imports:
 

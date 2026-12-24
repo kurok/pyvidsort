@@ -1027,6 +1027,8 @@ dialog .line {
 }
 #planNotice {
   margin: 15px 22px 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 .planMetrics {
   display: grid;

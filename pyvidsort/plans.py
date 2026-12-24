@@ -5,6 +5,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import sqlite3
 import sys
 import time
@@ -16,10 +17,20 @@ from . import catalog, cleanup, library, purge
 from . import quarantine as storage
 from .exchange import MAX_FILE
 from .resources import Budget
-from .review import CleanupGuards, Session, Stale, active_marks
+from .review import (
+    Blocked,
+    CleanupGuards,
+    Session,
+    Stale,
+    active_marks,
+    is_unchanged,
+    protection,
+)
 from .survivors import Survivors, evidence, live_path
 
 TTL = 300
+# A refusal names this many clips or operations. JSON reports list all of them.
+LISTED = 5
 
 
 def size(value):
@@ -217,6 +228,125 @@ def matching_preview(session, row, companion, budget):
     return candidate
 
 
+def suggested(session, name, *words):
+    """Quote a command for the terminal. Never print control characters from a volume name."""
+    volume = session.root["name"]
+    if not volume.isprintable():
+        volume = "NAME"
+    option = ["--volume=" + volume] if volume.startswith("-") else ["--volume", volume]
+    return shlex.join(["pyvidsort", name, *option, *words])
+
+
+def refusal(session, cause, title, rows, advice):
+    """Name each blocker and its next step. Show the total when the text is shortened."""
+    lines = [title]
+    for row in rows[:LISTED]:
+        lines.append(f"  {row['id']} {row['path']!r} · {row['reason']}")
+        if row.get("command"):
+            lines.append("    " + row["command"])
+    if len(rows) > LISTED:
+        lines.append(f"  {len(rows) - LISTED} more. --json lists all of them.")
+    named = any("--volume" in row.get("command", "") for row in rows)
+    if named and not session.root["name"].isprintable():
+        lines.append("NAME stands for the volume name. It has characters that cannot be shown.")
+    return Blocked("\n".join([*lines, *advice]), cause=cause, blocked=rows)
+
+
+def interrupted(session, records):
+    rows, steps = [], []
+    for record in records:
+        reason, step = purge.next_step(session, record)
+        steps.append(step)
+        rows.append(
+            {
+                **{k: record.get(k) for k in ("id", "path", "state")},
+                "reason": reason,
+                "command": suggested(session, *step),
+            }
+        )
+    advice = []
+    if any("--history" in step for step in steps):
+        advice.append("For restore --history, inspect the quarantine folder by hand first.")
+    if any("--close-missing" in step for step in steps):
+        advice.append(
+            "For --close-missing, first look for the file in its quarantine folder, in the Trash "
+            "and where you may have put it."
+        )
+    if any("--preview" in step for step in steps):
+        advice.append("Read each preview, then run its command with --apply instead of --preview.")
+    last = "Rescan before you plan again."
+    if any("restore" in step and "--preview" in step for step in steps):
+        last += " A restored clip can lose its decision, so review it again."
+    return refusal(
+        session,
+        "interrupted",
+        f"Recover interrupted operations first. This volume has {len(rows)}.",
+        rows,
+        [*advice, last],
+    )
+
+
+def check_recordings(index, session, targets, pending, by_path, whole):
+    """Name every recording that blocks this plan before reading any file in full.
+
+    The checks of each recording still decide. This only reports their refusals together.
+    """
+    rows = []
+    for path in sorted(targets):
+        live = session.directory / path
+        if not is_unchanged(live, json.loads(by_path[path]["stamp"])[1:5]):
+            reason = "changed" if os.path.lexists(live) else "missing or no access"
+            rows.append({"id": by_path[path]["id"], "path": path, "reason": reason})
+    if rows:
+        # A lost drive must not look like changed files.
+        session.check_volume()
+        raise refusal(
+            session,
+            "changed",
+            f"Changed on disk since the scan: {len(rows)} of {len(targets)} recordings in this plan.",
+            rows,
+            [
+                "Rescan, then review them again. A decision applies only to the version you reviewed."
+            ],
+        )
+    protected = {
+        clip["path"]: protection(clip)
+        for clip in index.execute(
+            "SELECT path,protections,companions,failure FROM clips WHERE root=?",
+            (session.root["name"],),
+        )
+    }
+    for path in sorted(targets):
+        if not protected[path]:
+            continue
+        uid = by_path[path]["id"]
+        rows.append(
+            {
+                "id": uid,
+                "path": path,
+                "reason": "protected: " + ", ".join(protected[path]),
+                "decision": "reject" if path in whole else "segments",
+                "command": shlex.join(["pyvidsort", "decide", uid, "--undecided"])
+                if path in whole
+                else suggested(session, "web", "--workspace"),
+            }
+        )
+    if rows:
+        advice = ["Change these decisions."]
+        if any(row["decision"] == "segments" for row in rows):
+            advice = ["Change these decisions. Clear segment marks under Preview cleanup."]
+        if any(not protected[path] for path in pending):
+            advice.append("Or plan only other recordings with --clip PATH.")
+        advice.append("A rescan helps only after the cause of the protection is gone.")
+        raise refusal(
+            session,
+            "protected",
+            f"Protected since the review: {len(rows)} of {len(targets)} recordings in this plan.",
+            rows,
+            [" ".join(advice)],
+        )
+
+
 def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None, with_lrf=False):
     session = Session.recovery(index, home, volume)
     session.check_volume()
@@ -224,8 +354,9 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
     if not root["complete"]:
         raise Stale("Incomplete scan. Finish scanning before cleanup.")
     history = storage.Journal(session).records()
-    if any(r["state"] in {"prepared", "restoring", "purging"} for r in history):
-        raise Stale("Recover interrupted operations first.")
+    stopped = [r for r in history if r["state"] in {"prepared", "restoring", "purging"}]
+    if stopped:
+        raise interrupted(session, stopped)
     active = {p for r in history if r["state"] == "applied" for p in (r["path"], r["output"]) if p}
     with library.connect(home) as review:
         bind_marks(index, session, review)
@@ -277,6 +408,7 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
         if vault:
             with storage.directory(session, storage.VAULT):
                 pass
+    check_recordings(index, session, targets, reviewed - active, by_path, whole)
     guards = CleanupGuards(session)
     for path in sorted(targets):
         item = by_path[path]

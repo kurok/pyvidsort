@@ -18,6 +18,23 @@ class Stale(ValueError):
     """The session no longer describes the files or the current decision."""
 
 
+class Blocked(Stale):
+    """A refusal that lists what blocks the work. JSON reports include the details."""
+
+    def __init__(self, message, **details):
+        super().__init__(message)
+        self.details = details
+
+
+def protection(clip):
+    """Say why the catalog keeps a recording out of cleanup. Empty when nothing does."""
+    return (
+        json.loads(clip["protections"])
+        or (["companion"] if json.loads(clip["companions"]) else [])
+        or (["recording issue"] if clip["failure"] else [])
+    )
+
+
 def active_marks(db, volume):
     """Latest non-cleared marks, including evidence saved by other queues."""
     rows = db.execute(
@@ -392,19 +409,24 @@ class Session:
         with closing(
             sqlite3.connect((self.home / "catalog.sqlite").as_uri() + "?mode=ro", uri=True)
         ) as db:
+            db.row_factory = sqlite3.Row
             row = db.execute(
                 "SELECT generation,stamp,protections,companions,failure FROM clips WHERE root=? AND path=?",
                 (self.root["name"], source["path"]),
             ).fetchone()
+        name = repr(source["path"])
         if (
             not row
-            or row[0] != self.root["generation"]
-            or row[1] != source["stamp"]
-            or json.loads(row[2])
-            or json.loads(row[3])
-            or row[4]
+            or row["generation"] != self.root["generation"]
+            or row["stamp"] != source["stamp"]
         ):
-            raise Stale("Recording changed or protected. Rescan before cleanup.")
+            raise Stale(f"{name} changed since its review. Rescan, then review it again.")
+        reasons = protection(row)
+        if reasons:
+            raise Stale(
+                f"{name} is protected ({', '.join(reasons)}). Change its decision before cleanup. "
+                "A rescan helps only after the cause is gone."
+            )
 
     @contextmanager
     def opened(self, token, preview=False):
