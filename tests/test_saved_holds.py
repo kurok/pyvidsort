@@ -323,7 +323,11 @@ class SavedHoldTests(ReviewFixture):
             kept.chmod(0o600)
             os.utime(kept, ns=(info.st_atime_ns, info.st_mtime_ns))
             self.assertTrue(service.preview()["blocked"])
-            self.record("other.mp4", json.loads(catalog.stamp(kept.stat())))
+            # Equal numbers and times do not make files of different sizes the same recording.
+            state = json.loads(catalog.stamp(kept.stat()))
+            self.record("other.mp4", [*state[:2], state[2] + 1, *state[3:]])
+            self.assertTrue(service.preview()["blocked"])
+            self.record("other.mp4", state)
             self.assertTrue(service.preview()["files"])
             # Another card does not hold the recordings.
             kept.write_bytes(b"changed")
@@ -362,6 +366,21 @@ class SavedHoldTests(ReviewFixture):
         with self.assertRaisesRegex(Stale, "ambiguous"):
             service.commit({"ticket": ticket, "confirm": "APPLY"})
         neighbor.write_bytes(b"changed")
+        self.assertTrue(service.preview()["files"])
+
+    def test_recording_with_another_size_does_not_identify_a_folder(self):
+        card = self.root / "card"
+        service, _ = self.returned_drive(card, self.root / "missing")
+        neighbor = card / "other.mp4"
+        neighbor.write_bytes(b"other")
+        before = neighbor.stat()
+        self.record("other.mp4", json.loads(catalog.stamp(before)))
+        self.assertIn("ambiguous", service.preview()["blocked"][0]["reason"])
+        # An edit in place can keep the file number and the modification time.
+        neighbor.write_bytes(b"longer")
+        os.utime(neighbor, ns=(before.st_atime_ns, before.st_mtime_ns))
+        after = neighbor.stat()
+        self.assertEqual((after.st_ino, after.st_mtime_ns), (before.st_ino, before.st_mtime_ns))
         self.assertTrue(service.preview()["files"])
 
     def test_root_with_the_same_numbers_blocks_under_an_unrelated_path(self):
@@ -430,6 +449,75 @@ class SavedHoldTests(ReviewFixture):
         self.assertTrue(purge.commit(permit)["errors"])
         self.assertNotIn("ticket", purge.preview(selection))
         self.restore(recovery)
+
+    def archived_edit(self, before_undo=None):
+        """Trim the clip and restore it. The edited file stays in quarantine."""
+
+        def render(src, dest, *args):
+            dest.write(b"edited")
+            dest.flush()
+
+        self.reference.write_bytes(self.target.read_bytes())
+        self.inventory()
+        service = self.deletion((1, 3))
+        row = service.preview()["files"][0]
+        with patch.object(quarantine, "render", render):
+            service.commit({"ticket": row["ticket"], "confirm": "APPLY"})
+        if before_undo:
+            before_undo(self.root / row["output"])
+        recovery = Session.recovery(self.db, self.home, "Test")
+        self.restore(recovery)
+        edit = self.root / quarantine.VAULT / row["id"] / "edit.mp4"
+        self.assertEqual(edit.read_bytes(), b"edited")
+        return Purge(recovery), {"ids": [row["id"]], "goal_bytes": 0}, edit
+
+    def purge_archived_edit(self, purge, selection, edit):
+        preview = purge.preview(selection)
+        self.assertEqual(preview["blocked"], [])
+        self.assertEqual(preview["items"][0]["target"], str(edit.relative_to(self.root)))
+        result = purge.commit(confirmation(preview))
+        self.assertEqual(result["errors"], [])
+        self.assertEqual([e["id"] for e in result["removed"]], selection["ids"])
+        self.assertFalse(edit.exists())
+        self.assertEqual(self.target.read_bytes(), b"0123456789")
+
+    def test_alias_blocks_purge_preview_of_an_archived_edit(self):
+        purge, selection, edit = self.archived_edit()
+        catalog.begin(self.db, "Alias", self.root, False)
+        preview = purge.preview(selection)
+        self.assertNotIn("ticket", preview)
+        self.assertEqual(preview["items"], [])
+        self.assertIn("ambiguous", preview["blocked"][0]["error"])
+        self.assertEqual(edit.read_bytes(), b"edited")
+        # The overlapping volume is the only reason for the refusal.
+        with self.db:
+            self.db.execute("DELETE FROM roots WHERE name='Alias'")
+        self.purge_archived_edit(purge, selection, edit)
+
+    def test_alias_added_after_purge_preview_preserves_an_archived_edit(self):
+        purge, selection, edit = self.archived_edit()
+        permit = confirmation(purge.preview(selection))
+        catalog.begin(self.db, "Alias", self.root, False)
+        result = purge.commit(permit)
+        self.assertEqual(result["removed"], [])
+        self.assertIn("ambiguous", result["errors"][0]["error"])
+        self.assertEqual(edit.read_bytes(), b"edited")
+        self.assertEqual(self.target.read_bytes(), b"0123456789")
+        with self.db:
+            self.db.execute("DELETE FROM roots WHERE name='Alias'")
+        self.purge_archived_edit(purge, selection, edit)
+
+    def test_keep_on_a_live_edit_blocks_its_purge_after_undo(self):
+        def keep(edit):
+            with patch.object(self, "target", edit), patch.dict(self.row, path=edit.name):
+                self.inventory()
+                self.mark(self.queue([0, 2]), "keep")
+
+        purge, selection, edit = self.archived_edit(keep)
+        preview = purge.preview(selection)
+        self.assertNotIn("ticket", preview)
+        self.assertIn("Keep", preview["blocked"][0]["error"])
+        self.assertEqual(edit.read_bytes(), b"edited")
 
     def test_legacy_quarantine_with_unlisted_keep_can_only_restore(self):
         recovery, selection, old_mark = self.archived()

@@ -647,7 +647,10 @@ the same path, unresolved legacy marks and ambiguous volume roots.
 The purge checks reconstruct an older journal that omitted a Keep.
 They test refusal before approval and immediately before unlink. Verify
 zero credited bytes and byte-identical Undo, even for an interrupted
-staged operation. The [Docker benchmark](#measuring-recovery-and-purge)
+staged operation. The archived edit of a restored trim gets the same
+checks. An overlapping volume, added before or after the preview, and a
+Keep on the edit must each block its purge. Without them the purge must
+succeed. The [Docker benchmark](#measuring-recovery-and-purge)
 also adds a Keep after preview on real generated H.264/AAC video. It
 checks both copies and requires zero journal entries and no quarantine
 folder before clearing the test mark and starting a fresh preview.

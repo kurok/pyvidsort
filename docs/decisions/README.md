@@ -65,6 +65,12 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 23 December 2026 · Tests now fail if the check for overlapping volumes and
+  saved ranges is skipped before the archived edit of a restored trim is
+  purged, or if a recording with another size counts as unchanged, for
+  [#150](https://github.com/kurok/pyvidsort/issues/150). The checks in
+  [0010](0010-permanent-purge.md) already worked. The product code is
+  unchanged.
 - 23 December 2026 · A picture tour shows the main steps with screens of the
   current web pages. `python -m tools.make_tour` makes it from generated clips
   in a temporary directory. No product behavior or decision changes.
