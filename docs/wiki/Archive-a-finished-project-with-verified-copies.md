@@ -116,7 +116,7 @@ find /Volumes/VAULT/Keepers/SHOOT -name '.*' -prune -o -type f -print | wc -l
        3
 ```
 
-**Both numbers must be the same and not 0, there must be no error message, and the number must fit your list from step 2.** Files such as `.XMP` that belong to a clip count too. [Step 2 of the camera card page](Copy-a-camera-card-into-dated-folders.md#2-compare-the-whole-copy-with-the-card) explains what to do if the numbers differ.
+**Both numbers must be the same and not 0, there must be no error message, and the number must fit your list from step 2.** Files such as `.XMP` that belong to a clip count too. Files and folders whose names start with a dot are left out. If your list from step 2 has such a clip, this check says nothing about it, so do not delete its original. [Step 2 of the camera card page](Copy-a-camera-card-into-dated-folders.md#2-compare-the-whole-copy-with-the-card) has a command that names the files if the numbers differ. For it, enter `card='/Volumes/VAULT/Keepers/SHOOT'` and `copy='/Volumes/SHOOT'`. Do not delete the original of a file with `NOT`. Archive it again into a new, empty folder.
 
 To archive more clips, choose a new, empty folder with `--dest`.
 

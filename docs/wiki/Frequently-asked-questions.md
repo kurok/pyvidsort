@@ -48,7 +48,7 @@ The tool never overwrites it.
 
 ### When can I erase my camera card?
 
-Only after two full comparisons: one for each of two copies on two different drives. A command that prints nothing proves nothing, and `Copied` alone is not enough. Follow [Copy a camera card into dated folders](Copy-a-camera-card-into-dated-folders.md#7-before-you-erase-the-card).
+Only when every video on it is in two copies on two different drives, and you compared both copies in full with the card. A command that prints nothing proves nothing, and `Copied` alone is not enough. `organize` leaves out some files, such as raw formats and photos. They need a second full copy of the card. Follow [Copy a camera card into dated folders](Copy-a-camera-card-into-dated-folders.md#7-before-you-erase-the-card).
 
 ### Why does the scan end with a warning?
 
