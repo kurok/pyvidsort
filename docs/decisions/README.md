@@ -65,6 +65,13 @@ that leave the design intact. Link superseded records in both directions.
 
 ## Applicability log
 
+- 24 December 2026 · A separate CI job runs the browser and audio tests with the
+  Google Chrome of the runner image and fails if one of them is skipped, for
+  [#149](https://github.com/kurok/pyvidsort/issues/149). Before, all 27 were
+  skipped and CI was green. Without Chrome or the audio extra, which stays
+  optional as in [0006](0006-audio.md), a local run still skips them. No
+  decision record changes. The documents now list
+  [what CI leaves out](../development/testing.md#what-ci-leaves-out).
 - 23 December 2026 · Tests now fail if the check for overlapping volumes and
   saved ranges is skipped before the archived edit of a restored trim is
   purged, or if a recording with another size counts as unchanged, for

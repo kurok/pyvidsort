@@ -87,9 +87,14 @@ To run one test module, name it: `python -m unittest -v tests.test_library`.
   in a clean environment without the extras.
 - Run the browser and optional dependency checks when your change affects them.
 
-CI runs the test suite with the `quality` extra on Linux with Python 3.14, checks
-Ruff and installs the wheel in an isolated environment. Python 3.9 is supported
-but [checked locally](docs/development/testing.md#verify-the-python-distribution).
+CI runs three jobs on Linux with Python 3.14. One runs the test suite with the
+`quality` extra and checks Ruff. One runs the browser and audio tests with Google
+Chrome and the `audio` extra, and fails if one of them is skipped. One installs the
+wheel in an isolated environment.
+
+CI does not run the longer browser checks such as `tools.check_web`, the suite
+without extras, the metadata image, the Rust extension, macOS or Python 3.9. Run
+these yourself when your change affects them. See [what CI leaves out](docs/development/testing.md#what-ci-leaves-out).
 
 Then inspect what you are about to share with `git diff --cached --stat` and
 `git diff --cached`. In the pull request:

@@ -19,7 +19,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -28,16 +29,19 @@ jobs:
           cache: pip
           cache-dependency-path: .github/requirements-tests.txt
       # The packages must match what the runner image already has installed.
-      - name: Identify the runner image
+      - &identify-image
+        name: Identify the runner image
         id: image
         run: echo "version=${ImageOS:?}-${ImageVersion:?}" >> "$GITHUB_OUTPUT"
-      - name: Restore FFmpeg packages
+      - &restore-ffmpeg
+        name: Restore FFmpeg packages
         id: ffmpeg
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/ffmpeg-packages
           key: ffmpeg-${{ runner.arch }}-${{ steps.image.outputs.version }}
-      - name: Download FFmpeg packages
+      - &download-ffmpeg
+        name: Download FFmpeg packages
         if: steps.ffmpeg.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
@@ -45,7 +49,8 @@ jobs:
           sudo apt-get install --yes --no-install-recommends --download-only ffmpeg
           mkdir -p ~/ffmpeg-packages
           cp /var/cache/apt/archives/*.deb ~/ffmpeg-packages/
-      - name: Install FFmpeg
+      - &install-ffmpeg
+        name: Install FFmpeg
         run: |
           sudo dpkg --install ~/ffmpeg-packages/*.deb
           for program in ffmpeg ffprobe; do
@@ -68,6 +73,46 @@ jobs:
         run: |
           ruff check pyvidsort tools tests
           ruff format --check pyvidsort tools tests
+
+  # The job above has no Playwright, CHROME_PATH or audio extra, so it skips these tests.
+  browser:
+    name: Browser and audio tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # Chrome comes with the runner image and plays H.264 and AAC. The image's Chromium does not.
+      CHROME_PATH: /usr/bin/google-chrome
+    steps:
+      - *checkout
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+          cache: pip
+          cache-dependency-path: .github/requirements-browser.txt
+      - *identify-image
+      - *restore-ffmpeg
+      - *download-ffmpeg
+      - *install-ffmpeg
+      - name: Install browser and audio test dependencies
+        run: |
+          python -m pip install --only-binary=:all: \
+            --constraint .github/requirements-browser.txt \
+            --build-constraint .github/requirements-browser.txt \
+            playwright '.[audio]'
+      - name: Run browser and audio tests without skips
+        run: |
+          "$CHROME_PATH" --version
+          python -m tools.require_tests \
+            tests.test_audio \
+            tests.test_evidence \
+            tests.test_label_player \
+            tests.test_library \
+            tests.test_observe_lookup \
+            tests.test_observe_review \
+            tests.test_observe_tags \
+            tests.test_overlap \
+            tests.test_ranking \
+            tests.test_rehearse_review
 
   wheel:
     name: Install and check wheel

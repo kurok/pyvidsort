@@ -61,7 +61,8 @@ outside the checkout. Keep the core install free of optional dependencies.
 The [CI workflow](../../.github/workflows/ci.yml) is included with the source
 distribution. It compares every installed
 HTML, CSS and JavaScript asset with its source. It runs the synthetic
-tests on Linux with Python 3.14, FFmpeg and NumPy. On a local machine,
+tests on Linux with Python 3.14, FFmpeg and NumPy. A separate job runs the
+[browser and audio tests](#browser-and-audio-tests-in-ci). On a local machine,
 running two media suites under the same account can cause contention for
 the shared worker.
 
@@ -77,10 +78,55 @@ a virtual environment, because the visual tests are skipped without NumPy:
 ```
 
 CI keeps its downloads in the GitHub Actions cache. Python packages are
-pinned in `.github/requirements-tests.txt` and
-`.github/requirements-wheel.txt`, and a changed file starts a new cache.
+pinned in `.github/requirements-tests.txt`, `.github/requirements-browser.txt`
+and `.github/requirements-wheel.txt`, and a changed file starts a new cache.
 The Ubuntu packages of FFmpeg are stored per runner image version. A new
 image, a week without runs or a failed first run means another download.
+
+### Browser and audio tests in CI
+
+The job **Browser and audio tests** runs every test module that needs a browser
+or the `audio` extra. It uses the Google Chrome of the
+[runner image](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md),
+which plays H.264 and AAC, so CI downloads no browser. The Chrome version changes
+with the image, and the job prints it.
+
+The job starts the modules through
+[`tools.require_tests`](../../tools/require_tests.py), which fails when a test is
+skipped or marked as an expected failure, or when a module has no tests. It names
+the test and the reason. To check your own computer in the same
+way, install the [browser environment](#local-browser-review), set `CHROME_PATH`
+and name the modules:
+
+```sh
+python -m tools.require_tests tests.test_library tests.test_audio
+```
+
+`python -m unittest` still skips these tests when a part is missing. The job
+**Tests (Python 3.14)** has no Playwright, `CHROME_PATH` or `audio` extra, so it
+shows the browser and audio tests as skipped.
+
+When you add a test module that needs a browser or the `audio` extra, add it to
+the list in the workflow. `tests.test_require_tests` fails until you do, if the
+module itself names `CHROME_PATH`, `google-chrome` or `silero_vad_lite`, or
+imports Playwright or `pyvidsort.audio`. It cannot find a module that gets these
+only through a helper in another file.
+
+### What CI leaves out
+
+Run these yourself when your change affects them:
+
+| Left out | How to run it |
+| --- | --- |
+| The longer browser check `tools.check_web` | [Local browser review](#local-browser-review) |
+| The browser rehearsals `tools.observe_lookup --check`, `tools.observe_review --check`, `tools.observe_tags --check` and `tools.label_review --check` | [Offline lookup](#timed-offline-lookup), [timed review](#timed-browser-review), [guided tagging](#guided-tagging-checks), [review labels](#independent-review-labels) |
+| The browser check of offline replay `tools.benchmark_reconnect` | [Offline replay](#offline-replay-in-a-browser) |
+| The test suite without the extras | Install only `.` in a clean virtual environment, then run `python -m unittest` |
+| Metadata tests that need ExifTool, MKVToolNix and MediaInfo | [Metadata image](#embedded-keyword-compatibility) |
+| The Rust extension: its own checks and the tests that compare it with Python | [Optional Rust checks](#optional-rust-checks) |
+| Tests that need macOS file flags, a macOS data volume or a file system that ignores case | The test suite on a Mac |
+| Native disk images, VideoToolbox and MLX | [Disk images](#native-macos-disk-images), [VideoToolbox](#videotoolbox-checks), [MLX](#live-mlx-check) |
+| Python 3.9 | [Verify the Python distribution](#verify-the-python-distribution) |
 
 ## Verify the GitHub roadmap
 
