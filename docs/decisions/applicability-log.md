@@ -5,6 +5,18 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · `python -m tools.check_device_number` repeats the check of a real
+  new device number on a Mac, for
+  [#165](https://github.com/kurok/pyvidsort/issues/165). pyvidsort itself is unchanged.
+  The command confirms with two disk images what the tests only simulate: the amendment
+  in [0025](0025-paired-recovery.md) for restore, and the guard in
+  [0009](0009-reversible-cleanup.md) for a folder that another volume covers. If the
+  number stays the same, the exit status is 3 and not 0. Each pyvidsort command runs in
+  its own process, because a file that an interrupted command leaves open on an image
+  would keep macOS from detaching it. The tool finds its own images by the path of the
+  image file in `hdiutil info`, so it can also detach an image whose device was not
+  reported. It deletes its folder only when macOS lists none of its images. Disk images
+  are no evidence for a physical USB drive.
 - 24 December 2026 · `duplicates` explains what it excludes and what it did not find, for
   [#185](https://github.com/kurok/pyvidsort/issues/185). The rules of
   [comparison](0002-comparison.md), [storage review](0017-storage-review.md) and [named

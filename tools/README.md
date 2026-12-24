@@ -53,6 +53,7 @@ the end.
 | [benchmark_purge.py](benchmark_purge.py) | Measure quarantine, restore and permanent removal | Generated in a temporary folder in your home folder. Removes only these clips | `python -m tools.benchmark_purge` |
 | [benchmark_macos.py](benchmark_macos.py) | Test recovery on APFS and exFAT | Generated on two new 256 MiB disk images. Removes only these clips | `python -m tools.benchmark_macos` (macOS) |
 | [check_flush.py](check_flush.py) | Check that a drive holds the files when a copy or cleanup command reports success | Generated on new disk images. Removes only its own clips | `python -m tools.check_flush` (macOS) |
+| [check_device_number.py](check_device_number.py) | Check recovery and cleanup after a drive [returns with another device number](../docs/development/testing.md#check-a-changed-device-number) | Generated on two new 256 MiB disk images | `python -m tools.check_device_number` (macOS) |
 | [benchmark_scan_disconnect.py](benchmark_scan_disconnect.py) | Disconnect a drive during a scan | Generated on new disk images | `python -m tools.benchmark_scan_disconnect` (macOS) |
 | [benchmark_reconnect.py](benchmark_reconnect.py) | Search offline, reconnect and replay in the browser | Generated | `python -m tools.benchmark_reconnect` (browser), with `--images` on macOS to unmount real disk images |
 | [benchmark_readonly.py](benchmark_readonly.py) | Measure scan, comparison and review costs for a folder | Your recordings, read-only. Prints totals only | `python -m tools.benchmark_readonly "$HOME/Videos" --limit 16` |

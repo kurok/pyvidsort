@@ -1,0 +1,384 @@
+"""Check what pyvidsort does when a drive returns with another device number.
+
+This needs macOS. It creates its own clips and two disk images in a new folder. It detaches the
+images and deletes the folder at the end, also after Ctrl-C. If macOS does not release an image,
+it says what to do. It accepts no folder, drive or image.
+"""
+
+import argparse
+import json
+import os
+import plistlib
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+from contextlib import redirect_stdout
+from pathlib import Path
+
+from pyvidsort import catalog
+from pyvidsort.cli import parser, run
+
+from .benchmark_macos import Image, copy_pair, simulated
+from .fixtures import generate
+
+ROOT = Path(__file__).resolve().parents[1]
+TEMP = "/private/tmp"
+CHILD = "from tools.check_device_number import child; child()"
+SECONDS = 60  # for one hdiutil command
+SETTLE = 5  # seconds for the helper of macOS to finish after hdiutil itself was cut off
+PAUSES = (0, 0.2, 1, 2, 4)  # seconds before each attempt to detach
+PASSED, FAILED, UNSUPPORTED, NOT_POSSIBLE, STOPPED = 0, 1, 2, 3, 130
+
+
+class Failed(Exception):
+    """pyvidsort did something else than expected."""
+
+
+class Refused(Exception):
+    """pyvidsort refused a command. The text is its message."""
+
+
+class SameNumber(Exception):
+    """The image returned with its old device number."""
+
+
+class Stopped(Exception):
+    """Someone pressed Ctrl-C."""
+
+
+class Stop:
+    """Remember Ctrl-C. Only the steps ask for it, so it cuts off no hdiutil and no cleanup."""
+
+    def __init__(self):
+        self.seen = False
+
+    def install(self):
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(number, self)
+
+    def __call__(self, number, frame):
+        self.seen = True
+
+    def check(self):
+        if self.seen:
+            raise Stopped
+
+
+def hdiutil(*args):
+    # In its own session, Ctrl-C in the terminal does not reach hdiutil.
+    try:
+        done = subprocess.run(
+            ["/usr/bin/hdiutil", *map(str, args)],
+            check=False,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            start_new_session=True,
+            timeout=SECONDS,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError(f"hdiutil {args[0]} did not end in {SECONDS} seconds") from error
+    if done.returncode:
+        reason = done.stderr.decode(errors="replace").strip().rpartition("\n")[2]
+        raise RuntimeError(f"hdiutil {args[0]} failed with status {done.returncode}: {reason}")
+    return done.stdout
+
+
+class Drive(Image):
+    """One generated image. Detach only the device that hdiutil reports for this file."""
+
+    def __init__(self, base, name, stop):
+        super().__init__(base, "APFS")
+        self.path = base / (name + ".dmg")
+        self.mount = base / name
+        self.stop = stop
+        self.device = None
+        self.cut_off = False
+
+    def change(self, *args):
+        """Create or attach the image. A command that fails can leave it attached."""
+        self.stop.check()
+        self.cut_off = True
+        report = hdiutil(*args)
+        self.cut_off = False
+        return report
+
+    def create(self):
+        self.change("create", "-size", "256m", "-fs", self.fs, "-volname", self.name, self.path)
+
+    def attach(self):
+        self.mount.mkdir(exist_ok=True)
+        options = ("-plist", "-nobrowse", "-noautoopen", "-readwrite", "-mountpoint", self.mount)
+        report = self.change("attach", *options, self.path)
+        for entry in plistlib.loads(report)["system-entities"]:
+            if entry.get("mount-point") == str(self.mount):
+                self.device = entry["dev-entry"]
+        if not self.device:
+            raise RuntimeError("hdiutil reported no device for the mount point.")
+        self.verify()
+
+    def identity(self):
+        """Return the device and folder number, as pyvidsort reads them."""
+        return catalog.identity(self.mount)
+
+    def devices(self):
+        """List the devices of this image file, or nothing if hdiutil does not list the file."""
+        for image in plistlib.loads(hdiutil("info", "-plist"))["images"]:
+            if image["image-path"] == str(self.path):
+                devices = [entry.get("dev-entry") for entry in image.get("system-entities", ())]
+                # macOS shows this while it still attaches or detaches the image.
+                if not devices or None in devices:
+                    raise RuntimeError("hdiutil lists the image without its devices")
+                return devices
+        return []
+
+    def detach(self):
+        """Never use force. Return only when macOS no longer lists the image."""
+        if self.cut_off:
+            time.sleep(SETTLE)
+        end = time.monotonic() + SECONDS
+        for pause in PAUSES:
+            time.sleep(pause)
+            try:
+                devices = self.devices()
+                if devices:
+                    self.device = self.device or devices[0]
+                    if self.device not in devices:
+                        raise RuntimeError("somebody else attached the image again")
+                    hdiutil("detach", self.device)
+                    devices = self.devices()
+                if not devices and not self.mount.is_mount():
+                    self.device = None
+                    return
+                problem = RuntimeError("the image is still attached")
+            except RuntimeError as error:
+                problem = error
+            if time.monotonic() > end:
+                break
+        raise problem
+
+    def advice(self):
+        """Tell a person what to do after detach() failed. Ask macOS again for the device."""
+        try:
+            (device, *_) = self.devices()
+        except Exception:  # noqa: BLE001 - without an answer, the person must look
+            return (
+                f"It is not clear whether {self.path} is attached. Run hdiutil info. If it lists "
+                "exactly this path, run hdiutil detach with the first /dev/disk entry below it."
+            )
+        return f"{self.path} is still attached. Run: hdiutil detach {device}"
+
+
+def clean_up(base, drives):
+    """Detach the images and delete the folder. Return a sentence for everything that is left."""
+    left = []
+    for drive in drives:
+        try:
+            drive.detach()
+        except Exception as error:  # noqa: BLE001 - the other image must still be detached
+            left.append(f"Could not detach an image: {error}.\n{drive.advice()}")
+    if left:
+        left.append(f"Then delete the folder {base}. It was kept, because an image can use it.")
+        return left
+    try:
+        shutil.rmtree(base)
+    except OSError as error:
+        return [f"The images are detached. Delete the folder {base} yourself: {error}."]
+    return []
+
+
+def answer(args, confirm):
+    """Run one pyvidsort command and describe the result. Confirm its question if asked to."""
+    options = parser().parse_args(args)
+    try:
+        report = simulated(lambda: run(options)) if confirm else run(options)
+    except ValueError as error:
+        return {"refused": str(error)}
+    return {"report": report}
+
+
+def child():
+    output = sys.stdout
+    with redirect_stdout(sys.stderr):
+        result = answer(**json.loads(sys.argv[1]))
+    json.dump(result, output)
+
+
+def ask(args, confirm, stop):
+    """Run one command in its own process. The files that it has open on an image end with it."""
+    command = [sys.executable, *["-B"] * sys.dont_write_bytecode, "-c", CHILD]
+    with subprocess.Popen(
+        [*command, json.dumps({"args": args, "confirm": confirm})],
+        cwd=ROOT,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    ) as process:
+        try:
+            while True:
+                try:
+                    output, errors = process.communicate(timeout=0.1)
+                    break
+                except subprocess.TimeoutExpired:
+                    stop.check()
+        except BaseException:
+            process.kill()  # The with statement waits for its end.
+            raise
+    if process.returncode:
+        raise Failed(f"pyvidsort {args[0]} ended early:\n{errors.decode(errors='replace')}")
+    return json.loads(output)
+
+
+def expect(condition, message):
+    if not condition:
+        raise Failed(message)
+
+
+def refused(action, reason):
+    """Only the expected reason counts. Any other error is not the refusal that we check."""
+    try:
+        action()
+    except Refused as error:
+        if reason not in str(error):
+            raise Failed(f"Expected a refusal with {reason!r}, but got: {error}") from error
+    else:
+        raise Failed(f"Expected a refusal with {reason!r}, but pyvidsort accepted the command.")
+
+
+def contents(root):
+    """Read the generated clips, without the recovery folders and the files of macOS."""
+    return {
+        str(path.relative_to(root)): path.read_bytes()
+        for folder in ("clips", "nested")
+        for path in (root / folder).glob("*.mp4")
+    }
+
+
+def check(home, sample, first, second, stop):
+    """Run the five steps. Every command uses the private work folder."""
+    root = first.mount
+
+    def pyvidsort(*args, volume="Drive", confirm=False):
+        stop.check()
+        named = ("--volume", volume) if volume else ()
+        result = ask([*map(str, (*args, *named, "--work-dir", home))], confirm, stop)
+        if "refused" in result:
+            raise Refused(result["refused"])
+        return result["report"]
+
+    def scan(folder, *options, volume="Drive"):
+        report = pyvidsort("scan", folder, "-r", *options, volume=volume)
+        expect(report["complete"] and not report["errors"], f"The scan of {volume} is incomplete.")
+
+    def plan(path, name):
+        """Reject one clip of the volume Drive and write a plan for it."""
+        (clip,) = pyvidsort("find", "--path", path)["items"]
+        pyvidsort("decide", clip["id"], "--reject", "--reason", "generated copy", volume=None)
+        out = home / name
+        (recording,) = pyvidsort("plan", "--clip", path, "--out", out)["recordings"]
+        expect(recording["path"] == path, "The plan contains another clip.")
+        return out, recording["id"]
+
+    first.create()
+    second.create()
+    first.attach()
+    copy_pair(root / "clips", sample / "a" / "001.mp4")
+    copy_pair(root / "nested", sample / "different.mp4")
+    original = contents(root)
+    expect(len(original) == 4, "The generated clips are incomplete.")
+
+    scan(root)
+    file, moved = plan("clips/working.mp4", "first.json")
+    pyvidsort("quarantine", "--plan", file, "--apply", volume=None, confirm=True)
+    remaining = contents(root)
+    expect(
+        remaining == {k: v for k, v in original.items() if k != "clips/working.mp4"},
+        "The quarantine did not move exactly one clip.",
+    )
+    scan(root / "nested", volume="Nested")
+    print("1. One copy is in quarantine. A subfolder is scanned as a second volume.", flush=True)
+
+    before = first.identity()
+    first.detach()
+    second.attach()
+    first.attach()
+    after = first.identity()
+    expect(after[1] == before[1], "The folder number of the drive changed.")
+    if after[0] == before[0]:
+        raise SameNumber(before[0])
+    print(f"2. The device number changed from {before[0]} to {after[0]}.", flush=True)
+
+    refused(lambda: scan(root), "changed location or identity")
+    refused(lambda: scan(root, "--confirm-root"), "Recover pending quarantines")
+    refused(lambda: pyvidsort("restore", moved), "device number at this path changed")
+    expect(contents(root) == remaining, "A refused command changed the clips.")
+    print("3. The scan is refused, also with --confirm-root. Nothing changed.", flush=True)
+
+    report = pyvidsort("restore", moved, "--at-root", root, "--apply", confirm=True)
+    expect(report["applied"] and not report["errors"], "The restore reported a problem.")
+    expect(report["entries"][0].get("device_changed"), "The restore missed the new number.")
+    expect(contents(root) == original, "The restored clip differs from the original.")
+    scan(root, "--confirm-root")
+    print("4. restore --at-root returned the same bytes. scan --confirm-root works.", flush=True)
+
+    # The same command works for a clip that no other volume covers.
+    plan("clips/working.mp4", "second.json")
+    refused(lambda: plan("nested/working.mp4", "third.json"), "Volume 'Nested' can hold")
+    expect(contents(root) == original, "A plan changed the clips.")
+    print("5. A plan for a clip in the subfolder is refused.", flush=True)
+
+
+def main():
+    options = argparse.ArgumentParser(
+        prog="python -m tools.check_device_number",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="Exit status: 0 passed, 1 failed or something is left, 2 not macOS or an unknown "
+        "argument,\n3 the device number did not change, 130 stopped.",
+    )
+    options.parse_args()
+    if sys.platform != "darwin":
+        options.exit(UNSUPPORTED, "This check runs only on macOS. It needs macOS disk images.\n")
+    stop = Stop()
+    stop.install()
+    base = Path(tempfile.mkdtemp(prefix="pyvidsort-device-", dir=TEMP))
+    drives = [Drive(base, name, stop) for name in ("A", "B")]
+    home = base / "home"
+    result = FAILED
+    try:
+        # Every program of this run gets a private home. ~/.pyvidsort is never used.
+        os.environ.update(HOME=str(home), PYVIDSORT_HOME=str(home / "work"))
+        home.mkdir()
+        generate(base / "sample")
+        check(home / "work", base / "sample", *drives, stop)
+        result = PASSED
+        message = "Passed. Disk images are no evidence for a physical USB drive."
+    except SameNumber as same:
+        result = NOT_POSSIBLE
+        message = (
+            f"The check was not possible. The image returned with the same device number {same}. "
+            "Run the command again."
+        )
+    except Exception:  # noqa: BLE001 - the cleanup follows, then the status reports it
+        if stop.seen:
+            result = STOPPED
+            message = "Stopped. The check is not complete."
+        else:
+            traceback.print_exc()
+            message = "Failed. The reason is above."
+    finally:
+        left = clean_up(base, drives)
+    # Last, so that nobody overlooks an image that is still attached.
+    if left:
+        print(*left, sep="\n", file=sys.stderr)
+        return FAILED
+    print(message, flush=True)
+    return result
+
+
+if __name__ == "__main__":
+    sys.exit(main())

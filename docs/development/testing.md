@@ -97,12 +97,12 @@ in the second column start with `tests.`.
 | You changed | Modules | Also run |
 | --- | --- | --- |
 | Documentation | `test_docs` | |
-| Scanning, volumes, protected clips | `test_inventory`, `test_scan_scope`, `test_scan_disconnect`, `test_damaged_state`, `test_interrupts`, `test_workers` | `tools.benchmark_scan_disconnect` on a Mac |
+| Scanning, volumes, protected clips | `test_inventory`, `test_scan_scope`, `test_scan_disconnect`, `test_damaged_state`, `test_interrupts`, `test_workers` | `tools.benchmark_scan_disconnect` and `tools.check_device_number` on a Mac |
 | Exact copies and keepers | `test_inventory`, `test_live_survivors`, `test_priority`, `test_report_reasons` | `tools.benchmark_inventory`, with 8.5 GiB free |
 | Visual comparison | `test_change_regions`, `test_overlap`, `test_edit_windows`, `test_edit_cli`, `test_visual_edits`, `test_visual_adaptive`, `test_adaptive_cli`, `test_adaptive_generated` | `tools.benchmark_similarity`, `tools.benchmark_signals`, `tools.benchmark_regions`. On a Mac, the [VideoToolbox checks](#videotoolbox-checks). |
 | Quality, sound, ranking | `test_quality`, `test_evidence`, `test_segments`, `test_redundancy`, `test_audio`, `test_ranking`, `test_priority`, `test_report_reasons` | |
 | Web pages or server | `test_web`, `test_web_plans`, `test_web_sort`, `test_workspace`, `test_inspection`, `test_library`, `test_searches`, `test_cleanup_page`, `test_storage_page` | `tools.check_web` |
-| Cleanup, restore, purge | `test_cleanup`, `test_plans`, `test_plan_refusals`, `test_purge`, `test_damaged_journal`, `test_damaged_state`, `test_interrupts`, `test_saved_holds`, `test_second_mount`, `test_same_file`, `test_live_survivors`, `test_web_plans`, `test_flush` | `tools.check_web`, the [purge benchmark](../results/test-history.md#measuring-recovery-and-purge) in Docker, `tools.benchmark_macos` and `tools.check_flush` on a Mac |
+| Cleanup, restore, purge | `test_cleanup`, `test_plans`, `test_plan_refusals`, `test_purge`, `test_damaged_journal`, `test_damaged_state`, `test_interrupts`, `test_saved_holds`, `test_second_mount`, `test_same_file`, `test_live_survivors`, `test_web_plans`, `test_flush` | `tools.check_web`, the [purge benchmark](../results/test-history.md#measuring-recovery-and-purge) in Docker, `tools.benchmark_macos`, `tools.check_flush` and `tools.check_device_number` on a Mac |
 | Library, keywords, offline frames | `test_library`, `test_searches`, `test_commands`, `test_versions`, `test_exchange`, `test_import_copies`, `test_references`, `test_reconnect_selection` | `tools.benchmark_library`, `tools.benchmark_reconnect` |
 | Batch jobs, archives, `organize` | `test_batch`, `test_archive`, `test_pyvidsort`, `test_flush` | `tools.check_flush` on a Mac |
 | Embedded keywords | `test_embed` | The `metadata` Docker target |
@@ -113,6 +113,7 @@ in the second column start with `tests.`.
 | Imports, syntax, packaging | The full suite on Python 3.9 | [Build the wheel](#verify-the-python-distribution) |
 | CI jobs or the list of browser tests | `test_require_tests` | [`tools.require_tests`](#browser-and-audio-tests-in-ci) |
 | Web pages that the picture tour shows | | [`tools.make_tour`](../tour.md#make-the-pictures-again) makes the pictures again |
+| The device number check | `test_check_device_number` | [`tools.check_device_number`](#check-a-changed-device-number) on a Mac |
 | Roadmap checker | `test_roadmap` | [Roadmap check](#verify-the-github-roadmap) |
 
 Start a tool with `python -m`, for example `python -m tools.check_web`. The
@@ -244,6 +245,50 @@ The first one covers low space, interrupted moves, recovery and purge. The secon
 scans. The third one needs the browser setup. If an image cannot be detached, its folder stays under
 `/private/tmp`. Find the mount with `hdiutil info` and detach that exact path before you delete the
 folder. Compare your run with the [recorded results](../results/macos-validation.md).
+
+### Check a changed device number
+
+macOS can give a drive another device number when it is connected again. On a Mac, this command
+checks with generated clips what pyvidsort does then:
+
+```sh
+python -m tools.check_device_number
+```
+
+It creates two 256 MiB APFS images, A and B, and mounts them only inside its own new folder under
+`/private/tmp`. It needs FFmpeg, accepts no folder, drive or image, and does not use
+`~/.pyvidsort`. It prints one line for each step:
+
+1. Scan A, move a rejected copy to quarantine, and scan a subfolder of A as a second volume.
+2. Detach A, attach B, then attach A again at the same path. Compare the device numbers.
+3. Check that a plain scan, `scan --confirm-root` and a plain `restore` are refused.
+4. Return the file with `restore --at-root`, compare it with the original bytes, then run
+   `scan --confirm-root`.
+5. Check that a plan for a clip in the subfolder is refused. A plan for another clip works.
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | All five steps gave the expected result. |
+| 1 | A step failed, or an image or the folder could not be removed. |
+| 2 | The computer is not a Mac, or the command got an argument. Nothing was created. |
+| 3 | The check was not possible, because A returned with the same number. This is not a success. Run it again. |
+| 120 | The terminal was closed, so the result could not be printed. |
+| 130 | You stopped it. |
+
+At the end, also after an error or Ctrl-C, the command detaches its images and deletes its folder.
+Ctrl-C ends the current pyvidsort command at once, but the cleanup can take some seconds. The
+command detaches only its own images and never uses force.
+
+If macOS does not release an image, for example because another program reads it, the command ends
+with status 1 and keeps the folder. The last lines name the image file, its current device and the
+folder, with the `hdiutil detach` command to run before you delete the folder. If macOS does not
+say whether an image is attached, they tell you to look for the image file in `hdiutil info`.
+
+Nothing is cleaned up after `kill -9` or a crash of the Mac. Then look for a folder
+`/private/tmp/pyvidsort-device-*`, and detach its images before you delete it.
+
+A pass says nothing about a physical USB drive. `tests.test_check_device_number` tests the command
+itself without an image, also on Linux.
 
 ### Test a USB drive
 

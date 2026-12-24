@@ -193,6 +193,33 @@ H.264/AAC. Only the test driver creates synthetic review decisions.
 Scanning, comparison, validation, moves, confirmation checks and purge
 use the application services. The browser workflow is tested separately.
 
+## Changed device number
+
+`benchmark_macos` keeps the virtual device, so its device number stays the
+same. A separate command attaches two images in another order, so that the
+first one returns with a new number:
+
+```sh
+python -m tools.check_device_number
+```
+
+The [testing guide](../development/testing.md#check-a-changed-device-number)
+describes its five steps and the exit statuses.
+
+On 24 December 2026, on macOS 27.2.1 and Apple silicon, eight complete
+runs passed in 6 to 10 seconds each. The device number changed in every
+one, and the restored clip had its original bytes. When a test left out
+the second image, the first one returned with its old number, and the
+command reported status 3.
+
+Other runs were stopped, with Ctrl-C at 43 moments and with a termination
+signal at 49 moments, spread over the whole run. No image and no folder was
+left after any of them. When another program kept a file open on an image,
+the command kept the folder and named the image and its device.
+
+These are disk images. They are no evidence for a physical USB drive: they
+show no cable pull, USB traffic, drive fault or power loss.
+
 ## Interrupted inventory
 
 With the same prerequisites, run `python -m tools.benchmark_scan_disconnect`
@@ -753,7 +780,9 @@ zero bytes. At 12,226,560 free bytes exFAT still refused moves. At
 12,079,104 free bytes APFS blocked cleanup. Both read-only checks passed.
 The protected clip and verified keeper were unchanged. The test detached
 both images and removed the temporary tree. Physical removal, a changed
-device number and a real power fault remain outside this rehearsal.
+device number and a real power fault remain outside this rehearsal. The
+[device number check](#changed-device-number) covers the second one with
+disk images.
 
 ## Read-only keeper images
 
