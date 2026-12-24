@@ -215,7 +215,7 @@ operation and release it while idle.
 | [archive.py](../../pyvidsort/archive.py) | Preview keeper copies, validate destinations and companions, resume checked prefixes, verify and publish archived bytes. |
 | [exchange.py](../../pyvidsort/exchange.py) | Validate metadata interchange, merge attributed labels and export selects without transferring cleanup permissions. |
 | [embed.py](../../pyvidsort/embed.py) | Stage derivative copies, verify tags in two readers and compare encoded packets before publication. |
-| [organize.py](../../pyvidsort/organize.py) | Preview or explicitly copy by date or format without overwriting. The launcher `pyvidsort.py` in the repository root keeps the original two-path command. |
+| [organize.py](../../pyvidsort/organize.py) | Preview or explicitly copy by date or format without overwriting. Recognize the helper files of macOS, also for scans. The launcher `pyvidsort.py` in the repository root keeps the original two-path command. |
 
 ### Optional local models
 

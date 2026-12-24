@@ -192,6 +192,15 @@ class CopyCase(unittest.TestCase):
             status = main(args)
         return status, out.getvalue(), err.getvalue()
 
+    def counts(self, copied, same=0, dates=0):
+        """The last line of a complete run."""
+        return (
+            f"Clips: {copied + same}. Copied: {copied}. "
+            f"Already there with the same content: {same}."
+            + (f" With another file date: {dates}." if dates else "")
+            + "\n"
+        )
+
     def target(self, by="format", name="clip.mov"):
         return self.dest / ("2026/05" if by == "date" else "mov") / name
 
@@ -490,6 +499,311 @@ class ExistingTargetTests(CopyCase):
         status, out, _ = self.run_main("link", "--apply")
         self.assertEqual(status, 0)
         self.assertIn("(same content)", out)
+
+
+class HelperFileTests(CopyCase):
+    """macOS adds small files such as ._clip.mov on drives like exFAT. They are not clips."""
+
+    NOTE = "Helper files of macOS left out: {}. Their names start with "
+
+    def setUp(self):
+        super().setUp()
+        # What macOS 27 wrote beside a clip with an extended attribute on an exFAT image.
+        header = bytes.fromhex("0005160700020000") + b"Mac OS X        " + bytes.fromhex("0002")
+        self.helper = header.ljust(4096, b"\0")
+
+    def test_helper_file_beside_a_clip_is_left_out_and_counted(self):
+        self.clip("card1/._clip.mov", self.helper)
+        self.clip("card1/._lost.MOV", self.helper)
+        self.clip("card1/._notes.txt", self.helper)
+        for by in ("date", "format"):
+            for extra, line in (([], "Would copy"), (["--apply"], "Copied")):
+                with self.subTest(by=by, extra=extra):
+                    status, out, err = self.run_main("card1", *extra, by=by)
+                    self.assertEqual(status, 0)
+                    self.assertEqual(out, f"{line} {self.first} -> {self.target(by)}\n")
+                    self.assertIn(self.NOTE.format(2), err)
+                    self.assertEqual(err.endswith(self.counts(1)), bool(extra))
+        self.assertEqual(sorted(p.name for p in self.dest.rglob("*.*")), ["clip.mov"] * 2)
+
+    def test_real_clip_with_such_a_name_is_copied(self):
+        # A helper file is known by its content and its name. Neither is enough alone.
+        clips = {
+            "._real.mov": bytes.fromhex("00000014") + b"ftypqt  " + bytes(20),
+            "._empty.mov": b"",
+            "._short.mov": self.helper[:7],
+            "._older.mov": self.helper[:4] + bytes.fromhex("00010000") + self.helper[8:],
+            "named.mov": self.helper,
+        }
+        for name, data in clips.items():
+            self.clip(f"card1/{name}", data)
+        for extra in ([], ["--apply"]):
+            status, out, err = self.run_main("card1", *extra)
+            self.assertEqual((status, len(out.splitlines())), (0, 6))
+            self.assertNotIn("Helper files", err)
+            for name in clips:
+                self.assertIn(f"{self.first.with_name(name)} -> ", out)
+        for name, data in clips.items():
+            self.assertEqual(self.target(name=name).read_bytes(), data)
+
+    def test_folder_with_only_helper_files_has_nothing_to_copy(self):
+        self.first.unlink()
+        self.clip("card1/._clip.mov", self.helper)
+        for extra in ([], ["--apply"]):
+            status, out, err = self.run_main("card1", *extra)
+            self.assertEqual((status, out), (0, ""))
+            self.assertIn("Nothing to copy.", err)
+            self.assertIn("Subfolders that were not read: 0.", err)
+            self.assertIn(self.NOTE.format(1), err)
+            self.assertFalse(self.dest.exists())
+
+    @unittest.skipIf(os.geteuid() == 0, "Root can read every file")
+    def test_file_that_cannot_be_read_is_not_called_a_helper(self):
+        locked = self.clip("card1/._lost.mov", self.helper)
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o600)
+        status, out, err = self.run_main("card1")
+        self.assertEqual((status, err), (0, ""))
+        self.assertIn(f"Would copy {locked} ", out)
+        status, _, err = self.run_main("card1", "--apply")
+        self.assertEqual(status, 2)
+        self.assertIn(f"Permission denied: '{locked}'", err)
+
+    def test_video_that_macos_could_replace_with_a_helper_file(self):
+        # On an exFAT image, macOS replaced ._clip.mov when clip.mov got its final name.
+        real = self.clip("card1/._clip.mov", b"real")
+        for extra, line in (([], "Would copy"), (["--apply"], "Copied")):
+            status, out, err = self.run_main("card1", *extra)
+            self.assertEqual((status, out), (1, f"{line} {self.first} -> {self.target()}\n"))
+            self.assertIn(f"Not copied. {real} is not safe to copy.", err)
+            self.assertIn(f"replace or delete {real} together with {self.first}.", err)
+            self.assertIn("The copy is not complete.", err)
+        # On such a drive, the copy of clip.mov has a helper file with the name of the video.
+        # A rerun must still give the advice that helps, and not ask for a comparison.
+        copy = self.clip(f"sorted/mov/{real.name}", self.helper)
+        for data in (b"real", bytes(len(self.helper))):
+            real.write_bytes(data)
+            for extra in ([], ["--apply"]):
+                status, _, err = self.run_main("card1", *extra)
+                self.assertEqual(status, 1)
+                self.assertIn(f"Give {real} another name.", err)
+                self.assertNotIn("Compare it", err)
+        self.assertEqual(copy.read_bytes(), self.helper)
+        # Without clip.mov, only the names are the same.
+        self.first.rename(self.base / "clip.mov")
+        self.target().rename(self.base / "copy.mov")
+        status, _, err = self.run_main("card1", "--apply")
+        self.assertEqual(status, 1)
+        self.assertIn(f"{copy} exists with the same size but different content.", err)
+        self.assertEqual(copy.read_bytes(), self.helper)
+        (self.base / "clip.mov").rename(self.first)
+        (self.base / "copy.mov").rename(self.target())
+        real.write_bytes(b"real")
+        # The advice in the message works.
+        real.rename(real.with_name("clip-2.mov"))
+        status, _, err = self.run_main("card1", "--apply")
+        self.assertEqual(status, 0)
+        self.assertTrue(err.endswith(self.counts(1, same=1)))
+        self.assertEqual(self.target(name="clip-2.mov").read_bytes(), b"real")
+
+    def test_video_with_such_a_name_at_the_destination_is_not_replaced(self):
+        real = self.clip("card2/._clip.mov", b"real")
+        self.assertEqual(self.run_main("card2", "--apply")[0], 0)
+        copy = self.target(name=real.name)
+        for extra in ([], ["--apply"]):
+            status, out, err = self.run_main("card1", *extra)
+            self.assertEqual((status, out), (1, ""))
+            self.assertIn(f"Not copied. {self.first} is not safe to copy.", err)
+            self.assertIn(f"replace or delete {copy} together with {self.target()}.", err)
+        self.assertEqual(copy.read_bytes(), b"real")
+        # A helper file at the destination is no reason to stop.
+        copy.write_bytes(self.helper)
+        self.assertEqual(self.run_main("card1", "--apply")[0], 0)
+        # The other order: the clip is there and has no helper file.
+        copy.unlink()
+        status, out, err = self.run_main("card2", "--apply")
+        self.assertEqual((status, out), (1, ""))
+        self.assertIn(f"replace or delete {real} together with {self.target()}.", err)
+        # Two finished copies on a drive that keeps them apart need no other name.
+        copy.write_bytes(b"real")
+        status, out, _ = self.run_main("card2", "--apply")
+        self.assertEqual((status, out), (0, f"Skipping existing {copy} (same content)\n"))
+
+    @unittest.skipIf(os.geteuid() == 0, "Root can read every file")
+    def test_unreadable_file_with_such_a_name_affects_only_its_clip(self):
+        second = self.clip("card1/second.mov", b"second")
+        locked = self.clip("sorted/mov/._clip.mov", self.helper)
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o600)
+        for extra, line in (([], "Would copy"), (["--apply"], "Copied")):
+            status, out, err = self.run_main("card1", *extra)
+            target = self.target(name=second.name)
+            self.assertEqual((status, out), (1, f"{line} {second} -> {target}\n"))
+            self.assertIn(f"{locked} could not be read (Permission denied).\n", err)
+            self.assertIn(f"Not copied. {self.first} is not safe to copy.", err)
+        # The video itself is on the card, and its name is taken by the unreadable file.
+        self.first.rename(self.first.with_name(locked.name))
+        status, _, err = self.run_main("card1", "--apply")
+        self.assertEqual(status, 1)
+        self.assertIn(f"Not copied. {locked} exists with a different size or type.", err)
+        # A lost drive can fail in the same way. That stops the run, also at the last clip.
+        self.clip("card2/clip.mov", self.data)
+        module = sys.modules["pyvidsort.organize"]
+        real, away = module.is_helper, self.base / "away"
+
+        def lost(path, *args):
+            if Path(path) == locked:
+                self.dest.rename(away)
+                raise OSError(errno.EIO, "Input/output error")
+            return real(path, *args)
+
+        with patch.object(module, "is_helper", lost):
+            status, _, err = self.run_main("card2", "--apply")
+        away.rename(self.dest)
+        self.assertEqual(status, 2)
+        self.assertIn(f"Error: The destination folder {self.dest} was disconnected", err)
+
+    def test_counts_at_the_end(self):
+        self.clip("card1/a.mov", b"a")
+        self.clip("card1/b.mov", b"b")
+        self.assertEqual(self.run_main("card1", "--apply")[2], self.counts(3))
+        self.clip("card1/c.mov", b"c")
+        status, _, err = self.run_main("card1", "--apply")
+        self.assertEqual(status, 0)
+        self.assertTrue(err.endswith(self.counts(1, same=3)))
+        # The how-to page tells people to look for these words.
+        self.assertNotIn("Not copied", err)
+        # A preview and an incomplete copy do not look like a finished one.
+        self.assertNotIn("Clips:", self.run_main("card1")[2])
+        self.clip("card1/b.mov", b"other")
+        status, _, err = self.run_main("card1", "--apply")
+        self.assertEqual(status, 1)
+        self.assertNotIn("Clips:", err)
+
+
+class FileDateTests(CopyCase):
+    """A copy has the file date of its source, or the command says that it differs."""
+
+    def setUp(self):
+        super().setUp()
+        # The access date is another one, so that the two cannot be mixed up unnoticed.
+        os.utime(self.first, (1000, self.date(self.first)))
+
+    def date(self, path):
+        return path.stat().st_mtime
+
+    def test_source_lost_around_the_final_name(self):
+        module = sys.modules["pyvidsort.organize"]
+        real = module.publish
+        card, away = self.first.parent, self.base / "away"
+
+        def publish(partial, target, moment):
+            if moment == "before":
+                card.rename(away)
+            real(partial, target)
+            if moment == "after":
+                card.rename(away)
+
+        for by in ("date", "format"):
+            for moment in ("before", "after"):
+                with self.subTest(by=by, moment=moment):
+                    with patch.object(
+                        module, "publish", lambda *args, moment=moment: publish(*args, moment)
+                    ):
+                        status, out, err = self.run_main("card1", "--apply", by=by)
+                    self.assertEqual((status, out), (2, ""))
+                    self.assertIn(f"Error: The source folder {card} was disconnected", err)
+                    away.rename(card)
+                    target = self.target(by)
+                    self.assertEqual(target.read_bytes(), self.data)
+                    self.assertEqual(self.date(target), self.date(self.first))
+                    status, out, err = self.run_main("card1", "--apply", by=by)
+                    self.assertEqual((status, out.count("(same content)")), (0, 1))
+                    self.assertTrue(err.endswith(self.counts(0, same=1)))
+                    self.assertNotIn("file date", err)
+                shutil.rmtree(self.dest)
+
+    def test_drive_that_cannot_store_dates_or_attributes(self):
+        def refuse(*args, **kwargs):
+            raise OSError(errno.ENOTSUP, "Operation not supported")
+
+        second = self.clip("card1/second.mov", b"second")
+        with patch.object(os, "utime", refuse):
+            status, out, err = self.run_main("card1", "--apply")
+        self.assertEqual((status, len(out.splitlines())), (0, 2))
+        for clip in (self.first, second):
+            self.assertIn(f"The file date of {self.target(name=clip.name)} is ", err)
+            self.assertIn(f"but {clip} has 2026-05-15 12:00:00.", err)
+        self.assertNotIn("other attributes", err)
+        self.assertTrue(err.endswith(self.counts(2, dates=2)))
+        shutil.rmtree(self.dest)
+        with patch.object(shutil, "copystat", refuse):
+            status, out, err = self.run_main("card1", "--apply")
+        self.assertEqual((status, len(out.splitlines())), (0, 2))
+        self.assertNotIn("The file date of", err)
+        self.assertEqual(err.count("not all of its other attributes (Operation not supported)"), 2)
+        self.assertEqual(self.date(self.target()), self.date(self.first))
+        self.assertTrue(err.endswith(self.counts(2)))
+        shutil.rmtree(self.dest)
+        # Any other error can mean a lost, failing or read-only drive, so it still stops the run.
+        for code in (errno.EIO, errno.ENOENT, errno.ENXIO, errno.ENODEV, errno.EROFS):
+            with self.subTest(code=errno.errorcode[code]):
+                error = OSError(code, os.strerror(code))
+                with patch.object(shutil, "copystat", side_effect=error):
+                    status, out, err = self.run_main("card1", "--apply")
+                self.assertEqual((status, out), (2, ""))
+                self.assertIn("It stopped at clip 1 of 2", err)
+                self.assertTrue(err.endswith(f"Error: {error}\n"))
+                shutil.rmtree(self.dest)
+
+    def test_every_refusal_of_attributes_lets_the_copy_go_on(self):
+        for name in ("EACCES", "EINVAL", "ENOSYS", "ENOTSUP", "EOPNOTSUPP", "EPERM"):
+            with self.subTest(code=name):
+                error = OSError(getattr(errno, name), "refused")
+                with patch.object(shutil, "copystat", side_effect=error):
+                    status, _, err = self.run_main("card1", "--apply")
+                self.assertEqual(status, 0)
+                self.assertIn("not all of its other attributes (refused)", err)
+                self.assertTrue(err.endswith(self.counts(1)))
+                shutil.rmtree(self.dest)
+
+    def test_source_date_changed_just_before_the_attributes(self):
+        real = shutil.copystat
+
+        def changed(source, target):
+            os.utime(source, (1000, 1000))
+            real(source, target)
+
+        with patch.object(shutil, "copystat", changed):
+            status, _, err = self.run_main("card1", "--apply")
+        self.assertEqual((status, err), (0, self.counts(1)))
+        self.assertEqual(self.date(self.target()), 1000)
+
+    def test_rerun_reports_another_date_and_never_changes_it(self):
+        self.assertEqual(self.run_main("card1", "--apply")[0], 0)
+        target, day = self.target(), self.date(self.first)
+        # FAT32 rounds down to two seconds, and some systems round up.
+        for offset, differs in ((0, False), (-1.99, False), (2, False), (2.1, True), (-3600, True)):
+            os.utime(target, (day + offset,) * 2)
+            before = target.stat()
+            for extra in ([], ["--apply"]):
+                with self.subTest(offset=offset, extra=extra):
+                    status, out, err = self.run_main("card1", *extra)
+                    self.assertEqual((status, len(out.splitlines())), (0, 1))
+                    said = differs and bool(extra)
+                    self.assertEqual(f"The file date of {target} is " in err, said)
+                    self.assertEqual("With another file date: 1." in err, said)
+                    self.assertEqual(target.stat().st_mtime_ns, before.st_mtime_ns)
+        self.assertIn(f"{target} is 2026-05-15 11:00:00, but {self.first} has 2026-05-15 12:", err)
+
+    def test_other_content_says_nothing_about_the_date(self):
+        self.run_main("card1", "--apply")
+        self.target().write_bytes(self.other)
+        os.utime(self.target(), (1000, 1000))
+        status, _, err = self.run_main("card1", "--apply")
+        self.assertEqual(status, 1)
+        self.assertNotIn("file date", err)
+        self.assertEqual(self.date(self.target()), 1000)
 
 
 class Trigger(io.StringIO):
@@ -870,7 +1184,7 @@ class LostFolderTests(CopyCase):
         # Every clip is in place, so the error changes nothing.
         with patch.object(os, "close", close):
             status, _, err = self.run_main("card1", "--apply")
-        self.assertEqual((status, err), (0, ""))
+        self.assertEqual((status, err), (0, self.counts(3)))
         self.assertEqual(self.copied(), list(self.names))
 
     def test_device_error_during_the_listing_names_the_card(self):
@@ -1037,8 +1351,13 @@ class LostFolderTests(CopyCase):
                 status, out, err = self.run_main("card1", *extra)
                 self.assertEqual((status, out), (0, ""))
                 self.assertIn(f"Nothing to copy. {self.card} holds no video file", err)
-                self.assertIn("subfolders are not copied", err)
+                self.assertIn("Only this folder was read. Subfolders that were not read: 1.", err)
                 self.assertFalse(self.dest.exists())
+        # A link is not a subfolder.
+        (self.card / "link").symlink_to(self.base)
+        (self.card / "200MEDIA").mkdir()
+        (self.card / ".hidden").mkdir()
+        self.assertIn("Subfolders that were not read: 3.", self.run_main("card1")[2])
         # Without a clip, a lost destination changes nothing.
         status, out, err = self.run_with(
             lambda: self.drive.rename(self.away), "during the listing", "--apply"
@@ -1074,6 +1393,6 @@ class LostFolderTests(CopyCase):
         (self.card / "link.mov").symlink_to(self.clips[0])
         self.clip("card1/raw.braw", b"raw")
         status, out, err = self.run_main("card1", "--apply")
-        self.assertEqual((status, err), (0, ""))
+        self.assertEqual((status, err), (0, self.counts(3)))
         self.assertEqual(self.copied(), list(self.names))
         self.assertEqual(len(out.splitlines()), 3)

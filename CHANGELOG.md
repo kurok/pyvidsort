@@ -176,6 +176,25 @@ Copies and imports:
   disappears or cannot be checked is named, and the exit status is 1. A folder
   without clips now gives the message "Nothing to copy"
   ([#207](https://github.com/kurok/pyvidsort/issues/207)).
+- `organize` leaves out the small `._` files that macOS adds on exFAT and FAT32
+  drives, and says how many. Before, it copied them as videos, and those copies stay
+  in your sorted folders. A complete copy ends with a count, and "Nothing to copy"
+  says how many subfolders were not read
+  ([#183](https://github.com/kurok/pyvidsort/issues/183),
+  [#208](https://github.com/kurok/pyvidsort/issues/208)).
+- A real video whose name starts with `._` appears in the list after the next scan.
+  Before, `scan` ignored it without a message. If such a file cannot be read, the scan
+  names it and ends with status 1. `organize` copies such a video, but not `._clip.mp4`
+  together with `clip.mp4`, because macOS can replace the first one on exFAT drives.
+  Give it another name. See
+  [Choose what to include](docs/guide/scanning.md#choose-what-to-include)
+  ([#183](https://github.com/kurok/pyvidsort/issues/183)).
+- A copy made by `organize` has the file date of its source before it gets its
+  final name. Before, it could keep the date of the copy if the card was lost at
+  that moment. A later run now says if a file date differs, but does not change it.
+  A drive that cannot store dates or access rights no longer stops the copy. See
+  [When a file already exists](docs/guide/organize-copies.md#when-a-file-already-exists)
+  ([#214](https://github.com/kurok/pyvidsort/issues/214)).
 - `archive --resume` works after you edit tags or notes, and an interrupted
   archive names its manifest and the unfinished file
   ([#131](https://github.com/kurok/pyvidsort/pull/131),

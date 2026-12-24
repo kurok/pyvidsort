@@ -12,7 +12,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 from . import catalog, library, media
-from .organize import FORMATS
+from .organize import FORMATS, is_helper
 from .resources import BudgetReached
 from .review import Blocked
 
@@ -308,6 +308,26 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
     def failed(exc):
         errors.append({"path": str(exc.filename or root), "error": str(exc)})
 
+    def find_helpers(files, local, fd):
+        """Return the names that start with "._", without those of videos and their sidecars."""
+        helpers = {name for name in files if name.startswith("._")}
+        # Sidecars and previews with such a name matter only beside a video with such a name.
+        for kinds in (VIDEO, COMPANIONS - VIDEO | {".lrf"}):
+            before = len(helpers)
+            for name in sorted(helpers):
+                if Path(name).suffix.lower() not in kinds or excluded(local / name):
+                    continue
+                budget.check()
+                try:
+                    if not is_helper(name, fd):
+                        helpers.remove(name)
+                except OSError as exc:
+                    text = f"Cannot tell a video from a helper file of macOS. {exc}"
+                    errors.append({"path": (local / name).as_posix(), "error": text})
+            if len(helpers) == before:
+                break
+        return helpers
+
     # A mount can disappear and return between the two path-based root checks.
     # Bind each descent to the directory we actually selected in its parent.
     expected = {root: (device, inode)}
@@ -339,9 +359,10 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
         sidecars = defaultdict(list)
         lrfs = defaultdict(list)
         masters = Counter()
+        helpers = find_helpers(files, local, fd)
         for name in files:
             p = Path(name)
-            if name.startswith("._"):
+            if name in helpers:
                 continue
             if p.suffix.lower() in (".mp4", ".mov"):
                 masters[catalog.side_key(p.stem)] += 1
@@ -371,7 +392,7 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
         for name in sorted(files):
             path = local / name
             ext = path.suffix.lower()
-            if ext not in VIDEO or name.startswith("._") or excluded(path):
+            if ext not in VIDEO or name in helpers or excluded(path):
                 budget.skipped += 1
                 continue
             budget.check()

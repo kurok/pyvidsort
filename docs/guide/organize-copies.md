@@ -39,6 +39,7 @@ Do not use it in these cases:
 
    ```text
    Copied /Volumes/SHOOT/Clips/clip.mp4 -> /Users/you/Videos/sorted/2024/07/clip.mp4
+   Clips: 1. Copied: 1. Already there with the same content: 0.
    ```
 
 You can run the command again later. Files that are already in place are
@@ -53,19 +54,28 @@ compared, then skipped if they are the same.
 
 The file date is not always the day you filmed. Some programs set a new date when
 they copy or export a file. Look at the preview before you copy. The copy keeps the
-file date of the original.
+file date of the original. FAT32 drives round it down by up to two seconds.
 
 ## What it copies
 
 - **Only one folder.** Files in subfolders are not copied. Run the command once for
   each folder. `Nothing to copy.` means that the folder itself holds no video in a
-  supported format. Its subfolders can still hold clips.
+  supported format. Its subfolders can still hold clips. The message says how many
+  subfolders were not read, including hidden ones.
 - **Only these formats:** `.mp4`, `.mov`, `.mkv`, `.avi`, `.webm`, `.m4v`, `.wmv`,
   `.flv`, `.mpg`, `.mpeg`, `.3gp`, `.mts` and `.m2ts`.
 - **Not copied, and not mentioned:** other files, such as raw camera formats, LRF
   previews, subtitles and sidecar files, and symbolic links.
-- **Copied by mistake:** on some drives macOS adds small hidden files such as
-  `._clip.mp4`. They are not videos, but the command can copy them.
+- **Left out and counted:** on some drives, such as exFAT and FAT32, macOS adds small
+  hidden files such as `._clip.mp4`. They are not videos. `organize` recognizes them by
+  their name and content, like [`scan`](scanning.md#choose-what-to-include), and says how
+  many it left out. Older versions also copied them.
+- **Copied, with one exception:** a real video whose name starts with `._`. On drives
+  such as exFAT, macOS can replace or delete `._clip.mp4` when it writes, moves or
+  deletes `clip.mp4`. So `organize` does not copy a video named `._clip.mp4` if
+  `clip.mp4` is in the source folder or at the destination. It also does not copy
+  `clip.mp4` if the destination has a video named `._clip.mp4`. Give `._clip.mp4`
+  another name, then run the command again.
 
 ## When a file already exists
 
@@ -79,10 +89,28 @@ file date of the original.
 | `--apply`: the same size, other content | `Not copied. ... exists with the same size but different content.` It is another clip, or one of the files is damaged. |
 | `--apply`: a file that cannot be read or changes | `Not copied. ... exists but could not be compared (...)` Solve the named problem, then run the command again. |
 | Another size, or something that is not a file, for example a link or a folder | `Not copied. ... exists with a different size or type.` Play or compare both files before you delete one. It can be another clip, or an incomplete copy from an old version of pyvidsort. |
+| `clip.mp4` for a video named `._clip.mp4`, or the other way round | `Not copied. ... is not safe to copy.` See [What it copies](#what-it-copies). |
 | The source file itself, for example through a linked folder | `Not copied. ... the drive reports it as the source file itself, not a second copy.` Deleting one can delete both. Choose a destination folder that does not contain the source folder or link to it. |
 
 Equal files are read in full on every run. A rerun over large clips can take as long
 as the first copy.
+
+**A copy can have another file date than its source.** `The file date of ... is ...,
+but ... has ...` appears if the dates differ by more than two seconds, also after a new
+copy to a drive that cannot store the date. The content is the same, and the exit status
+stays `0`. `organize` does not change the date of an existing file, because you could
+have set it yourself. Common reasons:
+
+- An older version of pyvidsort was stopped before it set the date.
+- You or a program changed the date of one file.
+- One drive uses FAT32. It stores no time zone, so its dates can shift when your computer
+  changes to summer time or to another time zone.
+
+To give the copy the date of its source, run:
+
+```sh
+touch -r /Volumes/SHOOT/Clips/clip.mp4 ~/Videos/sorted/2024/07/clip.mp4
+```
 
 **Cameras reuse file names.** Two different clips can both be called `clip.mp4`. The
 second one is reported and not copied. Use a separate destination for each camera or
@@ -165,10 +193,11 @@ same command again. It compares the clips that are there and copies what is miss
   media at a time.
 
 In a script, use the exit status: `0` for success, `1` if at least one file was not
-copied because it disappeared or could not be checked, or because the existing file
-differs, could not be compared or is the source file itself, `2` if an error stopped the
-run and `130` after Ctrl-C. A preview exits with `0` for separate files of the same size,
-because it does not compare their content. `Nothing to copy.` also exits with `0`.
+copied because it disappeared, could not be checked or is not safe to copy, or because the
+existing file differs, could not be compared or is the source file itself, `2` if an error
+stopped the run and `130` after Ctrl-C. A preview exits with `0` for separate files of
+the same size, because it does not compare their content. `Nothing to copy.` also exits
+with `0`.
 
 ## The older script
 

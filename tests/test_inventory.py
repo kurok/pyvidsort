@@ -19,11 +19,16 @@ from unittest.mock import patch
 from pyvidsort import catalog, duplicates, library, media, native, plans, references
 from pyvidsort.cli import main
 from pyvidsort.duplicates import Clip, report_group
+from pyvidsort.organize import is_helper
 from pyvidsort.quarantine import check_neighbors, check_pair
 from pyvidsort.review import Stale
-from pyvidsort.scan import unmatched
+from pyvidsort.scan import COMPANIONS, unmatched
 from pyvidsort.workspace import Workspace
 from tools.fixtures import generate, labeled
+
+# What macOS writes beside a clip with an extended attribute on a drive such as exFAT.
+HELPER = bytes.fromhex("0005160700020000") + b"Mac OS X        " + bytes.fromhex("0002")
+HELPER = HELPER.ljust(4096, b"\0")
 
 
 def snapshot(folder):
@@ -728,6 +733,158 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(clip["companions"], [name])
             with self.assertRaisesRegex(Stale, "paired LRF"):
                 check_neighbors(self.root / folder, Path("C0001.MP4"), "C0001.LRF")
+
+    def test_real_video_named_like_a_helper_file_is_listed(self):
+        clips = {
+            "clip.mp4": b"clip",
+            "._clip.mp4": b"clip",
+            "a/._only.MOV": b"other",
+            "a/._empty.mp4": b"",
+            "a/._short.mp4": HELPER[:7],
+            "a/._older.mp4": HELPER[:4] + bytes.fromhex("00010000") + HELPER[8:],
+            "a/named.mp4": HELPER,
+        }
+        for name, content in clips.items():
+            self.video(name, content)
+        for name in ("a/._named.mp4", "a/._raw.BRAW", "a/._notes.txt"):
+            self.video(name, HELPER)
+        self.video("a/._text.txt")
+        (self.root / "a/._folder.mp4").mkdir()
+        (self.root / "a/._link.mp4").symlink_to(self.root / "clip.mp4")
+        os.mkfifo(self.root / "a/._pipe.mp4")
+        before = snapshot(self.root)
+        # A list of an older version has only the names without this prefix.
+        with patch("pyvidsort.scan.is_helper", return_value=True):
+            self.assertEqual(self.scan()["files"], 2)
+        with (
+            patch.object(media, "tool", side_effect=AssertionError),
+            patch.object(media, "open_checked", side_effect=AssertionError),
+        ):
+            data = self.scan("--details")
+        self.assertEqual({c["path"] for c in data["clips"]}, set(clips))
+        self.assertEqual((data["complete"], data["errors"]), (True, []))
+        self.assertEqual(data["protected"], {"a/._empty.mp4": ["empty"]})
+        for name in ("measured_read_bytes", "charged_bytes", "probes"):
+            self.assertEqual(data["metrics"][name], 0)
+        # Three helper files, a text file, the link and the pipe.
+        self.assertEqual(data["metrics"]["skipped"], 6)
+        (group,) = self.duplicates()["groups"]
+        self.assertEqual([group["keeper"], *group["copies"]], ["._clip.mp4", "clip.mp4"])
+        for name in ("._clip.mp4", "clip.mp4"):
+            check_neighbors(self.root, Path(name), None)
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_helper_files_are_never_sidecars_previews_or_holds(self):
+        self.video("clip.mp4")
+        self.video("._clip.mp4", HELPER)
+        suffixes = sorted({*COMPANIONS, ".lrf"} - {".lrv"})
+        for suffix in suffixes:
+            self.video("._clip" + suffix, HELPER)
+        with patch("pyvidsort.scan.is_helper", wraps=is_helper) as check:
+            data = self.scan("--details")
+        # The others matter only beside a video with such a name, so nothing opens them.
+        self.assertEqual([call.args[0] for call in check.call_args_list], ["._clip.mp4"])
+        (clip,) = data["clips"]
+        self.assertEqual((clip["companions"], clip["lrf"]), ([], None))
+        self.assertEqual((data["protected"], data["lrf"]["files"]), ({}, 0))
+        check_neighbors(self.root, Path("clip.mp4"), None)
+
+        self.video("._clip.mp4", b"video")
+        data = self.scan("--details")
+        self.assertEqual([c["path"] for c in data["clips"]], ["._clip.mp4", "clip.mp4"])
+        self.assertEqual([c["companions"] for c in data["clips"]], [[], []])
+        self.assertEqual((data["protected"], data["lrf"]["files"]), ({}, 0))
+        # Before a move only the names count. That refuses the move, which is safe.
+        with self.assertRaises(Stale):
+            check_neighbors(self.root, Path("._clip.mp4"), None)
+        check_neighbors(self.root, Path("clip.mp4"), None)
+
+    def test_real_files_beside_a_video_named_like_a_helper_file_belong_to_it(self):
+        for name in ("clip.mp4", "._clip.mp4", "._clip.xmp", "._clip.lrf", "._clip.keep"):
+            self.video(name)
+        self.video("b/clip.mp4")
+        self.video("b/._clip.xmp")
+        self.video("c/._clip.mp4")
+        self.video("c/._clip.mov")
+        self.video("c/._clip.lrf")
+        data = self.scan("--details")
+        clips = {c["path"]: c for c in data["clips"]}
+        self.assertEqual(clips["._clip.mp4"]["companions"], ["._clip.keep", "._clip.xmp"])
+        self.assertEqual(clips["._clip.mp4"]["lrf"], "._clip.lrf")
+        self.assertEqual(
+            data["protected"],
+            {
+                "._clip.mp4": ["companion", "hold marker"],
+                "c/._clip.mov": ["ambiguous LRF"],
+                "c/._clip.mp4": ["ambiguous LRF"],
+            },
+        )
+
+    @unittest.skipIf(os.geteuid() == 0, "Root can read every file")
+    def test_unreadable_file_named_like_a_helper_file_is_reported(self):
+        self.video("clip.mp4")
+        hidden = self.video("a/._clip.mp4")
+        self.assertEqual(self.scan()["files"], 2)
+        for content in (b"clip", HELPER):
+            hidden.write_bytes(content)
+            hidden.chmod(0)
+            data = self.scan(code=1)
+            hidden.chmod(0o600)
+            (error,) = data["errors"]
+            self.assertEqual(error["path"], "a/._clip.mp4")
+            self.assertIn("Cannot tell a video from a helper file of macOS.", error["error"])
+            self.assertIn("Permission denied", error["error"])
+            self.assertEqual((data["complete"], data["files"]), (False, 1))
+            self.assertEqual(data["unlisted"]["gone"]["clips"], 0)
+            (root,) = self.invoke("catalog", "stats")["roots"]
+            self.assertEqual((root["catalog_entries"], root["state"]), (2, "incomplete"))
+            self.duplicates(code=2)
+        # A sidecar matters only beside such a video. An excluded file stays closed.
+        sidecar = self.video("a/._clip.xmp")
+        sidecar.chmod(0)
+        self.addCleanup(sidecar.chmod, 0o600)
+        self.assertTrue(self.scan()["complete"])
+        hidden.write_bytes(b"clip")
+        self.assertEqual(self.scan(code=1)["errors"][0]["path"], "a/._clip.xmp")
+        hidden.chmod(0)
+        self.addCleanup(hidden.chmod, 0o600)
+        self.assertTrue(self.scan("--exclude", "a/._*")["complete"])
+
+    def test_pause_stops_the_check_of_helper_files(self):
+        for number in range(3):
+            self.video(f"._{number}.mp4", HELPER)
+
+        def pause(*args):
+            (self.work / "pause").touch()
+            return is_helper(*args)
+
+        with patch("pyvidsort.scan.is_helper", side_effect=pause) as check:
+            self.assertIn("Paused", self.scan(code=1)["errors"][0]["error"])
+        self.assertEqual(check.call_count, 1)
+
+    def test_helper_check_stays_in_the_open_folder_and_follows_no_link(self):
+        clip = self.video("a/._clip.mp4")
+        other = self.video("b/._clip.mp4", HELPER)
+        fd = os.open(clip.parent, os.O_RDONLY)
+        self.addCleanup(os.close, fd)
+        self.assertFalse(is_helper(clip.name, fd))
+        clip.parent.rename(self.root / "moved")
+        other.parent.rename(clip.parent)
+        self.assertFalse(is_helper(clip.name, fd))
+        opened = os.listdir("/dev/fd")
+        self.assertTrue(is_helper(clip))
+        self.assertEqual(os.listdir("/dev/fd"), opened)
+        original = os.stat
+
+        def swap(*args, **kwargs):
+            info = original(*args, **kwargs)
+            (self.root / "moved/._clip.mp4").unlink()
+            (self.root / "moved/._clip.mp4").symlink_to(clip)
+            return info
+
+        with patch("os.stat", swap), self.assertRaises(OSError) as caught:
+            is_helper(clip.name, fd)
+        self.assertEqual(caught.exception.errno, errno.ELOOP)
 
     def test_duplicate_middle_and_replaced_file(self):
         edge = b"a" * 32768

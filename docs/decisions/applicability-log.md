@@ -5,6 +5,38 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · `organize` and `scan` leave out the helper files of macOS, for
+  [#183](https://github.com/kurok/pyvidsort/issues/183) and
+  [#208](https://github.com/kurok/pyvidsort/issues/208). A helper file has a name
+  that starts with `._` and begins with the AppleDouble number and version 2. A
+  file with such a name and other content is a clip. Before, the
+  [scan](0001-local-catalog.md) left out every such name without a look at the
+  content. It now opens the file in the folder that it holds open, follows no link
+  and reads 8 bytes. These bytes are not in `measured_read_bytes`, which covers
+  byte comparisons only. For 5,000 clips and 5,000 helper files in one folder of an
+  exFAT image, a scan directly after mounting took 1.4 to 1.6 seconds instead of 0.6,
+  and a repeated scan 0.24 instead of 0.18. A physical drive was not measured. A
+  file that cannot be read makes the scan incomplete, so no clip leaves the list.
+  Previews and sidecars with such a name are opened only if the folder has a video
+  with such a name. The companion rule is unchanged. It compares whole names, so
+  `._clip.xmp` does not belong to `clip.mp4`, and an
+  [archive](0014-verified-archives.md) of that clip does not contain it. If a real
+  video `._clip.mp4` has a helper file `._clip.xmp` beside it, archive and
+  [quarantine](0009-reversible-cleanup.md) see only the name and refuse the video.
+- 24 December 2026 · `organize` does not copy a real video `._clip.mp4` together
+  with `clip.mp4`. On an exFAT image, macOS replaced the video with a helper file
+  when `clip.mp4` got its final name, and moved or deleted it together with
+  `clip.mp4`. It did not look at the content. [Quarantine and
+  purge](0009-reversible-cleanup.md) refuse such drives already, because they lack
+  [a safe move](0011-volume-capabilities.md).
+- 24 December 2026 · `organize` sets the file date of a copy before the copy gets
+  its final name, for [#214](https://github.com/kurok/pyvidsort/issues/214). On
+  exFAT, FAT32, APFS and Mac OS Extended images, the date was right when the source
+  was moved away directly after the final name. FAT32 rounded it down by up to two
+  seconds, so a smaller difference is not reported. A rerun reports another date of
+  a file with the same content and does not change it. It cannot tell an interrupted
+  copy of an older version from a date that a person set. `organize` has no decision
+  record.
 - 24 December 2026 · [Local suggestions](0018-local-proposals.md) and
   [selective Gemma review](0042-gemma-routing.md) still apply after the fix for
   [#202](https://github.com/kurok/pyvidsort/issues/202). One place now ends a job

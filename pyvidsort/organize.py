@@ -1,5 +1,6 @@
 """Preview or copy videos into folders by modification date or format."""
 
+import errno
 import os
 import secrets
 import shutil
@@ -24,6 +25,21 @@ FORMATS = {
     ".m2ts",
 }
 
+
+# The start of an AppleDouble file: its magic number and version 2.
+APPLE_DOUBLE = bytes.fromhex("0005160700020000")
+
+# FAT32 stores a file date in steps of two seconds.
+DATE_STEP = 2 * 10**9
+# What a drive or system reports that cannot store a date, access rights or flags.
+UNSUPPORTED = {
+    errno.EACCES,
+    errno.EINVAL,
+    errno.ENOSYS,
+    errno.ENOTSUP,
+    errno.EOPNOTSUPP,
+    errno.EPERM,
+}
 
 # Opens a folder that can be written but not read. Linux and macOS name it differently.
 SEARCH = getattr(os, "O_PATH", None) or getattr(os, "O_SEARCH", os.O_RDONLY)
@@ -100,19 +116,42 @@ class HeldFolder:
                     raise
 
 
+def is_helper(path, folder=None):
+    """Recognize a file that macOS adds on drives such as exFAT. A clip can have such a name.
+
+    organize and scan must both use this rule. A scan gives its open folder and a name in it.
+    """
+    if not os.path.basename(path).startswith("._"):
+        return False
+    if not stat.S_ISREG(os.stat(path, dir_fd=folder, follow_symlinks=False).st_mode):
+        return False
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+    try:
+        return os.read(fd, len(APPLE_DOUBLE)) == APPLE_DOUBLE
+    finally:
+        os.close(fd)
+
+
 def find_clips(source):
-    """List the clips in one folder. A file that cannot be checked is reported later."""
+    """List the clips in one folder and count the helper files of macOS.
+
+    A file that cannot be checked is reported later.
+    """
     clips = []
+    helpers = 0
     for path in sorted(source.iterdir()):
         if path.suffix.lower() not in FORMATS:
             continue
         try:
             if not stat.S_ISREG(path.lstat().st_mode):
                 continue
+            if is_helper(path):
+                helpers += 1
+                continue
         except OSError:
             pass
         clips.append(path)
-    return clips
+    return clips, helpers
 
 
 def publish(partial, target):
@@ -131,7 +170,10 @@ def publish(partial, target):
 
 
 def copy_file(video, target, destination, check):
-    """Keep an incomplete copy under a hidden name that scans and reruns ignore."""
+    """Keep an incomplete copy under a hidden name that scans and reruns ignore.
+
+    Return the error if the drive or system does not support an attribute of the source.
+    """
     destination.make(target.parent)
     partial = target.parent / f".pyvidsort-{secrets.token_hex(16)}.part"
     try:
@@ -139,6 +181,10 @@ def copy_file(video, target, destination, check):
             before = os.fstat(original.fileno())
             shutil.copyfileobj(original, copy)
             copy.flush()
+            # The source can be lost after the final name, so set the date before it. Not every
+            # drive can store a date. The caller checks the result.
+            with suppress(OSError):
+                os.utime(copy.fileno(), ns=(before.st_atime_ns, before.st_mtime_ns))
             os.fsync(copy.fileno())
             after = os.fstat(original.fileno())
             if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns) or (
@@ -152,7 +198,25 @@ def copy_file(video, target, destination, check):
     # The path of a lost drive can lead to a file of another one.
     check()
     # A locked source passes its flag on, so the staging file must be gone by now.
-    shutil.copystat(video, target)
+    try:
+        shutil.copystat(video, target)
+    except OSError as exc:
+        if exc.errno not in UNSUPPORTED:
+            raise
+        return exc
+    return None
+
+
+def other_date(video, info, target, found):
+    """Say so if a copy has another file date. A person can want this, so never change it."""
+    if abs(info.st_mtime_ns - found.st_mtime_ns) <= DATE_STEP:
+        return False
+    dates = [
+        datetime.fromtimestamp(item.st_mtime).strftime("%Y-%m-%d %H:%M:%S")
+        for item in (found, info)
+    ]
+    print(f"The file date of {target} is {dates[0]}, but {video} has {dates[1]}.", file=sys.stderr)
+    return True
 
 
 def difference(video, info, target, found, check):
@@ -179,8 +243,43 @@ def difference(video, info, target, found, check):
     return "with the same size but different content"
 
 
-def copy_clips(clips, destination, by, apply, check):
-    failed = 0
+def known_helper(path, check):
+    """Recognize a helper file at the destination. One that cannot be read can be a video."""
+    try:
+        return is_helper(path)
+    except OSError as exc:
+        # A lost drive must stop the run. One unreadable file must not.
+        check()
+        print(f"{path} could not be read ({exc.strerror or exc}).", file=sys.stderr)
+        return False
+
+
+def shared_name(video, target, check):
+    """Return a video and the clip for which macOS would treat it as a helper file, or None.
+
+    On drives such as exFAT, macOS replaces, moves and deletes ._clip.mp4 together with clip.mp4.
+    It does not look at the content first, so a real video with such a name would be lost.
+    """
+    if video.name.startswith("._"):
+        for path in (video, target):
+            clip = path.with_name(video.name[2:])
+            if os.path.lexists(clip):
+                return video, clip
+    hidden = target.with_name(f"._{video.name}")
+    if os.path.lexists(hidden) and not known_helper(hidden, check):
+        return hidden, target
+    return None
+
+
+def helper_note(count):
+    return (
+        f"Helper files of macOS left out: {count}. "
+        'Their names start with "._" and they are not videos.'
+    )
+
+
+def copy_clips(clips, helpers, destination, by, apply, check):
+    copied = same = dates = failed = 0
     compared = False
     for number, video in enumerate(clips, 1):
         try:
@@ -209,7 +308,8 @@ def copy_clips(clips, destination, by, apply, check):
             # A lost drive looks like a destination without this file, and another card can
             # hold a clip with this name. So check both folders after looking at the files.
             check()
-            if exists:
+            # In a rerun, the helper file of clip.mp4 has the name of the refused ._clip.mp4.
+            if exists and not (known_helper(target, check) and shared_name(video, target, check)):
                 found = target.lstat()
                 advice = f"Compare it with {video} before deleting either."
                 if not stat.S_ISREG(found.st_mode) or found.st_size != info.st_size:
@@ -234,13 +334,34 @@ def copy_clips(clips, destination, by, apply, check):
                     failed += 1
                     print(f"Not copied. {target} exists {reason}. {advice}", file=sys.stderr)
                 else:
+                    same += 1
                     print(f"Skipping existing {target} (same content)")
+                    dates += other_date(video, info, target, found)
+                continue
+            if shared := shared_name(video, target, check):
+                failed += 1
+                print(
+                    f"Not copied. {video} is not safe to copy. On drives such as exFAT, macOS can "
+                    f"replace or delete {shared[0]} together with {shared[1]}. "
+                    f"Give {shared[0]} another name.",
+                    file=sys.stderr,
+                )
                 continue
             if not apply:
                 print(f"Would copy {video} -> {target}")
                 continue
-            copy_file(video, target, destination, check)
+            problem = copy_file(video, target, destination, check)
+            info, found = video.lstat(), target.lstat()
+            copied += 1
             print(f"Copied {video} -> {target}")
+            if other_date(video, info, target, found):
+                dates += 1
+            elif problem:
+                print(
+                    f"{target} has the file date of {video}, but not all of its other attributes "
+                    f"({problem.strerror or problem}).",
+                    file=sys.stderr,
+                )
         except OSError:
             print(
                 f"The {'copy' if apply else 'preview'} is not complete. "
@@ -256,6 +377,8 @@ def copy_clips(clips, destination, by, apply, check):
             )
             check()
             raise
+    if helpers:
+        print(helper_note(helpers), file=sys.stderr)
     if failed:
         print(
             "The copy is not complete. Some clips were not copied. "
@@ -263,6 +386,12 @@ def copy_clips(clips, destination, by, apply, check):
             "A clip with other content needs another destination folder, "
             "or another name if both clips are in the source folder. "
             "For any other problem, solve it and run the same command again.",
+            file=sys.stderr,
+        )
+    elif apply:
+        print(
+            f"Clips: {len(clips)}. Copied: {copied}. Already there with the same content: {same}."
+            + (f" With another file date: {dates}." if dates else ""),
             file=sys.stderr,
         )
     return failed
@@ -281,7 +410,10 @@ def organize(source, destination, by="date", apply=False):
             drive.check()
 
         try:
-            clips = find_clips(source)
+            clips, helpers = find_clips(source)
+            if not clips:
+                with os.scandir(source) as entries:
+                    folders = sum(entry.is_dir(follow_symlinks=False) for entry in entries)
         except OSError:
             card.check()
             raise
@@ -289,8 +421,10 @@ def organize(source, destination, by="date", apply=False):
             card.check()
             print(
                 f"Nothing to copy. {source} holds no video file in a supported format. "
-                "Files in its subfolders are not copied.",
+                f"Only this folder was read. Subfolders that were not read: {folders}.",
                 file=sys.stderr,
             )
+            if helpers:
+                print(helper_note(helpers), file=sys.stderr)
             return 0
-        return copy_clips(clips, drive, by, apply, check)
+        return copy_clips(clips, helpers, drive, by, apply, check)

@@ -79,7 +79,11 @@ Nothing is copied yet. Check three things before you go on:
 - **The months.** The tool uses the date on which the file was last changed. If the clock of the camera was wrong, the folders are wrong too.
 - **The free space on your computer.** The tool does not check it for you.
 
-If you see names that start with `._`, for example `._clip.MP4`, these are not videos. They are helper files of macOS, and the tool copies them too. After step 7, you can delete the copies in `~/Videos/Footage` whose names start with `._`.
+On some cards, macOS keeps small helper files with names such as `._clip.MP4`. They are not videos. The tool does not copy them and says how many it left out:
+
+```text
+Helper files of macOS left out: 3. Their names start with "._" and they are not videos.
+```
 
 ## 5. Copy
 
@@ -92,6 +96,7 @@ pyvidsort organize /Volumes/SHOOT/DCIM/100MEDIA ~/Videos/Footage/card-1 --apply
 ```text
 Copied /Volumes/SHOOT/DCIM/100MEDIA/clip-2.MP4 -> ~/Videos/Footage/card-1/2026/08/clip-2.MP4
 …
+Clips: 3. Copied: 3. Already there with the same content: 0.
 ```
 
 The files on the card stay as they are. `Copied` means that the copy has the full length. The content is not compared yet.
@@ -108,20 +113,27 @@ pyvidsort organize /Volumes/SHOOT/DCIM/100MEDIA ~/Videos/Footage/card-1 --apply 
 
 ```text
 Comparing existing files byte by byte. Equal files are read in full, which can take as long as copying them.
+Helper files of macOS left out: 3. Their names start with "._" and they are not videos.
+Clips: 3. Copied: 0. Already there with the same content: 3.
 3
 ```
 
 Then count the videos on the card:
 
 ```sh
-ls -A /Volumes/SHOOT/DCIM/100MEDIA | grep -ciE "\.(mp4|mov|m4v|mts|m2ts|mpg|mpeg|3gp|avi|mkv|webm|wmv|flv)$"
+ls -A /Volumes/SHOOT/DCIM/100MEDIA | grep -v "^\._" | grep -ciE "\.(mp4|mov|m4v|mts|m2ts|mpg|mpeg|3gp|avi|mkv|webm|wmv|flv)$"
 ```
 
 ```text
 3
 ```
 
-**Both numbers must be the same and not 0, and there must be no line with `Not copied`.** They can be higher than in step 3, because they also count the helper files that start with `._`. If the first number is lower, some clips were not compared. Run both commands again. To see the names, run the first command without the part from `|` on. Every clip needs its own line:
+**Do not erase the card until both numbers are the same and not 0, and there is no line with `Not copied`.**
+
+- **The first number is lower:** some clips were not compared. Run both commands again.
+- **The first number is higher:** a real video on the card has a name that starts with `._`, like a helper file. Step 2 does not check such a file, so your full copy can be without it. Follow [a video whose name starts with `._`](#a-video-whose-name-starts-with-_).
+
+To see the names, run the first command without the part from `|` on. Every clip needs its own line:
 
 ```text
 Skipping existing ~/Videos/Footage/card-1/2026/07/clip.MP4 (same content)
@@ -155,9 +167,30 @@ You can now tag and search the clips. See [Find an old clip with the drive unplu
 - **`Nothing to copy. … holds no video file in a supported format.`**: there are no videos directly in this folder. Nothing was copied. Give the folder that holds the clips, not the card itself.
 - **`Would compare … (same size, content not compared)`**: a file with this name and size is already there. The preview does not compare. Step 6 does.
 - **`Not copied. … exists with the same size but different content.`** or **`… with a different size or type.`**: nothing was overwritten. It is another clip with the same name, or one of the two files is damaged. Play both. For another clip, use a new folder such as `~/Videos/Footage/card-1b`, and do step 6 for it too.
+- **`Not copied. … is not safe to copy.`**: two real videos on the card have almost the same name, such as `clip.MP4` and `._clip.MP4`. Follow [a video whose name starts with `._`](#a-video-whose-name-starts-with-_).
 - **`Not copied. … could not be compared`**: the message names the file that cannot be read. Solve this first, then repeat step 6.
 - **`The copy is not complete.`**: read the other messages. `It stopped at clip …` means that a problem ended the command, and the last line names it, for example a disconnected card. The last copied clips can be missing too if the destination drive was lost. Solve the problem and run the same command again. It copies what is missing. `Some clips were not copied` means that each of these clips has its own line with `Not copied`. Do not erase the card. See [if the copy stops](../guide/organize-copies.md#if-the-copy-stops).
 - **You prefer folders by file type**: add `--by format`. You get `mp4`, `mov` and so on instead of dates.
+
+### A video whose name starts with `._`
+
+This is rare, because cameras do not use such names. Your full copy from step 1 can be without this video, and step 2 does not notice it. **Do not erase the card.**
+
+1. Find the name. Run the first command of step 6 without the part from `|` on, and look for a line with `._`.
+2. Give the video a new name without `._` on the card. The name must not be in use there. Here `._other.MP4` becomes `other.MP4`:
+
+   ```sh
+   mv -n /Volumes/SHOOT/DCIM/100MEDIA/._other.MP4 /Volumes/SHOOT/DCIM/100MEDIA/other.MP4
+   ```
+
+3. If your sorted folder has the video too, give it the same new name there. The line from point 1 shows its folder:
+
+   ```sh
+   mv -n ~/Videos/Footage/card-1/2026/07/._other.MP4 ~/Videos/Footage/card-1/2026/07/other.MP4
+   ```
+
+4. Repeat step 2. The first number is now lower if the full copy is without this video. Copy the named file as step 2 describes, until both numbers are equal.
+5. Repeat steps 5 and 6.
 
 ## How to undo
 

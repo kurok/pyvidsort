@@ -126,6 +126,13 @@ and `.dng`.
 It skips symbolic links, other drives mounted inside the folder, trash folders,
 the quarantine folder and [edits that pyvidsort made](#scan-after-a-trim).
 
+It also leaves out the small helper files that macOS adds on drives such as exFAT, for
+example `._clip.mp4`. It recognizes them by their name and their first 8 bytes. A real
+video with such a name is listed. Give it a name without `._`: on these drives, macOS can
+replace or delete `._clip.mp4` when it writes, moves or deletes `clip.mp4`. If the scan
+cannot read such a file, it names the file and ends with status 1. Correct the access
+rights, or leave the file out with `--exclude`, and scan again.
+
 Leave out other folders with `--exclude`. You can repeat it.
 
 ```sh
