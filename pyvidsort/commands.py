@@ -1,0 +1,33 @@
+"""Write commands that a person can copy from a report to a terminal."""
+
+import re
+import shlex
+
+
+def option(name, value):
+    # Without the equals sign, a value such as -b looks like another option.
+    return [f"{name}={value}"] if value.startswith("-") else [name, value]
+
+
+def work_dir(args):
+    """Return the option that names the work folder if the person gave it.
+
+    Without it, a copied command works on another catalog. The path is complete, because the
+    person can be in another folder by then.
+    """
+    return ["--work-dir", str(args.work_dir.expanduser().resolve())] if args.work_dir_given else []
+
+
+def shell(parts):
+    """Join words to one command line, or return None if one is not safe to print."""
+    if not all(map(str.isprintable, parts)):
+        return None
+    line = []
+    for part in parts:
+        word = shlex.quote(part)
+        # shlex knows only sh. The shell of macOS replaces =ls by the path of that program. With
+        # one setting, it also does so after the = or : of a word such as a==ls.
+        if word == part and re.search("(^|[=:])=", part):
+            word = f"'{part}'"
+        line.append(word)
+    return " ".join(line)

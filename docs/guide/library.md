@@ -122,7 +122,8 @@ excluded keywords, camera, project, dates, dimensions, duration, decisions and
   straight ones around it and type the curly ones as they are.
 - **Save search** stores the filters as a collection. A collection is a saved
   search, so its results change with your tags. The sort order is not stored.
-  Use a new name each time. You cannot replace or remove a collection.
+  Use a new name each time. The terminal can
+  [list, rename, replace and delete collections](#change-or-delete-a-saved-search).
 
 To play or edit a clip, you need its drive online at the original path, a complete
 scan, and a session for that drive. pyvidsort refuses a file that changed since the
@@ -283,6 +284,45 @@ pyvidsort tag undo BATCH_ID --apply
 - `--revision N` makes an edit of one clip fail if the clip changed since you
   looked at it.
 - Upper and lower case do not matter for matching. The first spelling is kept.
+
+### Change or delete a saved search
+
+```sh
+pyvidsort collection list
+pyvidsort find --tag sunset --rating-min 5 --save-as coast --replace
+pyvidsort collection rename coast "west coast" --preview
+pyvidsort collection delete coast --preview
+```
+
+The list shows each saved search as the `find` command with the same filters. It also has
+the searches that you saved in the browser:
+
+```text
+2 collections
+'best'
+  pyvidsort find --volume SHOOT --include-offline --rating-min 4
+'coast'
+  pyvidsort find --include-offline --tag sunset --tag wide --rating-min 4
+```
+
+- A name that is in use is refused, and the saved search does not change. `--replace`
+  changes its filters at once. It works only with a name that exists.
+- `rename` and `delete` show a preview. Add `--apply` to save the change.
+- Deleting a saved search changes no clip, tag or choice.
+- `tag undo` does not work for saved searches. Instead, each of these changes prints the
+  command that takes it back. Copy it if you may need the old search. If you used
+  `--work-dir`, the command names that folder. If no command can do this, for example for
+  damaged filters, you see all of the saved text instead.
+- Upper and lower case do not matter in a name. Put a name with spaces in quotation marks.
+  The list shows a character that is not safe to print as a code such as `\x7f`, and you can
+  enter the name with this code. A name that is exactly what you enter comes first. If a
+  name starts with a dash, write `--collection=-b`, `--save-as=-b` or
+  `pyvidsort collection delete --apply -- -b`.
+- An open library page uses the changed filters from the next search on. If the collection
+  is gone, the page says so and names the others.
+- `Cannot be used` in the list means that the saved filters are damaged, or that this version
+  does not know them. No command uses such a search, because it could find too many clips.
+  Save it again with `--replace`, or delete it.
 
 ### What blocks cleanup
 

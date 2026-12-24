@@ -36,13 +36,25 @@ def number(value):
     return n
 
 
+class WorkDir(argparse.Action):
+    """Remember that the person gave the folder, so that a printed command can name it too."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        namespace.work_dir = values
+        namespace.work_dir_given = True
+
+
 def parser():
     cli = argparse.ArgumentParser(prog="pyvidsort", description=__doc__)
     commands = cli.add_subparsers(dest="command", required=True)
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
-        "--work-dir", type=Path, default=Path(os.getenv("PYVIDSORT_HOME", "~/.pyvidsort"))
+        "--work-dir",
+        action=WorkDir,
+        type=Path,
+        default=Path(os.getenv("PYVIDSORT_HOME", "~/.pyvidsort")),
     )
+    common.set_defaults(work_dir_given=False)
     output = common.add_mutually_exclusive_group()
     output.add_argument("--json", action="store_true", help="machine-readable local report")
     output.add_argument(
@@ -881,6 +893,7 @@ def display(args, data, status):
             "errors",
             "warnings",
             "unmatched",
+            "collections",
         ):
             if key in data:
                 summary[key + "_count"] = len(data[key])

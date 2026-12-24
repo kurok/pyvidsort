@@ -123,6 +123,7 @@ jobs:
             tests.test_ranking \
             tests.test_references \
             tests.test_rehearse_review \
+            tests.test_searches \
             tests.test_storage_page
 
   wheel:

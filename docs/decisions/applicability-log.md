@@ -5,6 +5,20 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · Saved searches can be listed, renamed, replaced and deleted, for
+  [#204](https://github.com/kurok/pyvidsort/issues/204). Under
+  [0012](0012-creator-library.md), a saved search still holds filters and no clips, so
+  none of these changes touches a clip, a label, a choice or a hold. The schema is the
+  same, and there is no history of saved searches. Instead, each change reports the
+  `find` or `rename` command that takes it back, with `--work-dir` if the person gave
+  it. Tests run this command for every filter and compare both databases in full.
+  `delete` and `rename` need `--apply`. `--replace` is explicit, so it saves at once
+  like `--save-as`, and refuses a name that does not exist, because that is more
+  likely a typing mistake. The library page can only save under an unused name, as
+  before. A command now refuses a saved search with a filter that it does not know.
+  Every version so far saved the same set of filters, so this affects only damaged
+  entries and those of a later version. The check and the change of a name are one
+  transaction, also for a program that does not take the catalog lock.
 - 24 December 2026 · `archive` says why a folder is refused and what to do, for
   [#187](https://github.com/kurok/pyvidsort/issues/187), and its preview reads each source
   folder once, for [#194](https://github.com/kurok/pyvidsort/issues/194). The checks of

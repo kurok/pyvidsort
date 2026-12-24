@@ -346,6 +346,23 @@ Creator trial tools:
   nothing was saved. Before, a crash gave only general advice to look for a saved
   worksheet ([#170](https://github.com/kurok/pyvidsort/issues/170)).
 
+Saved searches:
+
+- You can list, rename and delete saved searches with `pyvidsort collection list`,
+  `rename` and `delete`, and change one with `find --save-as NAME --replace`. `rename` and
+  `delete` need `--apply`. Each change prints the command that takes it back, and none of
+  them changes a clip, a tag or a choice. Before, a saved search stayed as it was forever
+  ([#204](https://github.com/kurok/pyvidsort/issues/204)).
+- A name that is in use gets a clear message in the terminal and in the browser library.
+  Before, the terminal showed `UNIQUE constraint failed: collections.name`. A wrong name
+  after `--collection` now names the saved searches. `find --save-as` says that it saved
+  the search, and its JSON report has a new field `collection`
+  ([#204](https://github.com/kurok/pyvidsort/issues/204)).
+- A saved search with damaged or unknown filters is refused by every command. Before, an
+  unknown filter was ignored, so an edit or a copy could include too many clips. One
+  damaged name no longer closes the browser library
+  ([#204](https://github.com/kurok/pyvidsort/issues/204)).
+
 Keywords and suggestions:
 
 - `suggest-tags` with one model prints its report when it reaches `--max-bytes` or

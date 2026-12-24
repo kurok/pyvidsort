@@ -21,9 +21,9 @@ from . import (
     plans,
     priority,
     references,
+    searches,
     suggestions,
 )
-from .library_cli import collection
 from .resources import Budget, media_job
 from .review import Stale
 
@@ -275,7 +275,7 @@ class Library:
                 raise ValueError("Invalid reconnect selection.")
         q = {}
         if body.get("collection"):
-            q = collection(db, library.text(body["collection"]))
+            q = searches.collection(db, body["collection"])
             if resume and q.get("offline_only"):
                 raise Stale("This is an offline-only collection. Clear it to reconnect the clip.")
         if body.get("search"):
@@ -345,11 +345,7 @@ class Library:
 
             items.sort(key=sort_key, reverse=reverse)
         if body.get("save"):
-            name = library.key(library.text(body["save"]))
-            if not name:
-                raise ValueError("Enter a collection name")
-            with db:
-                db.execute("INSERT INTO collections VALUES(?,?)", (name, json.dumps(q)))
+            searches.save(db, body["save"], q)
         if resume:
             position = next((i for i, item in enumerate(items) if item["id"] == resume["id"]), None)
             if position is None:
@@ -389,7 +385,7 @@ class Library:
             "warnings": library.describe_damaged(damaged),
             "bytes": sum(item["bytes"] or 0 for item in items),
             "volume": self.session.root["name"],
-            "collections": [r[0] for r in db.execute("SELECT name FROM collections ORDER BY name")],
+            "collections": [row.name for row in searches.load(db) if row.name],
         }
 
     def storage(self, index, db, body):

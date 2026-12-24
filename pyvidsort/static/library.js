@@ -668,7 +668,8 @@ async function search(save, resume, page) {
       new Option("All collections", ""),
       ...r.collections.map((n) => new Option(n, n)),
     );
-    $("collection").value = collection;
+    // Another program can rename or delete a collection while this page is open.
+    $("collection").value = r.collections.includes(collection) ? collection : "";
     offset = r.offset;
     $("pendingFilter").hidden = !r.pending_clips && !$("pendingOnly").checked;
     $("groupHint").hidden = $("pendingOnly").checked || !r.pending_clips;

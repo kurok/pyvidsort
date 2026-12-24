@@ -36,6 +36,7 @@ pictures. A command that writes only there changes nothing on your drive.
 | [`web`](#web) | Opens a review page in the browser | Catalog. **Drive**, only with an extra option | [Browser review](browser-review.md), [library](library.md) |
 | [`find`](#find-and-review) | Searches clips | Catalog, with `--save-as` | [Library](library.md) |
 | [`review`](#find-and-review) | Reviews clips or lists them for a storage goal | Catalog. New report file with `--output` | [Library](library.md) |
+| [`collection`](#collection) | Lists, renames or deletes saved searches | Catalog with `--apply` | [Library](library.md#change-or-delete-a-saved-search) |
 | [`decide`](#decide-tag-and-history) | Saves keep, protect, later or reject | Catalog | [Library](library.md) |
 | [`tag`](#decide-tag-and-history) | Saves keywords, ratings and ranges | Catalog | [Library](library.md) |
 | [`history`](#decide-tag-and-history) | Shows earlier versions of the notes on a clip, or labels of clips that are not in the list | Nothing | [Library](library.md) |
@@ -330,7 +331,8 @@ Filters for both commands:
 | `--since`, `--until` | Recording date |
 | `--camera`, `--project`, `--client`, `--subject`, `--location`, `--shot-type` | Text that you saved in this field |
 | `--search TEXT` | Text in paths, keywords, notes and the fields above |
-| `--save-as NAME`, `--collection NAME` | Saves the filters under a name, or uses saved ones |
+| `--save-as NAME`, `--collection NAME` | Saves the filters under an unused name, or uses saved ones |
+| `--replace` | With `--save-as`: changes the filters that are saved under this name |
 | `--limit N` | Maximum number of results. The default `0` means all. |
 
 Only for `find`:
@@ -352,6 +354,27 @@ Only for `review`:
 | `--backup GLOB` | none | Leaves these paths out. Repeatable. |
 | `--output FILE` | none | Writes a new `.json` or `.csv` file outside your scanned folders. |
 | `--max-bytes`, `--max-seconds`, `--duty` | no limit | Limits for this list. |
+
+### collection
+
+```sh
+pyvidsort collection list
+pyvidsort collection rename coast "west coast" --apply
+pyvidsort collection delete coast --apply
+```
+
+A collection is a search that you saved with `--save-as` or in the browser. These commands
+never change a clip, a tag or a choice. See
+[change or delete a saved search](library.md#change-or-delete-a-saved-search).
+
+| Action | What it does |
+| --- | --- |
+| `list` | Shows the name and the filters of each saved search. Ends with status 1 if one of them is damaged. |
+| `rename OLD NEW` | Gives a saved search an unused name. |
+| `delete NAME` | Deletes a saved search, and prints the command that saves it again. |
+
+`rename` and `delete` show a preview unless you add `--apply`. `delete` and `--replace`
+refuse `--redact`, because their report names the earlier filters.
 
 ### decide, tag and history
 

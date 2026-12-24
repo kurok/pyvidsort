@@ -81,7 +81,7 @@ pyvidsort find --project Harbour --rating-min 4 --include-offline
 pyvidsort find --since 2026-08-01 --until 2026-08-31 --include-offline
 ```
 
-`--search` looks in names, projects and notes. If you use the same search often, save it with `--save-as boats` and call it with `pyvidsort find --collection boats`.
+`--search` looks in names, projects and notes. If you use the same search often, save it with `--save-as boats` and call it with `pyvidsort find --collection boats`. `pyvidsort collection list` shows all saved searches.
 
 ### 6. Look at the saved frame
 

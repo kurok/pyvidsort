@@ -432,8 +432,8 @@ in both cases. It checks the finished copies again and completes the rest.
 
 You can change tags, ratings and notes before you resume. The clip must still be marked Keep,
 and the clip and its sidecar files must be unchanged. If your edit removes a clip from the
-collection, resume with `--clip`. A clip outside the selection is not resumed and not
-reported.
+collection, or if you replaced or deleted the collection, resume with `--clip`. A clip
+outside the selection is not resumed and not reported.
 
 An interrupted copy can leave a hidden part file at the destination. Look yourself at any
 copy that is missing, changed or unknown. pyvidsort does not replace it. After a power loss,

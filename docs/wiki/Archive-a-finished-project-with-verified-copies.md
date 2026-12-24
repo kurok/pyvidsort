@@ -32,6 +32,7 @@ pyvidsort find --volume SHOOT --project Harbour --choice keep --save-as harbour-
 af40dbc5b627fdfd8b6f657f3a25a818 'SHOOT' 'Camera/boat.mp4' …
 83c55988faca1795d9069311a805eef8 'SHOOT' 'Camera/clip.mp4' …
 1fa68ae82e7eee89df2687094267111c 'SHOOT' 'Interview/take-1.mp4' …
+Saved the collection 'harbour-keepers'
 ```
 
 **Check that nothing is missing.** Compare the list with all clips that the tool knows on this drive:
@@ -134,6 +135,7 @@ An interruption by Ctrl-C was tested. Loss of power during the copy was not. If 
 
 ## If it looks different
 
+- **`The collection 'harbour-keepers' already exists.`**: you saved a search under this name before. It did not change. To save the filters of step 2 under this name, add `--replace` to the command.
 - **`Archive needs an explicit whole-clip Keep decision.`**: this clip is not marked Keep. Go back to step 1.
 - **`An untracked archive destination exists`**: see [If the tool does not know the archive any more](#if-the-tool-does-not-know-the-archive-any-more).
 - **`Tracked destination … Repeat the command with --resume to check or complete this copy and to add new clips.`**: these clips are already in the folder. Add `--resume`. The tool then checks them again and copies only the clips that are new in the collection.

@@ -180,6 +180,8 @@ operation and release it while idle.
 | [versions.py](../../pyvidsort/versions.py) | Move labels and holds to the new clip ID of the same recording after a scan. List labels that stayed with an earlier version. |
 | [holds.py](../../pyvidsort/holds.py) | Explain which earlier version holds a path, and end or restore the holds of one such version. |
 | [library_cli.py](../../pyvidsort/library_cli.py) and [library_web.py](../../pyvidsort/library_web.py) | Handle terminal decisions, metadata previews, dynamic collections and offline queries. |
+| [searches.py](../../pyvidsort/searches.py) | Save, list, replace, rename and delete the filters of a collection, and refuse damaged ones. |
+| [commands.py](../../pyvidsort/commands.py) | Write a command that a person can copy to `sh` or `zsh`, with the work folder if the person gave it. |
 | [previews.py](../../pyvidsort/previews.py) | Read checked JPEGs, bind optional sample checksums to visual results and share preview space with explicit references. |
 | [references.py](../../pyvidsort/references.py) | Save one requested JPEG for a clip version, for offline recall. |
 

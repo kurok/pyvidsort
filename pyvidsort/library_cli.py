@@ -6,36 +6,12 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from . import holds, versions
+from . import holds, searches, versions
 from . import library as lib
+from .commands import work_dir
+from .searches import FILTERS, collection
 
-COMMANDS = ("find", "review", "decide", "tag", "history")
-FILTERS = (
-    "volume",
-    "path",
-    "include_offline",
-    "offline_only",
-    "due",
-    "tag",
-    "exclude_tag",
-    "any_tag",
-    "rating_min",
-    "min_width",
-    "min_height",
-    "min_duration",
-    "max_duration",
-    "since",
-    "until",
-    "favorite",
-    "choice",
-    "search",
-    "camera",
-    "project",
-    "client",
-    "subject",
-    "location",
-    "shot_type",
-)
+COMMANDS = ("find", "review", "decide", "tag", "history", "collection")
 
 
 def add_commands(commands, common):
@@ -71,8 +47,13 @@ def add_commands(commands, common):
             p.add_argument("--" + arg)
         p.add_argument("--due", action="store_true")
         p.add_argument("--choice", choices=lib.CHOICES)
-        p.add_argument("--save-as", metavar="NAME")
-        p.add_argument("--collection", metavar="NAME")
+        p.add_argument("--save-as", metavar="NAME", help="save these filters under an unused name")
+        p.add_argument(
+            "--replace",
+            action="store_true",
+            help="with --save-as: change the filters of the saved search with this name",
+        )
+        p.add_argument("--collection", metavar="NAME", help="use the filters of a saved search")
         p.add_argument("--limit", type=int, default=0, help="maximum results, 0 for all")
         if name == "find":
             p.add_argument(
@@ -132,11 +113,16 @@ def add_commands(commands, common):
         mode = p.add_mutually_exclusive_group()
         mode.add_argument("--preview", action="store_true")
         mode.add_argument("--apply", action="store_true", help="required for bulk, release or undo")
+    searches.add_command(commands, common)
 
 
 def query(args, db):
     if args.limit < 0:
         raise ValueError("Limit must be nonnegative.")
+    if args.replace and args.save_as is None:
+        raise ValueError("Use --replace together with --save-as NAME.")
+    if args.replace and args.redact:
+        raise ValueError("Use --replace without --redact. The report names the earlier filters.")
     filters = {
         k: getattr(args, k)
         for k in FILTERS
@@ -147,13 +133,6 @@ def query(args, db):
     if getattr(args, "resume", False):
         filters["choice"] = "undecided"
     return filters
-
-
-def collection(db, name):
-    row = db.execute("SELECT filters FROM collections WHERE name=?", (lib.key(name),)).fetchone()
-    if not row:
-        raise ValueError("Unknown collection.")
-    return json.loads(row[0])
 
 
 def by_paths(catalog, db, args):
@@ -193,7 +172,10 @@ def by_paths(catalog, db, args):
 
 
 def execute(catalog, home, args):
+    place = work_dir(args)
     with lib.connect(home) as db:
+        if args.command == "collection":
+            return searches.execute(db, args, place)
         if args.command in ("find", "review"):
             filters = query(args, db)
             if args.command == "review":
@@ -203,12 +185,9 @@ def execute(catalog, home, args):
                     return priority.run(catalog, db, home, args, filters)
             damaged = []
             result = lib.records(catalog, db, filters, damaged=damaged)
+            saved = {}
             if args.save_as is not None:
-                name = lib.key(lib.text(args.save_as))
-                if not name:
-                    raise ValueError("Collection needs a name.")
-                with db:
-                    db.execute("INSERT INTO collections VALUES(?,?)", (name, json.dumps(filters)))
+                saved["collection"] = searches.save(db, args.save_as, filters, args.replace, place)
             page = result[: args.limit or None]
             for item in page:
                 item.pop("stamp")
@@ -219,7 +198,7 @@ def execute(catalog, home, args):
 
                     if read(home, item["id"]):
                         item["reference"] = str(home / "previews" / filename(item["id"]))
-            report = {"files": len(result), "items": page}
+            report = {"files": len(result), "items": page, **saved}
             return {**report, "warnings": lib.describe_damaged(damaged)} if damaged else report
         if args.command == "history" and not args.id:
             return versions.overview(catalog, db, args.volume)
@@ -352,6 +331,8 @@ def display_choices(data):
 
 
 def display(data):
+    if data.get("action") in ("list", "rename", "delete"):
+        return searches.display(data)
     if "applied" in data:
         print(
             "Saved batch " + data["batch"]
@@ -417,6 +398,8 @@ def display(data):
         print(json.dumps(row, ensure_ascii=False))
     if "replaced" in data:
         display_choices(data)
+    if "collection" in data:
+        searches.display_saved(data["collection"])
 
 
 def interactive(args, parser, run):
@@ -429,6 +412,8 @@ def interactive(args, parser, run):
     ):
         raise ValueError("Interactive review requires an online terminal session.")
     result = run(args)
+    if "collection" in result:
+        searches.display_saved(result["collection"])
     # Name what was not checked before the first question.
     for error in result.get("errors", []):
         if "path" in error:
