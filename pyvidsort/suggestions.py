@@ -5,6 +5,7 @@ import json
 import math
 import re
 import secrets
+import sqlite3
 import subprocess
 import tempfile
 import time
@@ -12,10 +13,10 @@ from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 
-from . import library, media, mlx_runtime, previews, routing, visual
+from . import catalog, library, media, mlx_runtime, previews, routing, visual
 from . import local_model as model
 from .resources import TIME_REACHED, Budget, BudgetReached
-from .review import Stale
+from .review import Stale, damaged_entry
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS suggestions (
@@ -94,8 +95,20 @@ def candidates(index, db, args, warnings):
 
 
 def sample_points(index, item, source, frames, proxy):
-    # Keep each checksum paired with its exact decoded time and source.
     targets = [round((i + 0.5) * item["duration"] / frames, 6) for i in range(frames)]
+    try:
+        points = saved_points(index, item, source, targets, proxy)
+        if all(0 <= target <= item["duration"] + 0.1 for target, _ in points):
+            return points
+    except (TypeError, ValueError, LookupError, AttributeError, RecursionError):
+        pass
+    # Damaged saved samples cost new pictures, not the clip or the job.
+    return [(target, None) for target in targets]
+
+
+def saved_points(index, item, source, targets, proxy):
+    # Keep each checksum paired with its exact decoded time and source.
+    frames = len(targets)
     time_only = None
     for cached in index.execute(
         """SELECT mode,cache_key,features FROM signatures WHERE root=? AND path=?
@@ -261,13 +274,20 @@ def signature(*values):
     return hashlib.sha256(json.dumps(values).encode()).hexdigest()
 
 
-def clip_proxy(index, item):
+def catalog_entry(index, item):
+    """Return the catalog row of a clip. It can change or disappear during a job."""
     row = index.execute(
-        "SELECT lrf FROM clips WHERE root=? AND path=?", (item["volume"], item["path"])
+        "SELECT * FROM clips WHERE root=? AND path=?", (item["volume"], item["path"])
     ).fetchone()
     if row is None:
         raise Stale("The clip left the catalog. Rescan before retrying.")
-    return json.loads(row["lrf"] or "null")
+    if catalog.DAMAGED in catalog.saved_clip(row)[0]:
+        raise Stale(damaged_entry([item["path"]]))
+    return row
+
+
+def clip_proxy(index, item):
+    return catalog.saved_lrf(catalog_entry(index, item)["lrf"])
 
 
 def use_run(db, uid, key):
@@ -385,6 +405,12 @@ def reused(report, uid):
     report["reused"] += 1
 
 
+def failed(report, budget, uid, exc):
+    report["errors"].append({"clip": uid, "error": str(exc)})
+    # The deadline can cut a read short. Stop here, so that the report names the limit too.
+    budget.check()
+
+
 def unfinished(items, limit, report):
     """List the clips that this job had to look at but has no result for."""
     tried = {clip["id"] for clip in report["analyzed_clips"]}
@@ -423,15 +449,11 @@ def auto_stage(home, deadline, args, report, alias, installation):
 
 
 def check_auto_sources(index, db, item, proxy):
-    row = index.execute(
-        "SELECT lrf,stamp,protections FROM clips WHERE root=? AND path=?",
-        (item["volume"], item["path"]),
-    ).fetchone()
+    row = catalog_entry(index, item)
     if (
-        row is None
-        or row["stamp"] != item["stamp"]
-        or json.loads(row["lrf"] or "null") != proxy
-        or json.loads(row["protections"])
+        row["stamp"] != item["stamp"]
+        or catalog.saved_lrf(row["lrf"]) != proxy
+        or catalog.saved_protections(row["protections"])
     ):
         raise Stale("Clip eligibility or source changed. Rescan before retrying.")
     state = db.execute("SELECT revision FROM library WHERE id=?", (item["id"],)).fetchone()
@@ -536,7 +558,7 @@ def auto_infer(index, db, home, args, items, budget, report):
                 except model.Unavailable:
                     raise
                 except (ValueError, OSError) as exc:
-                    report["errors"].append({"clip": uid, "error": str(exc)})
+                    failed(report, budget, uid, exc)
 
         if not escalations:
             return
@@ -557,7 +579,7 @@ def auto_infer(index, db, home, args, items, budget, report):
                 except model.Unavailable:
                     raise
                 except (ValueError, OSError) as exc:
-                    report["errors"].append({"clip": item["id"], "error": str(exc)})
+                    failed(report, budget, item["id"], exc)
 
 
 def infer(index, db, home, args, review_before):
@@ -626,13 +648,16 @@ def infer(index, db, home, args, review_before):
             auto_infer(index, db, home, args, items, budget, report)
         else:
             single_infer(index, db, home, args, items, budget, report, mlx)
-    except (model.Unavailable, OSError, BudgetReached) as exc:
+    except (model.Unavailable, OSError, sqlite3.Error, BudgetReached) as exc:
         report["skipped"] = str(exc)
         if isinstance(exc, BudgetReached):
             report["errors"].append({"error": str(exc)})
         elif time.monotonic() - budget.start >= args.max_seconds:
             # The deadline also ends a running request, which then reports a failed runtime.
             report["errors"].append({"error": TIME_REACHED})
+        elif args.apply and report.get("fits") and unfinished(items, args.limit, report):
+            # The model was admitted, so the job began. It must not look complete.
+            report["errors"].append({"error": str(exc)})
     if args.apply:
         report["unfinished_clips"] = unfinished(items, args.limit, report)
     report["metrics"] = budget.metrics()
@@ -659,12 +684,12 @@ def single_infer(index, db, home, args, items, budget, report, mlx):
                 if report["analyzed"] + len(report["errors"]) >= args.limit:
                     break
                 budget.check()
-                proxy = clip_proxy(index, item)
-                key = signature(
-                    args.model, info["digest"], report["prompt_version"], args.frames, proxy
-                )
                 uid = item["id"]
                 try:
+                    proxy = clip_proxy(index, item)
+                    key = signature(
+                        args.model, info["digest"], report["prompt_version"], args.frames, proxy
+                    )
                     if use_run(db, uid, key):
                         check_sources(index, item, proxy)
                         reused(report, uid)
@@ -675,13 +700,14 @@ def single_infer(index, db, home, args, items, budget, report, mlx):
                     def check(item=item, sampled_lrf=sampled_lrf):
                         budget.check()
                         runtime.verify_identity(info)
+                        catalog_entry(index, item)
                         check_sources(index, item, sampled_lrf)
 
                     _, found = predict_frames(runtime, args.model, frames, check)
                 except model.Unavailable:
                     raise
                 except (ValueError, OSError) as exc:
-                    report["errors"].append({"clip": uid, "error": str(exc)})
+                    failed(report, budget, uid, exc)
                     continue
                 evidence = {
                     "model": args.model,

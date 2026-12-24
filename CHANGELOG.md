@@ -344,6 +344,14 @@ Keywords and suggestions:
   0, so check scripts that read it. After `--apply`, the report also lists
   `reused_clips` and `unfinished_clips`
   ([#202](https://github.com/kurok/pyvidsort/issues/202)).
+- `suggest-tags --apply` ends with exit status 1 if it stops before all selected clips
+  are finished, also if the model changed, the model program ended or the memory limit
+  was reached. `errors` names the reason. Before, the status was 0, and a script could
+  take the job for complete. A preview, and a job that did not start because the model
+  is missing or does not fit, keep status 0. If a clip leaves the catalog or its entry
+  is damaged during the job, only this clip fails. Before, the job could end without a
+  report. If the time runs out while the last clip is read, the report names the limit
+  ([#227](https://github.com/kurok/pyvidsort/issues/227)).
 - A comma can no longer hide two words in one new keyword. **Rename** on a
   suggestion asks again and keeps your text. **Merge keyword spellings**,
   `suggestions rename --as`, `tag merge --rename` and `tag add --tag` refuse a comma

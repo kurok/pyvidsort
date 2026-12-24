@@ -162,8 +162,9 @@ class SharedSampleTests(unittest.TestCase):
             self.assertEqual(info["estimated_mib"], 1537)
             self.assertEqual(trace.read_text().splitlines(), ["/api/tags", "/api/show"])
             with patch.object(local_model, "group_rss", return_value=2049 << 20):
-                stopped = self.invoke(*self.apply, "--max-mib", 2048)
+                stopped = self.invoke(*self.apply, "--max-mib", 2048, code=1)
             self.assertTrue(stopped["fits"])
+            self.assertEqual(stopped["errors"], [{"error": stopped["skipped"]}])
             self.assertFalse(stopped["applied"])
             self.assertIn("--max-mib", stopped["skipped"])
             self.assertEqual(stopped["reused_frames"], 0)

@@ -171,22 +171,24 @@ memory, so leave room for other programs. Use a memory limit of the operating sy
 strict one.
 
 **Stopping.** Press Ctrl-C to cancel. The model program gets up to three seconds to end. Suggestions
-already saved for finished clips stay.
+already saved for finished clips stay. You get no report, and the exit status is 130.
 
-**Running again.** Unchanged, finished clips are skipped and counted as `reused`. A clip that
-changed or disappeared during the job is listed in `errors` and gets no suggestions. Reconnect the
-drive, scan again and retry.
+**Running again.** Unchanged, finished clips are skipped and counted as `reused`. After a change of
+the model, the next job looks at all clips again. A clip that changed, disappeared or left the
+catalog during the job is listed in `errors` and gets no suggestions. The job goes on with the next
+clip. Reconnect the drive, scan again and retry.
 
 | Report shows | Meaning | What to do |
 | --- | --- | --- |
-| `skipped` | The job did not start or stopped early. The exit status is 0 if `errors` is empty and there are no `warnings`. | Read the reason. Then preview again. |
+| `skipped`, and `errors` is empty | The job did not start. For example, the model is missing or does not fit. The exit status is 0 if there are no `warnings`. If `unfinished_clips` is there but empty, all clips are finished, and only the end of the model program failed. | Read the reason. Then preview again. |
+| The same reason in `skipped` and `errors` | The job stopped before all clips were finished. For example, the model changed, the model program ended or used more memory than `--max-mib`, or a result could not be saved. The exit status is 1. | Read the reason and correct the cause. Then repeat the job. |
 | `errors` with a `clip` | This clip failed. The exit status is 1. | Scan again and repeat the job. |
 | `Time budget reached` or `Media byte budget reached` in `errors` | The job used up `--max-seconds` or `--max-bytes`. The exit status is 1. | Raise the limit and repeat the job. Finished clips are reused. |
-| `Paused` or `Work disk free-space floor reached` in `errors` | The work directory has a pause file, or its disk is almost full. The exit status is 1. | Remove the pause file or free some space. Then repeat the job. |
+| `Paused` in `errors` | The work directory has a pause file. The exit status is 1. | Remove the pause file. Then repeat the job. |
 
-After `--apply`, `analyzed_clips` and `reused_clips` list the IDs of the finished clips, and
-`unfinished_clips` lists those that the job did not finish. Clips over `--limit` are in none of
-these lists.
+After `--apply`, `analyzed_clips` and `reused_clips` list the IDs of the finished clips.
+`unfinished_clips` lists those that the job did not reach or finish. A clip that failed is only in
+`errors`. Clips over `--limit` are in none of these lists.
 
 `runtime_memory.peak_rss_bytes` and `mlx_peak_bytes` can count the same memory. Do not add them. The
 use of the GPU is not measured.

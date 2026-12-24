@@ -189,9 +189,11 @@ class SuggestionTests(ReviewFixture):
                 runtime.verify_identity.side_effect = [None] * after + [
                     model.Unavailable("changed")
                 ]
-                report = self.invoke(*self.args, "--apply")
+                report = self.invoke(*self.args, "--apply", code=1)
                 self.assertEqual(report["analyzed"], 0)
                 self.assertEqual(report["skipped"], "changed")
+                self.assertEqual(report["errors"], [{"error": "changed"}])
+                self.assertEqual(report["unfinished_clips"], [self.uid])
                 self.assertEqual(report["analyzed_clips"], [])
                 self.assertEqual(runtime.predict.call_count, after)
                 self.assertEqual(self.invoke("suggestions", "list")["proposals"], [])
@@ -246,8 +248,9 @@ class SuggestionTests(ReviewFixture):
     def test_late_memory_stop_rolls_back_labels_and_run_marker(self):
         runtime = self.fake()
         runtime.check_memory.side_effect = model.Unavailable("memory limit")
-        stopped = self.invoke(*self.args, "--apply")
+        stopped = self.invoke(*self.args, "--apply", code=1)
         self.assertIn("memory limit", stopped["skipped"])
+        self.assertEqual(stopped["errors"], [{"error": "memory limit"}])
         self.assertEqual(stopped["analyzed_clips"], [])
         self.assertEqual(self.invoke("suggestions", "list")["proposals"], [])
         self.assertEqual(self.labels(), ["manual"])
@@ -330,8 +333,43 @@ class SuggestionTests(ReviewFixture):
         runtime.predict.side_effect = None
         self.assertEqual(self.invoke(*command, "--apply")["unfinished_clips"], [])
         runtime.predict.side_effect = model.Unavailable("stopped")
-        report = self.invoke(*command, "--apply")
+        report = self.invoke(*command, "--apply", code=1)
         self.assertEqual((report["reused"], report["unfinished_clips"]), (1, [second]))
+        self.assertEqual(report["errors"], [{"error": "stopped"}])
+
+    def test_damaged_saved_samples_are_replaced_by_new_pictures(self):
+        item = {"volume": "Test", "path": self.target.name, "stamp": "[]", "duration": 8}
+        good = json.dumps(["2:x", 0, "[]", None, 8])
+        samples = {"source": "original", "frames": {"usable": [[1, 0], [2, 0]]}}
+        for key, features, expected in (
+            (good, json.dumps(samples), [(1, None), (2, None)]),
+            ("{", "{}", [(2, None), (6, None)]),
+            ("5", "{}", [(2, None), (6, None)]),
+            (good, "{}", [(2, None), (6, None)]),
+            (good, "5", [(2, None), (6, None)]),
+            (good, "[" * 200_000, [(2, None), (6, None)]),
+            (good, '{"source": []', [(2, None), (6, None)]),
+            *(
+                (good, json.dumps({**samples, "frames": usable}), [(2, None), (6, None)])
+                for usable in (
+                    [],
+                    {"usable": [1, 2]},
+                    {"usable": [["x", 0], [2, 0]]},
+                    {"usable": [[-1, 0], [2, 0]]},
+                    {"usable": [[1, 0], [9, 0]]},
+                )
+            ),
+        ):
+            with self.subTest(key=key, features=features[:80]):
+                with self.db:
+                    self.db.execute("DELETE FROM signatures")
+                    self.db.execute(
+                        """INSERT INTO signatures (root,path,mode,cache_key,features)
+                        VALUES ('Test',?,'original',?,?)""",
+                        (self.target.name, key, features),
+                    )
+                points = suggestions.sample_points(self.db, item, "original", 2, None)
+                self.assertEqual(points, expected)
 
     def test_typed_comma_is_refused_and_saved_comma_stays(self):
         self.fake()

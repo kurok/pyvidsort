@@ -5,6 +5,17 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · [Local suggestions](0018-local-proposals.md) and
+  [selective Gemma review](0042-gemma-routing.md) still apply after the fix for
+  [#227](https://github.com/kurok/pyvidsort/issues/227). A job with `--apply` begins
+  when the model fits. From then on, each stop that leaves clips unfinished adds its
+  reason to `errors` and ends with status 1. This replaces the last rule of the entry
+  for #202, where a changed model still had status 0. A database error is such a stop
+  too, because the results before it are saved. A preview, a job that did not begin and
+  a job whose clips are all finished keep status 0. In both modes, a clip without a
+  readable catalog entry fails alone, before its pictures are sent and before its
+  suggestions are saved. Damaged saved samples cost new pictures, not the clip. Tests
+  use the simulated model program. No real model was started.
 - 24 December 2026 · The browser pages for cleanup and storage show what they left out
   before, for [#186](https://github.com/kurok/pyvidsort/issues/186) and
   [#158](https://github.com/kurok/pyvidsort/issues/158). The rules of

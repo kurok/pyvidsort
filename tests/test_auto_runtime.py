@@ -6,9 +6,10 @@ import json
 import os
 import shutil
 import signal
+import sqlite3
 import subprocess
 import sys
-from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from contextlib import closing, contextmanager, redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -168,6 +169,38 @@ class AutoTests(ReviewFixture):
 
     def proposals(self):
         return self.invoke("suggestions", "list")["proposals"]
+
+    def two_clips(self):
+        with self.db:
+            self.db.execute("UPDATE clips SET protections='[]'")
+        clips = [item["id"] for item in self.invoke("find")["items"]]
+        for uid in clips:
+            self.invoke("decide", uid, "--keep")
+        return clips
+
+    def commands(self):
+        """Return the arguments of a job with one model and of a job with both models."""
+        both = [arg for arg in self.args if arg not in ("--clip", self.uid)]
+        return [routing.FAST if arg == routing.AUTO else arg for arg in both[:-2]], both
+
+    def report(self, *args):
+        """Run a command as in the terminal. Return its exit status and its report."""
+        with redirect_stdout(StringIO()) as out:
+            code = main([str(arg) for arg in (*args, "--json", "--work-dir", self.home)])
+        return code, json.loads(out.getvalue())
+
+    def check_repeat(self, args, clips, finished):
+        """A repeated job reuses the finished clips and asks only for the others."""
+        code, again = self.report(*args, "--apply")
+        self.assertEqual((code, again["errors"]), (0, []))
+        self.assertEqual(again["reused_clips"], finished)
+        self.assertEqual({c["id"] for c in again["analyzed_clips"]}, set(clips) - set(finished))
+        self.assertEqual(again["unfinished_clips"], [])
+
+    def restore(self, rows):
+        marks = ",".join("?" * len(rows[0]))
+        with self.db:
+            self.db.executemany(f"INSERT OR REPLACE INTO clips VALUES ({marks})", rows)
 
     def request_log(self):
         return [json.loads(line) for line in self.requests.read_text().splitlines()]
@@ -734,12 +767,7 @@ class AutoTests(ReviewFixture):
         self.assertEqual({r["evidence"]["model"] for r in self.proposals()}, {routing.FAST})
 
     def test_budget_stop_has_the_same_report_and_exit_code_in_both_modes(self):
-        with self.db:
-            self.db.execute("UPDATE clips SET protections='[]'")
-        clips = [item["id"] for item in self.invoke("find")["items"]]
-        for uid in clips:
-            self.invoke("decide", uid, "--keep")
-        first, second = clips
+        first, second = clips = self.two_clips()
         frames = self.frames.return_value
 
         def read(index, item, proxy, count, budget, report):
@@ -748,8 +776,7 @@ class AutoTests(ReviewFixture):
             budget.check(10)
             return frames
 
-        both = [arg for arg in self.args if arg not in ("--clip", self.uid)]
-        single = [routing.FAST if arg == routing.AUTO else arg for arg in both[:-2]]
+        single, both = self.commands()
         # With the mode "ok" the first clip waits for the second model when the job stops.
         for args, mode, finished in (
             (single, "ok", [first]),
@@ -764,10 +791,7 @@ class AutoTests(ReviewFixture):
                 ):
                     self.invoke("suggestions", "clear", "--volume", "Test", "--apply")
                     budget = ["--max-bytes", "15"] if limit == BYTES_REACHED else []
-                    command = [*args, "--apply", *budget, "--json", "--work-dir", self.home]
-                    with redirect_stdout(StringIO()) as out:
-                        code = main([str(arg) for arg in command])
-                    report = json.loads(out.getvalue())
+                    code, report = self.report(*args, "--apply", *budget)
                     self.assertEqual((code, report["status"]), (1, "partial"))
                     self.assertEqual(report["skipped"], limit)
                     self.assertEqual(report["errors"], [{"error": limit}])
@@ -783,6 +807,302 @@ class AutoTests(ReviewFixture):
             self.assertEqual(again["reused"], len(finished))
             self.assertEqual({c["id"] for c in again["analyzed_clips"]}, set(clips) - set(finished))
             self.assertEqual(again["unfinished_clips"], [])
+
+    def test_stop_with_unfinished_clips_ends_with_status_1_in_both_modes(self):
+        first, second = clips = self.two_clips()
+        frames = self.frames.return_value
+        shard = self.fast / "model.safetensors"
+        used = [1]
+
+        def end():
+            self.children[-1][0].kill()
+            self.children[-1][0].wait()
+
+        stops = (
+            ("changed", lambda: shard.write_bytes(b"another model"), "changed during tagging"),
+            ("removed", shard.unlink, "Incomplete or unsupported"),
+            ("memory", lambda: used.append(1 << 50), "memory limit (--max-mib)"),
+            ("ended", end, "Local runtime exited."),
+        )
+
+        def read(index, item, *args):
+            if item["id"] == second and stop:
+                stop()
+            return frames
+
+        single, both = self.commands()
+        # With the mode "ok" the first clip waits for the second model when the job stops.
+        for args, mode, finished in (
+            (single, "ok", [first]),
+            (both, "confident", [first]),
+            (both, "ok", []),
+        ):
+            self.modes[self.fast] = mode
+            for name, action, reason in stops:
+                shard.write_bytes(b"synthetic")
+                stop = action
+                with (
+                    self.subTest(model=args[2], mode=mode, stop=name),
+                    patch.object(suggestions, "images", side_effect=read),
+                    patch.object(local_model, "group_rss", side_effect=lambda pid: used[-1]),
+                ):
+                    self.invoke("suggestions", "clear", "--volume", "Test", "--apply")
+                    code, report = self.report(*args, "--apply")
+                    self.assertEqual((code, report["status"]), (1, "partial"))
+                    self.assertIn(reason, report["skipped"])
+                    self.assertEqual(report["errors"], [{"error": report["skipped"]}])
+                    self.assertEqual([c["id"] for c in report["analyzed_clips"]], finished)
+                    left = [uid for uid in clips if uid not in finished]
+                    self.assertEqual(report["unfinished_clips"], left)
+                    self.assertTrue(report["runtime_released"])
+                    self.assertEqual({p["clip"] for p in self.proposals()}, set(finished))
+                    stop = None
+                    used[:] = [1]
+                    if name in ("memory", "ended"):
+                        self.check_repeat(args, clips, finished)
+
+    def test_failed_second_model_leaves_a_partial_job(self):
+        clips = self.two_clips()
+        _, both = self.commands()
+        for mode, reason in (("online", "startup"), ("memory", "allocation limit")):
+            with self.subTest(mode=mode):
+                self.modes[self.slow] = mode
+                code, report = self.report(*both, "--apply")
+                self.assertEqual(code, 1)
+                self.assertIn(reason, report["skipped"])
+                self.assertEqual(report["errors"], [{"error": report["skipped"]}])
+                self.assertEqual((report["escalated"], report["analyzed"]), (2, 0))
+                self.assertEqual(report["unfinished_clips"], clips)
+
+    def test_text_report_of_a_stopped_job_names_the_reason_and_the_clips(self):
+        clips = self.two_clips()
+        self.modes[self.fast] = "memory"
+        for args in self.commands():
+            with (
+                self.subTest(model=args[2]),
+                redirect_stdout(StringIO()) as out,
+                redirect_stderr(StringIO()) as errors,
+            ):
+                code = main([str(arg) for arg in (*args, "--apply", "--work-dir", self.home)])
+            report = json.loads(out.getvalue())
+            self.assertEqual((code, report["unfinished_clips"]), (1, clips))
+            self.assertIn("allocation limit", report["skipped"])
+            self.assertIn(report["skipped"], errors.getvalue())
+
+    def test_memory_stop_before_the_first_clip_is_a_stop(self):
+        clips = self.two_clips()
+        for args in self.commands():
+            with (
+                self.subTest(model=args[2]),
+                patch.object(local_model, "group_rss", return_value=1 << 50),
+            ):
+                code, report = self.report(*args, "--apply")
+                self.assertTrue(report["fits"])
+                self.assertEqual((code, report["unfinished_clips"]), (1, clips))
+                self.assertEqual(report["errors"], [{"error": report["skipped"]}])
+                code, preview = self.report(*args, "--preview")
+                self.assertEqual((code, preview["errors"]), (0, []))
+                self.assertIn("memory limit", preview["skipped"])
+        self.frames.assert_not_called()
+
+    def test_job_that_never_started_keeps_status_0(self):
+        clips = self.two_clips()
+        for args in self.commands():
+            for options, reason, fits in (
+                (["--max-mib", 1], "admission limit", False),
+                (["--mlx-python", self.home], "unavailable", None),
+            ):
+                for action in ("--preview", "--apply"):
+                    with self.subTest(model=args[2], options=options[0], action=action):
+                        code, report = self.report(*args, *options, action)
+                        self.assertEqual((code, report["status"]), (0, "ok"))
+                        self.assertIn(reason, report["skipped"])
+                        self.assertEqual((report["errors"], report["applied"]), ([], False))
+                        self.assertEqual(report.get("fits"), fits)
+                        left = clips if action == "--apply" else None
+                        self.assertEqual(report.get("unfinished_clips"), left)
+        self.frames.assert_not_called()
+
+    def test_unverified_shutdown_is_a_stop_only_with_unfinished_clips(self):
+        clips = self.two_clips()
+        single, both = self.commands()
+        # A clip over the limit belongs to the next job.
+        for args, mode, status, left in (
+            (single, "ok", 0, []),
+            ([*single, "--limit", 1], "ok", 0, []),
+            (both, "confident", 0, []),
+            ([*both, "--limit", 1], "confident", 0, []),
+            (both, "ok", 1, clips),
+        ):
+            self.modes[self.fast] = mode
+            with (
+                self.subTest(args=args[2:], mode=mode),
+                patch.object(mlx_runtime, "_released", return_value=False),
+            ):
+                self.invoke("suggestions", "clear", "--volume", "Test", "--apply")
+                code, report = self.report(*args, "--apply")
+                self.assertEqual((code, report["unfinished_clips"]), (status, left))
+                self.assertIn("process group shutdown", report["skipped"])
+                self.assertFalse(report["runtime_released"])
+                self.assertEqual(len(report["errors"]), status)
+
+    def test_clip_that_leaves_the_catalog_or_breaks_there_fails_alone(self):
+        first, second = clips = self.two_clips()
+        frames = self.frames.return_value
+        self.modes[self.slow] = "review"
+        rows = [tuple(row) for row in self.db.execute("SELECT * FROM clips")]
+        left, damaged = "left the catalog", "Damaged catalog entry of 'master.mp4'"
+        changes = (
+            ("DELETE FROM clips WHERE path='master.mp4'", left),
+            ("UPDATE clips SET lrf='{' WHERE path='master.mp4'", damaged),
+            ("UPDATE clips SET lrf='5' WHERE path='master.mp4'", damaged),
+            ("UPDATE clips SET protections='null' WHERE path='master.mp4'", damaged),
+        )
+
+        def read(index, item, *args):
+            if item["id"] == trigger:
+                with self.db:
+                    self.db.execute(change)
+            return frames
+
+        single, both = self.commands()
+        for args, mode in ((single, "ok"), (both, "confident"), (both, "ok")):
+            self.modes[self.fast] = mode
+            for change, reason in changes:
+                # The entry changes before the clip is read, or while its pictures are read.
+                for trigger in clips:
+                    own = trigger == second
+                    with (
+                        self.subTest(model=args[2], mode=mode, change=change, own=own),
+                        patch.object(suggestions, "images", side_effect=read),
+                    ):
+                        self.invoke("suggestions", "clear", "--volume", "Test", "--apply")
+                        code, report = self.report(*args, "--apply")
+                        self.assertEqual((code, report["status"]), (1, "partial"))
+                        (error,) = report["errors"]
+                        self.assertEqual(error["clip"], second)
+                        self.assertIn(reason, error["error"])
+                        self.assertNotIn("skipped", report)
+                        self.assertEqual([c["id"] for c in report["analyzed_clips"]], [first])
+                        self.assertEqual(report["unfinished_clips"], [])
+                    self.restore(rows)
+                    self.assertEqual({p["clip"] for p in self.proposals()}, {first})
+            self.check_repeat(args, clips, [first])
+
+    def test_clip_that_becomes_protected_in_an_automatic_job_fails_alone(self):
+        first, second = self.two_clips()
+        self.modes[self.fast] = "confident"
+        frames = self.frames.return_value
+
+        def read(index, item, *args):
+            if item["id"] == second:
+                with self.db:
+                    self.db.execute(
+                        "UPDATE clips SET protections='[\"lock marker\"]' WHERE path='master.mp4'"
+                    )
+            return frames
+
+        _, both = self.commands()
+        with patch.object(suggestions, "images", side_effect=read):
+            code, report = self.report(*both, "--apply")
+        self.assertEqual(code, 1)
+        (error,) = report["errors"]
+        self.assertEqual(error["clip"], second)
+        self.assertIn("Clip eligibility or source changed", error["error"])
+        self.assertEqual({p["clip"] for p in self.proposals()}, {first})
+
+    def test_first_clip_that_left_the_catalog_does_not_stop_the_job(self):
+        first, second = self.two_clips()
+        local = mlx_runtime.local
+
+        def start(*args, **kwargs):
+            with self.db:
+                self.db.execute("DELETE FROM clips WHERE path='edit.mp4'")
+            return local(*args, **kwargs)
+
+        rows = [tuple(row) for row in self.db.execute("SELECT * FROM clips")]
+        for args in self.commands():
+            with self.subTest(model=args[2]), patch.object(mlx_runtime, "local", start):
+                code, report = self.report(*args, "--apply")
+                self.assertEqual(code, 1)
+                self.assertEqual([e.get("clip") for e in report["errors"]], [first])
+                self.assertEqual([c["id"] for c in report["analyzed_clips"]], [second])
+            self.restore(rows)
+
+    def test_time_that_ends_in_the_last_read_is_named(self):
+        first, second = self.two_clips()
+        frames = self.frames.return_value
+        budgets = []
+        failure = {"clip": second, "error": "Could not decode the sampled picture."}
+
+        def spend(*args):
+            budgets[-1].start -= 1000
+            raise suggestions.Stale(failure["error"])
+
+        def read(index, item, proxy, count, budget, report):
+            budgets.append(budget)
+            return spend() if item["id"] == second else frames
+
+        single, both = self.commands()
+        for args, mode, finished in (
+            (single, "ok", [first]),
+            (both, "confident", [first]),
+            (both, "ok", []),
+        ):
+            self.modes[self.fast] = mode
+            with (
+                self.subTest(model=args[2], mode=mode),
+                patch.object(suggestions, "images", side_effect=read),
+            ):
+                self.invoke("suggestions", "clear", "--volume", "Test", "--apply")
+                code, report = self.report(*args, "--apply")
+                self.assertEqual((code, report["skipped"]), (1, TIME_REACHED))
+                self.assertEqual(report["errors"], [failure, {"error": TIME_REACHED}])
+                self.assertEqual([c["id"] for c in report["analyzed_clips"]], finished)
+                self.assertEqual({p["clip"] for p in self.proposals()}, set(finished))
+
+        # The second model reads the stored pictures again.
+        failure["clip"] = first
+        with (
+            patch.object(suggestions, "replay_frames", side_effect=spend),
+            patch.object(
+                suggestions, "images", side_effect=lambda *args: budgets.append(args[4]) or frames
+            ),
+        ):
+            code, report = self.report(*both, "--clip", first, "--apply")
+        self.assertEqual((code, report["escalated"]), (1, 1))
+        self.assertEqual(report["errors"], [failure, {"error": TIME_REACHED}])
+
+    def test_failed_clip_with_time_left_names_no_limit(self):
+        self.two_clips()
+        self.frames.side_effect = ValueError("bad picture")
+        for args in self.commands():
+            with self.subTest(model=args[2]):
+                code, report = self.report(*args, "--apply")
+                self.assertEqual((code, len(report["errors"])), (1, 2))
+                self.assertTrue(all("clip" in error for error in report["errors"]))
+                self.assertNotIn("skipped", report)
+
+    def test_database_error_keeps_the_report_and_the_saved_suggestions(self):
+        first, second = clips = self.two_clips()
+        self.modes[self.fast] = "confident"
+        self.invoke("suggestions", "list")
+        with closing(sqlite3.connect(self.home / "review.sqlite")) as review:
+            for args in self.commands():
+                with self.subTest(model=args[2]):
+                    self.invoke("suggestions", "clear", "--volume", "Test", "--apply")
+                    review.executescript(
+                        f"""CREATE TRIGGER stop BEFORE INSERT ON model_runs
+                        WHEN NEW.clip='{second}' BEGIN SELECT RAISE(ABORT, 'no space'); END"""
+                    )
+                    code, report = self.report(*args, "--apply")
+                    self.assertEqual((code, report["skipped"]), (1, "no space"))
+                    self.assertEqual(report["errors"], [{"error": "no space"}])
+                    self.assertEqual([c["id"] for c in report["analyzed_clips"]], [first])
+                    self.assertEqual(report["unfinished_clips"], [second])
+                    self.assertEqual({p["clip"] for p in self.proposals()}, {first})
+                    review.executescript("DROP TRIGGER stop")
+                    self.check_repeat(args, clips, [first])
 
     def test_standalone_run_invalidates_auto_completion(self):
         self.invoke(*self.args, "--apply")
