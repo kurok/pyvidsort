@@ -1167,6 +1167,12 @@ def missing_clip(catalog_db, home, db, clip, row, drives=None):
     volume, path = brief(clip["volume"]), brief(clip["path"])
     root = catalog_db.execute("SELECT * FROM roots WHERE name=?", (clip["volume"],)).fetchone()
     if not root:
+        if catalog.is_retired(catalog_db, clip["volume"]):
+            return Passing(
+                f"Volume {volume} of {path} was retired, so this undo is not possible now. The "
+                "labels stay as they are. Only if its drive comes back, scan it under the same name "
+                "and repeat the undo."
+            )
         return Passing(
             f"Volume {volume} of {path} is not in the catalog. Scan it, then repeat the undo."
         )
@@ -1278,10 +1284,13 @@ def release_step(catalog_db, home, db, uid, place, drives=None):
     """Name the command that ends the hold of an earlier version. Empty if it does not work now."""
     from .holds import hint, release, release_command
 
-    try:
-        release(catalog_db, home, db, uid, drives=drives)
-    except (OSError, ValueError, BudgetReached):
-        return ""
+    volume = db.execute("SELECT volume FROM library WHERE id=?", (uid,)).fetchone()[0]
+    # The end of a hold on a retired volume needs no drive. What it protects can take long to find.
+    if not catalog.is_retired(catalog_db, volume):
+        try:
+            release(catalog_db, home, db, uid, drives=drives)
+        except (OSError, ValueError, BudgetReached):
+            return ""
     text = hint(catalog_db, db, [uid], place)
     return text + placeholder(place) if release_command(uid, place) in text else text
 

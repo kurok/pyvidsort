@@ -359,8 +359,25 @@ def parser():
             "--clip", action="append", default=[], help="exact relative path, repeatable"
         )
         command.add_argument("--force", action="store_true", help="replace saved measurements")
-    stats = commands.add_parser("catalog", parents=[common], help="catalog size and drive status")
-    stats.add_argument("operation", choices=["stats"])
+    stats = commands.add_parser(
+        "catalog",
+        parents=[common],
+        help="catalog size and drive status, and the end of a volume whose drive is gone",
+    )
+    stats.add_argument("operation", choices=["stats", "retire"])
+    stats.add_argument("--volume", help="with retire, the volume to take out of the catalog")
+    step = stats.add_mutually_exclusive_group()
+    step.add_argument(
+        "--preview",
+        action="store_true",
+        help="with retire, show what changes and what blocks it. This is the default",
+    )
+    step.add_argument(
+        "--apply",
+        action="store_true",
+        help="with retire, show the preview, then ask for a phrase in the terminal. Labels, holds "
+        "and media files stay",
+    )
     cache = commands.add_parser(
         "cache", parents=[common], help="delete saved pictures above a limit"
     )
@@ -482,6 +499,11 @@ def run(args):
             raise ValueError("Choose separate, non-overlapping work and source folders")
     if args.command == "doctor":
         return media.doctor(home)
+    if args.command == "catalog":
+        if args.operation == "retire" and args.volume is None:
+            raise ValueError("Name the volume to retire with --volume.")
+        if args.operation == "stats" and (args.volume is not None or args.preview or args.apply):
+            raise ValueError("Use --volume, --preview and --apply only with catalog retire.")
     if not (home / "catalog.sqlite").exists():
         # No volume is known yet, so a name of spaces is refused before the folder is created.
         check_options(args, lambda name: False)
@@ -550,6 +572,8 @@ def run(args):
                 if args.command == "web" and args.archive_dest:
                     session.archive_dest = archive.destination(db, home, args.archive_dest)
                 return session
+            if args.command == "catalog" and args.operation == "retire":
+                return {}  # The preview and the question are in retire_volume.
             if args.command == "catalog":
                 return {**catalog.stats(db, home), **unused_frames.count(db, home)}
             byte_limit, time_limit = args.max_bytes, args.max_seconds
@@ -1196,6 +1220,7 @@ def display(args, data, status):
             "recording_issues",
             "without_duration",
             "renamed_to_review",
+            "retired_holds",
             "fallbacks",
             "skipped",
             "errors",
@@ -1570,6 +1595,10 @@ def main(argv=None, legacy=False):
             from .purge import terminal
 
             return terminal(data, args)
+        if args.command == "catalog" and args.operation == "retire":
+            from . import retire_volume
+
+            return retire_volume.terminal(args)
         if args.command == "web":
             from .web import serve
 
@@ -1601,6 +1630,8 @@ def main(argv=None, legacy=False):
             if args.command in (*exchange.COMMANDS, *library_cli.COMMANDS, *suggestions.COMMANDS)
             else "Canceled. Rerun to copy the remaining files."
             if args.command == "organize"
+            else "Interrupted. catalog stats shows whether the volume is still there."
+            if args.command == "catalog"
             else "Interrupted. Some pictures can be deleted already. Check with catalog stats."
             if args.command == "cache"
             else "Canceled. Rerun to resume from saved probe results.",

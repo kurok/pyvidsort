@@ -68,8 +68,8 @@ has the same `recovery.json`, so the guide says to disconnect it first.
 
 If the quarantine folder with this `recovery.json` is gone, **the entry keeps blocking its volume**.
 This is accepted, because the alternative is to trust numbers that two drives can share. Only a
-backup of the journal helps then. [#160](https://github.com/kurok/pyvidsort/issues/160), a way to
-retire a volume whose drive is gone, is still open. It has to say what happens to such an entry.
+backup of the journal helps then. A volume with such an entry cannot be
+[retired](0061-retire-a-volume.md) either.
 
 The first design saved the IDs of the old rejects with the entry. It was wrong: after a scan with
 `--confirm-root` the same reject had another ID and counted as a new one. Clock times were

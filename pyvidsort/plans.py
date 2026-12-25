@@ -20,6 +20,7 @@ from .commands import (
     NO_LRF,
     ONLY_OTHERS,
     UNPROTECTED,
+    VOLUME_NAME,
     Lines,
     command,
     option,
@@ -118,11 +119,11 @@ def database(home):
     return db
 
 
-def write(index, db, output, plan):
+def write(index, db, output, plan, home=None):
     target = output.expanduser()
     parent = wording.real_folder(target.parent)
     reason = "Volume {} can contain the folder of the plan file."
-    if overlapping(index, parent, reason, tell=waiting, step=RECONNECT + WAY_OUT):
+    if overlapping(index, parent, reason, tell=waiting, step=RECONNECT + WAY_OUT, home=home):
         raise Stale("Save the private plan outside source folders.")
     data = (json.dumps(plan, sort_keys=True, allow_nan=False, indent=2) + "\n").encode()
     if len(data) > MAX_FILE:
@@ -322,7 +323,7 @@ def refusal(session, cause, title, rows, advice, **details):
         lines.append(f"  {len(rows) - LISTED} more.{ALL_IN_JSON}")
     named = any("--volume" in row.get("command", "") for row in rows)
     if named and not session.root["name"].isprintable():
-        lines.append("NAME stands for the volume name. It has characters that cannot be shown.")
+        lines.append(VOLUME_NAME)
     return Blocked(Lines(*lines, *advice), cause=cause, blocked=rows, **details)
 
 
@@ -1149,5 +1150,5 @@ def execute(index, home, args):
             paths=args.clip,
             with_lrf=args.with_lrf,
         )
-        write(index, db, args.out, plan)
+        write(index, db, args.out, plan, home)
         return warned(plan, session)

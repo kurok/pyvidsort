@@ -222,6 +222,7 @@ operation and release it while idle.
 | [mounts.py](../../pyvidsort/mounts.py) | Tell from the list of mounts which folders are on other drives, and read those in another process with a time limit. |
 | [purge.py](../../pyvidsort/purge.py) | Resolve selected journal IDs, verify live survivor bytes and current holds, issue single-use confirmations and measure reclaimed space. |
 | [retire.py](../../pyvidsort/retire.py) | Show a damaged journal entry, let a person end it and refuse older decisions after that. See [ADR 0057](../decisions/0057-retire-damaged-entry.md). |
+| [retire_volume.py](../../pyvidsort/retire_volume.py) | Take a volume whose drive is gone out of the catalog, and tell the cleanup checks which files its holds still protect. See [ADR 0061](../decisions/0061-retire-a-volume.md). |
 
 ### Copies and exchange
 

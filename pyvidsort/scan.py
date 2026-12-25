@@ -322,6 +322,10 @@ def describe_unlisted(report, place=()):
             "that are still there."
         )
     lines += describe_renamed(report.get("renamed_to_review"))
+    if report.get("retired_holds"):
+        from .retire_volume import describe_left
+
+        lines += describe_left(report, place)
     return lines + versions.describe(report, place) + marks.describe_scan(report, place)
 
 
@@ -676,6 +680,10 @@ def scan(
             expected_root=expected_root,
         )
     except catalog.Moved as exc:
+        if not old:
+            from . import retire_volume
+
+            raise retire_volume.name_in_use(budget.home, name, exc) from exc
         raise moved_volume(budget.home, db, old, exc) from exc
     options = {
         "folder": str(root),
@@ -970,6 +978,7 @@ def scan(
                     "UPDATE roots SET path=?, device=?, inode=?, complete=1 WHERE name=?",
                     (str(root), device, str(inode), name),
                 )
+                catalog.note_scan(db, name)
             result["complete"] = True
             incomplete.forget(db, name)
             again = listed_again(dropped, arrived)
@@ -997,6 +1006,14 @@ def scan(
                         "Could not read the labels, so none moved to the new clip IDs. Scan again "
                         "after you put back review.sqlite."
                     )
+            if catalog.retired(db, name):
+                from . import retire_volume
+
+                try:
+                    left = retire_volume.left_behind(budget.home, db, name)
+                    result.update({"retired_holds": left} if left else {})
+                except UNREADABLE:
+                    warnings.append("Could not read the holds of the retired volume of this name.")
             # Labels can have moved to a new ID of the same file before this check.
             result["renamed_to_review"] = renamed_labels(
                 budget.home, db, old, name, replaced, listed

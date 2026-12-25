@@ -90,3 +90,4 @@ came with the segment feature.
 | [0057](0057-retire-damaged-entry.md) | Accepted | Let a person retire a damaged journal entry, after a preview and a typed phrase |
 | [0058](0058-lost-labels.md) | Accepted | Record the ID of the label file, and refuse to work without the labels until a person accepts their loss |
 | [0060](0060-unreadable-clips.md) | Accepted | Protect a clip that no scan could read until a light or deep scan reads it |
+| [0061](0061-retire-a-volume.md) | Accepted | Let a person retire a volume whose drive is gone, and keep its protections for the same files |

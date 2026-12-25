@@ -75,17 +75,29 @@ def reading(session, clip, file, role, advice=None):
 
 RECONNECT = "Connect it again, then repeat this step."
 WAY_OUT = (
-    " If you can never connect it again, protect its clips under another volume, then scan a new "
-    "empty folder with this volume name and --confirm-root. The volume forgets its recordings then, "
-    "and its holds and marks can stop protecting clips."
+    " If you can never connect it again, disconnect it from your computer, then take its volume "
+    "out of the catalog. Its holds and marks still protect the same files then."
 )
 
 
-def no_answer(root, reason, exc, step=RECONNECT + WAY_OUT):
-    """Refuse because nobody can tell now what the folder of another volume holds."""
-    return Unreachable(
+def no_answer(root, reason, exc, step=RECONNECT + WAY_OUT, home=None):
+    """Refuse because nobody can tell now what the folder of another volume holds.
+
+    With the way out, print its command. It names the work folder if the caller gives that.
+    """
+    text = (
         f"{reason} Its folder {root['path']!r} cannot be checked: {exc}. {step} See 'Other drives "
-        "and network shares' in the cleanup guide.",
+        "and network shares' in the cleanup guide."
+    )
+    if WAY_OUT in step:
+        place = commands.place(home) if home else []
+        words = "catalog", "retire", *option("--volume", root["name"]), "--preview", *place
+        text = Lines(text, "To see what that changes:", "  " + commands.command(*words))
+        text += commands.placeholder(place)
+        if not root["name"].isprintable():
+            text += Lines("", commands.VOLUME_NAME)
+    return Unreachable(
+        text,
         cause="unreachable",
         volume=root["name"],
         folder=root["path"],
@@ -117,7 +129,7 @@ def need(index, home, volumes, reason, step=RECONNECT, drives=None):
     return found
 
 
-def overlapping(index, path, reason, *, both=False, tell=still_waiting, step=RECONNECT):
+def overlapping(index, path, reason, *, both=False, tell=still_waiting, step=RECONNECT, home=None):
     """Return the name and folder of each volume that a path is in, or with both also inside it.
 
     Read no volume on another drive, unless its folder can be a link to the drive of the path.
@@ -141,7 +153,7 @@ def overlapping(index, path, reason, *, both=False, tell=still_waiting, step=REC
                     else here and here in [look(parent) for parent in folder.parents]
                 )
         except Unanswered as exc:
-            raise no_answer(root, reason.format(repr(root["name"])), exc, step) from exc
+            raise no_answer(root, reason.format(repr(root["name"])), exc, step, home) from exc
         if inside:
             found.append((root["name"], folder))
     return found
@@ -596,18 +608,29 @@ class CleanupGuards:
         """
         key = "ties", volume
         if key not in self.catalog.results:
-            _, own = self.recordings_of(self.session.root["name"])
-            _, files = self.recordings_of(volume)
-            pairs = defaultdict(bool)
-            for number in own.numbers.keys() & files.numbers.keys():
-                for path, state in own.numbers[number]:
-                    for other, saved in files.unchanged(state):
-                        pair = path.rpartition("/")[0], other.rpartition("/")[0]
-                        pairs[pair] |= is_in_place(saved, state)
-            found = defaultdict(bool)
-            for pair, in_place in pairs.items():
-                found[tie(*pair)] |= in_place
-            self.catalog.results[key] = dict(found)
+            self.catalog.results[key] = self.ties_with(self.recordings_of(volume)[1])
+        return self.catalog.results[key]
+
+    def ties_with(self, files):
+        _, own = self.recordings_of(self.session.root["name"])
+        pairs = defaultdict(bool)
+        for number in own.numbers.keys() & files.numbers.keys():
+            for path, state in own.numbers[number]:
+                for other, saved in files.unchanged(state):
+                    pair = path.rpartition("/")[0], other.rpartition("/")[0]
+                    pairs[pair] |= is_in_place(saved, state)
+        found = defaultdict(bool)
+        for pair, in_place in pairs.items():
+            found[tie(*pair)] |= in_place
+        return dict(found)
+
+    def retired_ties(self, volume):
+        """Compare the list of this volume with the last one of a retired volume, as ties() does."""
+        key = "retired ties", volume["number"]
+        if key not in self.catalog.results:
+            from .retire_volume import listed
+
+            self.catalog.results[key] = self.ties_with(listed(volume))
         return self.catalog.results[key]
 
     def wait(self, root):
@@ -622,7 +645,7 @@ class CleanupGuards:
             return read(*args, tell=still_waiting if self.distant else lambda: self.wait(root))
         except Unanswered as exc:
             reason = f"Volume {root['name']!r} can hold or protect this recording too."
-            raise no_answer(root, reason, exc) from exc
+            raise no_answer(root, reason, exc, home=self.session.home) from exc
 
     def numbers(self, root, path, certain=False):
         """Read a path of a volume. This drive has just answered, but another one may never do."""
@@ -1008,6 +1031,9 @@ class CleanupGuards:
                 "This folder is not there now, or its drive has another device number. Connect "
                 "the drive first. The guide says when a scan needs --confirm-root."
             )
+            retire = shell(["pyvidsort", "catalog", "retire", *volume, "--preview", *place])
+            if retire and seen is None:
+                lines += ["If the drive is gone for good, this shows how to end it:", f"  {retire}"]
         elif scan:
             lines += ["To scan it again:", f"  {scan}"]
         text = Lines(*lines) + self.marks_there(root["name"], files)
@@ -1028,6 +1054,120 @@ class CleanupGuards:
         found = [f"a hold on {saved!r}" for saved in self.held_elsewhere(files, purge=True)]
         marks = self.marks_left_behind(path, identity)
         return found + [f"a saved {role} range on {saved!r}" for role, saved in marks]
+
+    def retired(self):
+        """Read the volumes that a person retired, also one that had the name of this volume."""
+        key = "retired"
+        if key not in self.catalog.results:
+            from .retire_volume import saved
+
+            self.catalog.results[key] = saved(self.catalog)
+        return self.catalog.results[key]
+
+    def kept(self, volume):
+        """Return what the holds and marks of a retired volume still protect."""
+        key = "kept", volume["number"]
+        # The result depends on two databases.
+        if key not in self.review.results or self.review.results[key].volume is not volume:
+            from .retire_volume import Kept
+
+            keys = self.mark_keys(volume["name"])
+            if volume["name"] == self.session.root["name"]:
+                # The marks of this very folder count as for any volume. See marks_on().
+                root = self.session.root
+                own = {
+                    key
+                    for key, saved, *_ in self.sides(volume["name"])
+                    if all(saved[k] == root[k] for k in ("device", "inode"))
+                }
+                keys = {state: [k for k in found if k not in own] for state, found in keys.items()}
+            self.review.results[key] = Kept(self.review.db, volume, keys)
+        return self.review.results[key]
+
+    def came_back(self, volume, files):
+        """Say whether the folder of a retired volume is connected again and still has the clip.
+
+        Then this file is a copy of it, as for every other volume. The name shows nothing, because
+        a person can give it to a clone or to another drive. So the folder must have the numbers of
+        the retired one and an unchanged clip of its last list. A drive with a new device number
+        cannot be told from a clone. In doubt the protection stays.
+        """
+        root = next((r for r in self.other_roots() if r["name"] == volume["name"]), None)
+        if not root or any(str(root[k]) != str(volume[k]) for k in ("device", "inode")):
+            return False
+        # On one drive, an equal file number is the same file and no copy.
+        if root["device"] == self.session.root["device"]:
+            return False
+        kept, clip = self.kept(volume), files[0]
+        # An equal LRF file says nothing about its clip. One that a hold names must be there too.
+        needed = [clip, *(f for f in files[1:] if f[0] != clip[0] and kept.exact([f]))]
+        return (
+            self.is_connected(root)
+            and self.is_retired_folder(root, volume)
+            and all(self.has_held(root, volume, state) for _, state in needed)
+        )
+
+    def is_retired_folder(self, root, volume):
+        """Look for a clip that has not changed at all since the retirement.
+
+        The next drive can get equal numbers. A copied file has a new change time.
+        """
+        key = "retired", volume["number"], root["path"]
+        if key not in self.folders:
+            from .retire_volume import listed
+
+            self.folders[key] = any(
+                self.shows_state(root, Path(root["path"]) / name, state[:4])
+                for files in listed(volume).numbers.values()
+                for name, state in files
+            )
+        return self.folders[key]
+
+    def has_held(self, root, volume, state):
+        """Check on the drive that a volume has this file now, and that a hold or mark names it."""
+        kept = self.kept(volume)
+        held = {catalog.name_key(path) for paths in kept.paths.values() for path in paths}
+        for path, saved in self.recordings_of(root["name"])[1].unchanged(list(state[1:])):
+            named = [(path, [root["device"], *saved])]
+            if catalog.name_key(path) not in held and not kept.exact(named):
+                continue
+            place = Path(root["path"]) / path
+            # A link or a mount there can lead to the very file that a cleanup would remove.
+            if self.numbers(root, place, True) == (root["device"], saved[0]) and self.shows_state(
+                root, place, saved[:4]
+            ):
+                return True
+        return False
+
+    def check_retired(self, path, files, purge, chain, own=False):
+        """Refuse a file that a retired volume protects. Its drive is not needed for this.
+
+        If this volume has the name of a retired one, the holds at the path of the file are its own.
+        """
+        roots = {root["name"]: root for root in self.other_roots()}
+        for volume in self.retired():
+            if (volume["name"] == self.session.root["name"]) != own:
+                continue
+            ties = self.retired_ties(volume)
+            found = self.kept(volume).on(files, self.session, path, chain, ties)
+            if found and not self.came_back(volume, files):
+                advice = f" {self.way_out}{self.warning}" if purge else ""
+                if volume["name"] in roots:
+                    # Labels of a listed volume change only while its drive is connected.
+                    advice += (
+                        f" Volume {volume['name']!r} has a new list now. To end the protection, "
+                        f"first connect the drive of volume {volume['name']!r}."
+                    )
+                raise Blocked(
+                    f"{str(path)!r} must stay. Volume {volume['name']!r} was retired, and {found} "
+                    f"there still protects this file.{advice} See 'Retire a volume' in the cleanup "
+                    "guide." + found.commands(self.session.home),
+                    cause="retired_volume",
+                    path=str(path),
+                    **({"file": found.paths[0]} if found.paths else {}),
+                    volume=volume["name"],
+                    folder=volume["path"],
+                )
 
     def refresh(self):
         for database in self.session.databases:
@@ -1058,7 +1198,7 @@ class CleanupGuards:
         # shows that it is the same folder. A second mount of a folder has other parents,
         # so the clip and its LRF must also be compared with everything the volume saved.
         roots = self.other_roots()
-        chain = self.chain(path) if roots else {}
+        chain = self.chain(path) if roots or self.retired() else {}
         for root in roots:
             if self.may_need(root, files):
                 advice = f"{self.way_out} " if purge else ""
@@ -1069,6 +1209,7 @@ class CleanupGuards:
                 )
             if self.overlaps(root, path, files, chain, purge, gone):
                 raise self.ambiguous(root, files, purge)
+        self.check_retired(path, files, purge, chain)
         self.check_paths(path, files, purge, gone)
         found = list(self.marks_on(path, files, cuts, purge, gone))
         if found:
@@ -1082,6 +1223,7 @@ class CleanupGuards:
                 + advice
                 + blockers(self.session.home, self.session.root["name"], [key for key, *_ in found])
             )
+        self.check_retired(path, files, purge, chain, own=True)
 
 
 class Decisions:

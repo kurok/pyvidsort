@@ -581,7 +581,7 @@ def overview(index, db, volume=None):
     Add the listed clips whose Reject did not move, until the user decides again.
     """
     roots = {row["name"]: row for row in index.execute("SELECT * FROM roots")}
-    if volume is not None and volume not in roots:
+    if volume is not None and not catalog.is_known(index, volume):
         raise ValueError("Unknown volume.")
     earlier, rejects, damaged = [], [], []
     for row, labels in live(db, volume):

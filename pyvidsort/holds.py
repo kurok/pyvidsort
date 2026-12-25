@@ -9,7 +9,6 @@ import copy
 import json
 import os
 import secrets
-import shlex
 import sqlite3
 import stat
 from collections import defaultdict
@@ -43,6 +42,7 @@ FOUND = {
     "replaced": "The clip in the list is the same recording. Its own choice and holds stay. This "
     "hold ends for it too.",
     "missing": "No file is at this path now.",
+    "retired": "Its volume was retired, so pyvidsort cannot look at the file.",
 }
 # In all these cases the recording with the hold can be somewhere else.
 COMES_BACK = (
@@ -80,11 +80,9 @@ def told(hold):
     return f"{text}, set {hold['set_utc']} UTC" if hold["set_utc"] else f"{text}, date unknown"
 
 
-def overview_command(volume):
-    if not volume.isprintable():
-        return "pyvidsort history"  # This lists all volumes.
-    option = ["--volume=" + volume] if volume.startswith("-") else ["--volume", volume]
-    return shlex.join(["pyvidsort", "history", *option])
+def overview_command(volume, place=()):
+    # With a name that is not safe to print, this lists all volumes.
+    return commands.history(volume, place=place)
 
 
 def release_command(uid, place=()):
@@ -134,7 +132,7 @@ def holders(index, db, volume, *paths, held=None):
     return found
 
 
-def entries(found):
+def entries(found, place=()):
     """Name each earlier version with a hold, and the command that shows it and can end it.
 
     No command can read damaged labels.
@@ -150,7 +148,9 @@ def entries(found):
         }[holder["is"]]
         lines.append("  " + " · ".join([name, *map(told, holder["holds"])]))
         unread = holder["is"] == "unread"
-        lines.append("    " + (f"{library.RESTORE}." if unread else release_command(holder["id"])))
+        lines.append(
+            "    " + (f"{library.RESTORE}." if unread else release_command(holder["id"], place))
+        )
     if len(found) > 3:
         lines.append(f"  {len(found) - 3} more.")
     return lines
@@ -169,10 +169,11 @@ def readonly(path):
     return db
 
 
-def blockers(home, volume, *paths, db=None):
+def blockers(home, volume, *paths, db=None, place=()):
     """Say which decisions of earlier files hold these paths. Empty if only the listed clip does.
 
-    An open label database can be a copy that is not in the work folder.
+    An open label database can be a copy that is not in the work folder. The place is the option
+    that names the work folder, if the commands need it.
     """
     try:
         with (
@@ -196,9 +197,9 @@ def blockers(home, volume, *paths, db=None):
         " The clip in the list has a hold, and so does another version:"
         if both
         else " This is not a decision on the clip that is in the list now:",
-        *entries(earlier),
+        *entries(earlier, place),
         "The command shows the hold and changes nothing. With --apply, it ends the hold.",
-        f"To list all such holds: {overview_command(volume)}",
+        f"To list all such holds: {overview_command(volume, place)}",
     )
 
 
@@ -235,6 +236,8 @@ def hint(index, db, ids, place=()):
                 return " " + library.damaged_labels([row["path"]])
             root = index.execute("SELECT * FROM roots WHERE name=?", (row["volume"],)).fetchone()
             _, current, stamp = shown(index, root, row["path"]) if root else (None, uid, None)
+            if catalog.is_retired(index, row["volume"]):
+                current = None  # No list has it any more, but its hold still counts.
             if current and current != uid and catalog.saved_stamp(stamp) is None:
                 return " " + damaged_entry(row["volume"], row["path"])
             if current != uid:
@@ -368,6 +371,8 @@ def release(index, home, db, uid, *, revision=None, apply=False, drives=None):
     if revision is not None and revision != saved["revision"]:
         raise Stale("Refresh the stale revision.")
     root = index.execute("SELECT * FROM roots WHERE name=?", (volume,)).fetchone()
+    if catalog.is_retired(index, volume):
+        return release_retired(index, home, db, uid, before, apply, drives)
     reason = "Without volume {}, nobody can tell if this clip is still there."
     need(index, home, [volume], reason, drives=drives)
     if not root or not root["complete"] or not catalog.online(root):
@@ -431,11 +436,13 @@ def release(index, home, db, uid, *, revision=None, apply=False, drives=None):
             )
         state = "replaced"
     same, same_id = other_path(index, root, row, spelled)
+    elsewhere = []
+    if catalog.retired(index, volume):
+        from .retire_volume import protected_by_hold
+
+        elsewhere = protected_by_hold(index, home, db, volume, uid, drives)
     entries_there, damaged = quarantined(index, home, root, path)
-    after = {**copy.deepcopy(before), "favorite": False, "project_hold": False, "range_hold": False}
-    if any(name[:2] == ("hold", "choice") for name in labels):
-        # The reason belongs to the choice that this ends. The history keeps it.
-        after.update(choice="undecided", reason="")
+    after = without_holds(before, labels)
     described = {
         "action": "end",
         "holds": own,
@@ -456,8 +463,48 @@ def release(index, home, db, uid, *, revision=None, apply=False, drives=None):
         "quarantine_checked": damaged is None,
         "quarantine_damage": damaged,
         "other_holds": [holder["id"] for holder in others],
+        "protects_elsewhere": elsewhere,
     }
     return {**change(db, row, before, after, RELEASED, apply), "earlier_hold": described}
+
+
+def without_holds(before, labels):
+    """Return the labels after the end of all holds."""
+    after = {**copy.deepcopy(before), "favorite": False, "project_hold": False, "range_hold": False}
+    if any(name[:2] == ("hold", "choice") for name in labels):
+        # The reason belongs to the choice that this ends. The history keeps it.
+        after.update(choice="undecided", reason="")
+    return after
+
+
+def release_retired(index, home, db, uid, before, apply, drives):
+    """End the holds of a clip whose volume was retired. No list and no drive can tell more."""
+    from .retire_volume import protected_by_hold
+
+    found = next(live(db, uid=uid, only_held=True), None)
+    if not found:
+        raise Stale(f"{uid} has no hold.")
+    row, labels = found
+    described = {
+        "action": "end",
+        "holds": holds(labels, history(db, [uid])[1]),
+        "file": "retired",
+        "current_id": None,
+        "current_path": None,
+        "current_held": False,
+        "listed_as": None,
+        "listed_as_id": None,
+        "listed_as_held": False,
+        "other_paths_checked": True,
+        "quarantine": [],
+        "quarantine_elsewhere": [],
+        "quarantine_checked": True,
+        "quarantine_damage": None,
+        "other_holds": [],
+        "protects_elsewhere": protected_by_hold(index, home, db, row["volume"], uid, drives),
+    }
+    result = change(db, row, before, without_holds(before, labels), RELEASED, apply)
+    return {**result, "earlier_hold": described}
 
 
 def change(db, row, before, after, origin, apply):
@@ -517,8 +564,18 @@ def describe_release(data):
         lines.append(f"  Clip in the list: {hold['current_id']}{name}")
         if hold["file"] in ("copy", "unchecked", "replaced"):
             lines.append(protect(hold["current_id"], hold["current_held"], data["applied"]))
-    else:
+    elif hold["file"] != "retired":
         lines.append("  The last scan did not list a clip at this path.")
+    for clip in hold.get("protects_elsewhere", ())[:5]:
+        place = "in quarantine from " if clip["id"] is None else ""
+        name = f"{place}{brief(clip['path'])} of volume {brief(clip['volume'])}"
+        lines.append(
+            f"  This hold {'no longer protects' if data['applied'] else 'protects'} {name}."
+        )
+        if clip["id"]:
+            lines.append(protect(clip["id"], clip["held"], data["applied"]))
+    if more := hold.get("protects_elsewhere", ())[5:]:
+        lines.append(f"  {len(more)} more such clips.")
     if hold["listed_as"]:
         lines.append(
             f"  The same file is in the list as {brief(hold['listed_as'])}. A hold stays with its "

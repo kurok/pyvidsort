@@ -288,7 +288,9 @@ work directory can still contain them.
   frame names its clip.
 - **In doubt a frame stays.** The command says why, and `unclear_frames` counts these
   files. If the last scan of the volume did not finish, a catalog entry is damaged or the
-  catalog does not know the volume, scan the drive again. If the folder or the drive now
+  catalog does not know the volume, scan the drive again. The frames of a
+  [retired volume](cleanup.md#retire-a-volume) stay too. If its drive comes back, scan it under
+  the same name. If the folder or the drive now
   has another number, the frames of missing and of changed clips stay too. A file that is
   not a picture from pyvidsort also stays.
 
@@ -577,7 +579,8 @@ folder that was not connected. After you end the hold, it no longer protects thi
 The preview says so, and it names each clip in quarantine whose purge this hold blocks. This
 can also be a clip from another path, for example if you renamed its folder. It does not name a
 clip in quarantine on another volume. If the hold blocks that purge, the refusal names only the
-volume of the hold.
+volume of the hold. After you [retired a volume](cleanup.md#retire-a-volume), the preview does name
+the clips on other volumes that a hold of this name protects, also if the name has a new list.
 
 The preview also helps you to find the recording:
 
@@ -841,6 +844,9 @@ Nothing that pyvidsort saved about the volume changes.
 | `history --marks`, `tag release` for a mark | They work, because a mark is saved in the work folder. The text says what pyvidsort cannot tell without the volume. In JSON, `unanswered` names it. |
 | Library page | You see the clips as **Did not answer** and cannot play or edit them. The clips of other volumes work as usual. Only the first search waits. After you connect the share again, the next search shows the clips. |
 
+A [retired volume](cleanup.md#retire-a-volume) is not in this table, because no command asks for its
+folder again.
+
 A command with a warning ends with exit code 1, and one that stopped with 2. If you see this,
 connect the share again and repeat the command. "Did not answer" does not mean that a clip is
 missing.
@@ -873,8 +879,8 @@ prepare this before you disconnect the drive. See
 what to do with labels that stay behind.
 
 **Do not scan the same drive under a second volume name.** Cleanup then refuses the
-recordings under both names, and no command removes a volume name. The same applies to a
-folder of the drive that is mounted at a second place.
+recordings under both names until you [retire one of them](cleanup.md#retire-a-volume). The
+same applies to a folder of the drive that is mounted at a second place.
 
 ### Copy labels to another drive
 

@@ -57,6 +57,12 @@ separate backup.
   that, scan and review the clips again before a cleanup. See
   [a damaged journal entry](docs/guide/cleanup.md#a-damaged-journal-entry)
   ([#216](https://github.com/kurok/pyvidsort/issues/216)).
+- **A way to retire a volume.** `catalog retire --volume NAME` takes a volume whose drive is gone
+  out of the catalog, so it no longer blocks the cleanup of other drives. It shows a preview and
+  asks for a typed phrase. It moves no file. Labels stay, and holds and Keep marks still protect the
+  same files on other volumes. It refuses while the drive is connected or has open work. See
+  [retire a volume](docs/guide/cleanup.md#retire-a-volume)
+  ([#160](https://github.com/kurok/pyvidsort/issues/160)).
 
 ### Changed
 
@@ -614,8 +620,8 @@ Scans and comparisons:
   `Case` and `CASE` on a Mac, is refused before the first scan. Before, it scanned the
   folder under two volume names, and every cleanup plan for these clips was refused. If
   you already ran such a job, both names stay in the catalog and keep blocking cleanup
-  ([#154](https://github.com/kurok/pyvidsort/issues/154)). A command that removes one of
-  them is planned in [#160](https://github.com/kurok/pyvidsort/issues/160).
+  ([#154](https://github.com/kurok/pyvidsort/issues/154)). You can
+  [retire one of them](docs/guide/cleanup.md#retire-a-volume).
 - Ctrl-C while pyvidsort opens a subfolder ends the command with status 130. Before,
   the message could be "Bad file descriptor", and `analyze` could go on with the next
   clip ([#168](https://github.com/kurok/pyvidsort/issues/168)).

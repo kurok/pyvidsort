@@ -1006,7 +1006,7 @@ class RefusalTests(unittest.TestCase):
 
     def test_way_without_the_share(self):
         text = str(review.no_answer({"name": "N", "path": "/n"}, "Reason.", "no answer"))
-        for part in ("empty folder", "--confirm-root", "holds and marks can stop protecting"):
+        for part in ("disconnect it", "pyvidsort catalog retire", "holds and marks still protect"):
             self.assertIn(part, text)
 
 

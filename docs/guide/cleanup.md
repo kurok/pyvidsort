@@ -355,8 +355,7 @@ lost. All of them must be on this drive.
 
 **If the folder with `recovery.json` is gone, you cannot retire the entry, and it keeps blocking
 new plans and purges.** Then only a [backup of the journal](#use-a-backup-of-the-journal) ends the
-block. There is no command yet to retire a volume whose drive is gone. See
-[#160](https://github.com/kurok/pyvidsort/issues/160).
+block. You cannot [retire the volume](#retire-a-volume) either while it has this entry.
 
 An earlier version of pyvidsort does not know retired entries. With the same work directory,
 it still blocks new plans and purges on this volume.
@@ -835,7 +834,8 @@ these steps with the folder or the clip:
 3. Move it again and scan both places.
 
 **If one registered folder is inside the other,** a new scan does not end the overlap, and
-the message comes back. No command removes a volume name, so give the name an empty folder:
+the message comes back. You cannot [retire a volume](#retire-a-volume) while its folder is
+connected, so give the name an empty folder:
 
 1. Look up the clips that you protected under the name that you give up, here `INBOX`.
    Protect them under the name that you keep.
@@ -849,10 +849,8 @@ the message comes back. No command removes a volume name, so give the name an em
 The scan forgets all recordings of `INBOX`, and its holds and marks can stop counting. Do
 step 1 first.
 
-If you deleted the old main folder, create it again, with an empty folder of the old name
-inside. Scan it with `--confirm-root`, and keep both folders until you have purged the
-clip. Do this only if the folder is really gone, not if its drive is disconnected. The scan
-forgets all recordings of that volume, and its holds and marks can stop counting.
+**If the other drive or folder is gone for good, or the same folder has two names,**
+[retire that volume](#retire-a-volume).
 
 **The check can miss an overlap in the cases below.** Holds in the other folder are then not
 seen. Before cleanup, connect every registered folder of the drive and scan it again with
@@ -890,6 +888,89 @@ seen. Before cleanup, connect every registered folder of the drive and scan it a
   the clone at the old path of the original, scan every registered folder of the
   original again before cleanup. Otherwise its protections can be missed.
 
+### Retire a volume
+
+If a drive is sold, broken or lost, its volume stays in the catalog and can block the cleanup of
+another drive. The command below takes it out of the catalog. It opens, moves and deletes no
+video file.
+
+1. Look at the preview. It changes nothing.
+
+   ```sh
+   pyvidsort catalog retire --volume OLD
+   ```
+
+   It shows the folder, the last complete scan, the number of clips, how many are protected or
+   marked Keep, and how many are possibly the last known copy. It also names the clips of other
+   volumes that `OLD` still protects.
+2. Run it again with `--apply` and type the phrase that it shows.
+
+   ```sh
+   pyvidsort catalog retire --volume OLD --apply
+   ```
+
+**What happens to your records:**
+
+- **The list of clips is gone.** `find`, reports and offline search no longer show them. Saved
+  plans for this volume no longer work.
+- **Tags, choices, ranges and notes stay** in `review.sqlite`. `pyvidsort history --volume OLD`
+  lists the clips with labels. If the drive comes back, scan it under the same name, and you find
+  them again. At another place or with another number, this scan needs `--confirm-root`. Saved
+  reference frames stay too.
+- **Protections still count for the same file** on every other volume, also under another name. This
+  covers Keep, Protect and Later, favorites, project holds, saved ranges, Keep marks and references.
+  A cleanup that stops for this reason names the hold and the command that ends it.
+- **Protections by the last scan end with the list,** for example for a `.keep` file next to the
+  clip or a camera card folder. The preview counts them in `by the scan`. For the same clip in
+  another volume, only the scan of that volume counts. To keep such a clip, protect it there.
+- **They also count for the same place.** If a file was edited, pyvidsort looks at the folders above
+  it, at the clips that both lists have, and at the file number. This works for any later volume
+  name, for a parent folder and for a folder inside it.
+- **An edited file on another drive can be another file.** If its number and place do not fit any
+  more, nothing shows that it is the same one. Protect it under the name that stays before you
+  edit it.
+- **You can retire more than one volume.** The preview names the clips that an earlier retired
+  volume protects. These protections go on.
+- **The name keeps its labels and holds.** If you use it for another folder, the scan stops and asks
+  for `--confirm-root`. After that it names the holds that are not on a clip of the new list. They
+  still protect the same files. For another drive, better choose a new name.
+- **A copy is free again only if the retired folder is back.** An equal file on another drive, as on
+  an image clone, counts as the held one. This ends when you scan the retired folder again under its
+  name. It must be connected with the same device and folder number, have a clip that has not
+  changed since, and still have the held clip. A clone with the old name does not end it, and
+  neither does the drive itself if it has another device number now. Then end the hold with the
+  command from the message, if you no longer need it. This ends the protection of the original too.
+  So clean up the clone, and then protect the original again.
+- **A label change that includes such a clip cannot be undone** until its drive is back and you
+  scan it under the same name.
+
+**The command refuses** and names the next step in these cases:
+
+| Reason | What to do |
+| --- | --- |
+| The folder is connected. | Keep the volume, or disconnect the drive if you really want to give it up. |
+| The folder has another number, but still has clips of this volume. | It can be the same drive. Scan it again with `--confirm-root`. |
+| The folder does not answer or cannot be read. | Connect the drive again or eject it, or check the access rights. |
+| A clip is in quarantine, or a purge did not finish. | Connect the drive and [restore the clip](#step-4-restore). |
+| A journal entry is damaged. | Follow [a damaged journal entry](#a-damaged-journal-entry). |
+| A copy to an archive is not finished. | Finish it with `--resume`, or delete the part that the message names. |
+| A hold of this volume protects a clip that has changed since then. | Protect that clip itself with the printed command. |
+| Saved data is damaged, or the labels are lost. | Put back your [backup](library.md#back-up-and-upgrade-the-catalog). |
+
+If a drive is lost with clips in quarantine, its volume cannot be retired.
+
+**If the drive is connected at another place, do not retire its volume.** Scan it there under the
+same name with `--confirm-root`.
+
+**One folder with two names.** You can retire one of the names while the folder is connected. Scan
+the folder completely under the name that you keep first. Both names must stand for the same top
+folder. The holds of the retired name then also protect the clips at the same paths there. The
+same is true if you retire the second name later too. For a folder inside another one, use the
+steps in [overlapping folders](#overlapping-folders-and-copied-drives).
+
+An earlier version of pyvidsort does not know retired volumes and would ignore their protections.
+Do not use it with the same work directory.
+
 ### Other drives and network shares
 
 You can register folders on other drives and on network shares too. Cleanup of a local drive
@@ -913,27 +994,18 @@ says so, for example `Waiting for volume 'NAS' at '/Volumes/NAS/footage'`. After
 stops, because the share could have the only protection of the clip:
 
 ```text
-Error: Volume 'NAS' can hold or protect this recording too. Its folder '/Volumes/NAS/footage' cannot be checked: no answer within 10 seconds. Connect it again, then repeat this step. If you can never connect it again, protect its clips under another volume, then scan a new empty folder with this volume name and --confirm-root. The volume forgets its recordings then, and its holds and marks can stop protecting clips. See 'Other drives and network shares' in the cleanup guide.
+Error: Volume 'NAS' can hold or protect this recording too. Its folder '/Volumes/NAS/footage' cannot be checked: no answer within 10 seconds. Connect it again, then repeat this step. If you can never connect it again, disconnect it from your computer, then take its volume out of the catalog. Its holds and marks still protect the same files then. See 'Other drives and network shares' in the cleanup guide.
+To see what that changes:
+  pyvidsort catalog retire --volume NAS --preview
 ```
 
 Connect the share again and repeat the step. Each file is checked again right before it moves
 or is removed, so a share that stops in between stops the cleanup too.
 
-**If you can never connect the share again,** give its name an empty folder:
-
-1. Look up the clips that you protected under this name, by a hold or by a mark on a passage.
-   `pyvidsort find --volume NAS --include-offline` and `pyvidsort history --marks` show them
-   without the share, but `find` first waits for it. Protect the same clips under the volume that
-   you clean up.
-2. Scan a new empty folder outside your registered folders under the old name:
-
-   ```sh
-   pyvidsort scan ~/empty-nas -r --volume NAS --confirm-root
-   ```
-
-This has a cost: the scan forgets all recordings of `NAS`, and its holds and marks can stop
-protecting clips. Do step 1 first. Do not do this if you only have to wait for the share, or if it
-has files in quarantine that you still want to restore.
+**If you can never connect the share again,** disconnect it from your computer, so that its folder
+is gone. Then [retire its volume](#retire-a-volume). Its holds and marks still protect the same
+files. While your computer still lists the share, the command waits for about 10 seconds too, and
+then refuses, because the share can still come back. A retired volume never makes a command wait.
 
 [Other commands](library.md#a-volume-that-does-not-answer) wait for about 10 seconds too.
 

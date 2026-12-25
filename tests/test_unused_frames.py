@@ -220,6 +220,31 @@ class UnusedFrameTests(unittest.TestCase):
         self.assertEqual({row["path"] for row in report["frames"]}, {"changed.mp4", "gone.mp4"})
         self.assertEqual(report["unclear_frames"], 1)
 
+    def test_retired_volume(self):
+        """Its drive is gone, so the advice must not ask for a scan now."""
+        away = self.base / "away"
+        self.root.rename(away)
+        out = io.StringIO()
+        with (
+            redirect_stdout(out),
+            patch("sys.stdin.isatty", return_value=True),
+            patch.object(out, "isatty", return_value=True),
+            patch("builtins.input", return_value="RETIRE USB"),
+        ):
+            words = ["catalog", "retire", "--volume", "USB", "--apply"]
+            self.assertEqual(main([*words, "--work-dir", str(self.home)]), 0, out.getvalue())
+        report = self.preview()
+        self.assertEqual((report["frames"], report["unclear_frames"]), ([], 3))
+        reasons = {row["reason"] for row in report["kept"]}
+        self.assertEqual(reasons, {unused_frames.RETIRED.format("'USB'")})
+        shown = self.terminal("cache", "prune", "--unused-frames")
+        self.assertNotIn("Scan that drive again", shown)
+        # The advice works. The frames belong to listed clips again.
+        away.rename(self.root)
+        self.scan()
+        report = self.preview()
+        self.assertEqual((report["frames"], report["unclear_frames"]), ([], 0))
+
     def test_lost_catalog(self):
         self.cli("tag", "add", self.ids["gone.mp4"], "--tag", "boat")
         self.unsign(self.frames["stays.mp4"])

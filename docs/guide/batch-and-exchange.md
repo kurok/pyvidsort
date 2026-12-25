@@ -506,8 +506,8 @@ Error: The destination overlaps a scanned folder: volume 'ARCHIVE' at '/Volumes/
 ```
 
 Your finished copies are not affected, but as long as the folder is in the catalog, `--resume`
-cannot check or complete them. No command removes a volume from the catalog. Use a new folder
-for all later copies:
+cannot check or complete them. You cannot [retire a volume](cleanup.md#retire-a-volume) while
+its folder is connected. Use a new folder for all later copies:
 
 ```sh
 mkdir /Volumes/ARCHIVE/Keepers-2

@@ -5,6 +5,28 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 25 December 2026 · A person can retire a volume whose drive is gone, for
+  [#160](https://github.com/kurok/pyvidsort/issues/160). Record
+  [0061](0061-retire-a-volume.md) is new.
+  - [0001](0001-local-catalog.md) stays the same. The tables `retired_volumes` and `last_scans` need
+    no new schema version, because an earlier pyvidsort ignores them.
+  - [0009](0009-reversible-cleanup.md) and [0010](0010-permanent-purge.md) stay the same. A plan, a
+    quarantine and a purge check the holds and marks of retired volumes too. In doubt they refuse.
+    No later name, folder or retirement ends such a hold. A copy on another drive is free again only
+    if the retired folder itself is connected, scanned under its name, and still has the held clip.
+    Device and folder number and an unchanged clip of the old list must show this.
+  - Labels still move by the rules of [0055](0055-labels-and-versions.md). A
+    [release](0056-release-earlier-holds.md) can end a hold of a retired volume without its drive,
+    because no drive can show more. The preview names the clips that this hold protects, also if
+    the name has a new list. Frames of a retired volume stay, and
+    [`cache prune --unused-frames`](0029-preview-eviction.md) no longer asks for a scan of its drive.
+  - A volume that does not answer cannot be retired. A retired one is never asked. The refusal of a
+    cleanup beside a silent share now names this command and no longer the scan of an empty folder.
+  - A [damaged journal entry](0057-retire-damaged-entry.md) still blocks its volume. Such a volume
+    cannot be retired.
+  - The undo of a change on a clip of a retired volume is refused, but the drive can come back. So the
+    trial of a refused undo names this and does not call the undo impossible. The undo of a release
+    needs no drive, and the hold then protects the same files again.
 - 25 December 2026 · `catalog.split_name` splits all names of clips, companions and destinations,
   for [#220](https://github.com/kurok/pyvidsort/issues/220). No decision record changes.
   - Python 3.14 finds no extension in a name like `..mp4`. The function keeps the rule of Python

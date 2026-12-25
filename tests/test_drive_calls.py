@@ -32,7 +32,8 @@ SHARED = {
     "library_web",
     "marks",
 }
-SHARED |= {"mounts", "priority", "references", "review", "suggestions", "versions", "wording"}
+SHARED |= {"mounts", "priority", "references", "retire_volume", "review", "suggestions"}
+SHARED |= {"versions", "wording"}
 
 CHECKED = "mounts.py found the folder near, or it answered just before"
 OWN = "a volume that the command itself names, a limit that the guide names"
@@ -45,7 +46,7 @@ KNOWN = {
         holds.on_disk holds.quarantined holds.release library.held_paths library.missing_clip
         library.reachable library.records mounts.Drives.connected mounts.Drives.follow
         mounts.Drives.known mounts.Drives.numbers mounts.Drives.state priority.run
-        references.save review.CleanupGuards.chain review.CleanupGuards.leads_to
+        references.save retire_volume.Kept.by_place retire_volume.held_there review.CleanupGuards.chain review.CleanupGuards.leads_to
         review.CleanupGuards.numbers review.overlapping suggestions.check_sources
         suggestions.images versions.sample
     """,
@@ -63,7 +64,9 @@ KNOWN = {
         catalog.cache catalog.stats exchange.read_file
         label_file.digest label_file.look library.damaged_paths library.labeled
         library_cli.by_paths marks.is_usual marks.standing
-        references.saved review.Database.refresh suggestions.execute suggestions.infer versions.used
+        references.saved retire_volume.check_databases retire_volume.journal_keys
+        retire_volume.open_archives retire_volume.save retire_volume.terminal
+        review.Database.refresh suggestions.execute suggestions.infer versions.used
         wording.input_file wording.real_folder
     """,
     TOOL: """

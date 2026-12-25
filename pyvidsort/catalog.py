@@ -438,6 +438,62 @@ def second_paths(db, root, clips=()):
     return found
 
 
+# Volumes that a person retired, because their drives are gone. Their holds and marks still protect
+# the same files on other volumes, so the rows stay, also if a volume with the name returns. An
+# earlier pyvidsort ignores both tables, so the version of the catalog stays the same.
+RETIRED_TABLE = """CREATE TABLE IF NOT EXISTS retired_volumes (
+    number INTEGER PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL, device INTEGER NOT NULL,
+    inode TEXT NOT NULL, generation INTEGER NOT NULL, refresh INTEGER NOT NULL,
+    clips INTEGER NOT NULL, scanned TEXT, twin TEXT, files TEXT NOT NULL, list TEXT NOT NULL,
+    retired TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"""
+SCANS_TABLE = """CREATE TABLE IF NOT EXISTS last_scans (
+    root TEXT PRIMARY KEY, finished TEXT NOT NULL) WITHOUT ROWID"""
+
+
+def has_table(db, name):
+    sql = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?"
+    return bool(db.execute(sql, (name,)).fetchone()[0])
+
+
+def retired(db, name):
+    """Return the last retirement of a volume name, or None."""
+    return next(iter(retirements(db, name)), None)
+
+
+def retirements(db, name):
+    """Return every retirement of a volume name, the last one first."""
+    if not has_table(db, "retired_volumes"):
+        return []
+    sql = "SELECT * FROM retired_volumes WHERE name=? ORDER BY number DESC"
+    return db.execute(sql, (name,)).fetchall()
+
+
+def is_retired(db, name):
+    """Say whether a volume was retired and has no new list under its name."""
+    listed = db.execute("SELECT 1 FROM roots WHERE name=?", (name,)).fetchone()
+    return not listed and retired(db, name) is not None
+
+
+def is_known(db, name):
+    """Say whether a volume is in the list or was retired. Its labels exist in both cases."""
+    known = db.execute("SELECT 1 FROM roots WHERE name=?", (name,)).fetchone()
+    return bool(known or retired(db, name))
+
+
+def note_scan(db, name):
+    """Save when the last complete scan ended. Call it in the transaction of the scan."""
+    db.execute(SCANS_TABLE)
+    db.execute("INSERT OR REPLACE INTO last_scans VALUES(?,CURRENT_TIMESTAMP)", (name,))
+
+
+def last_scan(db, name):
+    """Return the time in UTC, or None if only an earlier pyvidsort scanned the volume."""
+    if not has_table(db, "last_scans"):
+        return None
+    row = db.execute("SELECT finished FROM last_scans WHERE root=?", (name,)).fetchone()
+    return row and row[0]
+
+
 class Moved(ValueError):
     """The folder of a volume has another path or identity than in the catalog."""
 
@@ -447,20 +503,22 @@ def begin(db, name, path, confirm, *, force=False, check_remap=None, expected_ro
     if expected_root is not None and (path, device, inode) != expected_root:
         raise ValueError("The authorized scan folder changed. Reconnect and restart the workspace.")
     old = db.execute("SELECT * FROM roots WHERE name=?", (name,)).fetchone()
-    remap = old is not None and (old["path"], old["device"], int(old["inode"])) != (
-        str(path),
-        device,
-        inode,
-    )
+    # The labels of a retired volume belong to its name, so this name needs the same confirmation.
+    known = [old] if old else retirements(db, name)
+    remap = bool(known) and (str(path), device, inode) not in [
+        (row["path"], row["device"], int(row["inode"])) for row in known
+    ]
     if remap and not confirm:
         raise Moved(
             f"{name!r} changed location or identity. Check the drive, "
             "then use --confirm-root or choose a new --volume name."
         )
-    if remap and check_remap:
+    if old and remap and check_remap:
         check_remap(old)
-    generation = old["generation"] + 1 if old else 1
-    refresh = old["refresh"] if old else 0
+    # A retired volume counts on. An open page or a plan of before must not fit the new list.
+    before = next(iter(known), None)
+    generation = before["generation"] + 1 if before else 1
+    refresh = before["refresh"] if before else 0
     with db:
         if force or remap:
             refresh += 1

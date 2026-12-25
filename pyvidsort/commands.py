@@ -13,6 +13,7 @@ NO_LRF = "Make a new plan without --with-lrf."
 # A person must know what an ended mark releases.
 UNPROTECTED = "An ended Keep mark or reference no longer protects its footage."
 ALL_IN_JSON = " --json lists all of them."
+VOLUME_NAME = "NAME stands for the volume name. It has characters that cannot be shown."
 # A page has no options, so it says these parts of a message in its own words.
 PAGE_WORDS = {
     ONLY_OTHERS: "Or clean up only other recordings.",

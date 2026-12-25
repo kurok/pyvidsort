@@ -26,7 +26,7 @@ pictures. A command that writes only there changes nothing on your drive.
 | --- | --- | --- | --- |
 | [`doctor`](#doctor) | Checks FFmpeg and free space | Nothing | [Scanning](scanning.md#check-your-tools) |
 | [`scan`](#scan) | Lists the recordings in a folder | Catalog | [Scanning](scanning.md) |
-| [`catalog`](#catalog-and-cache) | Shows volumes and database sizes | Nothing | [Scanning](scanning.md#where-your-data-lives) |
+| [`catalog`](#catalog-and-cache) | Shows volumes and database sizes, and retires a volume | Catalog | [Scanning](scanning.md#where-your-data-lives) |
 | [`cache`](#catalog-and-cache) | Deletes saved pictures | Catalog | [Scanning](scanning.md#where-your-data-lives) |
 | [`duplicates`](#duplicates) | Finds exact copies or similar clips | Catalog | [Duplicates](duplicates.md) |
 | [`compare`](#compare) | Finds the passages two clips share | Catalog | [Duplicates](duplicates.md#check-which-passages-two-recordings-share) |
@@ -185,6 +185,7 @@ Reads a folder and replaces the list for that volume. See [scan a drive](scannin
 
 ```sh
 pyvidsort catalog stats
+pyvidsort catalog retire --volume OLD
 pyvidsort cache prune --max-mib 0
 pyvidsort cache prune --unused-frames
 ```
@@ -194,6 +195,15 @@ number and size of saved reference frames. `cache prune` deletes saved pictures 
 `--max-mib`, which is 128 by default. Temporary samples go first, then the reference
 frames you viewed least recently. `0` deletes all of them. The output counts both. It
 does not touch recordings, tags or decisions.
+
+`catalog retire` takes a volume whose drive is gone out of the catalog. See
+[retire a volume](cleanup.md#retire-a-volume).
+
+| Option | What it does |
+| --- | --- |
+| `--volume NAME` | The volume to retire. Required. |
+| `--preview` | Shows what changes and what blocks it. This is the default. With `--json`, `blocked` has each reason and its next step. The exit status is 1 if something blocks it. |
+| `--apply` | Shows the same, then asks for a phrase. It needs a terminal and does not work with `--json`. |
 
 `cache prune --unused-frames` is for saved reference frames that
 [no listed clip uses](library.md#delete-frames-that-no-clip-uses). It cannot be combined

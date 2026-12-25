@@ -41,6 +41,7 @@ SELECT = {
     "restore": {"volume", "batch"},
     "suggest-tags": CLIPS,
     "suggestions": CLIPS,
+    "catalog": {"volume"},
 }
 # The other options with text. An empty one selects no clip, clears a field, or is refused.
 OTHER = {
@@ -151,6 +152,7 @@ class OptionTests(SearchFixture):
             ("suggest-tags", "--model", "gemma3:4b", "--apply"),
             ("suggestions", "list"),
             ("suggestions", "clear", "--apply"),
+            ("catalog", "retire"),
         ]
 
     def uses(self):

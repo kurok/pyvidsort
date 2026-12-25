@@ -240,6 +240,9 @@ def is_kept_by(guards, root, key, path, files, purge=False):
     keys = guards.mark_keys(root["name"])
     if not any(key in keys.get(tuple(state[1:4]), ()) for _, state in files):
         return False
+    # The mark of a retired volume needs no folder of it.
+    if any(volume["name"] == root["name"] for volume in guards.retired()):
+        return True
     return guards.overlaps(root, path, files, guards.chain(path), purge, False)
 
 
@@ -251,7 +254,7 @@ def protected_elsewhere(index, home, volumes, drives):
     """
     found = defaultdict(list)
     names = [name for (name,) in index.execute("SELECT name FROM roots ORDER BY name")]
-    if len(names) < 2 or not volumes:
+    if not names or not set(volumes) - {names[0]} and len(names) < 2:
         return found
     try:
         first = CleanupGuards(Session.recovery(index, home, names[0]), drives=drives)
@@ -275,8 +278,11 @@ def protected_elsewhere(index, home, volumes, drives):
                         guards = CleanupGuards(Session.recovery(index, home, name), drives=drives)
                         guards.refresh()
                         roots = {root["name"]: root for root in guards.other_roots()}
-                    if guards.overlaps(
-                        roots[volume], path, files, guards.chain(path), False, False
+                    # The mark of a retired volume needs no folder of it.
+                    if any(retired["name"] == volume for retired in guards.retired()) or (
+                        guards.overlaps(
+                            roots[volume], path, files, guards.chain(path), False, False
+                        )
                     ):
                         for key in dict.fromkeys(marked):
                             found[key].append({"volume": name, "path": path})
@@ -298,7 +304,8 @@ def active(index, home, db, volume=None, elsewhere=False, drives=None):
     ]
     others = {}
     if elsewhere:
-        volumes = {row["volume"] for row in rows} & roots.keys()
+        volumes = {row["volume"] for row in rows if row["volume"]}
+        volumes = {name for name in volumes if name in roots or catalog.retired(index, name)}
         others = protected_elsewhere(index, home, volumes, drives)
     for row in rows:
         mark, data = read(row)
@@ -328,10 +335,8 @@ def tell_silent(mark, drives, roots):
 def overview(index, home, db, volume=None, place=()):
     """List all marks that nobody cleared. Those that the review does not show come first."""
     Decisions(home)
-    if volume is not None:
-        known = index.execute("SELECT 1 FROM roots WHERE name=?", (volume,)).fetchone()
-        if not known:
-            raise ValueError("Unknown volume.")
+    if volume is not None and not catalog.is_known(index, volume):
+        raise ValueError("Unknown volume.")
     marks = [mark for _, mark in active(index, home, db, volume, elsewhere=True)]
     for mark in marks:
         mark["command"] = command("tag", "release", mark["id"], *place)
@@ -410,9 +415,10 @@ def release(index, home, db, uid, *, revision=None, apply=False, place=()):
     marks = active(index, home, db, elsewhere=True, drives=drives)
     mark = next(mark for found, mark in marks if found == key)
     root = index.execute("SELECT * FROM roots WHERE name=?", (mark["volume"],)).fetchone()
+    known = root or mark["volume"] and catalog.retired(index, mark["volume"])
     blocks, part, checked = [], [], True
-    if root:
-        blocks, part, checked = in_quarantine(index, home, root, key, drives)
+    if known:
+        blocks, part, checked = in_quarantine(index, home, known, key, drives)
         if not checked:
             tell_silent(mark, drives, index.execute("SELECT * FROM roots ORDER BY name"))
     mark.update(

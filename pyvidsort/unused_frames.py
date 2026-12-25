@@ -45,6 +45,10 @@ MAYBE_ELSEWHERE = (
     "the frame. It works again after you scan that card or folder at its old path."
 )
 UNKNOWN = "The catalog does not know its volume {}. Scan that drive again."
+RETIRED = (
+    "You retired its volume {}, so no list proves that the clip is gone. If the drive comes back, "
+    "scan it under the same name. Then run this command again."
+)
 NO_LABELS = "This frame does not name its clip, and the saved labels could not be read."
 Frame = namedtuple("Frame", "name info digest volume path current same")
 Kept = namedtuple("Kept", "name info reason")
@@ -169,6 +173,8 @@ def find(db, home, folder):
         """Say why the saved data does not prove that this clip changed or left its drive."""
         root = roots.get(clip.volume)
         if not root:
+            if catalog.is_retired(db, clip.volume):
+                return RETIRED.format(repr(clip.volume))
             return UNKNOWN.format(repr(clip.volume))
         if not root["complete"]:
             return f"The last scan of {clip.volume!r} did not finish. Scan it again."
