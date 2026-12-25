@@ -892,22 +892,38 @@ pyvidsort does not read such a volume. A plan, quarantine or purge then continue
 share does not answer. Restore needs no other volume.
 
 In all other cases, cleanup has to look at the folder. After 2 seconds without an answer it
-says so, for example `Waiting for volume 'NAS' at '/Volumes/NAS/footage'`. After 10 seconds it
+says so, for example `Waiting for volume 'NAS' at '/Volumes/NAS/footage'`. After about 10 seconds it
 stops, because the share could have the only protection of the clip:
 
 ```text
-Error: Volume 'NAS' can hold or protect this recording too. Its folder '/Volumes/NAS/footage' cannot be checked: no answer within 10 seconds. Connect it again, then repeat this step. See 'Other drives and network shares' in the cleanup guide.
+Error: Volume 'NAS' can hold or protect this recording too. Its folder '/Volumes/NAS/footage' cannot be checked: no answer within 10 seconds. Connect it again, then repeat this step. If you can never connect it again, protect its clips under another volume, then scan a new empty folder with this volume name and --confirm-root. The volume forgets its recordings then, and its holds and marks can stop protecting clips. See 'Other drives and network shares' in the cleanup guide.
 ```
 
 Connect the share again and repeat the step. Each file is checked again right before it moves
 or is removed, so a share that stops in between stops the cleanup too.
 
+**If you can never connect the share again,** give its name an empty folder:
+
+1. Look up the clips that you protected under this name, by a hold or by a mark on a passage.
+   `pyvidsort find --volume NAS --include-offline` and `pyvidsort history --marks` show them
+   without the share, but `find` first waits for it. Protect the same clips under the volume that
+   you clean up.
+2. Scan a new empty folder outside your registered folders under the old name:
+
+   ```sh
+   pyvidsort scan ~/empty-nas -r --volume NAS --confirm-root
+   ```
+
+This has a cost: the scan forgets all recordings of `NAS`, and its holds and marks can stop
+protecting clips. Do step 1 first. Do not do this if you only have to wait for the share, or if it
+has files in quarantine that you still want to restore.
+
+[Other commands](library.md#a-volume-that-does-not-answer) wait for about 10 seconds too.
+
 This has limits:
 
-- Only cleanup works this way. Some other commands also read the folders of other volumes and
-  can still wait for a share, for example `catalog stats`, `archive`, and `find` without a
-  volume. So can the library page across all volumes.
-- If you clean up the share itself, each step waits for it.
+- If you clean up the share itself, each step waits for it. So do other commands that read the
+  files of their own volume there, for example `scan`, `analyze`, `duplicates` or `review` with `--volume NAS`.
 - A drive can hang while the computer still lists it as part of the drive that you clean up.
   Then cleanup waits as before.
 - A link can take the place of a registered folder on any other drive or share, and lead to

@@ -16,7 +16,7 @@ from types import SimpleNamespace
 from . import catalog, flush, library, media, searches
 from . import quarantine as storage
 from .holds import brief
-from .review import Stale
+from .review import RECONNECT, Stale, overlapping
 from .scan import COMPANIONS, SIDECARS, VIDEO, describe_unmatched, unmatched
 
 # The clips that a person marked as favorites.
@@ -24,6 +24,10 @@ FAVORITES = {"favorite": True}
 # The others are previews, or need the other files of a camera card.
 SUPPORTED = SIDECARS - {".lrv", ".smi", ".cpi"}
 BLOCK = 1024 * 1024
+OVERLAP = "Volume {} can overlap the archive folder."
+OTHERS = (
+    " Nothing was copied. To copy only the clips of another volume, use --volume with its name."
+)
 UNMATCHED = (
     " To copy such a file with its clip, give it the matching name, scan again and repeat the "
     "archive, in the terminal with --resume. A file that you copy by hand is reported again."
@@ -68,18 +72,14 @@ def add_command(commands, common):
 
 
 def destination(index, home, path):
-    def overlaps(folder):
-        return catalog.inside(path, folder) or catalog.inside(folder, path)
-
     if path.is_symlink():
         raise Stale("Choose a real archive directory.")
     path = path.expanduser().resolve(strict=True)
-    if overlaps(home):
+    if catalog.inside(path, home) or catalog.inside(home, path):
         raise Stale("Archive and source or work folders must be separate.")
     scanned = [
-        f"volume {name!r} at {root!r}"
-        for name, root in index.execute("SELECT name,path FROM roots ORDER BY name")
-        if overlaps(Path(root))
+        f"volume {name!r} at {str(folder)!r}"
+        for name, folder in overlapping(index, path, OVERLAP, both=True)
     ]
     if scanned:
         raise Stale(
@@ -539,9 +539,10 @@ def execute(index, home, args):
         q["include_offline"] = True
         if args.volume:
             q["volume"] = args.volume
-        # Without --resume, a second run stops at the copies of the first one.
-        repeat = "then repeat this command with --resume"
-        items, damaged = library.selection(index, db, q, args.clip, repeat)
+        # Without --resume, a second run stops at the copies of the first one. A copy must not leave
+        # out a clip because its volume did not answer.
+        step = library.Step("then repeat this command with --resume", RECONNECT + OTHERS)
+        items, damaged = library.selection(index, db, q, args.clip, step=step)
         if args.clip and len(items) != len(args.clip):
             raise Stale("Unknown or repeated keeper." + library.hidden_id(index, args.volume))
         if favorites and not items:

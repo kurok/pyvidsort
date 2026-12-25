@@ -320,6 +320,41 @@ class LibraryTests(ReviewFixture):
         self.assertEqual(page.evaluate("() => items.map(i => i.pending.length)"), [1, 1])
 
     @skipUnless(sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required")
+    def test_browser_shows_a_volume_that_did_not_answer(self):
+        """It is not offline, because nobody knows that."""
+        self.launch(library_only=True)
+        states = {}
+        find = library.records
+
+        def records(*args, **options):
+            return [{**i, "online": states.get(i["id"], True)} for i in find(*args, **options)]
+
+        pw = sync_playwright().start()
+        self.addCleanup(pw.stop)
+        browser = pw.chromium.launch(headless=True, executable_path=os.environ["CHROME_PATH"])
+        self.addCleanup(browser.close)
+        page = browser.new_page()
+        page.set_default_timeout(5000)
+        with patch.object(library, "records", records):
+            for state, shown, hint in (
+                (None, "Did not answer", "Test did not answer. Check its drive or network share"),
+                (False, "Offline", "Connect Test, then use Reconnect selected clip"),
+            ):
+                with self.subTest(shown):
+                    states[self.ids[0]] = state
+                    page.goto("about:blank")
+                    page.goto(self.server.origin + "/#" + self.server.token)
+                    page.wait_for_function("() => items.length === 2")
+                    clip = page.locator(".clip button", has_text=self.clips[0]["path"])
+                    self.assertIn(" · " + shown, clip.inner_text())
+                    other = page.locator(".clip button", has_text=self.clips[1]["path"])
+                    self.assertIn(" · Online", other.inner_text())
+                    clip.click()
+                    page.wait_for_function("() => !$('offline').hidden")
+                    self.assertIn(hint, page.inner_text("#offline"))
+                    self.assertTrue(page.is_visible("#reconnect"))
+
+    @skipUnless(sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required")
     def test_browser_refuses_a_long_keyword_and_keeps_the_text(self):
         evidence = {"model": "m", "digest": "d" * 64, "prompt": "v1", "moments": []}
         with library.connect(self.home) as db, db:

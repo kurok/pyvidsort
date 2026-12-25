@@ -9,9 +9,13 @@ from pathlib import Path
 from . import holds, label_file, marks, searches, versions
 from . import library as lib
 from .commands import work_dir
+from .review import RECONNECT
 from .searches import FILTERS, collection
 
 COMMANDS = ("find", "review", "decide", "tag", "history", "collection")
+OTHERS = (
+    " Nothing was changed. To change only the clips of another volume, use --volume with its name."
+)
 
 
 def add_commands(commands, common):
@@ -218,8 +222,8 @@ def execute(catalog, home, args):
 
                 if priority.requested(args):
                     return priority.run(catalog, db, home, args, filters)
-            damaged = []
-            result = lib.records(catalog, db, filters, damaged=damaged)
+            damaged, silent = [], []
+            result = lib.records(catalog, db, filters, damaged=damaged, silent=silent)
             saved = {}
             if args.save_as is not None:
                 saved["collection"] = searches.save(db, args.save_as, filters, args.replace, place)
@@ -234,7 +238,9 @@ def execute(catalog, home, args):
                     if read(home, item["id"]):
                         item["reference"] = str(home / "previews" / filename(item["id"]))
             report = {"files": len(result), "items": page, **saved}
-            return {**report, "warnings": lib.describe_damaged(damaged)} if damaged else report
+            warnings = lib.describe_silent(silent, filters.get("include_offline"))
+            warnings += lib.describe_damaged(damaged)
+            return {**report, "warnings": warnings} if warnings else report
         if args.command == "history" and args.marks:
             if args.id:
                 raise ValueError("Use --marks without a clip ID.")
@@ -302,7 +308,9 @@ def execute(catalog, home, args):
             filters = collection(db, args.collection)
             if args.volume:
                 filters["volume"] = args.volume
-            items, warnings = lib.selection(catalog, db, filters)
+            # A change must not leave out a clip because its volume did not answer.
+            step = lib.Step(unanswered=RECONNECT + OTHERS)
+            items, warnings = lib.selection(catalog, db, filters, step=step)
         else:
             items, _ = lib.selection(catalog, db, {"volume": args.volume}, args.ids)
             if len(items) != len(args.ids):
@@ -429,7 +437,7 @@ def display(data):
         print(i["id"], repr(i["volume"]), repr(i["path"]), "had a Reject that did not move")
     for i in data.get("items", []):
         d = i["data"]
-        status = "offline" if i.get("online") is False else ""
+        status = {False: "offline", None: "did not answer"}.get(i.get("online", True), "")
         if i.get("complete") is False:
             status = "scan incomplete"
         if i.get("changed") is False:

@@ -204,16 +204,11 @@ def same_place(folder, first, second):
 DATA_VOLUME = Path("/System/Volumes/Data")
 
 
-def folder_chain(path):
+def folder_chain(path, read=numbers):
     """Identify a path and its parents. Text can differ by case, accents or a firmlink."""
-    found = {}
-    for folder in (path, *path.parents):
-        # A file that exists has reachable parents. Skip only missing folders below them.
-        try:
-            info = folder.stat()
-        except OSError:
-            continue
-        found[info.st_dev, info.st_ino] = folder
+    # A file that exists has reachable parents. Skip only missing folders below them.
+    found = {read(folder): folder for folder in (path, *path.parents)}
+    found.pop(None, None)
     # On macOS, /Users and /private belong to the data volume, but their parent is /.
     try:
         info = DATA_VOLUME.stat()
@@ -579,14 +574,20 @@ def cache(home, max_bytes=None, frames=False):
 
 
 def stats(db, home):
-    roots = []
-    for root in db.execute("SELECT * FROM roots ORDER BY name"):
+    from .mounts import Drives
+    from .review import still_waiting
+
+    roots, listed = [], db.execute("SELECT * FROM roots ORDER BY name").fetchall()
+    connected = Drives(home).connected(listed, still_waiting)
+    for root in listed:
         count, size = db.execute(
             "SELECT count(*), coalesce(sum(size),0) FROM clips WHERE root=?", (root["name"],)
         ).fetchone()
         stamps = dict(db.execute("SELECT path,stamp FROM clips WHERE root=?", (root["name"],)))
         size -= repeated_bytes(same_files(stamps.items()), stamps)
-        state = "offline" if not online(root) else "complete" if root["complete"] else "incomplete"
+        state = {None: "did not answer", False: "offline"}.get(
+            connected[root["name"]], "complete" if root["complete"] else "incomplete"
+        )
         roots.append(
             {
                 "volume": root["name"],

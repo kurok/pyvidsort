@@ -18,7 +18,7 @@ from . import library as lib
 from .commands import command, option, work_dir
 from .holds import brief
 from .library_cli import collection
-from .review import Blocked, Stale, damaged_entry
+from .review import RECONNECT, Blocked, Stale, damaged_entry, need, overlapping
 
 COMMANDS = ("tags", "decisions", "export")
 SOURCE = ("id", "volume", "path")
@@ -446,6 +446,9 @@ def barred(item, row, args):
         return False
 
 
+OTHERS = " To use only the clips of another volume, add --volume with its name."
+
+
 def away(root):
     """Say why no clip of a volume can be compared. Empty if it is connected and scanned."""
     if not catalog.online(root):
@@ -528,7 +531,7 @@ def settled(copies):
     return copies.keys() - lost
 
 
-def match(index, items, rows, args, volume):
+def match(index, home, items, rows, args, volume):
     """Find the clip of each row: the clip with its ID, or the only one with the same content.
 
     If several clips fit a row, or one clip fits several rows with labels, a person must decide.
@@ -540,16 +543,12 @@ def match(index, items, rows, args, volume):
             raise ValueError("Invalid recording size or digest.")
     filled = {row["id"] for row in rows if labels_of(row, args.private) != lib.EMPTY}
     if volume:
+        need(index, home, [volume], "This import needs volume {}.")
         stop_if_away(index, volume)
     sums, unread = compare(index, items, rows, args, filled)
     by_id, by_size, elsewhere = {i["id"]: i for i in items}, {}, {}
     for item in items:
         by_size.setdefault(item["bytes"], []).append(item)
-    if not (volume or args.clip):
-        missing = {r["name"] for r in index.execute("SELECT * FROM roots") if away(r)}
-        for name, size in index.execute("SELECT DISTINCT root,size FROM clips ORDER BY root"):
-            if name in missing:
-                elsewhere.setdefault(size, []).append(name)
     found = []
     for row in sorted(rows, key=lambda row: [row[k] for k in ("volume", "path", "id")]):
         own = by_id.get(row["id"])
@@ -558,6 +557,21 @@ def match(index, items, rows, args, volume):
         if own and clips and row["sha256"] and sums[own["id"]] != row["sha256"]:
             raise Stale("Portable content check failed.")
         found.append((row, clips, [unread[i["id"]] for i in peers if i["id"] in unread]))
+    if not (volume or args.clip):
+        # Look only at volumes that can have a clip for a row without one.
+        sizes = {
+            row["bytes"] for row, clips, lost in found if row["sha256"] and not (clips or lost)
+        }
+        there = index.execute(
+            "SELECT DISTINCT root,size,complete FROM clips JOIN roots ON name=root ORDER BY root"
+        ).fetchall()
+        there = [row for row in there if row["size"] in sizes]
+        scanned = {row["root"] for row in there if row["complete"]}
+        reason = "Volume {} can have the clip of a row."
+        connected = need(index, home, scanned, reason, RECONNECT + OTHERS)
+        for row in there:
+            if not connected.get(row["root"]):
+                elsewhere.setdefault(row["size"], []).append(row["root"])
     alone = [
         (row["id"], clips[0]["id"]) for row, clips, lost in found if len(clips) == 1 and not lost
     ]
@@ -916,7 +930,7 @@ def incoming(index, db, home, args, items, volume=None):
         if unknown:
             raise ValueError("The file has no row " + ", ".join(map(brief, sorted(unknown))) + ".")
         total, rows = len(rows), [row for row in rows if row["id"] in named]
-        pairs, report, partial = match(index, items, rows, args, volume)
+        pairs, report, partial = match(index, home, items, rows, args, volume)
         counts = report["file_rows"] = {"total": total, **report["file_rows"]}
         ready = pairs or counts["unchanged"]
         if args.apply and report["unclear"] and not (args.skip_unclear and ready):
@@ -1026,14 +1040,16 @@ def execute(index, home, args):
             # Every row names its clip. A clip that cannot be read refuses the import. A filter can
             # miss it, so name it then.
             damaged = []
-            items = lib.records(index, db, filters, args.clip, damaged=damaged)
+            items = lib.records(
+                index, db, filters, args.clip, damaged=damaged, unanswered=RECONNECT + OTHERS
+            )
             shown = {(i["volume"], i["path"]) for i in items}
             missed = [clip for clip in damaged if clip[:2] not in shown]
             warnings = lib.describe_damaged(missed, lib.LEFT_OUT)
         else:
             # An export never replaces a file, and this run has already written one.
-            repeat = "then repeat this command with another file name for --output"
-            items, warnings = lib.selection(index, db, filters, args.clip, repeat)
+            step = lib.Step("then repeat this command with another file name for --output")
+            items, warnings = lib.selection(index, db, filters, args.clip, step=step)
         if args.clip and len(items) != len(args.clip):
             hidden = lib.hidden_id(index, args.volume)
             raise Stale("Missing, duplicate or offline ID." + hidden)
@@ -1053,14 +1069,14 @@ def execute(index, home, args):
         if not args.output:
             raise ValueError("Specify --output FILE.")
         target = args.output.expanduser()
-        for volume in index.execute("SELECT name,path FROM roots"):
-            if catalog.inside(target.resolve(), Path(volume["path"])) and not (
+        for volume, folder in overlapping(
+            index, target.resolve(), "Volume {} can contain the folder of the new file."
+        ):
+            if not (
                 getattr(args, "adjacent", False)
                 and len(items) == 1
-                and items[0]["volume"] == volume["name"]
-                and catalog.same_folder(
-                    target.resolve().parent, (Path(volume["path"]) / items[0]["path"]).parent
-                )
+                and items[0]["volume"] == volume
+                and catalog.same_folder(target.resolve().parent, (folder / items[0]["path"]).parent)
                 and target.name == Path(items[0]["path"]).name + ".pyvidsort." + fmt
             ):
                 raise ValueError(
@@ -1077,6 +1093,8 @@ def execute(index, home, args):
             else:
                 rows = list(selects(items, args.handles))
             count = len(rows)
+            if warnings and not rows:
+                raise Stale("Nothing else matched the selection. " + " ".join(warnings))
             content = dump(kind, rows, fmt)
         if getattr(args, "adjacent", False):
             if len(items) != 1 or not args.clip:

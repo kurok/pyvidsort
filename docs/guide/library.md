@@ -786,12 +786,40 @@ the same untouched file is there again, for example after you connect the right 
 copy of the file gets a new ID.
 
 In JSON, `online` and `complete` are both false after an incomplete scan. A drive that
-is only disconnected can still have `complete` set to true. Never use a partial list
-to decide which recordings are missing.
+is only disconnected can still have `complete` set to true. If a volume did not answer,
+`online` is `null`. Never use a partial list to decide which recordings are missing.
 
 If the drive looks different, check that it is the right one before you change
 anything. For a pending quarantine, use the
 [recovery runbook](../results/macos-validation.md#recovery-runbook).
+
+## A volume that does not answer
+
+A network share can stop to react while your computer still lists it as connected. A command
+then does not touch it if none of its clips fit, for example with `--volume SHOOT`. Otherwise
+the command waits for about 10 seconds, also for several shares together, and names the volume.
+Nothing that pyvidsort saved about the volume changes.
+
+| What you do | What happens |
+| --- | --- |
+| `find` | The list leaves out the clips of the volume, and a warning names it. With `--include-offline` you see them with the state `did not answer`. |
+| `tags export`, `export selects` | The file leaves out the clips of the volume, and a warning names it. |
+| `archive` | It copies nothing, because the archive would lack clips. To copy only the clips of another volume, use `--volume`. |
+| `decide`, `tag`, `suggestions accept`, `tags import` | The command stops if it needs a clip there, also with `--collection`, and changes nothing. To change only the clips of another volume, use `--volume`. `tags import --match-by-content` asks a volume only if it has a clip with the size of a row that matches nothing else. |
+| `suggest-tags` | It makes no suggestions for the clips of the volume, and a warning names it. No label changes. |
+| `history --marks`, `tag release` for a mark | They work, because a mark is saved in the work folder. The text says what pyvidsort cannot tell without the volume. In JSON, `unanswered` names it. |
+| Library page | You see the clips as **Did not answer** and cannot play or edit them. The clips of other volumes work as usual. Only the first search waits. After you connect the share again, the next search shows the clips. |
+
+A command with a warning ends with exit code 1, and one that stopped with 2. If you see this,
+connect the share again and repeat the command. "Did not answer" does not mean that a clip is
+missing.
+
+A command that reads the files of its own volume still waits for as long as the share does not
+answer. These are `scan`, `analyze`, `rank`, `quality`, the comparisons, the review pages and the
+cleanup of that volume, also `purge --retire`, a volume in `--keeper-volume`, and `archive` while
+it copies. Only
+`review --volume NAME --list` stops after about 10 seconds. Connect the share again, then the
+command goes on or stops.
 
 ## Reconnect at a changed mount point
 

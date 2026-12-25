@@ -161,9 +161,21 @@ Cleanup and protection:
 - Cleanup of a local drive no longer waits without end for another registered volume, such as
   a network share that does not answer. It does not read a volume on another drive if nothing
   that pyvidsort saved about it points to this drive or the clip. If it has to look there, it
-  waits for 10 seconds at most, names the volume while it waits, and stops without an answer. See
+  waits for about 10 seconds, names the volume while it waits, and stops without an answer. See
   [Other drives and network shares](docs/guide/cleanup.md#other-drives-and-network-shares)
-  ([#161](https://github.com/kurok/pyvidsort/issues/161)).
+  ([#161](https://github.com/kurok/pyvidsort/issues/161)). The error now also names the way out if
+  you can never connect the volume again, and what it costs.
+- `catalog stats`, `find`, `decide`, `tag`, `tags export`, `export selects`, `suggestions`,
+  `archive`, `review`, `web --archive-dest` and the library page no longer wait without end for a
+  volume that does not answer. They leave it alone if they do not need it. Otherwise they wait for
+  about 10 seconds and name it. This includes `tag undo`, `tag release`, `history --marks` and
+  `tags import --match-by-content`. `archive` then copies nothing. In JSON, `online` is `null` for
+  such a volume, and `catalog stats` has the new state `did not answer`. See
+  [A volume that does not answer](docs/guide/library.md#a-volume-that-does-not-answer)
+  ([#274](https://github.com/kurok/pyvidsort/issues/274)).
+- If the other volume of overlapping folders has a damaged catalog entry, the refusal of a cleanup
+  still names its folder, its marks and the commands
+  ([#274](https://github.com/kurok/pyvidsort/issues/274)).
 - When overlapping folders stop a cleanup, the message also names the folder of the other
   volume and prints the commands to look there and to scan it again. With `--json`, a refused
   plan or quarantine has both names as fields

@@ -18,7 +18,7 @@ from . import catalog, flush, library, media, mlx_runtime, needs, previews, rout
 from . import local_model as model
 from .commands import command, work_dir
 from .resources import TIME_REACHED, Budget, BudgetReached
-from .review import Stale, damaged_entry
+from .review import Stale, damaged_entry, need
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS suggestions (
@@ -87,7 +87,9 @@ def candidates(index, db, args, warnings):
         q["choice"] = "keep"
     else:
         q["include_offline"] = True
-    items, damaged = library.selection(index, db, q, args.clip)
+    # A review of saved suggestions works from the catalog, so it needs no drive.
+    look = args.command == "suggest-tags"
+    items, damaged = library.selection(index, db, q, args.clip, look=look)
     warnings += damaged
     if args.clip and len(items) != len(args.clip):
         raise Stale(
@@ -906,6 +908,8 @@ def review(index, db, home, args, *, expected=None, place=()):
         )
 
     if updates:
+        volumes = {items[uid]["volume"] for uid in updates}
+        need(index, home, volumes, "This changes a clip of volume {}.")
         changes = [
             (items[uid], library.edit(items[uid], {}, words)) for uid, words in updates.items()
         ]

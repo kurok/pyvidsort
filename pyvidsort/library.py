@@ -12,11 +12,13 @@ import unicodedata
 from collections import Counter
 from contextlib import closing, contextmanager
 from pathlib import Path
+from typing import NamedTuple
 
 from . import catalog, failures, flush, label_file, media
 from .commands import command
+from .mounts import Drives
 from .resources import Budget, BudgetReached
-from .review import Stale, damaged_entry
+from .review import RECONNECT, Stale, damaged_entry, need, no_answer, still_waiting
 
 CHOICES = ("undecided", "keep", "protected", "later", "reject")
 # The origin of a change with "decide". It sets the choice, also if it stays undecided.
@@ -405,7 +407,7 @@ def clip_info(row, root, online, uid):
         "created": metadata.get("created"),
         "creation_source": metadata.get("creation_source"),
         "protections": protections,
-        "online": bool(online),
+        "online": online,
         "complete": bool(
             root["complete"]
             and root["generation"] == row["generation"]
@@ -439,8 +441,6 @@ def selection_query(item, query):
     if query.get("max_duration") is not None and (
         not item["duration"] or item["duration"] > query["max_duration"]
     ):
-        return False
-    if query.get("offline_only") and item["online"]:
         return False
     if query.get("due") and (not d["remind"] or d["remind"] > datetime.date.today().isoformat()):
         return False
@@ -585,12 +585,49 @@ def can_match(item, versions, query):
     return False
 
 
-def records(catalog_db, db, filters=None, ids=None, *, include_match=False, damaged=None):
-    """Check each root once. Text queries never open a recording.
+def describe_silent(found, include=False):
+    """Name the volumes that did not answer, one in each line."""
+    effect = (
+        "Its clips are shown as in the last scan"
+        if include
+        else "This result leaves out its clips. To list them from the last scan, use find with "
+        "--include-offline"
+    )
+    return [
+        f"Volume {root['name']!r} at {root['path']!r} did not answer: {why}. {effect}."
+        for root, why in found
+    ]
+
+
+def home_of(db):
+    """Return the work folder of an open database."""
+    _, _, file = db.execute("PRAGMA database_list").fetchone()
+    return Path(file).parent
+
+
+def records(
+    catalog_db,
+    db,
+    filters=None,
+    ids=None,
+    *,
+    include_match=False,
+    damaged=None,
+    silent=None,
+    drives=None,
+    look=True,
+    unanswered=RECONNECT,
+):
+    """Look at each needed volume once. Text queries never open a recording.
 
     Add the volume, the path and the kind of damage of each clip with a damaged catalog entry or
     damaged labels to the given list. Leave out the damaged entries of a volume if none of its
     clips can belong to the selection.
+
+    A volume on another drive is needed only if a clip of it fits, or a damaged one can. Add each
+    one that does not answer to the list of silent ones, with the reason. Without such a list,
+    refuse, and say with "unanswered" what a person does then. The "online" of its clips is None,
+    because nobody knows it. It is None for all clips if nobody is to look.
     """
     q = filters or {}
     for date in ("since", "until"):
@@ -610,14 +647,22 @@ def records(catalog_db, db, filters=None, ids=None, *, include_match=False, dama
         elif sets:
             matches = set.union(*sets) if q.get("any_tag") else set.intersection(*sets)
             include = matches if include is None else include & matches
-    result = []
+    away = q.get("include_offline") or q.get("offline_only")
+    drives = drives or Drives(home_of(db))
+    fitting, known = [], {}
     for volume, root in roots.items():
         if q.get("volume") and q["volume"] != volume:
             continue
-        # During an incomplete scan, even a reachable mount may contain stale entries.
-        online = bool(root["complete"]) and catalog.online(root)
-        if not online and not (q.get("include_offline") or q.get("offline_only")):
+        if not look:
+            known[volume] = None
+        elif not root["complete"]:
+            # During an incomplete scan, even a reachable mount may contain stale entries.
+            known[volume] = False
+        elif drives.is_near(Path(root["path"])):
+            known[volume] = catalog.online(root)
+        if known.get(volume) is False and not away:
             continue
+        result, broken, unread, used = [], [], [], False
         state = {r["id"]: r for r in db.execute("SELECT * FROM library WHERE volume=?", (volume,))}
         if q.get("tag"):
             candidates = sorted(
@@ -631,7 +676,6 @@ def records(catalog_db, db, filters=None, ids=None, *, include_match=False, dama
             )
         else:
             rows = catalog_db.execute("SELECT * FROM clips WHERE root=? ORDER BY path", (volume,))
-        unread, used, count = [], False, len(result)
         wanted = q.get("path") and catalog.resolve_paths(catalog_db, volume, [q["path"]])[0]
         for row in rows:
             if row is None:
@@ -641,10 +685,10 @@ def records(catalog_db, db, filters=None, ids=None, *, include_match=False, dama
             uid = clip_id(root, row["path"], row["stamp"])
             left_out = (include is not None and uid not in include) or uid in exclude
             # Without a stamp, nobody knows the ID. A named clip is one with a known ID.
-            known = catalog.saved_stamp(row["stamp"]) is not None
-            if left_out and (known or damaged is None or ids is not None):
+            has_id = catalog.saved_stamp(row["stamp"]) is not None
+            if left_out and (has_id or damaged is None or ids is not None):
                 continue
-            item = clip_info(row, root, online, uid)
+            item = clip_info(row, root, known.get(volume), uid)
             if damaged is not None and catalog.DAMAGED in item["protections"]:
                 unread.append((volume, row["path"], catalog.DAMAGED))
                 # A named clip must be readable, also if another filter would leave it out.
@@ -659,36 +703,86 @@ def records(catalog_db, db, filters=None, ids=None, *, include_match=False, dama
                 if item["data"]["choice"] == UNKNOWN:
                     item["protections"].append(DAMAGED)
             if damaged is not None and DAMAGED in item["protections"]:
-                damaged.append((volume, row["path"], DAMAGED))
+                broken.append((volume, row["path"], DAMAGED))
             if selection_query(item, q):
                 item["seek"], matched = playback_target(item["data"]["ranges"], q)
                 if include_match and matched is not None:
                     item["matched_range"] = matched
                 result.append(item)
-        if unread and (used or len(result) > count):
-            damaged += unread
-    return result
+        # A damaged entry counts if it can belong to the selection, or stands beside a result.
+        fitting.append((volume, result, broken, unread if used or result else []))
+    needed = [name for name, *found in fitting if name not in known and any(found)]
+    known.update(drives.connected([roots[name] for name in needed], still_waiting))
+    items = []
+    for volume, result, broken, unread in fitting:
+        if not (result or broken or unread):
+            continue
+        online = known[volume]
+        if online is None and look:
+            root, why = roots[volume], drives.why(Path(roots[volume]["path"]))
+            if silent is None:
+                raise no_answer(root, f"This needs volume {volume!r}.", why, unanswered)
+            silent.append((root, why))
+            if not q.get("include_offline"):
+                continue
+        if online is False and not away:
+            continue
+        # No clip of a connected volume belongs to a search for the others.
+        fits = not (online and q.get("offline_only"))
+        if damaged is not None:
+            damaged += broken + (unread if fits or ids is not None else [])
+        for item in result:
+            item["online"] = online
+        if fits:
+            items += result
+    return items
 
 
 def damage(item):
     return [kind for kind in (catalog.DAMAGED, DAMAGED) if kind in item["protections"]]
 
 
-def selection(catalog_db, db, filters, ids=None, repeat=REPEAT):
+class Step(NamedTuple):
+    """What a person does after a command left out something, or refused a silent volume."""
+
+    # After the damaged entry is repaired, or the volume is there again.
+    repeat: str = REPEAT
+    # With this text, refuse if a volume does not answer. Without it, warn and leave out its clips.
+    unanswered: str = ""
+
+
+PLAIN = Step()
+
+
+def selection(catalog_db, db, filters, ids=None, *, step=PLAIN, look=True, drives=None):
     """Return the records that a command saves or copies, and the warnings that name the others.
 
     The labels of a clip with a damaged entry are unknown, so the result would lack them. Refuse
-    it if it was named, and refuse an empty result.
+    it if it was named, and refuse an empty result. The same is true for clips on a volume that
+    does not answer.
     """
-    damaged = []
-    items = records(catalog_db, db, filters, ids, damaged=damaged)
+    damaged, silent = [], []
+    items = records(
+        catalog_db,
+        db,
+        filters,
+        ids,
+        damaged=damaged,
+        silent=None if ids is not None or step.unanswered else silent,
+        drives=drives,
+        look=look,
+        unanswered=step.unanswered or RECONNECT,
+    )
     if damaged and ids is not None:
         raise Stale(refusal(damaged))
     items = [i for i in items if not damage(i)]
-    if damaged and not items:
+    if (damaged or silent) and not items:
         # Nothing was saved, so the same words work again.
-        raise Stale("Nothing else matched the selection. " + describe_damaged(damaged, LEFT_OUT)[0])
-    return items, describe_damaged(damaged, LEFT_OUT, repeat)
+        warnings = describe_silent(silent) + describe_damaged(damaged, LEFT_OUT)
+        raise Stale("Nothing else matched the selection. " + " ".join(warnings))
+    warnings = describe_silent(silent, (filters or {}).get("include_offline"))
+    warnings = [f"{line} Connect it again, {step.repeat}." for line in warnings]
+    return items, warnings + describe_damaged(damaged, LEFT_OUT, step.repeat)
 
 
 def hidden_id(catalog_db, volume=None):
@@ -1002,7 +1096,7 @@ def suggested(db, batch):
     return bool(db.execute("SELECT 1 FROM suggestions WHERE batch=? LIMIT 1", (batch,)).fetchone())
 
 
-def missing_clip(catalog_db, db, clip, row):
+def missing_clip(catalog_db, home, db, clip, row):
     """Say why an undo cannot reach a clip version, and what a person can do."""
     from .holds import brief, shown
     from .versions import LEFT, MOVED, compare, history, live
@@ -1011,6 +1105,7 @@ def missing_clip(catalog_db, db, clip, row):
     root = catalog_db.execute("SELECT * FROM roots WHERE name=?", (clip["volume"],)).fetchone()
     if not root:
         return f"Volume {volume} of {path} is not in the catalog. Scan it, then repeat the undo."
+    need(catalog_db, home, [clip["volume"]], "This undo needs volume {}.")
     if catalog.renumbered(root):
         return (
             f"The folder of volume {volume} has another device number than in the last scan. If it "
@@ -1218,7 +1313,7 @@ def take_back(catalog_db, home, db, batch, apply, restore, place):
     found = {i["id"]: i for i in items}
     for uid in wanted:
         if uid not in found:
-            reason = missing_clip(catalog_db, db, clips[uid], rows[uid])
+            reason = missing_clip(catalog_db, home, db, clips[uid], rows[uid])
             raise Stale(reason + whole + release_step(catalog_db, home, db, uid, place))
         reason, later = later_change(db, found[uid], rows[uid])
         if later:

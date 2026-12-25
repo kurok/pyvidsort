@@ -14,6 +14,7 @@ import select
 import stat
 import subprocess
 import sys
+import time
 import weakref
 from functools import cached_property
 from pathlib import Path
@@ -26,19 +27,26 @@ LIMIT = 10
 # After this time, say what the command waits for.
 PATIENCE = 2
 
+# Each question has its own thread, so a drive that does not answer holds up no other one.
 READER = """
-import json, os, sys
-for line in sys.stdin:
+import _thread, json, os, stat, sys
+def read(number, line):
     try:
-        info = os.stat(bytes.fromhex(line))
+        path = bytes.fromhex(line)
+        info = os.stat(path)
         answer = [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+        answer.append(stat.S_ISDIR(info.st_mode) and os.path.realpath(path) == path)
     except OSError as exc:
         answer = exc.errno
-    print(json.dumps(answer), flush=True)
+    os.write(1, json.dumps([number, answer]).encode() + b"\\n")
+for number, line in enumerate(sys.stdin):
+    _thread.start_new_thread(read, (number, line))
 """
 
 # These errors say that a path leads nowhere. Any other one leaves this open.
 GONE = (errno.ENOENT, errno.ENOTDIR, errno.ELOOP)
+# A share can give up by itself. Then its server did not answer.
+GAVE_UP = (errno.ETIMEDOUT, errno.EHOSTDOWN, errno.EHOSTUNREACH)
 
 
 class Unanswered(Exception):
@@ -159,13 +167,13 @@ def end(process):
         except OSError:
             pass
     try:
-        process.wait(timeout=1)
+        process.wait(timeout=0.2)
     except subprocess.TimeoutExpired:
         pass
 
 
 class Reader:
-    """Another process that reads the state of files, one after the other."""
+    """Another process that reads the state of files, all at the same time."""
 
     def __init__(self):
         self.process = subprocess.Popen(
@@ -175,17 +183,38 @@ class Reader:
             stderr=subprocess.DEVNULL,
         )
         self.end = weakref.finalize(self, end, self.process)
+        self.asked = 0
+        self.rest = b""
+        self.answers = {}
 
-    def state(self, path, tell):
-        """Return the device, number, size and times of a path, or the number of an error."""
+    def ask(self, path):
+        """Send a question, and return its number."""
         self.process.stdin.write(os.fsencode(path).hex().encode() + b"\n")
         self.process.stdin.flush()
-        answer = self.process.stdout
-        if not select.select([answer], [], [], PATIENCE)[0]:
-            tell()
-            if not select.select([answer], [], [], LIMIT - PATIENCE)[0]:
-                raise TimeoutError
-        return json.loads(answer.readline())
+        self.asked += 1
+        return self.asked - 1
+
+    def receive(self, seconds):
+        """Take the answers that come within this time. Return False if none does."""
+        output = self.process.stdout
+        if not select.select([output], [], [], seconds)[0]:
+            return False
+        text = os.read(output.fileno(), 1 << 16)
+        if not text:
+            raise OSError("The reader ended.")
+        *lines, self.rest = (self.rest + text).split(b"\n")
+        self.answers.update(map(json.loads, lines))
+        return True
+
+    def wait(self, numbers, tell):
+        """Wait for the answers to these questions, but only for a limited time."""
+        missing = set(numbers) - self.answers.keys()
+        for seconds, late in ((PATIENCE, tell), (LIMIT - PATIENCE, lambda: None)):
+            end = time.monotonic() + seconds
+            while missing and self.receive(max(0, end - time.monotonic())):
+                missing -= self.answers.keys()
+            if missing:
+                late()
 
 
 class Drives:
@@ -195,13 +224,38 @@ class Drives:
     path on another one is apart: it leads to this drive only through a link on that other file
     system. A scan saves folders without links, but a link can take the place of one later. So ask
     to be certain if anything points to this drive.
+
+    A page checks again and again, so its reader can be lasting. Then again() does not wait another
+    time for a mount that still owes an answer.
     """
 
-    def __init__(self, folder):
+    def __init__(self, folder, lasting=False):
         self.folder = folder
+        self.lasting = lasting
         self.reader = None
         self.silent = {}
+        self.owed = {}
         self.found = {}
+
+    def again(self):
+        """Return the same for the next pass of checks. A late answer ends the silence of a mount."""
+        new = Drives(self.folder, self.lasting)
+        try:
+            while self.reader and self.reader.receive(0):
+                pass
+        except (OSError, ValueError):
+            return new
+        new.reader = self.reader
+        for place, number in self.owed.items():
+            # Another mount can have taken the place of the one that owes the answer.
+            if number not in self.reader.answers and new.mount(place) == self.mount(place):
+                new.owed[place], new.silent[place] = number, self.silent[place]
+        return new
+
+    def end(self):
+        if self.reader:
+            self.reader.end()
+        self.reader, self.owed = None, {}
 
     @cached_property
     def mounts(self):
@@ -257,23 +311,83 @@ class Drives:
     def is_near(self, path):
         return bool(self.mounts) and self.follow(path)[1]
 
-    def ask(self, path, tell):
-        """Let another process read a path. Do not wait twice for the same mount."""
+    def mount(self, path):
+        """Identify the last mount on the way to a path. Linux gives each one a number."""
+        return self.mounts and (self.mounts.way(path)[0], self.mounts.way(path)[1][-1:])
+
+    def place(self, path):
+        """Return the folder of the mount that a path is on, or the path if nobody can tell."""
         at = self.mounts and self.follow(path)[0]
         passed = at and self.mounts.way(at)[1]
-        place = passed[-1].point if passed else str(path)
-        if place not in self.silent:
-            try:
-                self.reader = self.reader or Reader()
-                return self.reader.state(path, tell)
-            except TimeoutError:
-                self.silent[place] = f"no answer within {LIMIT} seconds"
-            except (OSError, ValueError):
-                self.silent[place] = "the check could not run"
-            if self.reader:
-                self.reader.end()
-                self.reader = None
-        raise Unanswered(self.silent[place])
+        return passed[-1].point if passed else str(path)
+
+    def answers(self, paths, tell):
+        """Let another process read paths, and return the answers that come in time.
+
+        Do not wait twice for the same mount. For a path without an answer, why() gives the reason.
+        """
+        asked, found = {}, {}
+        places = {path: self.place(path) for path in paths}
+        try:
+            for path, place in places.items():
+                if place not in self.silent:
+                    self.reader = self.reader or Reader()
+                    asked[path] = self.reader.ask(path)
+            if asked:
+                self.reader.wait(asked.values(), tell)
+            for path, number in asked.items():
+                if number in self.reader.answers:
+                    found[path] = self.reader.answers.pop(number)
+                else:
+                    self.silent[places[path]] = f"no answer within {LIMIT} seconds"
+                    self.owed[places[path]] = number
+            if self.owed and not self.lasting:
+                self.end()
+        except (OSError, ValueError):
+            for place in places.values():
+                self.silent.setdefault(place, "the check could not run")
+            self.end()
+            return {}
+        return found
+
+    def why(self, path):
+        return self.silent[self.place(path)]
+
+    def ask(self, path, tell):
+        """Let another process read a path."""
+        found = self.answers([path], tell)
+        if found.get(path) in GAVE_UP:
+            self.silent[self.place(path)] = os.strerror(found.pop(path))
+        if path not in found:
+            raise Unanswered(self.why(path))
+        return found[path]
+
+    def missed(self, roots):
+        """Name the volumes that did not answer until now. This asks nothing."""
+        return [root["name"] for root in roots if self.place(Path(root["path"])) in self.silent]
+
+    def connected(self, roots, tell=lambda: None):
+        """Say by name if the folder of each volume is in its place, as catalog.online() does.
+
+        None means that a volume did not answer. Nobody knows then if it is connected.
+        """
+        near = [root for root in roots if self.is_near(Path(root["path"]))]
+        found = {root["name"]: catalog.online(root) for root in near}
+        apart = {root["name"]: root for root in roots if root["name"] not in found}
+        paths = {name: Path(root["path"]) for name, root in apart.items()}
+        answers = self.answers(dict.fromkeys(paths.values()), tell) if paths else {}
+        for name, root in apart.items():
+            answer = answers.get(paths[name])
+            if answer in GAVE_UP:
+                self.silent.setdefault(self.place(paths[name]), os.strerror(answer))
+                answer = None
+            there = [root["device"], int(root["inode"])]
+            found[name] = (
+                None
+                if answer is None
+                else isinstance(answer, list) and answer[5] and answer[:2] == there
+            )
+        return found
 
     def numbers(self, path, certain=False, tell=lambda: None):
         """Return the device and file number of a path, or None if it does not exist.
@@ -295,7 +409,7 @@ class Drives:
         """Return the number, size and times of a file on any drive, or None without access."""
         if not self.is_near(path):
             answer = self.ask(path, tell)
-            return answer[1:] if isinstance(answer, list) else None
+            return answer[1:5] if isinstance(answer, list) else None
         try:
             info = path.stat()
         except OSError:

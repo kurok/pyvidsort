@@ -653,8 +653,9 @@ that contains the work directory or lies inside it.
 pyvidsort catalog stats
 ```
 
-This lists each volume with its state, `complete`, `incomplete` or `offline`,
-and the size of each database.
+This lists each volume with its state, `complete`, `incomplete`, `offline` or
+`did not answer`, and the size of each database. The last one is a connected drive or network
+share that does not react within 10 seconds. It says nothing about its files.
 
 A scan saves no pictures. Only [saved reference frames](library.md#save-a-private-reference-frame) and
 `analyze --cache-samples` keep small pictures for later. Browser review makes

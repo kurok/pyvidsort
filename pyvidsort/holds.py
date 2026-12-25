@@ -18,7 +18,7 @@ from pathlib import Path
 
 from . import catalog, commands, library
 from .resources import Budget
-from .review import CleanupGuards, Session, Stale
+from .review import CleanupGuards, Session, Stale, need
 from .versions import (
     LEFT,
     RELEASED,
@@ -341,6 +341,7 @@ def release(index, home, db, uid, *, revision=None, apply=False):
     if revision is not None and revision != saved["revision"]:
         raise Stale("Refresh the stale revision.")
     root = index.execute("SELECT * FROM roots WHERE name=?", (volume,)).fetchone()
+    need(index, home, [volume], "Without volume {}, nobody can tell if this clip is still there.")
     if not root or not root["complete"] or not catalog.online(root):
         raise Stale(
             f"Connect the drive of volume {brief(volume)} and finish a scan first. Until then "

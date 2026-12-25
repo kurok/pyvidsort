@@ -242,7 +242,7 @@ class MountTests(Share, unittest.TestCase):
         silent = patch.object(mounts.select, "select", return_value=([],))
         with self.mounted(limit=0.4), silent as waits:
             self.seen(self.nas, certain=True)
-        self.assertAlmostEqual(sum(call.args[3] for call in waits.mock_calls), 0.4)
+        self.assertAlmostEqual(sum(call.args[3] for call in waits.mock_calls), 0.4, 2)
 
     def test_links(self):
         """A link of this drive can lead anywhere. Look at it here, but not behind it."""
@@ -741,6 +741,8 @@ class OtherVolumeTests(Share, unittest.TestCase):
                 f"{str(inside)!r} cannot be checked: no answer",
                 result["errors"][0]["error"],
             )
+            # A person who can never connect the share needs the way without it.
+            self.assertIn("If you can never connect it again", result["errors"][0]["error"])
             self.assertFalse(self.plan.exists())
 
 

@@ -30,11 +30,19 @@ class Blocked(Stale):
         self.details = details
 
 
-def no_answer(root, reason, exc):
+RECONNECT = "Connect it again, then repeat this step."
+WAY_OUT = (
+    " If you can never connect it again, protect its clips under another volume, then scan a new "
+    "empty folder with this volume name and --confirm-root. The volume forgets its recordings then, "
+    "and its holds and marks can stop protecting clips."
+)
+
+
+def no_answer(root, reason, exc, step=RECONNECT + WAY_OUT):
     """Refuse because nobody can tell now what the folder of another volume holds."""
     return Blocked(
-        f"{reason} Its folder {root['path']!r} cannot be checked: {exc}. Connect it again, then "
-        "repeat this step. See 'Other drives and network shares' in the cleanup guide.",
+        f"{reason} Its folder {root['path']!r} cannot be checked: {exc}. {step} See 'Other drives "
+        "and network shares' in the cleanup guide.",
         cause="unreachable",
         volume=root["name"],
         folder=root["path"],
@@ -43,6 +51,56 @@ def no_answer(root, reason, exc):
 
 def waiting(root):
     print(f"Waiting for volume {root['name']!r} at {root['path']!r}", file=sys.stderr)
+
+
+def still_waiting(_=None):
+    """Say why a command is slow, also with --redact. The result names the volume."""
+    print("Waiting for a drive or network share that does not answer yet", file=sys.stderr)
+
+
+def need(index, home, volumes, reason, step=RECONNECT):
+    """Stop if a volume does not answer, before a command reads its files.
+
+    Return by name whether each one is connected. After that, it can be read here.
+    """
+    listed = index.execute("SELECT * FROM roots ORDER BY name").fetchall()
+    roots, drives = [root for root in listed if root["name"] in volumes], Drives(home)
+    found = drives.connected(roots, still_waiting)
+    for root in roots:
+        if found[root["name"]] is None:
+            why = drives.why(Path(root["path"]))
+            raise no_answer(root, reason.format(repr(root["name"])), why, step)
+    return found
+
+
+def overlapping(index, path, reason, *, both=False, tell=still_waiting, step=RECONNECT):
+    """Return the name and folder of each volume that a path is in, or with both also inside it.
+
+    Read no volume on another drive, unless its folder can be a link to the drive of the path.
+    """
+    drives, chain, found = Drives(path), catalog.folder_chain(path), []
+    here, own = catalog.numbers(path), next(iter(chain), (None,))[0]
+    for root in index.execute("SELECT name,path,device FROM roots ORDER BY name").fetchall():
+        folder = Path(root["path"])
+
+        def look(place, root=root):
+            # With the number of this drive, the folder can be a link to it now.
+            return drives.numbers(place, root["device"] == own, lambda: tell(root))
+
+        try:
+            inside = path.is_relative_to(folder) or look(folder) in chain
+            if both and not inside:
+                inside = (
+                    catalog.inside(folder, path)
+                    if drives.is_near(folder)
+                    # A folder that does not exist yet has no number and holds no volume.
+                    else here and here in [look(parent) for parent in folder.parents]
+                )
+        except Unanswered as exc:
+            raise no_answer(root, reason.format(repr(root["name"])), exc, step) from exc
+        if inside:
+            found.append((root["name"], folder))
+    return found
 
 
 def protection(clip):
@@ -274,14 +332,18 @@ class CleanupGuards:
 
     A refused purge names the way out. A restore gives the file a new state, and a protection of
     a path that is gone can name only an earlier one. So the refusal warns about a new reject.
+
+    A list of marks also describes volumes that nobody uses now. It passes the drives as seen from
+    the work folder. Then the volume of the session can be a silent one too.
     """
 
-    def __init__(self, session, way_out="Restore it first.", warning=REJECTED_AGAIN):
+    def __init__(self, session, way_out="Restore it first.", warning=REJECTED_AGAIN, drives=None):
         self.session = session
         self.way_out = way_out
         self.warning = warning
         self.catalog, self.review, self.journal = session.databases
-        self.drives = Drives(session.directory)
+        self.distant = drives is not None
+        self.drives = drives or Drives(session.directory)
         self.places = {}
         self.folders = {}
         self.slow = set()
@@ -312,6 +374,12 @@ class CleanupGuards:
                         files.append(saved_file(json.loads(lrf)))
                 self.catalog.results[key] = clips, Files(clips + files)
         return self.catalog.results[key]
+
+    def readable(self, volume):
+        """Return the clips of a volume with damaged entries. Only a message may leave these out."""
+        rows = self.catalog.rows("SELECT path,stamp FROM clips WHERE root=?", volume)
+        states = [(str(path), catalog.saved_stamp(stamp)) for path, stamp in rows]
+        return [(path, state[1:] if state else [None] * 5) for path, state in states]
 
     def sides(self, volume):
         """Read the Keep marks and references of a volume once, until a decision changes."""
@@ -505,16 +573,25 @@ class CleanupGuards:
     def look(self, root, read, *args):
         """Read something of another volume. Without an answer, do not guess what is there."""
         try:
-            return read(*args, tell=lambda: self.wait(root))
+            return read(*args, tell=still_waiting if self.distant else lambda: self.wait(root))
         except Unanswered as exc:
             reason = f"Volume {root['name']!r} can hold or protect this recording too."
             raise no_answer(root, reason, exc) from exc
 
     def numbers(self, root, path, certain=False):
         """Read a path of a volume. This drive has just answered, but another one may never do."""
-        if root["name"] == self.session.root["name"]:
+        if self.distant:
+            certain = True
+        elif root["name"] == self.session.root["name"]:
             return catalog.numbers(path)
         return self.look(root, self.drives.numbers, path, certain)
+
+    def chain(self, path):
+        """Identify a path of this volume and its parents."""
+        root = self.session.root
+        return catalog.folder_chain(
+            self.session.directory / path, lambda folder: self.numbers(root, folder)
+        )
 
     def place(self, root, folder, certain=False):
         """Read a folder once. Without need to be certain, one on another drive is None."""
@@ -838,7 +915,8 @@ class CleanupGuards:
         except Stale:
             return ""
         keys = [key for _, state in files for key in found.get(tuple(state[1:4]), ())]
-        found = blockers(self.session.home, volume, keys)
+        # The commands above these name the work folder too.
+        found = blockers(self.session.home, volume, keys, commands.place(self.session.home))
         lead = "\nThat volume also has a mark on this file. It stays until you end it:"
         return lead + found if found else ""
 
@@ -858,7 +936,11 @@ class CleanupGuards:
         lines = [text, f"Volume {root['name']!r} is the folder {root['path']!r}."]
         volume = option("--volume", root["name"])
         place = commands.place(self.session.home)
-        clips = self.recordings_of(root["name"])[0]
+        try:
+            clips = self.recordings_of(root["name"])[0]
+        except Stale as exc:
+            lines.append(str(exc))
+            clips = self.readable(root["name"])
         there = [name for name, state in clips for _, own in files if state[:3] == own[1:4]]
         words = option("--path", min(there)) if there else []
         subfolders = ["-r"] if any("/" in name for name, _ in clips) else []
@@ -930,7 +1012,7 @@ class CleanupGuards:
         # shows that it is the same folder. A second mount of a folder has other parents,
         # so the clip and its LRF must also be compared with everything the volume saved.
         roots = self.other_roots()
-        chain = catalog.folder_chain(self.session.directory / path) if roots else {}
+        chain = self.chain(path) if roots else {}
         for root in roots:
             if self.may_need(root, files):
                 advice = f"{self.way_out} " if purge else ""

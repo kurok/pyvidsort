@@ -230,22 +230,24 @@ class SavedHoldTests(ReviewFixture):
         # Another card with the same layout gives this clip the same number and name.
         twin = [*old[:2], old[2] + 1, old[3] + 1, *old[4:]]
         inode = nested.stat().st_ino
+        # No file has the highest number. The next one can belong to the clip itself.
+        no_folder = 2**64 - 1
         sibling = self.root / "sibling"
         sibling.mkdir()
         missing = self.root / "missing"
         for number, recorded, path, blocked in (
             (inode, old, nested, True),
-            (inode + 1, old, nested, True),
+            (no_folder, old, nested, True),
             (inode, old, missing, True),
             (inode, old, sibling, True),
             (inode, None, nested, False),
             (inode, other, nested, False),
             (inode, twin, nested, False),
             (inode, twin, missing, False),
-            (inode + 1, old, missing, False),
-            (inode + 1, old, sibling, False),
+            (no_folder, old, missing, False),
+            (no_folder, old, sibling, False),
         ):
-            with self.subTest(number=number - inode, recorded=recorded, path=path.name):
+            with self.subTest(same=number == inode, recorded=recorded, path=path.name):
                 with self.db:
                     self.db.execute(
                         "UPDATE roots SET device=?,inode=?,path=? WHERE name='Nested'",

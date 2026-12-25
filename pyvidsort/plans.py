@@ -16,9 +16,10 @@ from . import catalog, cleanup, failures, flush, library, marks, purge, retire
 from . import quarantine as storage
 from .commands import command, option, place
 from .exchange import MAX_FILE
-from .mounts import Drives, Unanswered
 from .resources import Budget
 from .review import (
+    RECONNECT,
+    WAY_OUT,
     Blocked,
     CleanupGuards,
     Session,
@@ -26,7 +27,7 @@ from .review import (
     active_marks,
     intact,
     is_unchanged,
-    no_answer,
+    overlapping,
     protection,
     waiting,
 )
@@ -107,21 +108,9 @@ def database(home):
 def write(index, db, output, plan):
     target = output.expanduser()
     parent = target.parent.resolve(strict=True)
-    drives, chain = Drives(parent), catalog.folder_chain(parent)
-    own = catalog.numbers(parent)[0]
-    for root in index.execute("SELECT name,path,device FROM roots"):
-        folder = Path(root["path"])
-        try:
-            # With the number of this drive, the folder can be a link to it now.
-            inside = parent.is_relative_to(folder) or (
-                drives.numbers(folder, root["device"] == own, lambda root=root: waiting(root))
-                in chain
-            )
-        except Unanswered as exc:
-            reason = f"Volume {root['name']!r} can contain the folder of the plan file."
-            raise no_answer(root, reason, exc) from exc
-        if inside:
-            raise Stale("Save the private plan outside source folders.")
+    reason = "Volume {} can contain the folder of the plan file."
+    if overlapping(index, parent, reason, tell=waiting, step=RECONNECT + WAY_OUT):
+        raise Stale("Save the private plan outside source folders.")
     data = (json.dumps(plan, sort_keys=True, allow_nan=False, indent=2) + "\n").encode()
     if len(data) > MAX_FILE:
         raise Stale("Plan exceeds 16 MiB. Reduce the reviewed set.")

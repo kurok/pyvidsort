@@ -149,7 +149,7 @@ function list() {
         "small",
         [
           item.volume,
-          !item.complete ? "Scan incomplete" : item.online ? "Online" : "Offline",
+          !item.complete ? "Scan incomplete" : item.online === null ? "Did not answer" : item.online ? "Online" : "Offline",
           item.data.choice,
           sortFact,
           item.protections.length ? "Protected" : "",
@@ -546,6 +546,9 @@ async function choose(item, reconnecting = false) {
       ? "Damaged labels. Put back review.sqlite from your backup to play or edit this clip."
     : !item.complete
       ? "Reconnect " + item.volume + ", finish a scan and restart its library session to play or edit."
+      : item.online === null
+        ? item.volume + " did not answer. Check its drive or network share, then " +
+          (canReconnect ? "use Reconnect selected clip." : "search again.")
       : canReconnect
         ? "Connect " + item.volume + ", then use Reconnect selected clip to return to this shot."
         : "Connect " + item.volume + " and start its library session to play or edit this recording.";

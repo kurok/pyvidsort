@@ -5,6 +5,40 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 25 December 2026 · Commands other than cleanup do not wait without end for a volume that does not
+  answer, for [#274](https://github.com/kurok/pyvidsort/issues/274), and a test of saved holds no
+  longer fails by chance, for [#273](https://github.com/kurok/pyvidsort/issues/273).
+  - The rules of [0001](0001-local-catalog.md) and [0009](0009-reversible-cleanup.md) stay the
+    same. The commands use the list of mounts and the reading process of #161. There is no second
+    way to ask a drive.
+  - A volume has a third state besides connected and disconnected: nobody knows. It is `null` in
+    JSON, never `false`, and nothing about it is saved. A share that gives up by itself with a
+    time limit or an unreachable host counts as this state too, also for the checks of cleanup.
+  - A search asks a volume on another drive only if a saved clip there fits. All these are asked
+    at once, so several silent shares need one wait. Volumes on the drive of the work folder are
+    read directly, as before.
+  - A search and an export name what they leave out and end with code 1. `archive`, a named clip,
+    an import and every change refuse instead, because a smaller result could pass for the whole.
+  - A new file must not land in a registered folder. This check reads a share only if the share
+    saved the number of the drive of the file, because only then its folder can be a link to it.
+    No answer refuses the file.
+  - The library page keeps its reading process, so only the first search waits. A late answer ends
+    the silence, and the next search asks again.
+    A new mount at the same path ends it too, because the old one never answers.
+  - `tag undo` and `tag release --earlier` ask the volume before they say why a clip is not
+    listed. An import by content asks only volumes with a clip of the size of an unmatched row. A
+    volume with an interrupted scan counts as not connected without a look.
+  - A volume whose only fitting clip has a damaged entry is needed too. If no damaged clip can
+    belong to the selection, nobody asks the volume. A volume without an answer is named instead of
+    its damaged clips, unless the search shows the last scan.
+  - A list of marks reads the volume of each mark through the other process too, with one wait for
+    all marks. No answer means that nobody knows what a mark protects. The mark can still be
+    ended, because this needs no drive.
+  - `tests.test_drive_calls` lists each function that looks at a volume directly, with the reason
+    why it can. Commands on the files of their own volume still wait, and the guide says so.
+  - The test of #273 used the number after that of a new folder as one that no folder has. It can
+    belong to the clip inside. The test counted a match with the clip as a match with the folder.
+    It now uses the highest possible number.
 - 25 December 2026 · A clip that no scan could read stays protected until a light or deep scan
   reads it, for [#241](https://github.com/kurok/pyvidsort/issues/241). Record
   [0060](0060-unreadable-clips.md) is new.

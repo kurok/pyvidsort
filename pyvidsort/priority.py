@@ -10,7 +10,7 @@ from . import catalog, evidence, library, media, needs, plans, visual
 from .duplicates import duplicates, not_final
 from .exchange import to_cell
 from .resources import Budget
-from .review import Stale
+from .review import Stale, need, overlapping
 
 
 def arguments(parser):
@@ -242,6 +242,7 @@ def run(index, db, home, args, filters):
         raise ValueError(
             "Use review --volume NAME --list with an online volume and nonnegative limits."
         )
+    need(index, home, [args.volume], "This list needs volume {}.")
     goal = plans.size(args.goal if args.goal is not None else "0")
     budget = Budget(home, args.max_bytes, args.max_seconds, duty=args.duty or 100)
     mode = args.evidence or "auto"
@@ -377,7 +378,7 @@ def run(index, db, home, args, filters):
 def export(index, target, result):
     target = target.expanduser()
     parent = target.parent.resolve(strict=True)
-    if any(catalog.inside(parent, Path(r[0])) for r in index.execute("SELECT path FROM roots")):
+    if overlapping(index, parent, "Volume {} can contain the folder of the report."):
         raise Stale("Save review reports outside source roots.")
     extension = target.suffix.lower()
     if extension not in {".json", ".csv"}:

@@ -17,7 +17,8 @@ from pathlib import Path
 from . import catalog
 from .commands import command, history
 from .holds import brief, readonly
-from .review import CleanupGuards, Decisions, Session, Stale, saved_evidence
+from .mounts import Drives
+from .review import CleanupGuards, Decisions, Session, Stale, saved_evidence, still_waiting
 from .versions import names
 
 PREFIX = "mark-"
@@ -129,20 +130,23 @@ def found_marks(home, keys):
     return found
 
 
-def blockers(home, volume, keys):
-    """Name the marks behind a refusal, each with the command that shows it and can end it."""
+def blockers(home, volume, keys, place=()):
+    """Name the marks behind a refusal, each with the command that shows it and can end it.
+
+    The place is the option that names the work folder, if the refusal may show it.
+    """
     keys = list(dict.fromkeys(keys))
     found = found_marks(home, keys[:3])
     if not found:
         return ""
     lines = [""]
     for mark in found.values():
-        lines += ["  " + told(mark), "    " + command("tag", "release", mark["id"])]
+        lines += ["  " + told(mark), "    " + command("tag", "release", mark["id"], *place)]
     if keys[3:]:
         lines.append(f"  {len(keys) - 3} more.")
     lines.append("The command shows the mark and changes nothing. With --apply, it ends the mark.")
-    lines.append(f"To list all marks: {listing(volume)}")
-    if not is_usual(home):
+    lines.append(f"To list all marks: {listing(volume, place)}")
+    if not place and not is_usual(home):
         # A refusal shows no path of this computer.
         lines.append("Add the --work-dir option that you use now to these commands.")
     return "\n".join(lines)
@@ -204,7 +208,8 @@ def state_of(index, root, mark, data):
 def protected_by(index, guards):
     """Return by key the listed clips that a mark keeps out of cleanup, as a plan finds them.
 
-    Return None if a mark or the journal is damaged. Then nobody knows, and every cleanup stops.
+    Return None if a mark or the journal is damaged, or if the volume does not answer. Then nobody
+    knows, and every cleanup stops.
     """
     found = defaultdict(list)
     try:
@@ -237,22 +242,21 @@ def is_kept_by(guards, root, key, path, files, purge=False):
     keys = guards.mark_keys(root["name"])
     if not any(key in keys.get(tuple(state[1:4]), ()) for _, state in files):
         return False
-    chain = catalog.folder_chain(guards.session.directory / path)
-    return guards.overlaps(root, path, files, chain, purge, False)
+    return guards.overlaps(root, path, files, guards.chain(path), purge, False)
 
 
-def protected_elsewhere(index, home, volumes):
+def protected_elsewhere(index, home, volumes, drives):
     """Return by key the clips of other volumes that the marks of these volumes keep.
 
     The same files can be in two volumes, for example with a second mount. Return None if a
-    damaged entry or mark hides this.
+    damaged entry or mark hides this, or if a volume does not answer.
     """
     found = defaultdict(list)
     names = [name for (name,) in index.execute("SELECT name FROM roots ORDER BY name")]
     if len(names) < 2 or not volumes:
         return found
     try:
-        first = CleanupGuards(Session.recovery(index, home, names[0]))
+        first = CleanupGuards(Session.recovery(index, home, names[0]), drives=drives)
         first.refresh()
         states = {volume: first.mark_keys(volume) for volume in volumes}
         for name in names:
@@ -270,11 +274,12 @@ def protected_elsewhere(index, home, volumes):
                     if volume == name or not marked:
                         continue
                     if not guards:
-                        guards = CleanupGuards(Session.recovery(index, home, name))
+                        guards = CleanupGuards(Session.recovery(index, home, name), drives=drives)
                         guards.refresh()
                         roots = {root["name"]: root for root in guards.other_roots()}
-                    chain = catalog.folder_chain(guards.session.directory / path)
-                    if guards.overlaps(roots[volume], path, files, chain, False, False):
+                    if guards.overlaps(
+                        roots[volume], path, files, guards.chain(path), False, False
+                    ):
                         for key in dict.fromkeys(marked):
                             found[key].append({"volume": name, "path": path})
     except UNREADABLE:
@@ -282,8 +287,9 @@ def protected_elsewhere(index, home, volumes):
     return found
 
 
-def active(index, home, db, volume=None, elsewhere=False):
+def active(index, home, db, volume=None, elsewhere=False, drives=None):
     """Yield the key of each mark that nobody cleared, and what it says and does now."""
+    drives = drives or Drives(home)
     roots = {row["name"]: row for row in index.execute("SELECT * FROM roots")}
     protects = {}
     # A mark without its clip stops the cleanup of every volume.
@@ -295,12 +301,12 @@ def active(index, home, db, volume=None, elsewhere=False):
     others = {}
     if elsewhere:
         volumes = {row["volume"] for row in rows} & roots.keys()
-        others = protected_elsewhere(index, home, volumes)
+        others = protected_elsewhere(index, home, volumes, drives)
     for row in rows:
         mark, data = read(row)
         root = roots.get(mark["volume"])
         if root and root["name"] not in protects:
-            guards = CleanupGuards(Session.recovery(index, home, root["name"]))
+            guards = CleanupGuards(Session.recovery(index, home, root["name"]), drives=drives)
             protects[root["name"]] = protected_by(index, guards)
         known = protects[root["name"]] if root else {}
         mark["state"] = state_of(index, root, mark, data)
@@ -310,7 +316,15 @@ def active(index, home, db, volume=None, elsewhere=False):
         if elsewhere:
             unknown = unknown or others is None
             mark["protects_elsewhere"] = None if unknown else others.get(row["segment"], [])
+        if unknown and data is not None:
+            tell_silent(mark, drives, roots.values())
         yield row["segment"], mark
+
+
+def tell_silent(mark, drives, roots):
+    """Add the volumes that did not answer, because they can hide what a mark protects."""
+    if names := drives.missed(roots):
+        mark["unanswered"] = names
 
 
 def overview(index, home, db, volume=None, place=()):
@@ -344,7 +358,7 @@ def find(db, uid):
     return row, number and int(number)
 
 
-def in_quarantine(index, home, root, key):
+def in_quarantine(index, home, root, key, drives):
     """Return the quarantine entries whose purge a mark blocks, those that it is part of, and
     whether all of them could be read."""
     from .purge import earlier_states, purge_target
@@ -354,7 +368,7 @@ def in_quarantine(index, home, root, key):
     # The same files can be in quarantine of another volume.
     for place in index.execute("SELECT * FROM roots ORDER BY name").fetchall():
         own = place["name"] == root["name"]
-        guards = CleanupGuards(Session.recovery(index, home, place["name"]))
+        guards = CleanupGuards(Session.recovery(index, home, place["name"]), drives=drives)
         try:
             guards.refresh()
             for record in operations(home / "cleanup.sqlite", journal_volume(place)):
@@ -394,12 +408,18 @@ def release(index, home, db, uid, *, revision=None, apply=False, place=()):
     if revision is not None and revision != row["revision"]:
         raise Stale("Refresh the stale revision.")
     key = row["segment"]
-    mark = next(mark for found, mark in active(index, home, db, elsewhere=True) if found == key)
+    drives = Drives(home)
+    marks = active(index, home, db, elsewhere=True, drives=drives)
+    mark = next(mark for found, mark in marks if found == key)
     root = index.execute("SELECT * FROM roots WHERE name=?", (mark["volume"],)).fetchone()
-    blocks, part, checked = in_quarantine(index, home, root, key) if root else ([], [], True)
+    blocks, part, checked = [], [], True
+    if root:
+        blocks, part, checked = in_quarantine(index, home, root, key, drives)
+        if not checked:
+            tell_silent(mark, drives, index.execute("SELECT * FROM roots ORDER BY name"))
     mark.update(
         action="end",
-        online=bool(root) and catalog.online(root),
+        online=bool(root) and drives.connected([root], still_waiting)[root["name"]],
         quarantine=blocks,
         quarantine_decisions=part,
         quarantine_checked=checked,
@@ -441,6 +461,13 @@ def undo(index, home, db, batch, *, apply=False, place=()):
     return {"files": 1, "applied": apply, "batch": saved, "mark": mark}
 
 
+def unclear(mark, what, damage):
+    """Say why nobody knows something about a mark: a volume did not answer, or the damage."""
+    if silent := mark.get("unanswered"):
+        return f"  No answer came from {names(silent)}, so pyvidsort cannot tell {what}."
+    return "  " + damage
+
+
 def describe(mark):
     """Say what a mark does now."""
     lines = ["  " + STATES[mark["state"]]]
@@ -448,14 +475,22 @@ def describe(mark):
         lines.append(f"  It blocks the cleanup of: {names(mark['protects'])}")
     elif mark["protects"] is None and mark["state"] not in ("damaged", "unmapped"):
         lines.append(
-            "  Another mark or the journal is damaged, so pyvidsort cannot tell which clips this "
-            "one protects."
+            unclear(
+                mark,
+                "which clips this mark protects",
+                "Another mark or the journal is damaged, so pyvidsort cannot tell which clips this "
+                "one protects.",
+            )
         )
     if mark["protects_elsewhere"]:
         lines.append(f"  It blocks cleanup in other volumes too: {clips(mark)}")
     elif mark["protects_elsewhere"] is None and mark["protects"] is not None:
         lines.append(
-            "  A damaged entry or mark hides whether this one blocks cleanup in other volumes."
+            unclear(
+                mark,
+                "whether this mark blocks cleanup in other volumes",
+                "A damaged entry or mark hides whether this one blocks cleanup in other volumes.",
+            )
         )
     return lines
 
@@ -489,7 +524,8 @@ def display(data):
     else:
         print("\n".join(describe(mark)))
         if not mark["online"]:
-            print("  The drive is not connected, so this is what the last scan found.")
+            state = "did not answer" if mark["online"] is None else "is not connected"
+            print(f"  The drive {state}, so this is what the last scan found.")
     if mark["choice"] == "keep" or mark["references"]:
         print(
             "  If the recording comes back, for example from quarantine or from a backup, this mark "
@@ -507,7 +543,13 @@ def display(data):
         )
         print("  Without this decision, you can only restore them. An undo does not change this.")
     if not mark["quarantine_checked"]:
-        print("  A damaged entry hides whether a clip in quarantine needs this mark.")
+        print(
+            unclear(
+                mark,
+                "whether a clip in quarantine needs this mark",
+                "A damaged entry hides whether a clip in quarantine needs this mark.",
+            )
+        )
     print("  All other marks and holds stay.")
     print("To undo:" if applied else "To end this mark:", mark["command"])
 

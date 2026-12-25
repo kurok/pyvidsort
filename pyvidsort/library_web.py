@@ -23,8 +23,9 @@ from . import (
     searches,
     suggestions,
 )
+from .mounts import Drives
 from .resources import Budget, media_job
-from .review import Stale
+from .review import RECONNECT, Stale, no_answer, still_waiting
 
 
 def created_at(item):
@@ -75,6 +76,14 @@ class Library:
         self.last_choice = None
         # A refused undo prints a command for the terminal. It names the folder that a person gave.
         self.place = getattr(session, "place", ())
+        self.drives = Drives(self.home, lasting=True)
+
+    def check_volume(self):
+        root = self.session.root
+        if self.drives.connected([root], still_waiting)[root["name"]] is None:
+            why = self.drives.why(self.session.directory)
+            raise no_answer(root, f"This needs volume {root['name']!r}.", why, RECONNECT)
+        self.session.check_volume()
 
     def request(self, body):
         if not isinstance(body, dict) or "action" not in body:
@@ -99,7 +108,7 @@ class Library:
                 if action in ("reference", "origins"):
                     uid = library.text(body["id"], 32)
                     # Both lookups use local data even if the drive is offline.
-                    items = library.records(index, db, {"include_offline": True}, [uid])
+                    items = library.records(index, db, {"include_offline": True}, [uid], look=False)
                     if len(items) != 1:
                         raise Stale("Unknown clip.")
                     if action == "origins":
@@ -107,9 +116,11 @@ class Library:
                             raise Stale("Keywords changed. Refresh the library.")
                         return {"keyword_origins": library.keyword_origins(db, items[0])}
                     return {"image": references.read(self.home, uid)}
+                # A drive that still owes an answer does not hold up the page again.
+                self.drives = self.drives.again()
                 if action == "find":
                     return self.find(index, db, body)
-                self.session.check_volume()
+                self.check_volume()
                 if action == "storage":
                     return self.storage(index, db, body)
                 if action == "save-reference":
@@ -324,9 +335,17 @@ class Library:
         if type(offset) is not int or offset < 0:
             raise ValueError("Invalid offset")
         if resume:
-            self.session.check_volume()
-        damaged = []
-        items = library.records(index, db, q, include_match=True, damaged=damaged)
+            self.check_volume()
+        damaged, silent = [], []
+        items = library.records(
+            index,
+            db,
+            q,
+            include_match=True,
+            damaged=damaged,
+            silent=silent,
+            drives=self.drives,
+        )
         # Keep pending labels out of ordinary search, saved collections and exports.
         pending = set()
         if db.execute(
@@ -393,7 +412,8 @@ class Library:
             "pending_clips": len(waiting),
             "archive": bool(self.dest),
             "files": len(items),
-            "warnings": library.describe_damaged(damaged),
+            "warnings": library.describe_silent(silent, include=True)
+            + library.describe_damaged(damaged),
             "bytes": sum(item["bytes"] or 0 for item in items),
             "volume": self.session.root["name"],
             "collections": [row.name for row in searches.load(db) if row.name],
@@ -463,7 +483,8 @@ class Library:
         }
 
     def selection(self, index, db, ids):
-        items = library.records(index, db, {"volume": self.session.root["name"]}, ids)
+        volume = {"volume": self.session.root["name"]}
+        items = library.records(index, db, volume, ids, drives=self.drives)
         if len(items) != len(ids):
             raise Stale("Missing or changed clip. Refresh the library.")
         for item in items:
