@@ -16,7 +16,7 @@ from pathlib import Path
 
 from . import catalog, flush, library, media, mlx_runtime, needs, previews, routing, visual, wording
 from . import local_model as model
-from .commands import command, work_dir
+from .commands import Lines, command, work_dir
 from .options import HELP
 from .resources import TIME_REACHED, Budget, BudgetReached
 from .review import Stale, damaged_entry, need
@@ -768,9 +768,12 @@ def infer(index, db, home, args, review_before):
         keep = command("decide", "CLIP_ID", "--keep", *work_dir(args))
         return {
             **report,
-            "skipped": "No eligible online Keep clips with duration. Mark each clip to tag Keep, "
-            f"for example with: {keep}\nIf the clips are already marked Keep, connect their drive "
-            f"and check that they are not protected. {media.DURATION_HELP}",
+            "skipped": Lines(
+                "No eligible online Keep clips with duration. Mark each clip to tag Keep, "
+                f"for example with: {keep}",
+                "If the clips are already marked Keep, connect their drive and check that they are "
+                f"not protected. {media.DURATION_HELP}",
+            ),
         }
     try:
         if auto:

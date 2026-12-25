@@ -1,6 +1,7 @@
 """Write counts and system errors in plain words. The text of the system itself comes last."""
 
 import errno
+import json
 import os
 import stat
 
@@ -24,6 +25,13 @@ def safe(value):
         return Lines(*map(safe, value.lines))
     text = str(value)
     return text if text.isprintable() else repr(text)
+
+
+def record(value, indent=None):
+    """Return JSON for a terminal. It still means the same, because only escapes of JSON are new."""
+    text = json.dumps(value, ensure_ascii=False, indent=indent)
+    # A real line break is never part of a value.
+    return "".join(c if c.isprintable() or c == "\n" else json.dumps(c)[1:-1] for c in text)
 
 
 def problem(exc):

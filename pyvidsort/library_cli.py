@@ -1,7 +1,6 @@
 """Terminal adapters for local creator review, language-independent IDs and selects."""
 
 import argparse
-import json
 import sys
 from collections import Counter
 from pathlib import Path
@@ -12,7 +11,7 @@ from .commands import command, place, work_dir
 from .options import HELP
 from .review import RECONNECT
 from .searches import FILTERS, collection
-from .wording import count
+from .wording import count, record, safe
 
 COMMANDS = ("find", "review", "decide", "tag", "history", "collection")
 OTHERS = (
@@ -638,7 +637,7 @@ def display(data):
         for r in d["ranges"]:
             print(" ", r["start"], "–", r["end"], repr(r["name"]), repr(r["keywords"]))
     for row in data.get("history", []):
-        print(json.dumps(row, ensure_ascii=False))
+        print(record(row))
     marks.display(data)
     if "replaced" in data:
         display_choices(data)
@@ -673,11 +672,12 @@ def interactive(args, parser, run):
     # Name what was not checked before the first question.
     for error in result.get("errors", []):
         if "path" in error:
-            print("Not checked", repr(error["path"]), error["error"], file=sys.stderr)
+            text = safe(error["error"])
+            print("Not checked", repr(error["path"]), text, file=sys.stderr)
         else:
-            print("Checks incomplete.", error["error"], file=sys.stderr)
+            print("Checks incomplete.", safe(error["error"]), file=sys.stderr)
     for warning in result.get("warnings", []):
-        print(warning, file=sys.stderr)
+        print(safe(warning), file=sys.stderr)
     status = int(bool(result.get("errors") or result.get("warnings")))
     rejected = set()
     for i in result["items"]:

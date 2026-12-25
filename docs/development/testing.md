@@ -106,6 +106,7 @@ in the second column start with `tests.`.
 | Library, keywords, offline frames | `test_library`, `test_searches`, `test_options`, `test_commands`, `test_versions`, `test_damaged_labels`, `test_exchange`, `test_import_copies`, `test_references`, `test_unused_frames`, `test_reconnect_selection`, `test_stored_labels`, `test_lost_labels` | `tools.benchmark_library`, `tools.benchmark_reconnect`, `tools.check_labels` on a Mac |
 | Batch jobs, archives, `organize` | `test_batch`, `test_damaged_results`, `test_archive`, `test_pyvidsort`, `test_flush`, `test_power_loss` | `tools.check_flush` on a Mac |
 | Command options and their help | `test_help`, `test_options` | |
+| Text that a command prints | `test_safe_names`, `test_plain_messages`, `test_commands`, `test_work_dir` | |
 | Embedded keywords | `test_embed` | The `metadata` Docker target |
 | Local tag suggestions | `test_suggestions`, `test_damaged_results`, `test_group_suggestions`, `test_shared_samples`, `test_tag_routing`, `test_tag_workflow`, `test_tag_retrieval`, `test_auto_runtime`, `test_auto_scores`, `test_model_runtime`, `test_model_memory`, `test_mlx_runtime`, `test_mlx_worker`, `test_mlx_inventory` | [Local vision model](#optional-local-vision-model) checks |
 | Creator trial tools | `test_accuracy`, `test_lookup`, `test_observe_lookup`, `test_observe_review`, `test_observe_tags`, `test_label_review`, `test_label_player`, `test_review_sets`, `test_review_trial`, `test_rehearse_review` | The `--check` mode of the tool |

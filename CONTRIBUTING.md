@@ -60,6 +60,9 @@ These rules apply to every change:
   checkout. Never upload footage without permission.
 - Keep analysis read-only. Use disposable copies for write tests. Compare file
   contents before and after, and exercise a changed file or disconnected root.
+- Print a name or a saved text in the terminal with `safe` from `wording.py`, or with `repr`. It
+  can hold a line break or an escape sequence. A new command also needs a call in
+  `tests.test_safe_names`.
 - Use `--redact` for aggregate reports. Inspect stdout before sharing and omit
   stderr, private paths, serial numbers, titles, faces and location metadata.
 - Prefer a failing test before a fix. Cover CLI and JSON behavior, cache

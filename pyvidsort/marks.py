@@ -12,7 +12,7 @@ import sqlite3
 from collections import defaultdict
 from contextlib import closing
 
-from . import catalog, commands
+from . import catalog, commands, wording
 from .commands import Lines, command, history
 from .holds import brief, readonly
 from .mounts import Drives
@@ -57,11 +57,6 @@ def name_of(segment):
     return PREFIX + name[:32]
 
 
-def safe(text):
-    """Return a saved word for a terminal. A damaged one can have control characters."""
-    return text if text.isprintable() else brief(text)
-
-
 def read(row):
     """Return what a mark says. One without readable evidence names no clip."""
     mark = {
@@ -92,7 +87,8 @@ def read(row):
 
 def told(mark):
     """Name a mark in one line: its clip, what it says and when a person set it."""
-    choice, when = safe(mark["choice"].capitalize()), safe(mark["set_utc"])
+    # A damaged mark can have control characters in each saved word.
+    choice, when = map(wording.safe, (mark["choice"].capitalize(), mark["set_utc"]))
     if mark["path"] is None:
         return f"Unknown clip · {choice}, set {when} UTC"
     text = f"{brief(mark['path'])} · {choice} {seconds(mark['range'])}"
@@ -393,7 +389,7 @@ def release(index, home, db, uid, *, revision=None, apply=False, place=()):
         raise Stale(f"{brief(uid)} is a batch ID. Use it with tag undo.")
     if not row["choice"]:
         undo = command("tag", "undo", f"{uid}-{row['revision']}", *place, "--apply")
-        raise Stale(f"This mark has ended already. To undo this:\n  {undo}")
+        raise Stale(Lines("This mark has ended already. To undo this:", f"  {undo}"))
     if revision is not None and revision != row["revision"]:
         raise Stale("Refresh the stale revision.")
     key = row["segment"]

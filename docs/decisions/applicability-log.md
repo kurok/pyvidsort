@@ -5,6 +5,16 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 25 December 2026 · No command prints a raw control character or a line break from a name, for
+  [#201](https://github.com/kurok/pyvidsort/issues/201). No decision record changes.
+  - `wording.safe` decides this for all commands. A name that can be printed stays as it is. Any
+    other name appears in quotes with escapes. Errors and warnings go through it as a whole, so a
+    message with a raw name in it appears in quotes too.
+  - A message with real lines must be built with `Lines`. All other line breaks are escaped.
+  - Lines of JSON inside of a text report, for example in `history`, get JSON escapes, so a script
+    reads the same values. The output of `--json`, saved files and exit codes do not change.
+  - `commands.py` still decides how a name appears in a command to copy.
+  - A test takes the list of commands from the parser and runs each one with such names.
 - 25 December 2026 · Every option and argument has a help text, for
   [#205](https://github.com/kurok/pyvidsort/issues/205).
   - Only texts change. A comparison of all parsers before and after showed the same options, defaults,

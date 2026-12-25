@@ -532,6 +532,14 @@ Installation:
 
 Scans and comparisons:
 
+- A file, folder or volume name can no longer change what the terminal shows. A name with a line
+  break, an escape sequence or a mark that reverses text now appears in quotes with codes such as
+  `\x1b`. Before, `scan`, `duplicates`, `quality`, `redundancy`, `rank`, `organize`, `history` and
+  some errors printed it as it was, so it could change colors, clear the screen or add a line that
+  looked like a message of pyvidsort. Other names, also with accents, spaces and emoji, stay as they
+  are. Only the invisible parts of some names, such as a no-break space or the joiner in a family
+  emoji, appear as codes too, as `find` already did. `--json` does not change
+  ([#201](https://github.com/kurok/pyvidsort/issues/201)).
 - A scan names what will cause trouble later. No exit status has changed
   ([#203](https://github.com/kurok/pyvidsort/issues/203)).
   - A light or deep scan names clips without a duration and the commands that skip them. It

@@ -5,7 +5,7 @@ import json
 import time
 from pathlib import Path
 
-from . import library, media, needs
+from . import library, media, needs, wording
 from .resources import BudgetReached
 from .review import Stale
 
@@ -187,7 +187,7 @@ def inspect(index, db, uid, budget, *, audio=False, originals=False, dismiss=Non
 
 def display(data):
     if data["score"] is None:
-        print("Unscored ·", data["reason"])
+        print("Unscored ·", wording.safe(data["reason"]))
         return
     c = data["coverage"]
     print(

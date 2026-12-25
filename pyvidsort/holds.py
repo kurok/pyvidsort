@@ -403,7 +403,7 @@ def release(index, home, db, uid, *, revision=None, apply=False, drives=None):
             ends = [ENDS[hold["kind"]].format(uid).split() for hold in own]
             lines += ["  " + commands.command(*words) for words in ends]
         lines += entries([holder for holder in others if holder["is"] != "listed"])
-        raise Stale("\n".join(lines))
+        raise Stale(Lines(*lines))
     row, labels = next(live(db, uid=uid))
     try:
         there, now = on_disk(root, spelled)

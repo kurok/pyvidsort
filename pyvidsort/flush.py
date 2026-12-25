@@ -195,8 +195,8 @@ def interrupted(path):
 
 
 def explain(exc, home):
-    """Return the text of an error. If a database is damaged, add which one."""
-    return f"{wording.plain(exc)}{damaged(exc, home)}"
+    """Return the text of an error, with its real lines. If a database is damaged, add which one."""
+    return wording.plain(exc) + damaged(exc, home)
 
 
 def damaged(exc, home):

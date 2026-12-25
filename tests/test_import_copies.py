@@ -1012,7 +1012,10 @@ class ImportCopies(unittest.TestCase):
                     self.assertIn(error, clip["error"])
                 self.assertEqual(self.labels(), {})
                 self.main(*self.command("--apply"), code=2)
-                self.assertIn(f"{self.target['x/a.mp4']} 'MOVED' 'x/a.mp4' · ", self.errors)
+                # Each clip has its own line.
+                self.assertRegex(
+                    self.errors, rf"(?m)^ *{self.target['x/a.mp4']} 'MOVED' 'x/a\.mp4' · "
+                )
                 self.assertIn("so nothing was imported", self.errors)
                 self.assertIn("scan its volume again", self.errors)
 

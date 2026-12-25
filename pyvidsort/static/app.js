@@ -173,7 +173,7 @@ function list() {
     const card = item.cards[0],
       btn = el("button", "entry");
     btn.id = "row-" + item.rank;
-    btn.title = card.path;
+    btn.title = visibleText(card.path);
     btn.setAttribute("aria-current", String(item === active));
     const thumb = el("div", "thumb"),
       img = el("img");
@@ -248,7 +248,7 @@ function label(p) {
   p.meta.textContent =
     (p.role === "Reference" ? time(p.card.interval[0]) + " · " : "") + mode + " · " + format;
   p.meta.title =
-    p.card.path +
+    visibleText(p.card.path) +
     " · " +
     bytes(p.card.size) +
     " · " +
@@ -338,7 +338,7 @@ function mount(initial = 0) {
       letter = i ? "A" : "B";
     badge.append(el("b", null, dual ? letter : ""), role);
     caption.append(el("b", null, filename(card)), meta);
-    caption.title = card.path;
+    caption.title = visibleText(card.path);
     v.playsInline = true;
     v.preload = "metadata";
     v.disableRemotePlayback = true;
@@ -455,7 +455,7 @@ function evidence() {
     card = x.cards[0];
   $("category").textContent = "Rank " + x.rank + "  /  " + labels[x.kind];
   $("name").textContent = filename(card);
-  $("name").title = card.path;
+  $("name").title = visibleText(card.path);
   $("score").textContent = x.score;
   $("reason").textContent = x.reasons.join(" ");
   $("points").replaceChildren();

@@ -16,7 +16,7 @@ from xml.etree import ElementTree as ET
 
 from . import catalog, library_cli, media, needs, wording
 from . import library as lib
-from .commands import command, option, work_dir
+from .commands import Lines, command, option, work_dir
 from .holds import brief
 from .library_cli import collection
 from .options import HELP
@@ -613,7 +613,7 @@ def compare(index, items, rows, args, filled):
             lines.append(RESCAN)
             lines.append("To import the rows of other sizes: " + again(args, "--skip-unclear"))
             lines += explain(args, lines)
-            raise Blocked("\n".join(lines), not_compared=lost)
+            raise Blocked(Lines(*lines), not_compared=lost)
     return sums, unread
 
 
@@ -1111,7 +1111,7 @@ def incoming_row(index, args, row, item, by_id, partial):
         d = merge(item, row, args.merge, args.private)
         if barred(item, row, args):
             name = f"{item['id']} {brief(item['volume'])} {brief(item['path'])}"
-            raise Stale(f"Nothing was imported. {name}\n{hold_lines(item, args)[0]}")
+            raise Stale(Lines(f"Nothing was imported. {name}", hold_lines(item, args)[0]))
     # The step that saves checks this again, but it does not name the clip.
     lib.checked(index, item)
     lib.validate(d, item["duration"])
@@ -1155,7 +1155,7 @@ def incoming(index, db, home, args, items, volume=None):
         ready = pairs or counts["unchanged"]
         if args.apply and report["unclear"] and not (args.skip_unclear and ready):
             lines = [summary(report, ", so nothing was imported."), *describe_unclear(report, args)]
-            raise Blocked("\n".join(lines + explain(args, lines)), **report)
+            raise Blocked(Lines(*lines, *explain(args, lines)), **report)
     else:
         pairs = [(row, by_id.get(row["id"])) for row in rows]
     batch, extra, same = [], [], []

@@ -496,7 +496,7 @@ def display(data):
     if data["shortfall"]:
         print(data["shortfall"])
     for name, reasons in data["excluded"].items():
-        print("Excluded", repr(name), ", ".join(reasons))
+        print("Excluded", repr(name), ", ".join(map(wording.safe, reasons)))
     if count := data["excluded_not_compared"]:
         clips, them = ("clip was", "it") if count == 1 else ("clips were", "them")
         print(

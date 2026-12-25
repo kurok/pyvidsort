@@ -8,7 +8,7 @@ import stat
 import time
 from contextlib import closing
 
-from . import catalog, commands, flush, library, purge, versions
+from . import catalog, commands, flush, library, purge, versions, wording
 from . import quarantine as storage
 from .cleanup import exclusive
 from .commands import Lines
@@ -147,7 +147,7 @@ def check_partner(session, journal, record):
         if peer == folder or folder == storage.VAULT and peer not in known:
             command = told(session, "restore", other["id"], "--apply")
             reason = f"{other['path']!r} is still in quarantine and belongs to this entry."
-            return [f"{reason} Restore it first:\n  {command}"]
+            return [Lines(f"{reason} Restore it first:", f"  {command}")]
     return []
 
 
@@ -283,9 +283,9 @@ def inspect(session, journal, handle):
 def show(session, item):
     print(f"Volume {session.root['name']!r} · damaged journal entry · no file is moved or removed")
     print(item["id"], repr(item["path"]) if item["path"] else "unknown file")
-    print("  Last state:", item["state"] or "unknown")
+    print("  Last state:", wording.safe(item["state"] or "unknown"))
     for event in item["events"]:
-        print(f"  {event['created_utc']} UTC · {event['state']}")
+        print(f"  {wording.safe(event['created_utc'])} UTC · {wording.safe(event['state'])}")
     print("  Size:", "unknown" if item["bytes"] is None else f"{item['bytes']:,} bytes")
     print("  At its old path now:", item["old_path"])
     left = listing(item["files"]) if item["files"] else "no file found"

@@ -73,6 +73,10 @@ class Parser(argparse.ArgumentParser):
         super().__init__(*args, **settings)
         self.register("type", Path, place)
 
+    def error(self, message):
+        # A pattern of the shell can put the names of files here.
+        super().error(wording.safe(message))
+
 
 def limits(common, seconds="no limit", size="no limit"):
     """Return the options that limit a media job. A command with other defaults names them."""
@@ -948,11 +952,14 @@ def display_exact(args, data):
     copies, others = data.get("excluded_copies", []), data.get("keeper_excluded", {})
     grouped = {entry["group_id"]: entry for entry in copies if "group_id" in entry}
 
+    def within(volume):
+        return f"[{wording.safe(volume)}] " if peers else ""
+
     def name(item):
-        return (f"[{item['volume']}] " if peers else "") + brief(item["path"])
+        return within(item.get("volume")) + brief(item["path"])
 
     def why(item):
-        return "excluded: " + ", ".join(item["reasons"])
+        return "excluded: " + ", ".join(map(wording.safe, item["reasons"]))
 
     def show(entry, group):
         def rank(item):
@@ -984,13 +991,12 @@ def display_exact(args, data):
         if entry and group.get("keeper_volume") not in peers:
             show(entry, group)
             continue
-        volume = f"[{group['keeper_volume']}] " if peers else ""
-        print(f"Keep {volume}{group['keeper']} ({group['reason']})")
+        keeper = within(group.get("keeper_volume")) + wording.safe(group["keeper"])
+        print(f"Keep {keeper} ({group['reason']})")
         for other in group.get("retained", ()):
-            print(f"  Also retained [{other['volume']}] {other['path']}")
+            print(f"  Also retained {within(other['volume'])}{wording.safe(other['path'])}")
         for path in group["copies"]:
-            prefix = f"[{args.volume}] " if peers else ""
-            print(f"  Identical: {prefix}{path}")
+            print(f"  Identical: {within(args.volume)}{wording.safe(path)}")
         for item in entry["excluded"] if entry else ():
             print(f"  Also identical, not counted: {name(item)} ({why(item)})")
     for entry in copies:
@@ -998,10 +1004,11 @@ def display_exact(args, data):
             show(entry, None)
     if peers:
         print(
-            f"Read-only estimate for [{args.volume}] only. External keepers cannot authorize cleanup."
+            f"Read-only estimate for {within(args.volume)}only. "
+            "External keepers cannot authorize cleanup."
         )
         for peer, excluded in others.items():
-            print(f"[{peer}] {len(excluded)} excluded")
+            print(f"{within(peer)}{len(excluded)} excluded")
             show_reasons(data["keeper_exclusions"][peer])
     print(
         f"{wording.count(len(data['groups']), 'verified group')}, {len(data['excluded'])} excluded, "
@@ -1038,10 +1045,10 @@ def not_compared(unknown):
 
 def display_keeper_check(args, check):
     """Say for each video of the checked volume whether another chosen volume has it too."""
-    target, peers = args.volume, args.keeper_volume
+    target, peers = wording.safe(args.volume), args.keeper_volume
     found, missing, unknown = check["with_copy"], check["without_copy"], check["not_compared"]
     total = len(found) + len(missing) + len(unknown)
-    where = " or ".join(f"[{name}]" for name in peers)
+    where = " or ".join(f"[{wording.safe(name)}]" for name in peers)
     print(f"Videos on [{target}] with an identical copy on {where}: {len(found)} of {total}")
     if missing:
         print(f"  Without one: {len(missing)} · {visual.names(missing)}")
@@ -1055,7 +1062,9 @@ def display_keeper_check(args, check):
         "It does not mean that you can erase a card."
     )
     print(f"  This says nothing about other videos on {where}.")
-    if again := visual.command("duplicates", peers[0], *visual.option("--keeper-volume", target)):
+    if again := visual.command(
+        "duplicates", peers[0], *visual.option("--keeper-volume", args.volume)
+    ):
         print(f"  To check those on [{peers[0]}]: {again}")
 
 
@@ -1090,7 +1099,7 @@ def display_redundancy(data):
             flags.append("protected")
         if item["audio"]:
             flags.append("audio")
-        return f"{item['path']} [{', '.join(flags)}] {a:.2f}–{b:.2f}s"
+        return f"{wording.safe(item['path'])} [{', '.join(flags)}] {a:.2f}–{b:.2f}s"
 
     def estimate(item):
         if "excluded_reason" in item:
@@ -1120,9 +1129,9 @@ def display_redundancy(data):
         display_shortage(data["insufficient_reasons"])
         print("  Another option seldom finds more. Watch these clips yourself.")
     for path, reason in data["skipped"].items():
-        print(f"Skipped: {path} — {reason}")
+        print(f"Skipped: {wording.safe(path)} — {reason}")
     for path, reason in data["fallbacks"].items():
-        print(f"Using original: {path} — {reason}")
+        print(f"Using original: {wording.safe(path)} — {reason}")
     print(
         f"{wording.count(len(data['matches']), 'repeated sequence')} · "
         f"{data['matches_bytes']:,} potential bytes"
@@ -1138,7 +1147,7 @@ def display_redundancy(data):
     for path, gaps in data["unmatched"].items():
         if gaps:
             ranges = ", ".join(f"{a:.2f}–{b:.2f}s" for a, b in gaps)
-            print(f"  Outside reported matches · {path} {ranges}")
+            print(f"  Outside reported matches · {wording.safe(path)} {ranges}")
     if "audio_summary" in data:
         details = data["audio_summary"]
         print(
@@ -1189,12 +1198,12 @@ def display_rank(data, limit):
     for item in data["queue"][: limit or None]:
         a, b = item["interval"]
         print(
-            f"#{item['rank']}  {item['score']}/100 · {item['action']} · {item['path']} [{item['source']}] {a:.3f}–{b:.3f}s"
+            f"#{item['rank']}  {item['score']}/100 · {item['action']} · {wording.safe(item['path'])} [{item['source']}] {a:.3f}–{b:.3f}s"
         )
         if "reference" in item:
             ref = item["reference"]
             c, d = ref["interval"]
-            print(f"  Compare with {ref['path']} {c:.3f}–{d:.3f}s")
+            print(f"  Compare with {wording.safe(ref['path'])} {c:.3f}–{d:.3f}s")
         print("  " + " ".join(item["reasons"]))
         print("  " + " · ".join(f"{k} {v:+d}" for k, v in item["components"].items() if v))
         if item.get("audio_regions"):
@@ -1461,13 +1470,13 @@ def display(args, data, status):
             f"LRF previews: {lrf['paired']}/{lrf['files']} paired, {lrf['paired_bytes']:,} paired bytes (separate from duplicate savings)"
         )
         for path, reason in data["recording_issues"].items():
-            print(f"  Recording issue: {path} ({reason})")
+            print(f"  Recording issue: {wording.safe(path)} ({reason})")
         for path, size in data["folders"].items():
-            print(f"  {path}: {size:,} bytes")
+            print(f"  {wording.safe(path)}: {size:,} bytes")
         for path, reasons in data["protected"].items():
-            print(f"  Protected {path}: {', '.join(reasons)}")
+            print(f"  Protected {wording.safe(path)}: {', '.join(reasons)}")
         for clip in data.get("clips", []):
-            print(json.dumps(clip, ensure_ascii=False))
+            print(wording.record(clip))
         for line in [
             *describe_unmatched(data["unmatched"]),
             *describe_unlisted(data, work_dir(args)),
@@ -1510,18 +1519,18 @@ def display(args, data, status):
             f"{wording.count(data['flagged'], 'clip')} with flags."
         )
         for path, reason in data["skipped"].items():
-            print(f"Skipped: {path} — {reason}")
+            print(f"Skipped: {wording.safe(path)} — {reason}")
         for path, reason in data["fallbacks"].items():
-            print(f"Using original: {path} — {reason}")
+            print(f"Using original: {wording.safe(path)} — {reason}")
         for path, reason in data["recording_issues"].items():
-            print(f"Unscored: {path} — {reason}")
+            print(f"Unscored: {wording.safe(path)} — {wording.safe(reason)}")
         if args.segments:
             print(
                 f"Potential original bytes after reviewed edits: {data['potential_bytes']:,} (estimate only)"
             )
         for item in data["clips"]:
             if args.segments:
-                print(f"{item['path']} [{item['source']}]")
+                print(f"{wording.safe(item['path'])} [{item['source']}]")
                 for part in item["segments"]:
                     rating = (
                         f"{part['score']}/100"
@@ -1539,7 +1548,7 @@ def display(args, data, status):
                             f"    Review {a:.2f}–{b:.2f}s · {part['potential_bytes']:,} potential bytes"
                         )
                 continue
-            print(f"{item['score']:3}/100 {item['path']} [{item['source']}]")
+            print(f"{item['score']:3}/100 {wording.safe(item['path'])} [{item['source']}]")
             for window in item["windows"]:
                 flags = (
                     ", ".join(f"{flag} (-{amount})" for flag, amount in window["penalties"].items())
@@ -1609,14 +1618,14 @@ def display(args, data, status):
                     "Longer clips have coverage gaps. Brief or subtle edits can be missed."
                 )
             for path, reason in checks.get("fallbacks", {}).items():
-                print(f"  Used original for edit check of {path} ({reason})")
+                print(f"  Used original for edit check of {wording.safe(path)} ({reason})")
         if data["preview_review_bytes"]:
             print(
                 f"LRF storage for separate review: up to {data['preview_review_bytes']:,} logical bytes. "
                 "These previews may be needed by the camera or editor."
             )
         for path, why in data["fallbacks"].items():
-            print(f"  Used original for {path}: {why}")
+            print(f"  Used original for {wording.safe(path)}: {why}")
         for pair in data["weak_pairs"]:
             names = summaries.pair_names(pair["paths"])
             if pair.get("weak_reason") in ("visual_edit", "edit_check_incomplete"):
@@ -1665,17 +1674,18 @@ def display(args, data, status):
     elif args.command == "suggestions":
         summaries.suggestions(data, args, work_dir(args))
     else:
-        print(json.dumps(data, indent=2, ensure_ascii=False))
+        print(wording.record(data, indent=2))
     reason = data.get("skipped") if args.command == "suggest-tags" else None
     if reason and not data["errors"] and reason not in data.get("warnings", []):
         # A reason that is not a warning leaves the status at 0. A person must still see it.
-        print(reason, file=sys.stderr)
+        print(wording.safe(reason), file=sys.stderr)
     for warning in data.get("warnings", []):
-        print(warning, file=sys.stderr)
+        print(wording.safe(warning), file=sys.stderr)
     for error in data.get("errors", []):
         name = error.get("path") or error.get("clip") or error.get("id")
         # A terminal could act on a control character in a name.
-        print(*([wording.safe(name)] if name else []), limit(error["error"]), file=sys.stderr)
+        shown = [name, limit(error["error"])] if name else [limit(error["error"])]
+        print(*map(wording.safe, shown), file=sys.stderr)
 
 
 def limit(text):
@@ -1790,5 +1800,5 @@ def execute(args):
             details = getattr(exc, "details", {})
             display(args, {"errors": [{"error": text, **details}]}, "error")
         else:
-            print(f"Error: {limit(text)}", file=sys.stderr)
+            print(f"Error: {wording.safe(limit(text))}", file=sys.stderr)
         return 2

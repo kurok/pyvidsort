@@ -11,6 +11,7 @@ from datetime import datetime
 
 from . import catalog
 from .flush import UNCONFIRMED, store, sync, whole_volume
+from .wording import safe
 
 FORMATS = {
     ".mp4",
@@ -112,7 +113,7 @@ class HeldFolder:
             same = False
         if not same:
             raise OSError(
-                f"The {self.name} folder {self.path} was disconnected, moved or replaced "
+                f"The {self.name} folder {safe(self.path)} was disconnected, moved or replaced "
                 "during the run. Check that the right drive is connected."
             )
 
@@ -243,7 +244,7 @@ def publish(partial, target):
     except OSError:
         # exFAT and FAT32 have no hard links.
         if os.path.lexists(target):
-            raise FileExistsError(f"{target} appeared during the copy") from None
+            raise FileExistsError(f"{safe(target)} appeared during the copy") from None
         os.rename(partial, target)
     else:
         os.unlink(partial)
@@ -270,7 +271,7 @@ def copy_file(video, target, destination, check):
             if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns) or (
                 os.fstat(copy.fileno()).st_size != before.st_size
             ):
-                raise OSError(f"{video} changed during the copy. Rerun to try again.")
+                raise OSError(f"{safe(video)} changed during the copy. Rerun to try again.")
         check()
         publish(partial, target)
         destination.reported(target.parent)
@@ -296,7 +297,10 @@ def other_date(video, info, target, found):
         datetime.fromtimestamp(item.st_mtime).strftime("%Y-%m-%d %H:%M:%S")
         for item in (found, info)
     ]
-    print(f"The file date of {target} is {dates[0]}, but {video} has {dates[1]}.", file=sys.stderr)
+    print(
+        f"The file date of {safe(target)} is {dates[0]}, but {safe(video)} has {dates[1]}.",
+        file=sys.stderr,
+    )
     return True
 
 
@@ -319,7 +323,7 @@ def difference(video, info, target, found, check):
         check()
         problem = str(exc)
         if hasattr(exc, "clip"):
-            problem = f"{video if exc.clip is clips[0] else target}: {exc.strerror or exc}"
+            problem = f"{safe(video if exc.clip is clips[0] else target)}: {exc.strerror or exc}"
         return f"but could not be compared ({problem})"
     return "with the same size but different content"
 
@@ -331,7 +335,7 @@ def known_helper(path, check):
     except OSError as exc:
         # A lost drive must stop the run. One unreadable file must not.
         check()
-        print(f"{path} could not be read ({exc.strerror or exc}).", file=sys.stderr)
+        print(f"{safe(path)} could not be read ({exc.strerror or exc}).", file=sys.stderr)
         return False
 
 
@@ -379,7 +383,7 @@ def copy_clips(clips, helpers, destination, by, apply, check):
                     problem = "is no longer a file"
             if problem:
                 failed += 1
-                print(f"Not copied. {video} {problem}.", file=sys.stderr)
+                print(f"Not copied. {safe(video)} {problem}.", file=sys.stderr)
                 continue
             folder = catalog.suffix(video).lower()[1:]
             if by == "date":
@@ -392,15 +396,17 @@ def copy_clips(clips, helpers, destination, by, apply, check):
             # In a rerun, the helper file of clip.mp4 has the name of the refused ._clip.mp4.
             if exists and not (known_helper(target, check) and shared_name(video, target, check)):
                 found = target.lstat()
-                advice = f"Compare it with {video} before deleting either."
+                advice = f"Compare it with {safe(video)} before deleting either."
                 if not stat.S_ISREG(found.st_mode) or found.st_size != info.st_size:
                     reason = "with a different size or type"
                 elif os.path.samestat(info, found):
                     # Some drives give two files one number, so say only what the drive reports.
                     reason = "but the drive reports it as the source file itself, not a second copy"
-                    advice = f"Deleting it or {video} can delete both."
+                    advice = f"Deleting it or {safe(video)} can delete both."
                 elif not apply:
-                    print(f"Would compare {video} with {target} (same size, content not compared)")
+                    print(
+                        f"Would compare {safe(video)} with {safe(target)} (same size, content not compared)"
+                    )
                     continue
                 else:
                     if not compared:
@@ -418,40 +424,40 @@ def copy_clips(clips, helpers, destination, by, apply, check):
                         destination.reported(target.parent, synced)
                 if reason:
                     failed += 1
-                    print(f"Not copied. {target} exists {reason}. {advice}", file=sys.stderr)
+                    print(f"Not copied. {safe(target)} exists {reason}. {advice}", file=sys.stderr)
                 else:
                     same += 1
-                    print(f"Skipping existing {target} (same content)")
+                    print(f"Skipping existing {safe(target)} (same content)")
                     dates += other_date(video, info, target, found)
                 continue
             if shared := shared_name(video, target, check):
                 failed += 1
                 print(
-                    f"Not copied. {video} is not safe to copy. On drives such as exFAT, macOS can "
-                    f"replace or delete {shared[0]} together with {shared[1]}. "
-                    f"Give {shared[0]} another name.",
+                    f"Not copied. {safe(video)} is not safe to copy. On drives such as exFAT, macOS can "
+                    f"replace or delete {safe(shared[0])} together with {safe(shared[1])}. "
+                    f"Give {safe(shared[0])} another name.",
                     file=sys.stderr,
                 )
                 continue
             if not apply:
-                print(f"Would copy {video} -> {target}")
+                print(f"Would copy {safe(video)} -> {safe(target)}")
                 continue
             problem = copy_file(video, target, destination, check)
             info, found = video.lstat(), target.lstat()
             copied += 1
-            print(f"Copied {video} -> {target}")
+            print(f"Copied {safe(video)} -> {safe(target)}")
             if other_date(video, info, target, found):
                 dates += 1
             elif problem:
                 print(
-                    f"{target} has the file date of {video}, but not all of its other attributes "
+                    f"{safe(target)} has the file date of {safe(video)}, but not all of its other attributes "
                     f"({problem.strerror or problem}).",
                     file=sys.stderr,
                 )
         except OSError:
             print(
                 f"The {'copy' if apply else 'preview'} is not complete. "
-                f"It stopped at clip {number} of {len(clips)}, {video}. "
+                f"It stopped at clip {number} of {len(clips)}, {safe(video)}. "
                 + (
                     "If the destination drive was lost, the last copied clips can be missing too. "
                     if apply
@@ -518,7 +524,7 @@ def organize(source, destination, by="date", apply=False):
         if not clips:
             card.check()
             print(
-                f"Nothing to copy. {source} holds no video file in a supported format. "
+                f"Nothing to copy. {safe(source)} holds no video file in a supported format. "
                 f"Only this folder was read. Subfolders that were not read: {folders}.",
                 file=sys.stderr,
             )
