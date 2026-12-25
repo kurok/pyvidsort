@@ -409,9 +409,7 @@ def transfer(db, index, home, dest, entry, resume):
                         raise Stale("Archive no longer matches the source.")
                     # The run that copied it can have stopped before the drive stored it.
                     synced = flush.sync(fd) and synced
-                    stored = flush.store(fd) and synced
-                    save(db, dest, entry, {**record, "published": True})
-                    return "reverified", stored
+                    return "reverified", flush.store(fd) and synced
                 outfd = os.open(
                     storage.component(temp), os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd
                 )
@@ -434,16 +432,18 @@ def transfer(db, index, home, dest, entry, resume):
             raise Stale("Source disconnected during transfer.")
         record["verified"] = proof
         save(db, dest, entry, record)
-        # A file under its final name without this record blocks every later run. The other two
-        # records can get lost without harm, so they do not wait for the computer's drive.
+        # A file under its final name without this record blocks every later run. The first
+        # record can get lost without harm, so it does not wait for the computer's drive.
         flush.store_folder(home)
         with storage.directory(dest, target.parent) as current:
             if not os.path.samestat(os.fstat(current), os.fstat(fd)):
                 raise Stale("Destination directory changed.")
             storage.verify(fd, temp, proof)
+            # The report and the manifest say next that this file is in place. The log needs no
+            # further record, because a resume looks for the file under both names. Earlier
+            # versions added "published" to the record, and nothing has ever read it.
             stored = storage.move(fd, temp, fd, target.name) and synced
             storage.verify(fd, target.name, proof)
-        save(db, dest, entry, {**record, "published": True})
         return "verified", stored
 
 

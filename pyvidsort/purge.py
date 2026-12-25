@@ -620,12 +620,16 @@ def remove(session, journal, record, item):
         storage.require_moves(vault)
         check_stamp(vault, item["name"], item["stamp"])
         if item["name"] != staged:
-            storage.move(vault, name, vault, staged)
+            # The entry has both names, so either one can be on the drive after a power loss. The
+            # request before the removal stores the new one too.
+            storage.move(vault, name, vault, staged, False)
         # A crash here leaves a journaled name, never an untracked deletion.
         stamp = storage.verify(vault, staged, target)
         live = live_path(item["survivor"])
         for path in filter(None, (item["survivor"], item["exact_original"])):
             storage.sync_file(session, live_path(path))
+        # Without this, a power loss could keep the removal and lose a survivor that another
+        # program has just written.
         flush.store(vault)
         with (
             storage.directory(session, live.parent) as parent,

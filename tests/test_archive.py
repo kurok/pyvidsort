@@ -924,7 +924,7 @@ class ArchiveTests(ReviewFixture):
 
         def forget(record):
             saved.update(record)
-            del record["verified"], record["published"]
+            del record["verified"]
 
         self.change_record(forget)
         for mode in ("--preview", "--apply"):
@@ -934,6 +934,25 @@ class ArchiveTests(ReviewFixture):
                 self.assertEqual(self.output.read_bytes(), self.target.read_bytes())
         self.change_record(lambda record: record.update(saved))
         self.assertEqual(self.invoke(*self.args, "--resume", "--apply")["verified"], 2)
+
+    def test_archive_of_an_earlier_version_can_be_resumed(self):
+        """Earlier versions added "published" to a record. This says nothing that a resume needs."""
+        self.keep()
+        self.invoke(*self.args, "--apply")
+
+        def records():
+            with closing(archive.journal(self.home)) as db:
+                return [json.loads(row[0]) for row in db.execute("SELECT data FROM transfers")]
+
+        self.assertEqual(
+            [sorted(r) for r in records()], [["entry", "identity", "temp", "verified"]] * 2
+        )
+        self.change_record(lambda record: record.update(published=True))
+        before = records()
+        self.assertEqual([r.get("published") for r in before].count(True), 1)
+        data = self.invoke(*self.args, "--resume", "--apply")
+        self.assertEqual([m["status"] for m in data["members"]], ["reverified"] * 2)
+        self.assertEqual(records(), before)
 
     def interrupted(self, *args):
         out, err = io.StringIO(), io.StringIO()

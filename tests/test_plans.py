@@ -874,8 +874,8 @@ class PlanTests(ReviewFixture):
         self.approve(*self.q, "--approve")
         move = quarantine.move
 
-        def fail_on_lrf(src, name, dst, target):
-            move(src, name, dst, target)
+        def fail_on_lrf(src, name, *args):
+            move(src, name, *args)
             if name.lower().endswith(".lrf"):
                 raise OSError("lost drive")
 
@@ -1139,10 +1139,10 @@ class PlanTests(ReviewFixture):
     def test_unpublished_trim_can_be_restored_after_a_new_device_number(self):
         move = quarantine.move
 
-        def unplug(src, name, dst, target):
+        def unplug(src, name, *args):
             if name == "edit.mp4":
                 raise OSError("lost drive")
-            move(src, name, dst, target)
+            move(src, name, *args)
 
         with patch.object(quarantine, "move", unplug):
             before = self.trimmed(code=1)

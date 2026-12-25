@@ -5,6 +5,37 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 25 December 2026 · `archive`, quarantine and purge ask the drive to store files less often, for
+  [#243](https://github.com/kurok/pyvidsort/issues/243). The rules of #222 for
+  [archives](0014-verified-archives.md), [cleanup](0009-reversible-cleanup.md) and
+  [purge](0010-permanent-purge.md) stay the same, and so do the order of the steps and each
+  journal state.
+  - `archive` no longer writes `published` to its log. No version has ever read it. A resume looks
+    for the file under both names. Archives of earlier versions keep the word, and an earlier
+    version can resume an archive of this one.
+  - Purge asks once before the removal, no longer at its first move too. The entry has both names
+    of the file. The request that stays also stores the file that must survive.
+  - Recording and LRF, and the original and the edit of a trim, share one request in a quarantine.
+    The state `prepared` allows both places for each file.
+  - The restore of a trim still asks after each of its two moves. If the edit has changed, the
+    error says that the original is restored, and the history keeps that text.
+  - `tests.test_power_loss` works out what two drives can have stored at each step, puts the files
+    and the journal into each of these states and recovers. It covers macOS, where only the request
+    stores something, and Linux, where `os.fsync` does. It leaves out the request of each line in
+    turn and must then find a problem. This also works on the code before this change, where it named
+    the first moves of a purge and of a trim as not needed.
+  - The check found one limit that is older than this change. The name of a finished copy can be on
+    the drive without its content. A resume then refuses this file. The source is not affected, and
+    no report had named the copy.
+  - 100 clips need 500 instead of 600 requests and log writes in `archive`, 100 instead of 200 in
+    a resume, and 400 instead of 500 requests in a purge. 50 pairs of recording and LRF need 250
+    instead of 300 in a quarantine. A quarantine of whole clips without an LRF is unchanged.
+  - One run on the internal drive of a busy Mac, with 100 clips of 200 KB, before and after:
+    `archive` 7.9 and 4.6 seconds, a resume 1.9 and 0.6, a purge 6.4 and 6.9, a quarantine 6.3 and
+    9.5. The quarantine makes the same requests, so its difference shows how much times vary here.
+    The counts above are exact.
+  - The check takes a rename and the order of SQLite commits for granted. No real power loss and no
+    external drive was tested.
 - 25 December 2026 · The preview of `purge --close-missing` names the role of the missing file and
   of each survivor, for [#163](https://github.com/kurok/pyvidsort/issues/163).
   - [0010](0010-permanent-purge.md) stays the same. The evidence, the typed phrase, the second

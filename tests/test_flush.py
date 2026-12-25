@@ -516,8 +516,9 @@ class ArchiveTests(ReviewFixture):
             return answer is not False
 
         def saved(db, dest, entry, record):
-            state = [key for key in ("verified", "published") if record.get(key)]
-            self.events.append(("save", state))
+            self.events.append(
+                ("save", [key for key in ("verified", "published") if key in record])
+            )
             save(db, dest, entry, record)
 
         def noted(out, dest, member, errors):
@@ -540,14 +541,12 @@ class ArchiveTests(ReviewFixture):
                 ("save", ["verified"]),
                 ("store", "log"),
                 ("store", [first]),
-                ("save", ["verified", "published"]),
                 ("note", "verified"),
                 ("store", sorted([first, "part"])),
                 ("save", []),
                 ("save", ["verified"]),
                 ("store", "log"),
                 ("store", sorted([first, second])),
-                ("save", ["verified", "published"]),
                 ("note", "verified"),
             ],
         )
@@ -558,9 +557,7 @@ class ArchiveTests(ReviewFixture):
         with records, stores:
             status, data = self.run_main(*self.args, "--resume")
         self.assertEqual([m["status"] for m in data["members"]], ["reverified"] * 2)
-        self.assertEqual(
-            [name for name, _ in self.events], ["store", "save", "note", "store", "save", "note"]
-        )
+        self.assertEqual([name for name, _ in self.events], ["store", "note"] * 2)
 
     def test_every_file_and_folder_is_synced_first(self):
         for run in ("copy", "resume"):
@@ -705,7 +702,7 @@ class ArchiveTests(ReviewFixture):
                 self.assertEqual((status, data["verified"]), (1, 0))
                 self.assertIn("drive lost", data["errors"][0]["error"])
                 self.assertEqual(data["members"][0]["status"], "failed")
-                self.assertNotIn(("save", ["verified", "published"]), self.events)
+                self.assertNotIn(("note", "verified"), self.events)
                 self.assertEqual(self.events[-1], ("note", "failed"))
                 self.assertEqual(self.run_main(*self.args, "--resume")[1]["verified"], 2)
                 shutil.rmtree(self.dest)
@@ -876,7 +873,11 @@ class CleanupTests(ReviewFixture):
         cleanup, run = self.run_all()
         service = Purge(self.session)
         body = confirmation(service.preview({"ids": [run], "goal_bytes": 0}))
-        with self.killed():
+        # The purge ends after its rename, before it asks the drive.
+        with (
+            patch.object(quarantine, "sync_file", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
             service.commit(body)
         with self.killed():
             self.undo(cleanup)
@@ -985,13 +986,14 @@ class CleanupTests(ReviewFixture):
             [
                 *journaled("purging"),
                 ("store", staged),
-                ("store", staged),
                 ("store", ["master", "recove"]),
                 *journaled("purged"),
             ],
         )
-        self.assertLessEqual(inodes(self.reference, self.root), self.synced[3])
-        self.assertLessEqual(inodes(self.vault / run), self.synced[4])
+        # The one request before the removal covers the hidden name and the survivor.
+        places = inodes(self.reference, self.root, self.vault / run)
+        self.assertLessEqual(places, self.synced[2])
+        self.assertLessEqual(inodes(self.vault / run), self.synced[3])
 
     def test_lost_drive_never_ends_an_operation(self):
         lost = OSError(errno.EBADF, "Bad file descriptor")
@@ -1006,12 +1008,10 @@ class CleanupTests(ReviewFixture):
 
     def test_purge_keeps_its_intent_if_the_removal_is_not_stored(self):
         _, run = self.run_all()
-        for number, left in ((2, True), (3, False)):
-            with self.subTest(number):
+        for before, left in (([], True), ([True], False)):
+            with self.subTest(left=left):
                 service = Purge(self.session)
                 body = confirmation(service.preview({"ids": [run], "goal_bytes": 0}))
-                # The first attempt already gave the file its final hidden name.
-                before = [True] * (number - 1 - (number == 3))
                 lost = OSError(errno.EBADF, "Bad file descriptor")
                 with self.answer(*before, lost):
                     outcome = service.commit(body)
@@ -1028,7 +1028,7 @@ class CleanupTests(ReviewFixture):
         service = Purge(self.session)
         body = confirmation(service.preview({"ids": [run], "goal_bytes": 0}))
         lost = OSError(errno.EBADF, "Bad file descriptor")
-        with self.answer(True, True, lost):
+        with self.answer(True, lost):
             service.commit(body)
         (record,) = service.journal.records()
         with patch.object(flush, "store", side_effect=lost) as store, self.assertRaises(OSError):

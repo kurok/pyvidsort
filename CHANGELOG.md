@@ -400,6 +400,10 @@ Copies and imports:
   stored on its own drive before the next file is moved or removed. On the internal drive
   of a Mac, this takes about 20 to 30 ms more for each clip, and 50 ms in `archive`
   ([#222](https://github.com/kurok/pyvidsort/issues/222)).
+- `archive`, purge, and the quarantine of a recording with its LRF or of a trim ask the drive
+  to store files less often. The order of the steps and what a power loss can do stay the
+  same. Archives and history of earlier versions still work
+  ([#243](https://github.com/kurok/pyvidsort/issues/243)).
 - A power loss on a Mac can no longer damage the saved labels and decisions, as far as
   the drive follows the requests of macOS. Before, most copies of a disk image that were
   made during or directly after a change had a damaged or older `review.sqlite`. Each

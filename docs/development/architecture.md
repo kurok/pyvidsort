@@ -500,11 +500,12 @@ store everything that was synced before on the volume. `flush.py` makes this cal
 - `organize` syncs every file and folder and then makes one full flush per volume, before
   it prints the counts. A stopped run does this for the clips that it already reported.
 - `archive` makes two for each file: before the transfer log names the part file, and
-  after the final name, before the log and the manifest say that the file is in place.
+  after the final name, before the manifest and the report say that the file is in place.
 - Quarantine, restore and purge make one before each journal state that says where a file
   is. This is also done if the file was found in place, because the run that moved it can
-  have been killed before its flush. Purge also makes one for the files that stay, before
-  it removes the other copy.
+  have been killed before its flush. Two moves that directly follow each other in a
+  quarantine share one, because `prepared` allows both places for each file. Purge makes
+  one before it removes a file. It covers the files that stay and the hidden name.
 
 The journal is often on another drive, usually the one in the computer. If both drives lose
 power, a file must not be in quarantine without a journal entry. So each journal state is
@@ -513,6 +514,11 @@ rollback journal, and does not store that step, even with `PRAGMA fullfsync`. A 
 of the work folder does. `fullfsync` is set too, because without it the drive can reorder
 the writes of a commit, and a power loss can then damage the whole database. If a write was
 interrupted, the next command undoes it before it reads.
+
+`tests.test_power_loss` checks these rules for `archive` and cleanup. It cuts the power at
+every step, with each combination of what the two drives can have stored, and recovers. It
+also fails if one of these requests is taken away. A new request, or a new step between two
+of them, needs a case there.
 
 Every connection that can write is made by `flush.connect`, which sets `fullfsync` before
 SQLite reads the file. What differs is the last change:

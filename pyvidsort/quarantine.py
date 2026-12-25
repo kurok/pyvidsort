@@ -124,8 +124,12 @@ def require_moves(folder):
         raise Stale("This volume lacks verified exclusive rename support. Review only.")
 
 
-def move(src, name, dst, target):
-    """Use kernel-level no-replace. A preflight followed by ordinary rename can clobber."""
+def move(src, name, dst, target, ask=True):
+    """Use kernel-level no-replace. A preflight followed by ordinary rename can clobber.
+
+    Then ask the drive to store the new place. Without ask, the caller does that later. It must
+    do so before a journal state or a message says where the file is, and before a removal.
+    """
     libc = ctypes.CDLL(None, use_errno=True)
     if sys.platform == "darwin":
         method, flag = "renameatx_np", 4  # RENAME_EXCL
@@ -138,7 +142,12 @@ def move(src, name, dst, target):
         raise Stale("Exclusive rename unavailable. No fallback is permitted.")
     if rename(src, os.fsencode(component(name)), dst, os.fsencode(component(target)), flag):
         raise Stale("Exclusive move failed. Check the drive and destination, then review Undo.")
-    return store_names(dst, src)
+    if ask:
+        return store_names(dst, src)
+    # A later request covers only folders that were synced before it.
+    for folder in (dst, src):
+        os.fsync(folder)
+    return False
 
 
 def store_names(*folders):
@@ -816,7 +825,9 @@ def execute_pair(session, plan, journal, recheck, progress, entry):
             current = info_at(parent, name)
             if not current or catalog.stamp(current) != proof["stamp"]:
                 raise Stale("Pair changed before the move. Inspect recovery.")
-            move(parent, name, vault, member["stored"])
+            # Both entries stay "prepared" until both files have moved, and that state allows
+            # either place for each file. So the drive is asked once, with the last move.
+            move(parent, name, vault, member["stored"], member is preview)
             stamp = verify(vault, member["stored"], member["original"])
             member["stored_stamp"] = stamp
             moved.append((member, vault, stamp))
@@ -895,7 +906,9 @@ def execute_recording(session, plan, journal, recheck, progress):
         current = info_at(parent, path.name)
         if not current or catalog.stamp(current) != session.sources[plan["source"]]["stamp"]:
             raise Stale("Original changed before the move. Check recovery history.")
-        move(parent, path.name, vault, entry["stored"])
+        # "prepared" allows either place for the original and for the edit. So the drive is asked
+        # once, with the last move.
+        move(parent, path.name, vault, entry["stored"], not plan["output"])
         if plan["output"]:
             check_locations(session, path, parent, entry, vault, applying=True)
             if info_at(parent, path.name):
@@ -993,6 +1006,8 @@ def reconcile(session, record, journal, progress, preview, keep_both):
         if original:
             if catalog.stamp(os.stat(name, dir_fd=vault, follow_symlinks=False)) != original_stamp:
                 raise Stale("Quarantined original changed.")
+            # This asks the drive also if the edit moves next. The journal keeps the text of an
+            # error, and the one below says that the original is restored.
             move(vault, name, parent, path.name)
         verify(parent, path.name, expected)
         if not (original or published):
