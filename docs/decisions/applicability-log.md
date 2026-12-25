@@ -5,6 +5,25 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 25 December 2026 · Every printed command names the work folder that a person gave, for
+  [#255](https://github.com/kurok/pyvidsort/issues/255). No decision record changes.
+  - One place decides this. A command keeps what the person typed for as long as it runs, so also for
+    all threads of a page. `commands.command` and `commands.exact` then add the option themselves.
+    A test reads the source and refuses a printed command that comes from anywhere else.
+  - Only `--work-dir` counts. If the folder comes from `PYVIDSORT_HOME` or the default, the commands
+    stay short. If `--work-dir` names the default folder, they name it as well, because the
+    terminal in which a person pastes the command can have another `PYVIDSORT_HOME`.
+  - This replaces a rule of [#269](https://github.com/kurok/pyvidsort/issues/269): pages and
+    comparison reports did not show the folder and asked to add `--work-dir`. Such a command did
+    not work as it was. The page is private: only this computer can open it, with the key in its
+    link, as in [0008](0008-web-review.md). All other texts on a page still say `the work directory`.
+  - Reports in the terminal and the commands in `--json` show the folder too. With `--redact`, no
+    command gets it.
+  - A printed command that replaces a saved search has the new filters, or the word `FILTERS`,
+    which find refuses. Without them, a copied command would save a search that finds every clip.
+  - A page shows no folder of a volume, so its advice to scan again says `FOLDER`.
+  - No condition for a refusal changes, and no field of a JSON report. The commands in these fields
+    now name the folder too.
 - 25 December 2026 · A person can retire a volume whose drive is gone, for
   [#160](https://github.com/kurok/pyvidsort/issues/160). Record
   [0061](0061-retire-a-volume.md) is new.

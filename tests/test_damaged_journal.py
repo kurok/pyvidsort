@@ -705,51 +705,35 @@ class RejectedClips(Damage, unittest.TestCase):
                 f"x/a.recovered-{master['id']}.{suffix}",
             )
 
-    def test_pages_name_no_work_folder_and_say_so_once(self):
-        """The notes and refusals come from the terminal too, where they name it."""
+    def test_only_the_commands_of_a_page_name_the_work_folder(self):
         bad, _ = self.two(purging=False)
         self.write(bad, "{")
         self.assertIn("--work-dir", self.records()[bad]["damaged"])
         other = {"PYVIDSORT_HOME": str(self.home.parent / "other")}
         usual = {"PYVIDSORT_HOME": str(self.home)}
-        note = "do not name your work directory"
-        for options, pages, texts in (
-            # The dialog with the cleanup plan covers the note of the review page.
-            ({"restore_only": True}, ["/"], ["/api/cleanup"]),
-            ({"allow_purge": True}, ["/"], ["/api/purge"]),
-            ({"library_only": True}, ["/"], []),
-        ):
-            for environment, count in ((other, 1), (usual, 0)):
-                with self.subTest(**options, count=count), patch.dict(os.environ, environment):
-                    self.session = self.recovery()
-                    self.launch(**options)
-                    for page in pages:
-                        text = self.request(page)[2].decode()
-                        dialogs = text.count('id="basket"')
-                        self.assertEqual(text.count(note), count * (1 + dialogs))
-                        self.assertNotIn(str(self.home), text)
-                    for path in texts:
-                        text = self.request(path, self.auth)[2].decode()
-                        self.assertIn("--retire --preview", text)
-                        self.assertNotIn("--work-dir", text)
-                        self.assertNotIn(str(self.home.resolve()), text)
+        option = f" --work-dir {self.home.resolve()}"
         # Commands name the real folder, also if the session got a link to it.
         link = self.home.with_name("link")
         link.symlink_to(self.home)
-        with patch.dict(os.environ, other):
-            self.session = self.recovery()
-            self.session.home = link
-            self.launch(allow_purge=True)
-            text = self.request("/api/purge", self.auth)[2].decode()
-        self.assertIn("--retire --preview", text)
-        self.assertNotIn("--work-dir", text)
-        with patch.dict(os.environ, other):
-            self.browse("web", "--volume", "Test", "--workspace", "--allow-cleanup")
-            for page in ("/", "/library", "/storage", "/review", "/cleanup"):
-                count = 2 if page in ("/review", "/cleanup") else 1
-                self.assertEqual(self.request(page)[2].decode().count(note), count, page)
-            _, reply = self.post("/api/batch", {"action": "list"})
-            self.assertNotIn("--work-dir", json.dumps(reply))
+        for options, path in (
+            ({"restore_only": True}, "/api/cleanup"),
+            ({"allow_purge": True}, "/api/purge"),
+        ):
+            for home, environment in ((self.home, other), (link, other), (self.home, usual)):
+                with (
+                    self.subTest(**options, home=home.name, environment=environment),
+                    patch.dict(os.environ, environment),
+                ):
+                    self.session = self.recovery()
+                    self.session.home = home
+                    self.launch(**options)
+                    self.assertNotIn(str(self.home), self.request("/")[2].decode())
+                    text = self.request(path, self.auth)[2].decode()
+                    self.assertIn("--retire --preview", text)
+                    self.assertEqual("--work-dir" in text, environment is other)
+                    text = text.replace(option, "")
+                    self.assertNotIn("--work-dir", text)
+                    self.assertNotIn(str(self.home.resolve()), text)
 
     @unittest.skipUnless(
         sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required"
@@ -772,12 +756,8 @@ class RejectedClips(Damage, unittest.TestCase):
                 page.goto(self.server.origin + "/#" + self.server.token)
                 card = page.locator(".planCard").filter(has_text="x/a.mp4")
                 card.wait_for()
-                shown = note.replace(f" --work-dir {self.home.resolve()}", "")
-                self.assertNotEqual(shown, note)
-                self.assertIn(shown, card.inner_text())
-                # Only the page for a purge has no dialog.
-                place = "body > " if "allow_purge" in options else "#basket "
-                self.assertTrue(page.locator(place + ".workFolder").is_visible())
+                self.assertIn(f" --work-dir {self.home.resolve()}", note)
+                self.assertIn(note, card.inner_text())
                 other = page.locator(".planCard").filter(has_text="x/b.mp4")
                 if "restore_only" in options:
                     self.assertEqual(card.get_by_text("Undo cleanup").count(), 0)

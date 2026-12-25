@@ -30,7 +30,7 @@ from pyvidsort import (
     undo_trial,
     web,
 )
-from pyvidsort.commands import ADD_PLACE, Lines, shell
+from pyvidsort.commands import PLACE, Lines, shell
 from pyvidsort.resources import BudgetReached
 from pyvidsort.review import CleanupGuards, Session, Stale
 from tests import test_plan_refusals as refusals
@@ -1486,12 +1486,7 @@ class Messages(unittest.TestCase):
             patch.object(marks, "found_marks", return_value=mark),
             patch.object(marks, "told", return_value=name),
         ):
-            text = "Stop." + marks.blockers(home, "V", ["mark-1"])
-            # The page has this hint once, at its top.
-            self.assertEqual(text.lines[-1], ADD_PLACE)
-            parts = web.for_page(text).split("\0")
-            self.assertEqual(parts, text.lines[:-1])
-            self.assertEqual(len(parts), 5)
+            self.sent("Stop." + marks.blockers(home, "V", ["mark-1"]), 5)
             guards = SimpleNamespace(
                 session=SimpleNamespace(home=home), mark_keys=lambda volume: {(1,): ["mark-1"]}
             )
@@ -1570,7 +1565,7 @@ class Messages(unittest.TestCase):
             retire.check_purge(session, record, "applied")
         self.assertIn("pyvidsort restore", self.sent(str(caught.exception), 2)[1])
 
-    def test_page_names_no_work_folder(self):
+    def test_page_names_the_work_folder_only_in_commands(self):
         # The second name needs quotes in a shell.
         for name in ("secret", "it's a secret"):
             with self.subTest(name), tempfile.TemporaryDirectory() as temp:
@@ -1594,6 +1589,11 @@ class Messages(unittest.TestCase):
                     handler.headers_for = lambda *args: None
                     web.Handler.respond(handler, 200, body)
                     text = sent.getvalue().decode()
+                    # Each command stays complete.
+                    for home in (link, real):
+                        words = json.dumps(" " + shell(["--work-dir", str(home)]))[1:-1]
+                        self.assertEqual(len(re.findall(re.escape(words) + r"(?!-real)", text)), 2)
+                    text = re.sub(PLACE, "", text)
                     for part in ("secret", "-real", "--work-dir"):
                         self.assertNotIn(part, text)
                     self.assertEqual(text.count("the work directory"), 2)

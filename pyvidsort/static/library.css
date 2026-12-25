@@ -521,8 +521,3 @@ dialog::backdrop {
 #mergePanel input {
   min-width: 85px;
 }
-.workFolder {
-  margin: 0;
-  padding: 8px 24px;
-  color: var(--hint);
-}

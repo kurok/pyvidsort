@@ -168,12 +168,11 @@ Error: Protected since the review: 1 of 2 recordings in this plan.
 Change these decisions. Or plan only other recordings with --clip PATH. A rescan helps only after the cause of the protection is gone.
 ```
 
-The message shows up to five entries and the total. `--json` lists all of them. If your work
-directory is not the usual one, the printed command names it with `--work-dir`. On a page it does
-not, so add it there. A plan file that you made earlier is refused
-with the same message. In the browser, a protected clip shows the reason and the same
-command, and you can select the others. An interrupted operation, or a change after the
-list was made, stops a batch with the same message.
+The message shows up to five entries and the total. `--json` lists all of them. If you
+used `--work-dir`, the printed command names that folder, also on a page. A plan file that you
+made earlier is refused with the same message. In the browser, a protected clip shows the
+reason and the same command, and you can select the others. An interrupted operation, or a
+change after the list was made, stops a batch with the same message.
 
 - **Protected since the review.** After you rejected or marked the clip, a scan found a
   reason to [protect](scanning.md#why-a-recording-is-protected) it. This can be a new

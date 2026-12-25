@@ -48,6 +48,10 @@ class Helpers:
 
 
 class HoldTests(Helpers, unittest.TestCase):
+    @property
+    def place(self):
+        return f" --work-dir {self.home}"
+
     def act(self, path, *action):
         # Python 3.9 accepts the ID only before the options.
         words = 1 if action[0] == "decide" else 2
@@ -95,7 +99,7 @@ class HoldTests(Helpers, unittest.TestCase):
                 label = {"saved range": "1 saved range"}.get(name, name)
                 label = label.capitalize() if action[0] == "decide" else label
                 self.assertIn(f"Earlier file at 'a.mp4' · {label}, set {created} UTC", text)
-                self.assertIn(f"pyvidsort tag release {old} --earlier\n", text)
+                self.assertIn(f"pyvidsort tag release {old} --earlier{self.place}\n", text)
                 self.assertIn("pyvidsort history --volume SHOOT", text)
                 self.end(old, "--apply")
                 self.assertEqual(self.held(), set())
@@ -150,7 +154,7 @@ class HoldTests(Helpers, unittest.TestCase):
         self.assertIn("Ends: Protected, set 20", text)
         self.assertIn("has changed or is another recording", text)
         self.assertIn(f"Clip in the list: {self.item('a.mp4')['id']}", text)
-        command = f"pyvidsort tag release {old} --earlier --revision 2 --apply"
+        command = f"pyvidsort tag release {old} --earlier{self.place} --revision 2 --apply"
         self.assertIn(f"To end this hold: {command}\n", text)
         self.assertEqual(
             (self.sql("SELECT * FROM library"), self.sql("SELECT * FROM changes")), before
@@ -161,7 +165,7 @@ class HoldTests(Helpers, unittest.TestCase):
         self.assertEqual(self.held(), set())
         last, *rest = self.report("history", old)["history"]
         self.assertEqual((last["origin"], len(rest)), (versions.RELEASED, 2))
-        self.assertIn(f"To undo: pyvidsort tag undo {last['batch']} --apply", text)
+        self.assertIn(f"To undo: pyvidsort tag undo {last['batch']}{self.place} --apply", text)
         # Tags are no hold. They stay, and the rest of the history too.
         self.assertEqual(last["data"]["keywords"], ["sunset"])
         self.assertEqual(rest[0]["data"]["choice"], "protected")
@@ -183,7 +187,7 @@ class HoldTests(Helpers, unittest.TestCase):
         text = self.terminal("history", "--volume", "SHOOT")
         self.assertIn(f"  Hold: 1 saved range, set {hold['set_utc']} UTC\n", text)
         self.assertEqual(text.count("--earlier"), 1)
-        self.assertIn(f"pyvidsort tag release {old} --earlier\n", text)
+        self.assertIn(f"pyvidsort tag release {old} --earlier{self.place}\n", text)
 
     def test_all_holds_of_one_version_end_together(self):
         self.scan()
@@ -592,7 +596,9 @@ class HoldTests(Helpers, unittest.TestCase):
                     if column == "stamp":
                         self.assertIn("cannot tell whether the file at this path is the same", text)
                         self.assertIn("is in the list under another path", text)
-                        self.assertIn(f"decide {self.item('a.mp4')['id']} --keep\n", text)
+                        self.assertIn(
+                            f"decide {self.item('a.mp4')['id']} --keep{self.place}\n", text
+                        )
                     text = self.terminal("tag", "release", old, "--earlier", "--apply")
                     self.assertEqual(self.held(), set())
                     self.report("tag", "undo", text.split()[2], "--apply")
@@ -647,7 +653,9 @@ class HoldTests(Helpers, unittest.TestCase):
         self.assertIn("The same file is in the list as 'z.mp4'. A hold stays with its path", text)
         self.assertIn("do not rely on this one there", text)
         command = f"pyvidsort decide {uid} --keep"
-        self.assertIn(f"If you need that clip, first give it its own hold: {command}\n", text)
+        self.assertIn(
+            f"If you need that clip, first give it its own hold: {command}{self.place}\n", text
+        )
         # The hold that is still active does not protect the clip under the other name.
         self.reject("z.mp4")
         self.terminal(*command.split()[1:])
@@ -762,7 +770,7 @@ class HoldTests(Helpers, unittest.TestCase):
                 self.assertEqual(command in text, blocked)
                 text = self.terminal(*command.split()[1:])
                 uid = self.item(second)["id"]
-                self.assertIn(f"pyvidsort decide {uid} --keep\n", text)
+                self.assertIn(f"pyvidsort decide {uid} --keep{self.place}\n", text)
                 if ignores:
                     self.assertIn("The clip in the list is the same recording.", text)
                     self.assertIn(f"Clip in the list: {uid} '{second}'\n", text)
@@ -1013,7 +1021,9 @@ class HoldTests(Helpers, unittest.TestCase):
                 self.assertIn("It can be this recording or a copy of it.", text)
                 self.assertNotIn("is another recording", text)
                 self.assertIn(COMES_BACK, text)
-                self.assertIn(f"pyvidsort decide {self.item('a.mp4')['id']} --keep\n", text)
+                self.assertIn(
+                    f"pyvidsort decide {self.item('a.mp4')['id']} --keep{self.place}\n", text
+                )
         # Other content of the same size is no copy.
         (self.root / "a.mp4").write_bytes(b"x" * (self.root / "a.mp4").stat().st_size)
         self.scan()

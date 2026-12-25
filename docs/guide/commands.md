@@ -66,9 +66,9 @@ These work for every command except `organize`.
 
 | Option | Default | What it does |
 | --- | --- | --- |
-| `--work-dir DIR` | `PYVIDSORT_HOME`, or `~/.pyvidsort` | Chooses the private work directory. Commands on a page or in a comparison report do not name it, and a note says so. |
+| `--work-dir DIR` | `PYVIDSORT_HOME`, or `~/.pyvidsort` | Chooses the private work directory. If you give it, every command that pyvidsort prints or shows on a page names this folder too, so you can copy it as it is. |
 | `--json` | off | Prints a full report for scripts. It can contain private paths and names. A script always needs this option, because the text for the terminal can change. |
-| `--redact` | off | Prints totals only, without paths or names. |
+| `--redact` | off | Prints totals only, without paths or names. Use it for a report that you share. |
 
 You cannot use `--json` and `--redact` together. `web` accepts neither of them.
 Commands that need itemized review, such as `plan --out`, `quarantine`, `restore`,

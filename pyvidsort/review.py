@@ -15,7 +15,7 @@ from functools import cached_property
 from pathlib import Path
 
 from . import catalog, commands, flush, media
-from .commands import Lines, option, shell
+from .commands import Lines, exact, option
 from .mounts import Drives, Unanswered
 
 
@@ -984,8 +984,7 @@ class CleanupGuards:
         except Stale:
             return ""
         keys = [key for _, state in files for key in found.get(tuple(state[1:4]), ())]
-        # The commands above these name the work folder too.
-        found = blockers(self.session.home, volume, keys, commands.place(self.session.home))
+        found = blockers(self.session.home, volume, keys)
         lead = "That volume also has a mark on this file. It stays until you end it:"
         return Lines("", lead) + found if found else ""
 
@@ -1013,8 +1012,8 @@ class CleanupGuards:
         there = [name for name, state in clips for _, own in files if state[:3] == own[1:4]]
         words = option("--path", min(there)) if there else []
         subfolders = ["-r"] if any("/" in name for name, _ in clips) else []
-        find = shell(["pyvidsort", "find", *volume, *words, "--include-offline", *place])
-        scan = shell(["pyvidsort", "scan", root["path"], *subfolders, *volume, *place])
+        find = exact("find", *volume, *words, "--include-offline", *place)
+        scan = exact("scan", root["path"], *subfolders, *volume, *place)
         if find:
             what = "this recording" if there else "its recordings"
             lines += [f"To see {what} there:", f"  {find}"]
@@ -1031,7 +1030,7 @@ class CleanupGuards:
                 "This folder is not there now, or its drive has another device number. Connect "
                 "the drive first. The guide says when a scan needs --confirm-root."
             )
-            retire = shell(["pyvidsort", "catalog", "retire", *volume, "--preview", *place])
+            retire = exact("catalog", "retire", *volume, "--preview", *place)
             if retire and seen is None:
                 lines += ["If the drive is gone for good, this shows how to end it:", f"  {retire}"]
         elif scan:

@@ -15,7 +15,9 @@ from unittest.mock import patch
 
 from pyvidsort import catalog, plans, purge, quarantine
 from pyvidsort.cli import main, parser, run
+from pyvidsort.commands import shell
 from pyvidsort.review import Session, Stale
+from tests.test_commands import without_work_dir
 from tests.test_inventory import snapshot
 from tests.test_web import ReviewFixture
 
@@ -49,8 +51,11 @@ class Commands:
             usual = self.usual or self.home.parent / "other"
             with patch.dict(os.environ, {"PYVIDSORT_HOME": str(usual)}):
                 result = main([*map(str, args), *place])
-        self.assertEqual(result, code, out.getvalue() + err.getvalue())
-        return out.getvalue() + err.getvalue()
+        text = out.getvalue() + err.getvalue()
+        self.assertEqual(result, code, text)
+        if usual != self.home:
+            self.assertEqual(without_work_dir(text), [])
+        return text
 
     def report(self, *args, code=0):
         return json.loads(self.terminal(*args, "--json", code=code))
@@ -74,7 +79,9 @@ class Commands:
         self.assertEqual(text, f"Error: {error['error']}\n")
         self.assertFalse((self.home / "no.json").exists() or self.file.exists())
         # Only a printed command may show a full path, because it has to find the work folder.
-        shown = (text + json.dumps(report)).replace(f" --work-dir {self.home.resolve()}", "")
+        place = " " + shell(["--work-dir", str(self.home.resolve())])
+        shown = json.dumps(report).replace(json.dumps(place)[1:-1], "")
+        shown += text.replace(place, "")
         self.assertNotIn(str(self.home.parent), shown)
         self.assertEqual(before, snapshot(self.root))
         return text, error
@@ -90,18 +97,15 @@ class Commands:
         code, _, data = self.request(path, headers, json.dumps(body), "POST")
         return code, json.loads(data)
 
-    def follow(self, command, *, preview=True, named=True):
-        """Run a suggested command exactly as printed, then its version with --apply.
-
-        The commands of a page and of a report do not name the work folder, and a note says so.
-        """
+    def follow(self, command, *, preview=True):
+        """Run a suggested command exactly as printed, then its version with --apply."""
         words = shlex.split(command)
         self.assertEqual(words[0], "pyvidsort")
-        shown = self.terminal(*words[1:], printed=named)
+        shown = self.terminal(*words[1:], printed=True)
         if preview:
             self.assertIn("--preview", words)
             apply = [w.replace("--preview", "--apply") for w in words[1:]]
-            self.terminal(*apply, printed=named)
+            self.terminal(*apply, printed=True)
         return shown
 
     def command(self, words):
@@ -482,13 +486,9 @@ class RejectedClips(Commands, unittest.TestCase):
         (row,) = self.post("/api/batch", {"action": "list"})[1]["rows"]
         self.assertEqual((row["path"], row["blocked"]), ("x/b.mp4", ""))
         reply = self.post("/api/batch", {"action": "preview", "ids": [row["id"]]})
-        # A page names no work folder, and says that once at its top. Only the lines of pyvidsort
-        # have a mark that no file name can hold.
-        shown = error["error"].replace(f" --work-dir {self.home.resolve()}", "")
-        self.assertNotEqual(shown, error["error"])
-        self.assertEqual(reply, (409, {"error": shown.replace("\n", "\0")}))
-        command = error["blocked"][0]["command"].partition(" --work-dir ")[0]
-        self.assertIn(command, reply[1]["error"])
+        # Only the lines of pyvidsort have a mark that no file name can hold.
+        self.assertEqual(reply, (409, {"error": error["error"].replace("\n", "\0")}))
+        self.assertIn(error["blocked"][0]["command"], reply[1]["error"])
 
     def test_interrupted_pair_names_both_files(self):
         self.clips("a.mp4", scan=False)

@@ -3,9 +3,9 @@
 import os
 import re
 import shlex
+import sys
+from contextlib import contextmanager, redirect_stderr, redirect_stdout, suppress
 from pathlib import Path
-
-ADD_PLACE = "Add the --work-dir option that you use now to these commands."
 
 ONLY_OTHERS = "Or plan only other recordings with --clip PATH."
 NEW_PLAN = "Make a new plan with a new file name."
@@ -21,6 +21,13 @@ PAGE_WORDS = {
     NO_LRF: "Make a new plan without 'Also move the LRF files'.",
     ALL_IN_JSON: "",
 }
+# The option for the work folder as shell() writes it. JSON adds the backslashes.
+PLACE = r"""--work-dir (?:'[^']*'|\\?"'\\?"|[^\s'"\\])+"""
+# A work folder that cannot be shown, and the start of its explanation.
+HIDDEN = "--work-dir NAME"
+EXPLAINED = "NAME stands for your work directory. Its path"
+# The option for the work folder in all commands of this run. None outside of a run.
+_chosen = None
 
 
 class Lines(str):
@@ -74,19 +81,41 @@ def default_home():
     return Path(os.getenv("PYVIDSORT_HOME", "~/.pyvidsort"))
 
 
-def place(home):
-    """Return the same option for code that knows only the work folder."""
+@contextmanager
+def naming(args):
+    """Name the work folder in every printed command if the person gave it, but never in --redact.
+
+    The threads of a server need it too. A run inside of another one, such as a stage of a batch,
+    always gets the folder as an option, so only the outer run tells what the person typed.
+    """
+    global _chosen
+    if _chosen is not None:
+        yield
+        return
+    try:
+        given = getattr(args, "work_dir_given", False) and not args.redact
+        _chosen = work_dir(args) if given else []
+    except (OSError, RuntimeError):
+        # The command itself reports a home folder or a current folder that does not exist.
+        _chosen = []
+    try:
+        yield
+    finally:
+        _chosen = None
+
+
+def place(home=None):
+    """Return the same option for code that does not know what the person typed.
+
+    Outside of a run, only the work folder itself can tell whether a command needs the option.
+    """
+    if _chosen is not None or home is None:
+        return list(_chosen or [])
     try:
         same = home.resolve() == default_home().expanduser().resolve()
     except RuntimeError:
         same = False
     return [] if same else ["--work-dir", str(home.resolve())]
-
-
-def left_out(home):
-    """Say once that the commands of a report leave out the work folder. Empty if none is needed."""
-    text = "The commands in this report do not name your work directory. Add --work-dir to them."
-    return text if place(home) else ""
 
 
 def shell(parts):
@@ -104,9 +133,31 @@ def shell(parts):
     return " ".join(line)
 
 
+def hide(text, folder, instead):
+    """Replace the path of a folder in a text, but not in a command, which would not work then."""
+    return re.sub(f"({PLACE})|{re.escape(folder)}", lambda found: found[1] or instead, text)
+
+
+def with_place(parts):
+    """Add the option for the work folder if the caller did not do that."""
+    if "--work-dir" in parts:
+        return parts
+    # After two dashes, nothing is an option.
+    end = parts.index("--") if "--" in parts else len(parts)
+    return [*parts[:end], *place(), *parts[end:]]
+
+
+def exact(*parts):
+    """Return a command to copy, or None if a person cannot type a name in it.
+
+    Every printed command comes from here or from command(), because they add the work folder.
+    """
+    return shell(["pyvidsort", *with_place(parts)])
+
+
 def command(*parts):
-    """Return a command to copy. A terminal could act on a control character in a name."""
-    return shell(["pyvidsort", *(part if part.isprintable() else "NAME" for part in parts)])
+    """Return the same with NAME for each such name. A terminal could act on a control character."""
+    return exact(*(part if part.isprintable() else "NAME" for part in with_place(parts)))
 
 
 def placeholder(place):
@@ -115,6 +166,43 @@ def placeholder(place):
         return ""
     return Lines(
         "",
-        "NAME stands for your work directory. Its path has a character that is not safe to print: "
+        f"{EXPLAINED} has a character that is not safe to print: "
         f"{place[-1]!r}. Put the real path in place of NAME.",
     )
+
+
+class Watched:
+    """Pass a stream on, and note whether it showed a hidden work folder and explained it."""
+
+    def __init__(self, stream):
+        self.stream, self.seen = stream, set()
+
+    def write(self, text):
+        done = self.stream.write(text)
+        self.seen.update(part for part in (HIDDEN, EXPLAINED) if part in text)
+        return done
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
+
+@contextmanager
+def explaining(args):
+    """Explain the NAME of the work folder after a text with such a command, as an error does."""
+    note = placeholder(place()).strip()
+    if not note or args.json:
+        yield
+        return
+    # A closed stream is None. print() then writes nothing, and that must stay so.
+    out, err = (stream and Watched(stream) for stream in (sys.stdout, sys.stderr))
+    with redirect_stdout(out), redirect_stderr(err):
+        yield
+    streams = [stream for stream in (out, err) if stream]
+    if not any(EXPLAINED in stream.seen for stream in streams):
+        for stream in streams:
+            if HIDDEN in stream.seen:
+                # The command has done its work. A reader that is gone, or a terminal that cannot
+                # show a letter of the path, must not make it an error.
+                with suppress(OSError, UnicodeError):
+                    print(note, file=stream.stream)
+                break

@@ -101,7 +101,7 @@ class Found:
         """
         place = commands.place(home)
         if not self.paths:
-            return marks.blockers(home, self.volume, self.keys, place)
+            return marks.blockers(home, self.volume, self.keys)
         listed = own(home, self.volume, *self.paths)
         earlier = blockers(home, self.volume, *self.paths, place=place)
         # Nothing may follow a command on its line.
@@ -924,7 +924,10 @@ def show(report):
             f"{names(report['similar_clips'])}"
         )
         print(
-            "  To keep one, find its clip ID with pyvidsort find, then: pyvidsort decide ID --protect"
+            "  To keep one, find its clip ID with",
+            commands.command("find"),
+            "and then run:",
+            commands.command("decide", "ID", "--protect"),
         )
     if not report["blocked"] and not report["same_folder_as"]:
         print("  If the drive is connected at another place, scan it with --confirm-root instead.")

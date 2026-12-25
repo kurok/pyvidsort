@@ -101,7 +101,7 @@ def repeat(volume, options, place=(), profile=None, exclude=()):
     It never has --confirm-root. Another drive can be at the same path now, and only a person can
     tell. A device number is no proof, because it changes and another drive can get the same one.
     """
-    words = ["pyvidsort", "scan", options["folder"]]
+    words = ["scan", options["folder"]]
     if options["recursive"] is not None:
         words.append("-r" if options["recursive"] else "--no-recursive")
     words += commands.option("--volume", volume)
@@ -114,7 +114,7 @@ def repeat(volume, options, place=(), profile=None, exclude=()):
     for pattern in [*options["exclude"], *exclude]:
         words += commands.option("--exclude", pattern)
     words += ["--include-edits"] if options["include_edits"] else []
-    return commands.shell([*words, *place])
+    return commands.exact(*words, *place)
 
 
 def cause(report):

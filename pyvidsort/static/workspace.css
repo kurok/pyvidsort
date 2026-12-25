@@ -508,8 +508,3 @@ code {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
-.workFolder {
-  margin: 0;
-  padding: 8px 24px;
-  color: var(--hint);
-}

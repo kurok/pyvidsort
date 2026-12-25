@@ -1393,7 +1393,7 @@ with retire_volume.locked(home) as index:
 
     # Pages
 
-    def test_page_keeps_the_lines_and_names_no_work_folder(self):
+    def test_page_keeps_the_lines_and_the_commands(self):
         self.choose("OLD", "x/a.mp4", "--protect")
         self.move()
         self.choose("NEW", "x/a.mp4", "--reject")
@@ -1407,9 +1407,10 @@ with retire_volume.locked(home) as index:
         self.assertIn("'x/a.mp4' must stay. Volume 'OLD' was retired", lines[0])
         self.assertIn("pyvidsort tag release", "".join(lines[1:]))
         self.assertNotIn("\n", answer["error"])
-        self.assertNotIn(str(self.base), answer["error"])
-        shown = self.error()["error"].replace(f" --work-dir {self.home}", "").splitlines()
-        self.assertEqual(lines, shown)
+        self.assertEqual(lines, self.error()["error"].splitlines())
+        # Only the commands name the work folder.
+        shown = answer["error"].replace(f" --work-dir {self.home}", "")
+        self.assertNotIn(str(self.base), shown)
 
     def test_open_page_of_the_retired_volume_stops(self):
         page = Library(Session.recovery(self.db, self.home, "OLD"))

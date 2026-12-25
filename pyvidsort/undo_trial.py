@@ -248,7 +248,7 @@ class Trial:
             told = told + reason + (Lines("", "") if len(reason.lines) > 1 else " ")
         return Stale(
             told + "It did not try every order, so there can be a way. Look at the changes with "
-            f"pyvidsort history CLIP_ID before you undo one of them. {library.BY_HAND}"
+            f"{command('history', 'CLIP_ID')} before you undo one of them. {library.BY_HAND}"
         )
 
 

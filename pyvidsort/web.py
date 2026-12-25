@@ -29,10 +29,6 @@ from .web_plans import Basket
 from .workspace import Workspace
 
 STATIC = Path(__file__).with_name("static")
-WORK_FOLDER = (
-    '<p class="workFolder" role="note">The commands on this page do not name your work directory. '
-    "Add <code>--work-dir</code> and its folder to each command that you copy.</p>"
-)
 ASSETS = {
     "/text.js": ("text.js", "text/javascript"),
     "/workspace.js": ("workspace.js", "text/javascript"),
@@ -74,9 +70,7 @@ def for_page(value):
     Any other text can contain a line break of a file name. The page writes that one out.
     """
     if isinstance(value, Lines):
-        # A page with this hint has its own one at the top.
-        lines = [for_page(line) for line in value.lines if line != commands.ADD_PLACE]
-        text = "\0".join(lines)
+        text = "\0".join(map(for_page, value.lines))
         for words, instead in commands.PAGE_WORDS.items():
             text = text.replace(words, instead)
         return text
@@ -326,26 +320,19 @@ class Handler(BaseHTTPRequestHandler):
     def home(self):
         return (self.server.workspace or self.server.session).home
 
-    def html(self, name):
-        """Return a page. It says once if its commands need the option for the work folder."""
-        page = (STATIC / name).read_text(encoding="utf-8")
-        if commands.place(self.home):
-            page = page.replace("</header>", "</header>" + WORK_FOLDER, 1)
-            # The cleanup plan covers the page and has most of its commands.
-            body = '<div id="basketBody">'
-            page = page.replace(body, WORK_FOLDER + body, 1)
-        return page.encode()
-
     def respond(self, status, body, kind="application/json", extra=None):
         payload = body
         if not isinstance(body, bytes):
             payload = json.dumps(for_page(body))
-            # A page does not show where the work folder is, so no command on it names that folder.
+            # Only a command shows where the work folder is, because it does not work without that.
             # The path of a link can be the start of the real one, so begin with the longer path.
             for home in sorted({str(self.home), str(self.home.resolve())}, key=len, reverse=True):
-                if place := commands.shell(["--work-dir", home]):
-                    payload = payload.replace(json.dumps(" " + place)[1:-1], "")
-                payload = payload.replace(json.dumps(repr(home))[1:-1], "the work directory")
+                # The command that accepts lost labels always names it. A page keeps the short form.
+                option = [] if commands.place(self.home) else commands.shell(["--work-dir", home])
+                if option:
+                    payload = payload.replace(json.dumps(" " + option)[1:-1], "")
+                shown = json.dumps(repr(home))[1:-1]
+                payload = commands.hide(payload, shown, "the work directory")
             payload = payload.encode()
         self.headers_for(status, kind, len(payload), extra)
         if self.command != "HEAD":
@@ -426,13 +413,11 @@ class Handler(BaseHTTPRequestHandler):
                 "/library": "library.html",
                 "/storage": "library.html",
             }.get(self.path, "index.html")
-            return self.respond(200, self.html(page), "text/html; charset=utf-8")
+            return self.respond(200, (STATIC / page).read_bytes(), "text/html; charset=utf-8")
         if self.command != "POST" and self.path in ASSETS:
             filename, kind = ASSETS[self.path]
             if self.path == "/" and srv.library:
                 filename = "library.html"
-            if filename.endswith(".html"):
-                return self.respond(200, self.html(filename), kind)
             return self.respond(200, (STATIC / filename).read_bytes(), kind)
         if self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
             return self.respond(403, {"error": "Cross-origin request refused"})

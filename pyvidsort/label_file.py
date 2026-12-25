@@ -282,7 +282,7 @@ pyvidsort goes on with these only."""
         return f"""{text}
 You accepted the loss of all others. This is recorded. Protect your clips again before a cleanup.
 A clip in quarantine cannot be purged if its decision is not in the file.
-To list the clips in quarantine: pyvidsort restore --volume NAME"""
+To list the clips in quarantine: {commands.command("restore", "--volume", "NAME")}"""
     return f"""{text} All others stay lost.
 Clips that you kept or protected can then be rejected, quarantined and purged.
 Put {NAME} back from a backup instead if you can. Nothing has changed so far.

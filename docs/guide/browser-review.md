@@ -194,7 +194,7 @@ To list all marks: pyvidsort history --marks --volume SHOOT
 
 1. Run the command from the message. It saves nothing. It shows the mark, why the review
    does not show it, which clips it protects and which clips in quarantine depend on it.
-   If your work directory is not the usual one, add `--work-dir` to the command.
+   If you used `--work-dir`, the command names that folder.
 2. Run the command after `To end this mark:`. It ends with `--revision N --apply`.
 3. To set the mark again, use the undo command that the result prints.
 

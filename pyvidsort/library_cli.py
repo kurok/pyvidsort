@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import holds, label_file, marks, searches, versions
 from . import library as lib
-from .commands import work_dir
+from .commands import command, place, work_dir
 from .review import RECONNECT
 from .searches import FILTERS, collection
 from .wording import count
@@ -278,7 +278,7 @@ def execute(catalog, home, args):
             if not (undo or action == "release") or len(args.ids) != 1 or any(others):
                 raise ValueError(
                     "Use tag release MARK or tag undo BATCH with one ID and no other changes. "
-                    "pyvidsort history --marks lists the marks."
+                    f"{command('history', '--marks')} lists the marks."
                 )
             if args.earlier:
                 raise ValueError("Use tag release MARK without --earlier.")
@@ -290,7 +290,7 @@ def execute(catalog, home, args):
             if action != "release" or len(args.ids) != 1 or any(others):
                 raise ValueError(
                     "Use tag release CLIP --earlier with one clip ID and no other changes. "
-                    "pyvidsort history lists the IDs."
+                    f"{command('history')} lists the IDs."
                 )
             options = {"revision": args.revision, "apply": args.apply}
             return holds.release(catalog, home, db, args.ids[0], **options)
@@ -411,8 +411,7 @@ def display_choices(data):
     if same:
         verb = "stays as it is" if same == 1 else "stay as they are"
         print(f"{same} of {data['files']} {verb}, without a new revision")
-    # An import gives the command with its work folder.
-    undo = data.get("undo_command", "pyvidsort tag undo BATCH_ID --apply")
+    undo = command("tag", "undo", "BATCH_ID", *place(), "--apply")
     if data["applied"]:
         print("To undo:", undo.replace("BATCH_ID", data["batch"], 1))
     elif data["changed"]:

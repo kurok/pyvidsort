@@ -111,6 +111,14 @@ separate backup.
 
 Cleanup and protection:
 
+- If you use `--work-dir`, every command that pyvidsort prints or shows on a page now names this
+  folder, so you can copy it as it is. Before, many of them used your normal catalog and failed
+  with `Unknown, offline, replaced or superseded batch.`, or pages and reports asked you to add
+  the option yourself. Without `--work-dir`, the commands stay as short as before. A volume or
+  clip name that starts with `=` now also works in zsh in all of them. Pages, reports in the
+  terminal and the commands in `--json` now show the path of this folder. Check a screenshot
+  before you share it, and use `--redact` for a report that you share
+  ([#255](https://github.com/kurok/pyvidsort/issues/255)).
 - A wrong purge phrase says that it did not match and that nothing was removed. Before, the
   message was the one for an expired approval. Each phrase still works only once
   ([#192](https://github.com/kurok/pyvidsort/issues/192)).

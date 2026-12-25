@@ -299,13 +299,10 @@ def matching_preview(session, row, companion, budget, clip):
     return candidate
 
 
-def suggested(session, name, *words, page=False):
-    """Quote a command for the terminal. Never print control characters from a volume name.
-
-    A page shows no full path, so its command does not name the work folder.
-    """
+def suggested(session, name, *words):
+    """Quote a command for the terminal. Never print control characters from a volume name."""
     volume = option("--volume", session.root["name"])
-    return command(name, *volume, *words, *([] if page else place(session.home)))
+    return command(name, *volume, *words, *place(session.home))
 
 
 def refusal(session, cause, title, rows, advice, **details):
@@ -359,7 +356,7 @@ def conflicting(session, by_path, conflicts):
     title = "Whole-clip rejection conflicts with segment choices or a reviewed reference."
     lines = [f"{title} Clips: {names}. {UNPROTECTED} End the marks below, or take back the reject:"]
     lines += [
-        "  " + command("decide", by_path[path]["id"], "--undecided")
+        "  " + command("decide", by_path[path]["id"], "--undecided", *place(session.home))
         for path in sorted(conflicts)[:LISTED]
     ]
     if len(conflicts) > LISTED:

@@ -189,7 +189,7 @@ operation and release it while idle.
 | [searches.py](../../pyvidsort/searches.py) | Save, list, replace, rename and delete the filters of a collection, and refuse damaged ones. |
 | [options.py](../../pyvidsort/options.py) | Refuse an option that selects or protects clips, or a folder or file, without a value, before a command reads or writes a clip. |
 | [needs.py](../../pyvidsort/needs.py) | Say which program, extra or model program is missing, what needs it and which step installs it. It installs nothing itself. |
-| [commands.py](../../pyvidsort/commands.py) | Write a command that a person can copy to `sh` or `zsh`, with the work folder if the command needs it. Mark the lines of a message for a page. |
+| [commands.py](../../pyvidsort/commands.py) | Write every command that a person can copy to `sh` or `zsh`, with the work folder if the person gave it. Mark the lines of a message for a page. |
 | [previews.py](../../pyvidsort/previews.py) | Read checked JPEGs, bind optional sample checksums to visual results and share preview space with explicit references. |
 | [references.py](../../pyvidsort/references.py) | Save one requested JPEG for a clip version, for offline recall. |
 

@@ -524,7 +524,8 @@ class SearchTests(SearchFixture):
         odd = self.home.parent / "odd\x7f"
         shutil.copytree(self.home, odd)
         text = self.terminal("collection", "delete", "best", "--apply", "--work-dir", odd)
-        self.assertIn("  pyvidsort find\n", text)
+        self.assertIn("  Filters: {}\n", text)
+        self.assertNotIn("pyvidsort", text)
         self.assertNotIn("To save it again", text)
 
     def test_the_last_look_shows_all_of_a_damaged_search(self):
@@ -570,7 +571,8 @@ class SearchTests(SearchFixture):
                 ):
                     error = self.refused(*command)
                     self.assertIn(f"The collection 'best' has no value for {options}, so", error)
-                    self.assertIn("--save-as and --replace, or use pyvidsort collection", error)
+                    self.assertIn("use pyvidsort find FILTERS --save-as NAME --replace", error)
+                    self.assertIn("pyvidsort collection delete NAME", error)
                 text = self.terminal("collection", "list", code=1)
                 self.assertIn(f"'best'\n  Filters: {filters}", text)
                 self.assertIn("A filter of 'best' has no value, so no command uses it.", text)

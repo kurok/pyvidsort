@@ -7,12 +7,10 @@ can end one such mark, as Clear does in the review. Nothing else ends a mark.
 
 import hashlib
 import json
-import os
 import re
 import sqlite3
 from collections import defaultdict
 from contextlib import closing
-from pathlib import Path
 
 from . import catalog, commands
 from .commands import Lines, command, history
@@ -103,13 +101,6 @@ def told(mark):
     return f"{text}, set {when} UTC"
 
 
-def is_usual(home):
-    """Say whether a command without --work-dir uses this work folder."""
-    return (
-        home.resolve() == Path(os.getenv("PYVIDSORT_HOME", "~/.pyvidsort")).expanduser().resolve()
-    )
-
-
 def listing(volume, place=()):
     return history(volume, "--marks", place=place)
 
@@ -130,11 +121,9 @@ def found_marks(home, keys):
     return found
 
 
-def blockers(home, volume, keys, place=()):
-    """Name the marks behind a refusal, each with the command that shows it and can end it.
-
-    The place is the option that names the work folder, if the refusal may show it.
-    """
+def blockers(home, volume, keys):
+    """Name the marks behind a refusal, each with the command that shows it and can end it."""
+    place = commands.place(home)
     keys = list(dict.fromkeys(keys))
     found = found_marks(home, keys[:3])
     if not found:
@@ -146,9 +135,6 @@ def blockers(home, volume, keys, place=()):
         lines.append(f"  {len(keys) - 3} more.")
     lines.append("The command shows the mark and changes nothing. With --apply, it ends the mark.")
     lines.append(f"To list all marks: {listing(volume, place)}")
-    if not place and not is_usual(home):
-        # A refusal shows no path of this computer.
-        lines.append(commands.ADD_PLACE)
     return Lines(*lines)
 
 
@@ -158,17 +144,17 @@ def on_page(home, blocked):
     The page can have many clips, so take the keys of all of them and read the marks once.
     """
     found = found_marks(home, [keys[0] for keys in blocked.values()])
-    # The page has a hint about --work-dir at its top.
-    lines = {}
+    lines, place = {}, commands.place(home)
     for clip, keys in blocked.items():
         mark, count = found.get(keys[0]), len(set(keys))
         if not mark:
-            lines[clip] = f"Blocked by an earlier mark. To list all marks, run: {listing(None)}"
+            show = listing(None, place)
+            lines[clip] = f"Blocked by an earlier mark. To list all marks, run: {show}"
             continue
         more = f" This is 1 of {count:,} such marks." if count > 1 else ""
         lines[clip] = (
             f"Blocked by an earlier mark: {told(mark)}.{more} To look at this mark and end it, "
-            f"run: {command('tag', 'release', mark['id'])}"
+            f"run: {command('tag', 'release', mark['id'], *place)}"
         )
     return lines
 
@@ -355,7 +341,7 @@ def find(db, uid):
     if len(keys) != 1:
         raise Stale(
             f"{'More than one mark has' if keys else 'No mark has'} the ID {brief(uid)}. "
-            "pyvidsort history --marks lists them."
+            f"{listing(None)} lists them."
         )
     row = db.execute(f"{ACTIVE} AND m.segment=?", keys).fetchone()
     return row, number and int(number)
@@ -448,9 +434,7 @@ def undo(index, home, db, batch, *, apply=False, place=()):
     if number is None or not former or not former["choice"]:
         raise Stale(f"No release of a mark has the batch ID {brief(batch)}.")
     if row["revision"] != number or row["choice"]:
-        raise Stale(
-            "This mark changed after the release. pyvidsort history --marks lists it if it is set."
-        )
+        raise Stale(f"This mark changed after the release. {listing(None)} lists it if it is set.")
     trim = [former["start"], former["end"]] if former["choice"] == "trim" else None
     if apply:
         store.save(row["segment"], number, former["choice"], trim)

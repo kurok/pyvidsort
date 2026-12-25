@@ -63,7 +63,7 @@ KNOWN = {
         archive.destination catalog.PreviewIndex.__init__ catalog.PreviewIndex.evict
         catalog.cache catalog.stats exchange.read_file
         label_file.digest label_file.look library.damaged_paths library.labeled
-        library_cli.by_paths marks.is_usual marks.standing
+        library_cli.by_paths marks.standing
         references.saved retire_volume.check_databases retire_volume.journal_keys
         retire_volume.open_archives retire_volume.save retire_volume.terminal
         review.Database.refresh suggestions.execute suggestions.infer versions.used

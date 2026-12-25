@@ -933,7 +933,7 @@ def display(data, args):
     if counts and not data["files"]:
         print("Nothing to import")
     else:
-        library_cli.display({**data, "undo_command": undo})
+        library_cli.display(data)
     released = [item for item in data.get("items", []) if item.get("hold_released")]
     released, more = cut(released, lib.LISTED, "clips")
     lines = ["Clips with these ranges, but without their hold:"] if released else []

@@ -75,7 +75,11 @@ class MarkTests(unittest.TestCase):
         return self.terminal(*words, *more)
 
     def commands(self, text):
-        return [line.strip() for line in text.splitlines() if "  pyvidsort tag release" in line]
+        """Return the printed commands without the option for the work folder that each needs."""
+        place = f" --work-dir {self.home.resolve()}"
+        found = [line.strip() for line in text.splitlines() if "  pyvidsort tag release" in line]
+        self.assertEqual([line for line in found if not line.endswith(place)], [])
+        return [line[: -len(place)] for line in found]
 
     def change(self, path=B):
         """Change the permissions of a clip. Its content, size and time stay the same."""
@@ -106,7 +110,9 @@ class MarkTests(unittest.TestCase):
         before = self.saved()
         text = self.freeze(code=code)["errors"][0]["error"]
         self.assertEqual(self.saved(), before)
-        self.assertNotIn(str(self.home), text)
+        # Only a command may show where the work folder is.
+        shown = text.replace(f" --work-dir {self.home.resolve()}", "")
+        self.assertNotIn(str(self.home), shown)
         return text
 
     def reject(self, path=B):
@@ -887,9 +893,15 @@ class MarkTests(unittest.TestCase):
 
     def test_usual_work_folder_needs_no_remark(self):
         self.kept()
-        with patch.dict(os.environ, PYVIDSORT_HOME=str(self.home)):
-            text = self.refused()
-        self.assertNotIn("--work-dir", text)
+        plan, out = ["plan", "--volume", "T", "--out", str(self.plan)], io.StringIO()
+        with (
+            patch.dict(os.environ, PYVIDSORT_HOME=str(self.home)),
+            redirect_stdout(out),
+            redirect_stderr(out),
+        ):
+            self.assertEqual(main(plan), 2)
+        self.assertIn("pyvidsort tag release mark-", out.getvalue())
+        self.assertNotIn("--work-dir", out.getvalue())
         text = self.terminal("history", "--marks")
         self.assertIn(f"--work-dir {self.home}", text)
 

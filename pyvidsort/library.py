@@ -1367,7 +1367,7 @@ def take_back(catalog_db, home, db, batch, apply, restore, place, compare=None):
             )
             + placeholder(place)
             if accepted
-            else f"No change has the batch ID {brief(batch)}. pyvidsort history CLIP_ID lists them."
+            else f"No change has the batch ID {brief(batch)}. {command('history', 'CLIP_ID')} lists them."
         )
     origins = {row["origin"] for row in rows.values()}
     if RELEASED in origins:

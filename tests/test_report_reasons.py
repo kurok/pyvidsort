@@ -2,7 +2,6 @@
 
 import base64
 import importlib.util
-import io
 import itertools
 import json
 import os
@@ -13,13 +12,12 @@ import subprocess
 import tempfile
 import unicodedata
 import unittest
-from contextlib import closing, redirect_stderr, redirect_stdout
+from contextlib import closing
 from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
-from pyvidsort import batch, catalog, cli, duplicates, media, priority, scan, visual
-from pyvidsort.cli import parser
+from pyvidsort import batch, catalog, duplicates, media, priority, scan, visual
 from pyvidsort.resources import Budget, BudgetReached
 from tests import test_plan_refusals as refusals
 from tests.test_inventory import snapshot
@@ -32,7 +30,6 @@ else:
 
 HOLD, CARD = "creator hold", "camera structure or possible span"
 ODD_NAME = "x\x1b[31m\n\u202e.mp4"
-NOTE = "do not name your work directory. Add --work-dir"
 SUGGESTED = re.compile(r"pyvidsort (?:find|duplicates|redundancy) --volume.*")
 
 
@@ -140,13 +137,7 @@ class ExcludedClips(Reports, unittest.TestCase):
         self.assertIn("With an identical copy on this volume: 2 of 3\n  Without one: 1\n", text)
         # The next step names the copy that has no mark yet.
         (command,) = SUGGESTED.findall(text)
-        self.assertIn("'y/a.mp4'", self.follow(command, preview=False, named=False))
-        # The report shows no full path, so it says once what the command needs here.
-        self.assertEqual(text.count(NOTE), 1)
-        self.assertNotIn("--work-dir /", text)
-        self.assertNotIn(NOTE, self.exact("--skip-excluded")[1])
-        self.usual = self.home
-        self.assertNotIn(NOTE, self.exact()[1])
+        self.assertIn("'y/a.mp4'", self.follow(command, preview=False))
 
     def test_card_is_checked_against_another_volume_without_a_saving(self):
         card, _ = self.volumes(
@@ -209,10 +200,7 @@ class ExcludedClips(Reports, unittest.TestCase):
                 self.assertNotIn("Keep [" + vault, text)
                 self.assertIn(f"This says nothing about other videos on [{card}].", text)
                 (command,) = SUGGESTED.findall(text)
-                self.assertEqual(text.count(NOTE), 1)
-                self.assertIn(
-                    "Without one: 1 · 'loose.mp4'", self.follow(command, preview=False, named=False)
-                )
+                self.assertIn("Without one: 1 · 'loose.mp4'", self.follow(command, preview=False))
 
     def test_check_counts_ordinary_and_excluded_copies_on_both_sides(self):
         self.volumes(
@@ -842,10 +830,9 @@ class StorageQueue(Reports, unittest.TestCase):
         self.assertIn("3 excluded clips were not compared with other files", text)
         (command,) = SUGGESTED.findall(text)
         self.assertEqual(command, data["compare_command"])
-        self.assertEqual(text.count(NOTE), 1)
         self.assertIn(
             "Keep 'a.mp4' (excluded: creator hold)",
-            self.follow(command, preview=False, named=False),
+            self.follow(command, preview=False),
         )
 
     def test_queue_gives_no_command_that_cannot_help(self):
@@ -857,7 +844,7 @@ class StorageQueue(Reports, unittest.TestCase):
         self.assertEqual(SUGGESTED.findall(text), [])
         text = self.terminal(*self.words, "--backup", "a.mp4")
         (command,) = SUGGESTED.findall(text)
-        self.assertNotIn("retained backup", self.follow(command, preview=False, named=False))
+        self.assertNotIn("retained backup", self.follow(command, preview=False))
         (self.root / "live.mp4.part").unlink()
         self.scan()
         self.assertNotIn("not compared", self.terminal(*self.words))
@@ -943,16 +930,14 @@ class SimilarLimits(Reports, unittest.TestCase):
         )
         self.assertFalse(data["insufficient_reasons"]["dark.mp4"]["aligned_can_help"])
         self.assertFalse(data["insufficient_reasons"]["short.mp4"]["aligned_can_help"])
-        self.assertEqual(text.count(NOTE), 1)
         helped, rest = text.split("too few different pictures:")
         self.assertIn("  'export.mp4' · 1 usable, 3 needed · few complete pictures", helped)
         self.assertNotIn("dark.mp4", helped)
         self.assertIn("  'dark.mp4' · 1 usable, 3 needed · too dark or too even", rest)
         self.assertIn("Compare these clips yourself.", rest)
         (command,) = SUGGESTED.findall(text)
-        self.assertEqual(
-            command, "pyvidsort duplicates --volume SHOOT --similar --aligned --samples=3"
-        )
+        words = "duplicates --volume SHOOT --similar --aligned --samples=3"
+        self.assertEqual(command, self.command(words))
         self.assertNotIn(".mp4", redacted)
         # The option is on already, so it is no advice any more.
         data, text, _ = self.similar(clips[:1], "--aligned")
@@ -969,23 +954,6 @@ class SimilarLimits(Reports, unittest.TestCase):
         self.assertIn("'c09.mp4'", text)
         self.assertNotIn("c10.mp4", text)
         self.assertIn("  4 more. --json lists all of them.", text)
-        self.assertNotIn(NOTE, text)
-
-    def test_redundancy_says_once_that_its_command_needs_the_work_folder(self):
-        args = parser().parse_args(
-            ["redundancy", "--volume", "SHOOT", "--work-dir", str(self.home)]
-        )
-        for command, count in (("pyvidsort redundancy --volume SHOOT --clip a.mp4", 1), ("", 0)):
-            err = io.StringIO()
-            with (
-                self.subTest(count=count),
-                patch.object(cli, "display_redundancy"),
-                redirect_stderr(err),
-                redirect_stdout(io.StringIO()) as out,
-            ):
-                cli.display(args, {"warnings": ["Limit reached. " + command]}, "complete")
-            self.assertEqual(err.getvalue().count(NOTE), count)
-            self.assertNotIn(NOTE, out.getvalue())
 
     def test_window_limit_names_clips_and_a_pair_that_was_not_compared(self):
         clips = [observation(f"c{n:02}.mp4", [f"{n:032x}"] * 3) for n in range(67)]
@@ -998,7 +966,7 @@ class SimilarLimits(Reports, unittest.TestCase):
         self.assertNotIn(".mp4", redacted)
         (command,) = SUGGESTED.findall(warning)
         self.assertIn(warning, text)
-        chosen = shlex.split(command)[5:]
+        chosen = shlex.split(command)[5:-2]
         self.assertEqual(chosen, ["--clip", "c00.mp4", "--clip", "c65.mp4"])
         data, _, _ = self.similar(clips, *chosen)
         self.assertEqual((data["comparisons"], data["warnings"]), (1, []))
@@ -1019,7 +987,7 @@ class SimilarLimits(Reports, unittest.TestCase):
         self.assertIn("  'export.mp4' · 1 usable", text)
         self.assertIn("0 candidate pairs", text)
         (command,) = SUGGESTED.findall(text)
-        self.assertIn("1 candidate pair.", self.follow(command, preview=False, named=False))
+        self.assertIn("1 candidate pair.", self.follow(command, preview=False))
 
 
 @unittest.skipUnless(redundancy, "Install the quality extra to test redundancy")

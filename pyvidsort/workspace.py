@@ -184,7 +184,7 @@ class Workspace:
             "rejected": None if "reject" in damage.unknown else rejected,
             "cuts": cuts,
             "quarantined": quarantined,
-            "damaged": cleanup.describe_blocked(damage),
+            "damaged": cleanup.describe_blocked(self.volume, damage),
             "ranked": self.ranked,
             "segments": len(session.items) if session else 0,
             "rank_needs": needs.ranking(),

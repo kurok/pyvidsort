@@ -72,7 +72,8 @@ class LibrarySortTests(ReviewFixture):
         }
         with patch("pyvidsort.priority.run", return_value=report) as run:
             shown = browser.request(payload)
-            self.assertNotIn(str(self.home.parent), json.dumps(shown))
+            place = f" --work-dir {self.home.resolve()}"
+            self.assertNotIn(str(self.home.parent), json.dumps(shown).replace(place, ""))
             self.assertEqual(
                 shown["errors"],
                 {
@@ -92,7 +93,7 @@ class LibrarySortTests(ReviewFixture):
             )
             self.assertEqual(shown["queue"], [])
             command = "pyvidsort review --volume Test --list --goal 1MiB --evidence exact"
-            self.assertEqual(shown["command"], command)
+            self.assertEqual(shown["command"], command + place)
             args = run.call_args.args[3]
             self.assertEqual((args.volume, args.goal, args.evidence), ("Test", "1MiB", "exact"))
             self.assertEqual((args.list, args.limit, args.max_seconds), (True, 500, 120))

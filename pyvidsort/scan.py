@@ -5,7 +5,6 @@ import json
 import math
 import os
 import re
-import shlex
 import shutil
 import sqlite3
 import stat
@@ -25,6 +24,7 @@ from . import (
     versions,
     wording,
 )
+from .commands import history, place
 from .organize import FORMATS, is_helper
 from .resources import BudgetReached
 from .review import Blocked
@@ -347,7 +347,7 @@ def moved_volume(home, db, old, exc):
         text += (
             f" For {versions.count(unchecked)} this cannot be checked, because an earlier "
             "pyvidsort saved the labels and this drive has no exact file times. After the scan, "
-            f"pyvidsort history --volume {shlex.quote(old['name'])} lists these labels."
+            f"{history(old['name'], place=place(home))} lists these labels."
         )
     return Blocked(f"{exc} {text}", cause="moved", labeled=labeled, unchecked=unchecked)
 

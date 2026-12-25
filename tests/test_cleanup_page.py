@@ -45,7 +45,7 @@ class Pages(refusals.Commands):
     def run_as_printed(self, reason):
         """Run the command at the end of a text, as a person who copies the rest of the line."""
         command = reason.partition(" run: ")[2]
-        self.follow(command, preview=False, named=False)
+        self.follow(command, preview=False)
         return command
 
     def damage(self, column, value, path):
@@ -128,31 +128,13 @@ class Pages(refusals.Commands):
         return "\n".join(lines) + "\n"
 
     def check_commands(self, page, note, text):
-        """The page says what the terminal says, but its commands do not name the work folder.
-
-        Without a hint beside them, a copied command would change another catalog.
-        """
-        home = str(self.home.resolve())
-        option = " " + shell(["--work-dir", home])
+        """The page says what the terminal says. Only its commands show the work folder."""
+        option = " " + shell(["--work-dir", str(self.home.resolve())])
         self.assertGreater(text.count(option), 0, text)
-        self.assertEqual(note.inner_text(), text.replace(option, ""))
-        for folder in (home, str(self.home)):
-            self.assertNotIn(folder, page.content())
-            self.assertNotIn(folder, page.locator("body").inner_text())
-        # Without scrolling, and with nothing over it, such as the dialog over the page.
-        seen = """notes => notes.filter(note => {
-            const box = note.getBoundingClientRect(), x = box.x + box.width / 2;
-            return [box.top + 2, box.bottom - 2].every(
-                y => note.contains(document.elementFromPoint(x, y)));
-        }).map(note => note.innerText)"""
-        hint = (
-            "The commands on this page do not name your work directory. "
-            "Add --work-dir and its folder to each command that you copy."
-        )
-        self.assertEqual(page.locator(".workFolder").evaluate_all(seen), [hint])
-        with patch.dict(os.environ, PYVIDSORT_HOME=str(self.home)):
-            page.reload()
-            self.assertEqual(page.locator(".workFolder").count(), 0)
+        self.assertEqual(note.inner_text(), text)
+        shown = page.locator("body").inner_text().replace(option, "")
+        for folder in (str(self.home.resolve()), str(self.home)):
+            self.assertNotIn(folder, shown)
 
     def refused_plan(self):
         words = "plan", "--volume", "Test", "--out", self.home / "no.json"
@@ -407,7 +389,7 @@ class RejectedClips(Pages, unittest.TestCase):
         reason = self.reason_of("x/a.mp4")
         self.assertRegex(reason, "^Held by an earlier file with this name: Later, set .+ UTC. ")
         self.assertNotIn("such holds", reason)
-        self.assertEqual(self.run_as_printed(reason), f"pyvidsort tag release {uid} --earlier")
+        self.assertEqual(self.run_as_printed(reason), self.command(f"tag release {uid} --earlier"))
         # The command only shows the hold.
         self.assertEqual(self.reason_of("x/a.mp4"), reason)
         self.end_hold(uid)
@@ -466,7 +448,7 @@ class RejectedClips(Pages, unittest.TestCase):
         reason = report["rejected"]["blocked"][0]["blocked"]
         start = "^Held for the same file under its other path 'x/a.mp4': Later, set .+ UTC. "
         self.assertRegex(reason, start)
-        self.assertEqual(self.run_as_printed(reason), f"pyvidsort tag release {uid} --earlier")
+        self.assertEqual(self.run_as_printed(reason), self.command(f"tag release {uid} --earlier"))
         batch = self.end_hold(uid)
         self.check(rejected=both, stored=[])
         runs = self.quarantine()
@@ -561,7 +543,7 @@ class RejectedClips(Pages, unittest.TestCase):
         self.scan()
         text = self.refused()[0]
         self.assertIn(cause, text)
-        self.assertIn(f"    {command} --work-dir {self.home.resolve()}\n", text)
+        self.assertIn(f"    {command}\n", text)
         self.run_as_printed(reasons[0])
 
     def test_long_list_of_blocked_clips_keeps_its_total(self):

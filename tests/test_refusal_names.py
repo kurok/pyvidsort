@@ -27,13 +27,13 @@ from pyvidsort import (
     web,
 )
 from pyvidsort.cli import main
-from pyvidsort.commands import ADD_PLACE, ONLY_OTHERS, PAGE_WORDS
+from pyvidsort.commands import ONLY_OTHERS, PAGE_WORDS, shell
 from pyvidsort.review import Session, Stale
 from tests import test_marks, test_plan_refusals
 
 A = "x/a.mp4"
 # A page has none of these.
-OPTIONS = "--clip PATH", "--with-lrf", "--json", "--exclude", "--out", "file name", "--work-dir"
+OPTIONS = "--clip PATH", "--with-lrf", "--json", "--exclude", "--out", "file name"
 
 
 def on_page(home, message):
@@ -54,10 +54,11 @@ def watch(case):
         # A page writes out any other line break. All names are escaped, so there is none.
         case.assertFalse([line for line in lines if "\n" in line])
         sent = on_page(case.home, text)
-        shown = [line for line in lines if line != ADD_PLACE]
-        case.assertEqual(sent.count("\0"), len(shown) - 1)
+        case.assertEqual(sent.count("\0"), len(lines) - 1)
+        # Only a command may show where the work folder is.
+        shown = sent.replace(" " + shell(["--work-dir", str(case.home.resolve())]), "")
         for word in (*OPTIONS, str(case.home), str(case.root)):
-            case.assertNotIn(word, sent)
+            case.assertNotIn(word, shown)
         # Nothing follows a command on its line.
         for line in sent.split("\0"):
             if line.startswith(("  pyvidsort", "    pyvidsort")):
@@ -429,7 +430,7 @@ class Clips(test_plan_refusals.Commands, unittest.TestCase):
         (run,) = self.quarantine().values()
         session = Session.recovery(self.catalog(), self.home, "Test")
         journal = quarantine.Journal(session)
-        text = commands.Lines(f"{name!r} stays. {ONLY_OTHERS}", "  pyvidsort find", "Then wait.")
+        text = commands.Lines(f"{name!r} stays. {ONLY_OTHERS}", "  pyvidsort later", "Then wait.")
         with self.assertRaises(Stale), journal.attempt(run, "restore"):
             raise Stale(text)
         journal.failure(run, "plain " + name)
@@ -1124,8 +1125,8 @@ class Marked(unittest.TestCase):
                 self.assertEqual((error["cause"], error["path"]), ("hold", B))
                 self.assertIn(f"{B!r} is on hold.", error["error"])
                 (command,) = re.findall("    (pyvidsort tag add .+)", error["error"])
-                self.assertNotIn("--work-dir", self.seen[-1])
-                self.terminal(*shlex.split(command)[1 : -2 if "--work-dir" in command else None])
+                self.assertEqual(self.seen[-1], error["error"].replace("\n", "\0"))
+                self.follow(command)
                 self.freeze()
 
     def test_every_copy_in_one_plan(self):

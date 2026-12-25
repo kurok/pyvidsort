@@ -362,7 +362,8 @@ def release(index, home, db, uid, *, revision=None, apply=False, drives=None):
     saved = db.execute("SELECT * FROM library WHERE id=?", (uid,)).fetchone()
     if not saved:
         raise Stale(
-            "No saved label has this clip ID. To list earlier versions with a hold: pyvidsort history"
+            "No saved label has this clip ID. To list earlier versions with a hold: "
+            + commands.command("history")
         )
     volume, path = saved["volume"], library.saved_path(saved["path"])
     before = library.saved_row(saved)
@@ -399,7 +400,8 @@ def release(index, home, db, uid, *, revision=None, apply=False, drives=None):
         ]
         if own:
             lines.append("To take back the holds of this clip:")
-            lines += ["  pyvidsort " + ENDS[hold["kind"]].format(uid) for hold in own]
+            ends = [ENDS[hold["kind"]].format(uid).split() for hold in own]
+            lines += ["  " + commands.command(*words) for words in ends]
         lines += entries([holder for holder in others if holder["is"] != "listed"])
         raise Stale("\n".join(lines))
     row, labels = next(live(db, uid=uid))
@@ -544,7 +546,7 @@ def protect(uid, held, ended):
     if held:
         return "  That clip has its own hold, which stays."
     when = "To protect that clip" if ended else "If you need that clip, first give it its own hold"
-    return f"  {when}: pyvidsort decide {uid} --keep"
+    return f"  {when}: {commands.command('decide', uid, '--keep')}"
 
 
 def describe_release(data):

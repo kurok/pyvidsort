@@ -9,8 +9,8 @@ import json
 import math
 from collections import namedtuple
 
-from . import library
-from .commands import option, shell
+from . import commands, library
+from .commands import exact, option
 from .holds import brief
 from .options import blank
 from .review import Stale
@@ -73,7 +73,6 @@ FILTERS = {
     "location": text,
     "shot_type": text,
 }
-CORRECT = "Save it again with pyvidsort find, --save-as and --replace, or use pyvidsort collection delete."
 # An error message names this many saved searches.
 LISTED = 5
 # The filters are None if this version cannot use the saved text.
@@ -103,6 +102,21 @@ def add_command(commands, common):
     present = "name of the saved search"
     sub("rename", "give a saved search another name", ("old", present), ("new", "unused name"))
     sub("delete", "delete a saved search, never a clip or its labels", ("name", present))
+
+
+def listing():
+    return commands.command("collection", "list")
+
+
+def correct(it):
+    """Say how to end a saved search that nothing can use."""
+    # Without FILTERS, a copied command would save a search that finds every clip.
+    save = commands.command("find", "FILTERS", "--save-as", "NAME", "--replace")
+    delete = commands.command("collection", "delete", "NAME")
+    return (
+        f"To save {it} again, use {save} with new filters in place of FILTERS. {delete} shows how "
+        f"to delete {it}."
+    )
 
 
 def parse(saved):
@@ -148,11 +162,13 @@ def known(rows, name):
     if row:
         return row
     if not rows:
-        saved = "No collection is saved yet. pyvidsort find --save-as NAME saves one."
+        save = commands.command("find", "FILTERS", "--save-as", "NAME")
+        saved = f"No collection is saved yet. To save one, use {save} with your filters in place "
+        saved += "of FILTERS."
     else:
         names = ", ".join(brief(row.name, 60) for row in rows[:LISTED])
         more = f" and {len(rows) - LISTED} more" if len(rows) > LISTED else ""
-        saved = f"Saved: {names}{more}. pyvidsort collection list shows their filters."
+        saved = f"Saved: {names}{more}. {listing()} shows their filters."
     raise Stale(f"Unknown collection {brief(name)}. {saved}")
 
 
@@ -172,13 +188,13 @@ def collection(db, name):
     if row.filters is None:
         raise Stale(
             f"The filters of the collection {brief(row.name)} are damaged or unknown, so nothing "
-            "used them. pyvidsort collection list shows them. Replace or delete this collection."
+            f"used them. {listing()} shows them. Replace or delete this collection."
         )
     names = empty(row.filters)
     if names:
         raise Stale(
             f"The collection {brief(row.name)} has no value for {' and '.join(names)}, so nothing "
-            f"used it. {CORRECT}"
+            f"used it. {correct('it')}"
         )
     return row.filters
 
@@ -210,7 +226,7 @@ def command(filters, *more):
     """Write filters as a command, or None if it has text that find refuses or cannot be printed."""
     if empty(filters):
         return None
-    parts = ["pyvidsort", "find"]
+    parts = ["find"]
     for name, check in FILTERS.items():
         value, flags = filters.get(name), "--" + name.replace("_", "-")
         if value is None or value is False:
@@ -223,7 +239,7 @@ def command(filters, *more):
             value = math.ceil(value)
         for word in value if isinstance(value, list) else [value]:
             parts += option(flags, str(word))
-    return shell([*parts, *more])
+    return exact(*parts, *more)
 
 
 def describe(row):
@@ -254,7 +270,7 @@ def rename_command(old, new, place=()):
     # After the two dashes, a name such as -b is not an option.
     dash = "-" in (old[:1], new[:1])
     names = ["--apply", *place, "--", old, new] if dash else [old, new, "--apply", *place]
-    return shell(["pyvidsort", "collection", "rename", *names])
+    return exact("collection", "rename", *names)
 
 
 def save(db, name, filters, replace=False, place=()):
@@ -268,7 +284,10 @@ def save(db, name, filters, replace=False, place=()):
         db.execute("BEGIN IMMEDIATE")
         rows, saved = load(db), json.dumps(filters)
         if not replace:
-            advice = "Use another name, or change it with pyvidsort find and --replace."
+            advice = "Use another name, or repeat this in the terminal with --replace."
+            # The command needs the new filters. Without them, the search would find every clip.
+            if change := restore(Saved(None, new_name(name), saved, filters), "--replace", *place):
+                advice = f"Use another name, or replace its filters with the new ones: {change}"
             name = unused(rows, name, advice)
             db.execute("INSERT INTO collections VALUES(?,?)", (name, saved))
             return {"name": name, "filters": filters, "command": command(filters)}
@@ -338,12 +357,11 @@ def execute(db, args, place=()):
     if damaged:
         warnings.append(
             f"The filters of {', '.join(damaged)} are damaged or unknown, so no command uses them. "
-            "Replace them with pyvidsort find, --save-as and --replace, or use pyvidsort "
-            "collection delete."
+            + correct("them")
         )
     if blanks:
         warnings.append(
-            f"A filter of {', '.join(blanks)} has no value, so no command uses it. {CORRECT}"
+            f"A filter of {', '.join(blanks)} has no value, so no command uses it. {correct('it')}"
         )
     if warnings:
         report["warnings"] = warnings

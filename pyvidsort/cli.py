@@ -28,7 +28,7 @@ from . import (
     visual,
     wording,
 )
-from .commands import default_home, left_out, work_dir
+from .commands import EXPLAINED, HIDDEN, default_home, explaining, naming, placeholder, work_dir
 from .duplicates import REASONS, check_copies, duplicates
 from .edit_windows import SOFTWARE, VIDEOTOOLBOX
 from .holds import brief
@@ -772,11 +772,7 @@ def display_shortage(reasons):
 
 
 def display_insufficient(args, reasons):
-    """Suggest exact positions only for clips that can gain pictures from them.
-
-    Say whether a command was printed.
-    """
-    again = None
+    """Suggest exact positions only for clips that can gain pictures from them."""
     few = {path: info for path, info in reasons.items() if info["aligned_can_help"]}
     rest = {path: info for path, info in reasons.items() if path not in few}
     if few:
@@ -792,11 +788,10 @@ def display_insufficient(args, reasons):
         print("Not compared, because these clips have too few different pictures:")
         display_shortage(rest)
         print("  Another option seldom finds more. Compare these clips yourself.")
-    return bool(again)
 
 
 def display_exact(args, data):
-    """Print the groups. Say whether a command was printed."""
+    """Print the groups."""
     peers = args.keeper_volume
     copies, others = data.get("excluded_copies", []), data.get("keeper_excluded", {})
     grouped = {entry["group_id"]: entry for entry in copies if "group_id" in entry}
@@ -873,16 +868,14 @@ def display_exact(args, data):
     print(data["allocation"])
     if data["excluded"]:
         print("Excluded clips never count as potential bytes, also if they have copies.")
-    told = False
     if peers:
-        told = display_keeper_check(args, data["keeper_check"])
+        display_keeper_check(args, data["keeper_check"])
     elif data["excluded"]:
-        told = display_excluded(args, data)
+        display_excluded(args, data)
     if "possible active recording" in data["exclusions"]:
         print("To compare active recordings, finish recording or copying and scan again.")
     if "retained backup" in data["exclusions"]:
         print("To compare the clips of --backup too, leave out this option.")
-    return told
 
 
 def not_compared(unknown):
@@ -912,14 +905,13 @@ def display_keeper_check(args, check):
     print(f"  This says nothing about other videos on {where}.")
     if again := visual.command("duplicates", peers[0], *visual.option("--keeper-volume", target)):
         print(f"  To check those on [{peers[0]}]: {again}")
-    return bool(again)
 
 
 def display_excluded(args, data):
     """Say what is known about copies of the excluded clips, and what a person can do next."""
     if args.skip_excluded:
         print("  Not compared, because of --skip-excluded. They can have identical copies.")
-        return False
+        return
     check, excluded = data["excluded_check"], data["excluded"]
     found, missing, unknown = check["with_copy"], check["without_copy"], check["not_compared"]
     print(f"  With an identical copy on this volume: {len(found)} of {len(excluded)}")
@@ -935,8 +927,7 @@ def display_excluded(args, data):
             words = visual.option("--path", entry["identical"][0]["path"])
             if find := visual.command("find", args.volume, *words):
                 print(f"To decide about a copy of a clip that you hold, look up its ID: {find}")
-                return True
-    return False
+                return
 
 
 def display_redundancy(data):
@@ -1240,7 +1231,6 @@ def display(args, data, status):
     if args.json or args.redact:
         print(json.dumps({"schema": 1, "command": args.command, "status": status, **data}))
         return
-    told = any("pyvidsort redundancy" in warning for warning in data.get("warnings", []))
     if "recordings" in data and "snapshot" in data:
         plans.show(data)
     elif args.command == "archive":
@@ -1274,7 +1264,6 @@ def display(args, data, status):
         from .priority import display as display_priority
 
         display_priority(data)
-        told = bool(data["compare_command"])
     elif args.command in (*library_cli.COMMANDS, *exchange.COMMANDS):
         library_cli.display(data)
     elif args.command == "plan":
@@ -1442,7 +1431,7 @@ def display(args, data, status):
         )
         if data.get("aligned"):
             print("Aligned timestamps · decoded forward from each seek")
-        told = display_insufficient(args, data.get("insufficient_reasons", {}))
+        display_insufficient(args, data.get("insufficient_reasons", {}))
         found = summaries.sources(data["sources"])
         print(f"{found}. Visual candidates only. Audio is unverified.")
         adaptive = data.get("edit_checks", {}).get("adaptive", False)
@@ -1512,7 +1501,7 @@ def display(args, data, status):
             f"{wording.count(len(data['pairs']), 'candidate pair')}. No storage savings inferred."
         )
     elif args.command == "duplicates":
-        told = display_exact(args, data)
+        display_exact(args, data)
     elif args.command == "doctor":
         summaries.doctor(data)
     elif args.command == "catalog":
@@ -1531,8 +1520,6 @@ def display(args, data, status):
         print(reason, file=sys.stderr)
     for warning in data.get("warnings", []):
         print(warning, file=sys.stderr)
-    if told and (note := left_out(args.work_dir.expanduser())):
-        print(note, file=sys.stderr if args.command == "redundancy" else sys.stdout)
     for error in data.get("errors", []):
         name = error.get("path") or error.get("clip") or error.get("id")
         # A terminal could act on a control character in a name.
@@ -1558,6 +1545,11 @@ def main(argv=None, legacy=False):
     if legacy:
         argv = ["organize", *argv]
     args = parser().parse_args(argv)
+    with naming(args), explaining(args):
+        return execute(args)
+
+
+def execute(args):
     try:
         if args.command == "review" and args.interactive:
             return library_cli.interactive(args, parser, run)
@@ -1640,6 +1632,8 @@ def main(argv=None, legacy=False):
         return 130
     except (OSError, ValueError, sqlite3.Error, BudgetReached) as exc:
         text = needs.explain(exc, flush.explain(exc, getattr(args, "work_dir", None)))
+        if HIDDEN in text and EXPLAINED not in text:
+            text += placeholder(work_dir(args))
         if getattr(args, "json", False) or getattr(args, "redact", False):
             details = getattr(exc, "details", {})
             display(args, {"errors": [{"error": text, **details}]}, "error")

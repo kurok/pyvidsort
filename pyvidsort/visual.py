@@ -4,7 +4,6 @@ import json
 import math
 import os
 import re
-import shlex
 import subprocess
 import time
 from collections import Counter, defaultdict, deque
@@ -14,6 +13,7 @@ from functools import partial
 from pathlib import Path
 
 from . import catalog, incomplete, media, previews, wording
+from .commands import exact, option
 from .resources import BudgetReached
 
 
@@ -429,15 +429,10 @@ def describe_untimed(untimed):
     ]
 
 
-def option(flag, value):
-    return [f"{flag}={value}"] if value.startswith("-") else [flag, value]
-
-
 def command(name, volume, *words, clips=()):
-    """Quote a command for the terminal, or return None if a name in it cannot be typed."""
-    parts = ["pyvidsort", name, *option("--volume", volume), *words]
-    parts += [word for path in clips for word in option("--clip", path)]
-    return shlex.join(parts) if all(map(str.isprintable, parts)) else None
+    """Return a command for this volume, or None if a name in it cannot be typed."""
+    chosen = [word for path in clips for word in option("--clip", path)]
+    return exact(name, *option("--volume", volume), *words, *chosen)
 
 
 CAUSES = {

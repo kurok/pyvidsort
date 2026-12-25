@@ -11,6 +11,7 @@ from contextlib import closing
 from functools import cache
 
 from . import catalog, cleanup, failures, library, marks, plans
+from .commands import command, place
 from .holds import held_versions, holders, release_command, told
 from .quarantine import FINISHED
 from .review import CleanupGuards, Session, Stale, is_unchanged
@@ -18,10 +19,13 @@ from .review import CleanupGuards, Session, Stale, is_unchanged
 WHOLE = "Whole recording"
 # The page names this many blocked clips. The batch list has all of them.
 NAMED = 5
-INCOMPLETE = (
-    f"Incomplete scan. No file can move to quarantine now. {cleanup.RESCAN} Then open this page "
-    "again."
-)
+
+
+def incomplete(volume):
+    return (
+        f"Incomplete scan. No file can move to quarantine now. {cleanup.rescan(volume)} After the "
+        "scan, open this page again."
+    )
 
 
 def own_holds(data):
@@ -31,7 +35,7 @@ def own_holds(data):
     return ", ".join(found) or f"the decision {data['choice']}"
 
 
-def earlier_holds(found, where="by an earlier file with this name"):
+def earlier_holds(found, home, where="by an earlier file with this name"):
     """Name the newest hold that an earlier file has left, and how to end it."""
     found = [hold for hold in found if hold["is"] != "listed"]
     if not found:
@@ -41,8 +45,8 @@ def earlier_holds(found, where="by an earlier file with this name"):
         return f"Held {where}. {library.damaged_labels(unread[:1])}"
     what = ", ".join(map(told, found[0]["holds"]))
     more = f" This is 1 of {len(found):,} such holds." if len(found) > 1 else ""
-    command = release_command(found[0]["id"])
-    return f"Held {where}: {what}.{more} To look at this hold and end it, run: {command}"
+    release = release_command(found[0]["id"], place(home))
+    return f"Held {where}: {what}.{more} To look at this hold and end it, run: {release}"
 
 
 def other_path(guards, holders_of, path, stamp):
@@ -51,7 +55,7 @@ def other_path(guards, holders_of, path, stamp):
     try:
         for saved in guards.held_elsewhere(files):
             where = f"for the same file under its other path {saved!r}"
-            if reason := earlier_holds(holders_of(saved), where):
+            if reason := earlier_holds(holders_of(saved), guards.session.home, where):
                 return reason
         guards.check_paths(path, files, False, False)
     except Stale as exc:
@@ -107,7 +111,7 @@ def reviewed(index, review, session, records):
         # The library page can undo only the last choice, so name the command. It ends the text,
         # because a full stop after it would be copied too.
         undo = "To keep it, " + (
-            f"run: pyvidsort decide {item['id']} --undecided"
+            f"run: {command('decide', item['id'], '--undecided', *place(session.home))}"
             if reject
             else "clear its marks in the segment review."
         )
@@ -123,14 +127,15 @@ def reviewed(index, review, session, records):
         elif library.held(item["data"]):
             blocked = f"Held by {own_holds(item['data'])}. To clean it up, end the hold. {undo}"
         elif same:
-            blocked = earlier_holds(holders_of(*same)) or (
-                "An earlier file with this name has a hold. To list it, run: pyvidsort history"
+            blocked = earlier_holds(holders_of(*same), session.home) or (
+                "An earlier file with this name has a hold. To list it, run: "
+                + command("history", *place(session.home))
             )
         elif reject and (path in keep or path in selected):
             blocked = (
                 "Conflicting marks or reference. To clean it up, clear the marks that use this clip "
-                "in the segment review, or end them in the terminal. pyvidsort history --marks "
-                f"lists them. {undo}"
+                "in the segment review, or end them in the terminal. "
+                f"{marks.listing(None, place(session.home))} lists them. {undo}"
             )
         elif path in damaged:
             blocked = "Recovery history has a damaged entry for this file name. Follow its note."
@@ -179,10 +184,10 @@ def overview(service):
         with closing(catalog.connect(home)) as index, library.connect(home) as review:
             session = Session.recovery(index, home, root["name"])
             if not root["complete"]:
-                report["trouble"].append(INCOMPLETE)
+                report["trouble"].append(incomplete(root["name"]))
             damage = cleanup.damaged_entries(index, review, root["name"])
             if damage.paths or damage.labels:
-                report["trouble"].append(cleanup.describe_blocked(damage))
+                report["trouble"].append(cleanup.describe_blocked(root["name"], damage))
             try:
                 done = cleanup.carried_out(records)
                 report["cuts"] = cleanup.count_cuts(index, review, root, done)
@@ -265,11 +270,11 @@ class Basket:
         volume = root["name"]
         session = Session.recovery(index, self.session.home, volume)
         if not session.root["complete"]:
-            raise Stale(INCOMPLETE)
+            raise Stale(incomplete(volume))
         with library.connect(self.session.home) as review:
             damage = cleanup.damaged_entries(index, review, volume)
             if damage.stops:
-                raise Stale(cleanup.describe_blocked(damage))
+                raise Stale(cleanup.describe_blocked(volume, damage))
             plans.bind_marks(index, session, review)
             rows = reviewed(index, review, session, self.service.journal.records())
             snapshot = plans.snapshot(index, session, review)

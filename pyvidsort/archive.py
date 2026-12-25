@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 from . import catalog, flush, library, media, searches, wording
 from . import quarantine as storage
+from .commands import command
 from .holds import brief
 from .review import RECONNECT, Stale, overlapping
 from .scan import COMPANIONS, SIDECARS, VIDEO, describe_unmatched, unmatched
@@ -551,7 +552,7 @@ def execute(index, home, args):
             where = f" on the volume {args.volume!r}" if args.volume else ""
             raise Stale(
                 f"No clip{where} is marked as a favorite, so there is nothing to copy. To mark one: "
-                "pyvidsort decide CLIP_ID --keep --favorite"
+                + command("decide", "CLIP_ID", "--keep", "--favorite")
             )
         plan = prepare(index, home, items, dest, args.resume)
         if args.apply and not plan["errors"]:

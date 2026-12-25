@@ -8,10 +8,13 @@ import argparse
 import os
 from pathlib import Path
 
-VOLUMES = "pyvidsort catalog stats lists the volumes."
-CLIPS = "pyvidsort find lists the clips."
-KEYWORDS = "pyvidsort find shows the keywords of each clip."
-SEARCHES = "pyvidsort collection list shows the saved searches."
+from .commands import command
+
+# A command, and what it does.
+VOLUMES = ("catalog", "stats"), "lists the volumes."
+CLIPS = ("find",), "lists the clips."
+KEYWORDS = ("find",), "shows the keywords of each clip."
+SEARCHES = ("collection", "list"), "shows the saved searches."
 EXCHANGE = "To export, leave it out and name the new file with --output."
 OPEN = "To search without this filter, leave the option out."
 PATTERN = "Give a pattern such as 'Backup/*', or leave the option out."
@@ -25,7 +28,7 @@ SELECT = {
     "input": EXCHANGE,
     "collection": SEARCHES,
     "saved_search": SEARCHES,
-    "batch": "pyvidsort restore --volume NAME lists the files with their batch.",
+    "batch": (("restore", "--volume", "NAME"), "lists the files with their batch."),
     **dict.fromkeys(("exclude", "prefer", "backup", "camera_original", "valuable_audio"), PATTERN),
 }
 # These are not options.
@@ -82,5 +85,8 @@ def check(args, known=None):
             continue
         for value in values if isinstance(values, list) else [values]:
             if blank(name, value, known):
+                if not isinstance(advice, str):
+                    words, effect = advice
+                    advice = f"{command(*words)} {effect}"
                 option = POSITIONAL.get(name, "--" + name.replace("_", "-"))
                 raise ValueError(f"{option} {state(value)}, so the command did nothing. {advice}")

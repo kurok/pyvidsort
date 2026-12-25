@@ -458,7 +458,7 @@ class OtherPathTests(unittest.TestCase):
 
     def released(self, error, blocked=(), damage=None):
         """Follow the command in a refusal. Its preview names the entries that the hold blocks."""
-        (uid,) = re.findall(r"pyvidsort tag release (\w{32}) --earlier\n", error)
+        (uid,) = re.findall(r"pyvidsort tag release (\w{32}) --earlier\b", error)
         words = ("tag", "release", uid, "--earlier")
         hold = self.invoke(*words)["earlier_hold"]
         self.assertEqual(
@@ -482,7 +482,7 @@ class OtherPathTests(unittest.TestCase):
                     " WHERE id=?2",
                     (f"{number:032}", uid),
                 )
-        (hold,) = re.findall(r"tag release (\w{32}) --earlier\n", error)
+        (hold,) = re.findall(r"tag release (\w{32}) --earlier\b", error)
         text = "\n".join(describe_release(self.invoke("tag", "release", hold, "--earlier")))
         self.assertEqual(text.count("The same recording is in quarantine from"), 3)
         self.assertIn("  2 more such entries in quarantine.", text)
@@ -839,7 +839,7 @@ class OtherPathTests(unittest.TestCase):
                 else:
                     self.assertEqual(named(), {uid, lrf} if state == "applied" else {lrf})
                     error = self.purge(uid if state == "applied" else lrf)
-                    self.assertIn(f"tag release {hold} --earlier\n", error)
+                    self.assertIn(f"tag release {hold} --earlier", error)
                     batch = self.invoke(*words, "--apply")["batch"]
                     if state == "applied":
                         self.assertIsNone(self.purge(uid))
@@ -958,7 +958,7 @@ class OtherPathTests(unittest.TestCase):
 
     def end_hold(self, error):
         """Follow the command in a refusal. Return the batch that tag undo takes back."""
-        (hold,) = re.findall(r"tag release (\w{32}) --earlier\n", error)
+        (hold,) = re.findall(r"tag release (\w{32}) --earlier\b", error)
         return self.invoke("tag", "release", hold, "--earlier", "--apply")["batch"]
 
     def in_quarantine(self, kind):
@@ -1081,7 +1081,7 @@ class OtherPathTests(unittest.TestCase):
                 self.assertEqual(edit.read_bytes(), b"edited")
                 if kind == "protected":
                     # The person who ends the hold learns that it is the last protection.
-                    (hold,) = re.findall(r"tag release (\w{32}) --earlier\n", error)
+                    (hold,) = re.findall(r"tag release (\w{32}) --earlier\b", error)
                     named = self.invoke("tag", "release", hold, "--earlier")["earlier_hold"]
                     (entry,) = named["quarantine_elsewhere"]
                     self.assertEqual(entry["id"], uid)

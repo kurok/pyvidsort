@@ -13,6 +13,7 @@ from . import (
     archive,
     catalog,
     cleanup,
+    commands,
     exchange,
     inspection,
     library,
@@ -467,7 +468,8 @@ class Library:
             if isinstance(text, Lines):
                 return Lines(*map(public, text.lines))
             for folder in (self.session.directory, self.home):
-                text = text.replace(f"{folder}/", "").replace(str(folder), "the folder")
+                text = commands.hide(text, f"{folder}/", "")
+                text = commands.hide(text, str(folder), "the folder")
             return text
 
         errors = [{"path": e.get("path"), "reason": public(e["error"])} for e in report["errors"]]
@@ -479,7 +481,7 @@ class Library:
         damaged = [p for p, r in sorted(report["excluded"].items()) if catalog.DAMAGED in r]
         if damaged:
             effect = f"this queue can miss copies of {'it' if len(damaged) == 1 else 'them'}"
-            warnings.insert(0, cleanup.describe_damage(damaged, effect))
+            warnings.insert(0, cleanup.describe_damage(volume, damaged, effect))
         damaged = [p for p, r in sorted(report["excluded"].items()) if library.DAMAGED in r]
         damaged = [(volume, path, library.DAMAGED) for path in damaged]
         warnings[:0] = library.describe_damaged(damaged, "This queue leaves them out.")
@@ -489,7 +491,7 @@ class Library:
             "warnings": shortened(warnings),
             "excluded": shortened(excluded),
             "command": plans.suggested(
-                self.session, "review", "--list", "--goal", goal, "--evidence", mode, page=True
+                self.session, "review", "--list", "--goal", goal, "--evidence", mode
             ),
         }
 

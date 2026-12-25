@@ -15,17 +15,22 @@ from typing import NamedTuple
 
 from . import catalog, library, media
 from . import quarantine as storage
-from .commands import UNPROTECTED
+from .commands import UNPROTECTED, VOLUME_NAME, command, option
 from .library import check_hold
 from .marks import blockers
 from .resources import media_job
 from .review import Blocked, CleanupGuards, Stale, active_marks, reading
 from .survivors import Survivors
 
-RESCAN = (
-    "First scan the whole folder again, with Rescan drive in the workspace or pyvidsort scan in "
-    "the terminal."
-)
+
+def rescan(volume):
+    """Say how to scan a volume again. A page shows no folder of a volume, so the person adds it."""
+    scan = command("scan", "FOLDER", "-r", *option("--volume", volume))
+    text = (
+        "First scan the whole folder again, with Rescan drive in the workspace or "
+        f"{scan} in the terminal. FOLDER stands for the folder of this volume."
+    )
+    return text if volume.isprintable() else f"{text} {VOLUME_NAME}"
 
 
 class Overlap(Stale):
@@ -298,18 +303,18 @@ def damaged_entries(index, review, volume):
     return Damage(paths, stops, unknown, labels)
 
 
-def describe_damage(paths, effect):
+def describe_damage(volume, paths, effect):
     """Name the clips with a damaged catalog entry, what follows from it, and the way out."""
     count = "1 clip has" if len(paths) == 1 else f"{len(paths):,} clips have"
     names = ", ".join(map(repr, paths[:5]))
     more = f" and {len(paths) - 5:,} more" if len(paths) > 5 else ""
     return (
         f"{count} a damaged catalog entry: {names}{more}. Your files and saved decisions are not "
-        f"affected, but {effect}. {RESCAN}"
+        f"affected, but {effect}. {rescan(volume)}"
     )
 
 
-def describe_blocked(damage):
+def describe_blocked(volume, damage):
     """Describe the damage for the cleanup page and the workspace. Empty when there is none."""
     texts = []
     if damage.paths:
@@ -317,7 +322,7 @@ def describe_blocked(damage):
         effect = f"{clips} cannot move to quarantine now"
         if damage.stops:
             effect = "no clip can move to quarantine now, and a number can be unknown"
-        texts.append(describe_damage(damage.paths, effect))
+        texts.append(describe_damage(volume, damage.paths, effect))
     found = [(None, path, library.DAMAGED) for path in damage.labels]
     return " ".join(texts + library.describe_damaged(found, "Nobody can count the choices now."))
 

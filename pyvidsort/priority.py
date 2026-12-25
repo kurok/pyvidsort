@@ -7,6 +7,7 @@ import shutil
 from pathlib import Path
 
 from . import catalog, evidence, library, media, needs, plans, visual, wording
+from .commands import place
 from .duplicates import duplicates, not_final
 from .exchange import to_cell
 from .resources import Budget
@@ -223,11 +224,11 @@ def failures(errors):
     return {error.get("path") for error in errors}
 
 
-def compare_command(volume, excluded):
+def compare_command(home, volume, excluded):
     """Name the command that compares the excluded clips, or None if it cannot compare any."""
     # The command has no --backup option, so it can compare a retained backup too.
     causes = (not_final(r for r in own if r != "retained backup") for own in excluded.values())
-    return visual.command("duplicates", volume) if None in causes else None
+    return visual.command("duplicates", volume, *place(home)) if None in causes else None
 
 
 def run(index, db, home, args, filters):
@@ -358,7 +359,7 @@ def run(index, db, home, args, filters):
         "excluded": excluded,
         # To compare them can need much reading, so the queue only says that it does not.
         "excluded_not_compared": len(exact["excluded"]),
-        "compare_command": compare_command(args.volume, exact["excluded"]),
+        "compare_command": compare_command(home, args.volume, exact["excluded"]),
         "errors": errors,
         "warnings": warnings,
         "metrics": budget.metrics(),

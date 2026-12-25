@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import unittest
@@ -97,9 +98,11 @@ class StoragePage(refusals.Commands, unittest.TestCase):
         rows = {r["path"]: r["reason"] for r in shown["excluded"]["rows"]}
         self.assertEqual(rows, {p: ", ".join(r) for p, r in listed["excluded"].items()})
         self.assertIn("held.mp4", rows)
-        self.assertNotIn(str(self.home.parent), json.dumps(shown))
+        option = ["--work-dir", str(self.home.resolve())]
+        text = json.dumps(shown).replace(" " + shlex.join(option), "")
+        self.assertNotIn(str(self.home.parent), text)
         # The page gives this command for a list that it shortens.
-        self.assertEqual(shown["command"].split(), ["pyvidsort", *words])
+        self.assertEqual(shlex.split(shown["command"]), ["pyvidsort", *words, *option])
         text = self.terminal(*words, code=1)
         for part in ("broken.mp4", "held.mp4", *warnings):
             self.assertIn(part, text)
@@ -187,9 +190,7 @@ class StoragePage(refusals.Commands, unittest.TestCase):
         rows = [{"path": name, "reason": "creator hold"} for name in ("a.mp4", "b.mp4")]
         self.assertEqual(shown["excluded"], {"total": 2, "rows": rows})
         self.assertEqual(shown["excluded_not_compared"], 2)
-        self.assertIn(
-            "Identical: 'c.mp4'", self.follow(shown["compare_command"], preview=False, named=False)
-        )
+        self.assertIn("Identical: 'c.mp4'", self.follow(shown["compare_command"], preview=False))
 
     @browser_only
     def test_page_names_the_command_for_recordings_left_out(self):
@@ -197,12 +198,13 @@ class StoragePage(refusals.Commands, unittest.TestCase):
         self.keep("a.mp4", "b.mp4")
         page = self.open()
         note = page.locator(".storageCompare")
+        command = self.command("duplicates --volume Test")
         self.assertEqual(
             note.inner_text(),
             "2 clips left out were not compared with other files. "
-            "This command looks for identical copies of them: pyvidsort duplicates --volume Test",
+            f"This command looks for identical copies of them: {command}",
         )
-        self.assertEqual(note.locator("code").inner_text(), "pyvidsort duplicates --volume Test")
+        self.assertEqual(note.locator("code").inner_text(), command)
 
     def fake(self, **changes):
         report = {
