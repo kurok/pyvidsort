@@ -179,6 +179,7 @@ operation and release it while idle.
 | [inspection.py](../../pyvidsort/inspection.py) | Join the ranked queue to whole-clip choices and verify a selected pair byte by byte. |
 | [library.py](../../pyvidsort/library.py) | Store creator metadata, normalized keywords and bulk revisions. Enforce whole-clip holds and verify exact survivors before rejection. |
 | [versions.py](../../pyvidsort/versions.py) | Move labels and holds to the new clip ID of the same recording after a scan. List labels that stayed with an earlier version. |
+| [label_file.py](../../pyvidsort/label_file.py) | Notice that `review.sqlite` is missing, empty or another file, refuse then, and record that a person accepts the loss. |
 | [holds.py](../../pyvidsort/holds.py) | Explain which earlier version holds a path, and end or restore the holds of one such version. |
 | [marks.py](../../pyvidsort/marks.py) | List the marks of the segment review, name those behind a refusal or after a scan, and end or restore a single one. |
 | [library_cli.py](../../pyvidsort/library_cli.py) and [library_web.py](../../pyvidsort/library_web.py) | Handle terminal decisions, metadata previews, dynamic collections and offline queries. |
@@ -248,7 +249,8 @@ the `.pyvidsort-quarantine` folder.
 | File | Contents | If it is lost |
 | --- | --- | --- |
 | `catalog.sqlite` | Roots, clips and cached measurements (`roots`, `clips`, `signatures`), schema 3 | A new scan rebuilds it for each connected drive. Search no longer knows the drives that are offline. |
-| `review.sqlite` | Segment marks, choices, keywords, ranges, collections, suggestions and their history | Your decisions and tags are gone. |
+| `review.sqlite` | Segment marks, choices, keywords, ranges, collections, suggestions and their history | Your decisions and tags are gone. Everything that must know them refuses until a backup is back or a person accepts the loss. |
+| `label-record.sqlite` | The ID of the `review.sqlite` in use, if it has labels, and each accepted loss | The next command that reads the labels makes it again. If both files are lost, only a plan or a quarantine shows that there were labels. |
 | `cleanup.sqlite` | The recovery journal for quarantine, restore and purge | Undo, restore and purge no longer work for existing entries. |
 | `plans.sqlite` | Digests of frozen plans | Saved plan files stop working. |
 | `batches.sqlite` | Checkpoints of batch jobs | Jobs start from the first stage. |
@@ -516,6 +518,7 @@ SQLite reads the file. What differs is the last change:
 | `review.sqlite` | It has every change that was reported as saved | Nobody can make the decisions, holds, labels and undos of a person again |
 | `cleanup.sqlite` | It has every state that was saved | It is the only record of the files in quarantine |
 | `archive.sqlite` | It can lack the last records, except that a part file is verified | Without this record, a file with the final name blocks every later run |
+| `label-record.sqlite` | It has the ID before `review.sqlite` has the first label | Without the ID, nobody notices that all labels are gone |
 | `catalog.sqlite` | It can lack the last changes | A scan makes them again. But a scan needs the drive, and a damaged catalog stops nearly every command |
 | `plans.sqlite`, `batches.sqlite` | They can lack the last change | You can make a plan again, and a job repeats a stage. The flush before the first move of a file also stores that its plan is used |
 
@@ -543,6 +546,14 @@ database in the work directory and adds the names (`flush.explain`).
 
 `restore` does not open `review.sqlite`, so it also works if that file is damaged. Purge, new
 plans, exact comparison and the library must know the holds, so they refuse then.
+
+SQLite makes a missing file again without a word, and an empty file has no holds. So
+`label_file.check` runs before each use of the labels: in `library.connect`, `held_paths` and
+`labeled`, in `Decisions`, in `versions.used` and in the search for survivors. A new
+reader of `review.sqlite` must call it too. The first label of a work directory is saved in
+four steps: the file has an ID, `label-record.sqlite` has the same ID, the label follows, and
+then the record says that there are labels. The drive stores each step before the next one. See
+[decision record 0058](../decisions/0058-lost-labels.md).
 
 If a drive refuses `F_FULLFSYNC`, the copy commands say that they could not confirm the
 result. Any other error stops the command. For a lost drive, macOS reports an error only

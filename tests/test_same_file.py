@@ -65,7 +65,7 @@ class SameFileTests(unittest.TestCase):
         with self.db:
             self.db.execute("DELETE FROM roots")
             self.db.execute("DELETE FROM clips")
-        for name in ("review.sqlite", "cleanup.sqlite"):
+        for name in ("review.sqlite", "label-record.sqlite", "cleanup.sqlite", "plans.sqlite"):
             (self.home / name).unlink(missing_ok=True)
         shutil.rmtree(self.root, ignore_errors=True)
         (self.root / "v").mkdir(parents=True)

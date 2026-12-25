@@ -8,7 +8,7 @@ from collections import defaultdict
 from contextlib import closing
 from pathlib import Path
 
-from . import library, media
+from . import label_file, library, media
 from . import quarantine as storage
 from .resources import BudgetReached
 from .review import Stale
@@ -113,6 +113,8 @@ class Survivors:
         unread = self.unread[original["path"]] = []
         root = self.session.root
         catalog = self.session.home / "catalog.sqlite"
+        # Without the labels, another rejected copy would count as a survivor.
+        label_file.check(self.session.home)
         with (
             closing(sqlite3.connect(catalog.as_uri() + "?mode=ro", uri=True)) as db,
             closing(

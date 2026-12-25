@@ -8,7 +8,7 @@ import threading
 from collections import Counter
 from contextlib import closing, contextmanager
 
-from . import archive, catalog, cleanup, flush, library, needs, plans
+from . import archive, catalog, cleanup, flush, label_file, library, needs, plans
 from .commands import work_dir
 from .quarantine import Journal
 from .resources import BudgetReached
@@ -299,10 +299,15 @@ class Workspace:
                                 self.current = self.saved(index)
                     server.install_workspace()
                     self.summary = self.counts()
-                except (OSError, ValueError, sqlite3.Error):
+                except (OSError, ValueError, sqlite3.Error) as exc:
                     self.current = None
                     server.install_workspace()
                     self.summary = self.counts()
-                    self.error = "Could not reopen this volume. Check its identity and restart the workspace."
+                    self.error = (
+                        str(exc)
+                        if isinstance(exc, label_file.Lost)
+                        else "Could not reopen this volume. Check its identity and restart the "
+                        "workspace" + flush.damaged(exc, self.home) + "."
+                    )
                 finally:
                     self.busy = ""

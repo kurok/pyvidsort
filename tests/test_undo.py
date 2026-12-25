@@ -52,7 +52,7 @@ class Commands(Helpers):
     def by_earlier_pyvidsort(self, path, batch, origin="manual"):
         """Save the labels again without a difference, as every command did before."""
         item = self.item(path)
-        with closing(sqlite3.connect(self.home / "review.sqlite")) as db, db:
+        with library.connect(self.home) as db, db:
             place = item["id"], "SHOOT", path, item["revision"] + 1
             library.write(db, *place, item["data"], item["data"], batch, origin)
 
@@ -725,7 +725,7 @@ class UndoTests(Commands, unittest.TestCase):
         self.assertEqual(self.words(), [])
 
     def another_version(self, path):
-        with closing(sqlite3.connect(self.home / "review.sqlite")) as db, db:
+        with library.connect(self.home) as db, db:
             data = {**library.EMPTY, "rating": 2}
             library.write(db, "x" * 32, "SHOOT", path, 1, library.EMPTY, data, "x", "manual")
 
@@ -963,7 +963,7 @@ class StepTests(Commands, unittest.TestCase):
         rating = self.save(("tag", "add", "--rating", "4"))
         self.save(("decide", "--reject"))
         self.save(("decide", "--undecided"))
-        with closing(sqlite3.connect(self.home / "review.sqlite")) as db, db:
+        with library.connect(self.home) as db, db:
             data = {**library.EMPTY, "favorite": True}
             library.write(db, "x" * 32, "SHOOT", "a.mp4", 1, library.EMPTY, data, "x", "manual")
         self.stuck(rating, "An undo would reject 'a.mp4' again, but a hold protects it.")

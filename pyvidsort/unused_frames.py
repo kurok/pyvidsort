@@ -16,7 +16,7 @@ import threading
 from collections import Counter, namedtuple
 from contextlib import contextmanager, suppress
 
-from . import catalog, library, previews, versions
+from . import catalog, label_file, library, previews, versions
 from .commands import command, work_dir
 from .review import Stale
 
@@ -137,7 +137,7 @@ def labels(home, uids):
                 for uid, *clip in rows
                 if uid in uids
             }
-    except sqlite3.Error:
+    except (sqlite3.Error, label_file.Lost):
         return None
 
 

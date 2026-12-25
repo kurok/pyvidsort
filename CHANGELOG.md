@@ -342,10 +342,25 @@ Copies and imports:
   label, decision, hold, range, saved search and undo is now stored on the drive before
   pyvidsort reports success. If the drive reports an error at this moment, a message
   says that the change was saved but not confirmed. `scan` then ends with status 1 and
-  still reports the labels that it moved. Other commands end with status 2. The catalog, the plans and the batch queue stay
+  still reports the labels that it moved. `batch` and `suggest-tags` end with status 1
+  too, and other commands with status 2. The catalog, the plans and the batch queue stay
   readable too, but can lack their last change. One label takes about 10 to 20 ms more on
   the internal drive of a Mac. A power loss was not tested on a real drive, so keep a
   backup ([#238](https://github.com/kurok/pyvidsort/issues/238)).
+- A missing or empty `review.sqlite` no longer looks like a work directory without holds.
+  Before, a protected clip could then be rejected, quarantined and purged, and no message
+  said that your labels were gone. Now the library, `duplicates`, plans, quarantine,
+  purge, exports, `archive` and the browser pages refuse. The message names the file and
+  says how to put a backup back. `scan` still works and warns with status 1, and `restore`
+  works. To go on without the lost labels, `pyvidsort tag accept-loss` shows a preview
+  and a command with a code, and the work directory records your choice. The same is true
+  for a `review.sqlite` of another work directory. pyvidsort keeps the ID of the file
+  in the new `label-record.sqlite`. In a work directory of an earlier version, it notices
+  the loss only if there is a cleanup plan or a quarantine, until the first command that
+  reads the labels has made the record. An older backup of the same file is accepted if it
+  has any labels, so newer holds can be missing ([#271](https://github.com/kurok/pyvidsort/issues/271)).
+- `batch` in the terminal says if a change of labels was saved but not confirmed. The
+  browser pages name a damaged database ([#271](https://github.com/kurok/pyvidsort/issues/271)).
 - `restore` and `web --restore-only` work if `review.sqlite` is damaged or cannot be
   opened. Plans, quarantine, purge and `duplicates` still refuse then, because they must
   know your holds. After a killed command or a power loss, commands that only read, such

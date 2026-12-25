@@ -13,7 +13,7 @@ from collections import Counter
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-from . import catalog, flush, media
+from . import catalog, flush, label_file, media
 from .commands import command
 from .resources import Budget, BudgetReached
 from .review import Stale, damaged_entry
@@ -91,12 +91,15 @@ class Later(Stale):
 
 @contextmanager
 def connect(home):
+    recorded = label_file.check(home)
     with closing(flush.connect(home / "review.sqlite", stored=True)) as db:
         db.row_factory = sqlite3.Row
         # SQLite refuses a whole search if one text has a damaged character.
         db.text_factory = decoded
         db.executescript(SCHEMA)
+        label_file.adopt(db, recorded)
         yield db
+        label_file.mark(db)
 
 
 def key(text):
@@ -297,6 +300,7 @@ def held_paths(home, volume, target=None):
 
     With a target, return the held paths that lead to the same file as this one.
     """
+    label_file.check(home)
     store = home / "review.sqlite"
     if not store.exists():
         return set()
@@ -336,7 +340,10 @@ def volume_folder(home, volume):
 def labeled(home, root, rows):
     """Return the paths of the given catalog rows whose clip has labels, ranges or a choice."""
     store = home / "review.sqlite"
-    if not rows or not store.exists():
+    if not rows:
+        return set()
+    label_file.check(home)
+    if not store.exists():
         return set()
     # connect() would add the library tables, and mode=ro can fail after an interrupted edit.
     with closing(flush.connect(store, create=False)) as db:
@@ -798,6 +805,7 @@ def write(db, uid, volume, path, revision, before, data, batch, origin):
     if row and saved_labels(row[0]) is None:
         # The last check. The labels can be damaged after the caller read them.
         raise Stale(damaged_labels([path]))
+    label_file.record(db)
     saved = json.dumps(data, ensure_ascii=False)
     db.execute(
         "INSERT INTO changes(id,revision,batch,before_data,data,origin) VALUES(?,?,?,?,?,?)",

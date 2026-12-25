@@ -209,6 +209,8 @@ class ScopeTests(unittest.TestCase):
 
     def test_generated_edits_have_their_own_reason(self):
         self.scan("-r")
+        # An edit follows a decision, so a journal without one means lost labels.
+        self.tag("day1/a.mp4")
         edit = self.video("top.review-fedcba98.mp4")
         with closing(catalog.connect(self.home)) as db, edit.open("rb") as f:
             quarantine.Journal(Session.recovery(db, self.home, "SHOOT")).save(

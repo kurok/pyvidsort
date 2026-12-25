@@ -620,6 +620,8 @@ class PlanTests(ReviewFixture):
         self.assertEqual(self.reference.read_bytes(), self.original)
 
     def test_remap_uses_candidate_journal_for_generated_edits(self):
+        # A quarantine always follows a decision, so a journal without one means lost labels.
+        self.reject()
         edited = self.root / "edit.review-fedcba98.mp4"
         edited.write_bytes(b"generated")
         journal = quarantine.Journal(Session.recovery(self.db, self.home, "Test"))

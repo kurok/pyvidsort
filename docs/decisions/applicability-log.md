@@ -5,6 +5,23 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · A missing or empty `review.sqlite` no longer looks like clips without a
+  hold, for [#271](https://github.com/kurok/pyvidsort/issues/271). The new record is
+  [0058](0058-lost-labels.md). The holds in [0012](0012-creator-library.md) and
+  [0056](0056-release-earlier-holds.md), the marks in [0008](0008-web-review.md) and the
+  purge in [0010](0010-permanent-purge.md) keep their rules. They now also need the file that
+  had the labels. The catalog schema stays 3.
+  - In the code before this change, a protected clip was rejected again, quarantined and purged
+    after its `review.sqlite` was removed, emptied or replaced.
+  - [0029](0029-preview-eviction.md) still applies. Without the labels, a frame that does not name
+    its clip stays, as with a damaged `review.sqlite`.
+  - Some older tests made a quarantine entry without any decision, or removed `review.sqlite`
+    to start again. They now save a decision, or reset the record too.
+  - Findings of the review of #238 are corrected too: the status of `batch` and `suggest-tags`
+    in the changelog, the message of an unconfirmed change in `batch`, a `ROLLBACK` that was
+    reported as saved, the name of a damaged database on the pages, and a catalog that
+    stayed open after an error. An undone script in `executescript` can still be reported as saved.
+    No command runs one.
 - 24 December 2026 · Missing programs, extras and models are named with a step that installs them,
   for [#189](https://github.com/kurok/pyvidsort/issues/189). Both kinds of tagging job check a clip
   again before its suggestions are saved, for

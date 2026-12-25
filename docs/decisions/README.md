@@ -87,3 +87,4 @@ came with the segment feature.
 | [0054](0054-unverified-closure.md) | Accepted | Close the creator checks as not planned and report them as unverified |
 | [0055](0055-labels-and-versions.md) | Accepted | Move labels to the new clip ID of the same recording, never to another one |
 | [0056](0056-release-earlier-holds.md) | Accepted | Let a person end the holds of one earlier clip version, after a preview |
+| [0058](0058-lost-labels.md) | Accepted | Record the ID of the label file, and refuse to work without the labels until a person accepts their loss |

@@ -91,6 +91,15 @@ def resolve_paths(db, volume, paths):
 def connect(home):
     home.mkdir(parents=True, mode=0o700, exist_ok=True)
     db = flush.connect(home / "catalog.sqlite")
+    try:
+        return upgrade(db)
+    except BaseException:
+        db.close()
+        raise
+
+
+def upgrade(db):
+    """Bring an open catalog to the current version."""
     db.row_factory = sqlite3.Row
     version = db.execute("PRAGMA user_version").fetchone()[0]
     if version == 0:
@@ -119,7 +128,6 @@ def connect(home):
         COMMIT;
         """)
     elif version != 3:
-        db.close()
         raise ValueError(f"Unsupported catalog version {version}. Use a newer pyvidsort.")
     return db
 

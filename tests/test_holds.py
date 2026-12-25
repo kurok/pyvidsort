@@ -269,7 +269,7 @@ class HoldTests(Helpers, unittest.TestCase):
                     self.scan(*args)
                     self.assertEqual(self.held(), {"a.mp4"})
                     self.assertTrue(versions.held(versions.split(self.item("a.mp4")["data"])))
-                for file in ("review.sqlite", "catalog.sqlite"):
+                for file in ("review.sqlite", "label-record.sqlite", "catalog.sqlite"):
                     (self.home / file).unlink()
 
     def test_earlier_version_of_the_same_clip(self):

@@ -922,10 +922,41 @@ Before you put a file such as `review.sqlite` back from a backup, stop all jobs.
 current file out of the work directory, and `review.sqlite-journal` too if it exists. The
 second file belongs to an interrupted change and would damage the file from the backup.
 
-> **Do not run a cleanup while `review.sqlite` is missing or empty.** pyvidsort then knows no
-> favorites, holds or decisions, says nothing about it, and protects no clip by them. First
-> put the file back from your backup, or protect the clips again. An older backup lacks the
-> newest holds.
+### If your labels are missing
+
+If `review.sqlite` is missing, empty or from another work directory, pyvidsort cannot tell
+which clips you keep or protect. The library, `duplicates`, plans, quarantine, purge,
+exports, `archive` and the browser pages then refuse, and the message names the file. `scan`
+works but warns you, and `restore` works as before.
+
+1. Stop all jobs and put `review.sqlite` back from your backup, as described above. Leave
+   `label-record.sqlite` where it is. It holds the ID of the right file.
+2. Check your holds before a cleanup. pyvidsort accepts an older backup of the same file if it
+   has any labels, and does not tell you which changes it lacks.
+
+Without a backup, all choices, holds, favorites, ratings, keywords, ranges, segment marks
+and saved searches are lost. No scan can bring them back. To go on without them, first look
+at the preview:
+
+```sh
+pyvidsort tag accept-loss
+```
+
+It changes nothing and prints a command with a code. That command goes on with what the file
+has now, and records this in the work directory. Then protect your clips again before a
+cleanup.
+
+A backup that an earlier version of pyvidsort made has no ID. pyvidsort refuses it at
+first too. The preview says how many clips with labels it has, and the printed command
+accepts it with these labels.
+
+> **An earlier version of pyvidsort left no record.** The first command that reads your labels
+> makes it, for example `pyvidsort find`. If `review.sqlite` was lost before that,
+> pyvidsort notices it only if there is a cleanup plan or a quarantine. It cannot notice a file
+> that got new labels after the loss, or the loss of `label-record.sqlite` together with
+> `review.sqlite`. In these cases, do not run a cleanup before you protected your clips again.
+
+### Power loss and new versions
 
 pyvidsort asks the drive to store each change of your labels and decisions before it
 reports success. A power loss should then take back only a change that was not reported

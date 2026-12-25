@@ -926,7 +926,7 @@ class Decisions:
         self.path = home / "review.sqlite"
         if not create:
             return
-        with closing(flush.connect(self.path)) as db:
+        with self.open() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS marks (
                 segment TEXT NOT NULL, revision INTEGER NOT NULL, choice TEXT,
                 start REAL, end REAL, created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -934,6 +934,16 @@ class Decisions:
             db.execute("""CREATE TABLE IF NOT EXISTS mark_context (
                 segment TEXT PRIMARY KEY, volume TEXT NOT NULL, evidence TEXT NOT NULL
             ) WITHOUT ROWID""")
+
+    @contextmanager
+    def open(self):
+        from . import label_file
+
+        recorded = label_file.check(self.path.parent)
+        with closing(flush.connect(self.path, stored=True)) as db:
+            label_file.adopt(db, recorded)
+            yield db
+            label_file.mark(db)
 
     @staticmethod
     def latest(db, key):
@@ -951,14 +961,17 @@ class Decisions:
     def read(self, keys):
         if not keys:
             return {}
-        with closing(flush.connect(self.path)) as db:
+        with self.open() as db:
             return {key: self.latest(db, key) for key in keys}
 
     def save(self, key, revision, choice, trim, context=None):
-        with closing(flush.connect(self.path, stored=True)) as db, db:
+        from .label_file import record
+
+        with self.open() as db, db:
             db.execute("BEGIN IMMEDIATE")
             if self.latest(db, key)["revision"] != revision:
                 raise Stale("This decision changed in another tab. Reload to review it.")
+            record(db)
             db.execute(
                 "INSERT INTO marks(segment,revision,choice,start,end) VALUES(?,?,?,?,?)",
                 (key, revision + 1, choice, *(trim or (None, None))),
@@ -1077,7 +1090,7 @@ class Session:
 
         # Bind legacy decisions only when we can reconstruct their exact evidence key.
         if self.items:
-            with closing(flush.connect(self.store.path, stored=True)) as review, review:
+            with self.store.open() as review, review:
                 pending = review.execute("""SELECT DISTINCT segment FROM marks
                     WHERE segment NOT IN (SELECT segment FROM mark_context)""")
                 for (key,) in pending.fetchall():

@@ -10,7 +10,7 @@ import zlib
 from contextlib import closing
 from pathlib import Path
 
-from . import catalog, duplicates, edit_windows, flush, visual
+from . import catalog, duplicates, edit_windows, flush, label_file, visual
 from .exchange import read_file
 from .library import damaged_paths, held_paths
 from .resources import BudgetReached, usage
@@ -280,7 +280,12 @@ def perform(db, job, spec, home, args, parser, run):
                             data.get("errors") or data.get("warnings")
                         )
                         if stage == "scan" and ready:
-                            version = stamp(home, volume)
+                            try:
+                                version = stamp(home, volume)
+                            except label_file.Lost as exc:
+                                # The scan is complete. A stage that needs the labels refuses.
+                                partial = True
+                                result["error"] = str(exc)
                         result.update(state="partial" if partial else "ok", report=data)
                         break
                     except (ValueError, OSError, sqlite3.Error, BudgetReached) as exc:

@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from pyvidsort import batch, catalog, cli, quarantine
-from pyvidsort.review import Session
+from pyvidsort.review import Decisions, Session
 from tests.test_inventory import snapshot
 
 
@@ -162,6 +162,8 @@ class BatchTests(unittest.TestCase):
 
     def test_recorded_edit_default_exclusion_and_opt_in(self):
         self.invoke()
+        # An edit follows a decision, so a journal without one means lost labels.
+        Decisions(self.work).save("segment", 0, "delete", None, {"root": {"name": "Trip"}})
         path = self.root / "a.review-fedcba98.mp4"
         path.write_bytes(b"identical")
         before = snapshot(self.root)

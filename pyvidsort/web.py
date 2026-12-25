@@ -520,8 +520,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.respond(409, {"error": str(exc)})
         except sqlite3.Error as exc:
             if not self.started:
-                unstored = isinstance(exc, flush.Unstored)
-                text = str(exc) if unstored else "Local catalog or decision store unavailable."
+                text = str(exc)
+                if not isinstance(exc, flush.Unstored):
+                    home = (self.server.workspace or self.server.session).home
+                    text = "Local catalog or decision store unavailable" + (
+                        flush.damaged(exc, home) + "."
+                    )
                 self.respond(503, {"error": text})
         except (OSError, Stale) as exc:
             if not self.started:

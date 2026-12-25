@@ -448,6 +448,10 @@ These commands save notes in the catalog. They do not touch the video. A change 
 clip is saved at once, unless you add `--preview`. A change to several clips,
 `tag release` and `tag undo` need `--apply`. See the [library guide](library.md).
 
+`tag accept-loss` is only for a work directory whose `review.sqlite` is missing, empty or
+the wrong one. It shows a preview and the command that goes on without the lost labels. See
+[if your labels are missing](library.md#if-your-labels-are-missing).
+
 `decide` needs one of `--keep`, `--protect` (or `--protected`), `--later`, `--reject` or
 `--undecided`. None of them moves or deletes a file.
 

@@ -305,6 +305,32 @@ class UnusedFrameTests(unittest.TestCase):
         self.assertEqual((report["pruned_frames"], report["unnamed_frames"]), (1, 1))
         self.assertTrue(self.frames["changed.mp4"].exists())
 
+    def test_lost_labels(self):
+        """Without the labels, a frame that does not name its clip stays. Nothing else stops."""
+        clip = self.ids["changed.mp4"]
+        self.unsign(self.frames["changed.mp4"])
+        self.cli("decide", clip, "--protect")
+        self.edit()
+        labels = self.home / "review.sqlite"
+        good = labels.read_bytes()
+        for loss in ("missing", "empty"):
+            with self.subTest(loss):
+                labels.unlink(missing_ok=True)
+                if loss == "empty":
+                    labels.touch()
+                stats = self.cli("catalog", "stats")
+                self.assertEqual((stats["unused_frames"], stats["unclear_frames"]), (1, 1))
+                report = self.preview()
+                self.assertEqual(self.names(report), {self.frames["gone.mp4"].name})
+                (kept,) = report["kept"]
+                self.assertEqual(kept["reason"], unused_frames.NO_LABELS)
+                self.assertEqual(labels.exists() and labels.read_bytes(), loss == "empty" and b"")
+        self.apply(report["revision"])
+        self.assertTrue(self.frames["changed.mp4"].exists())
+        self.assertFalse(self.frames["gone.mp4"].exists())
+        labels.write_bytes(good)
+        self.assertEqual(self.cli("catalog", "stats")["unclear_frames"], 0)
+
     def test_clip_with_a_new_id_for_the_same_recording(self):
         uid = self.ids["stays.mp4"]
         self.cli("tag", "add", uid, "--tag", "boat")

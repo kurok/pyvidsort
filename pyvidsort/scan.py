@@ -12,7 +12,7 @@ from collections import Counter, defaultdict
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-from . import catalog, library, marks, media, needs, versions
+from . import catalog, label_file, library, marks, media, needs, versions
 from .organize import FORMATS, is_helper
 from .resources import BudgetReached
 from .review import Blocked
@@ -574,9 +574,11 @@ def scan(
         )
     except catalog.Moved as exc:
         raise moved_volume(budget.home, db, old, exc) from exc
-    unstored = []
+    unstored, lost = [], []
     try:
         versions.note(budget.home, db, old, unstored)
+    except label_file.Lost as exc:
+        lost.append(str(exc))
     except UNREADABLE:
         pass  # The labels are read again after the scan, and it reports a second failure.
     try:
@@ -590,7 +592,7 @@ def scan(
         candidate = {"name": name, "path": str(root), "device": device, "inode": str(inode)}
         edits = edit_identities(budget.home, candidate)
     folders = Counter()
-    errors, warnings, traversal_errors = [], [], []
+    errors, warnings, traversal_errors = [], lost, []
     protected = {}
     result = {
         "volume": name,

@@ -1467,6 +1467,10 @@ def main(argv=None, legacy=False):
                         repr(step.get("error", "")),
                     )
                     report = step.get("report", {})
+                    # Name what concerns the whole work directory, not each clip.
+                    for error in report.get("errors", []):
+                        if isinstance(error, dict) and error.get("error") == flush.UNSTORED:
+                            print(" ", flush.UNSTORED)
                     for line in describe_unmatched(report.get("unmatched", [])):
                         print(" ", line)
                     for line in describe_unlisted(report, work_dir(args)):

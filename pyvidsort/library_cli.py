@@ -6,7 +6,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from . import holds, marks, searches, versions
+from . import holds, label_file, marks, searches, versions
 from . import library as lib
 from .commands import work_dir
 from .searches import FILTERS, collection
@@ -94,7 +94,7 @@ def add_commands(commands, common):
         "--remind", metavar="YYYY-MM-DD", help="set a reminder, or clear it with an empty text"
     )
     tag = sub("tag", "edit local labels, mark reusable ranges or undo a batch")
-    tag.add_argument("action", choices=("add", "merge", "release", "undo"))
+    tag.add_argument("action", choices=("add", "merge", "release", "undo", "accept-loss"))
     tag.add_argument("--tag", action="append", default=[])
     tag.add_argument("--rename", nargs=2, metavar=("OLD", "NEW"))
     tag.add_argument("--in", dest="start", type=float)
@@ -195,8 +195,19 @@ def damaged_revisions(db, uid, rows):
     return warnings
 
 
+def accept_loss(home, args):
+    others = (args.collection, args.paths_from, args.volume, args.tag, args.rename, args.earlier)
+    others += (args.name, args.start is not None, args.end is not None, args.revision is not None)
+    fields = (*(f for f in lib.FIELDS if f != "reason"), "rating", "favorite", "project_hold")
+    if any(others) or any(getattr(args, f) is not None for f in fields):
+        raise ValueError("Use tag accept-loss without other changes.")
+    return label_file.accept(home, args.ids, args.apply)
+
+
 def execute(catalog, home, args):
     place = work_dir(args)
+    if getattr(args, "action", None) == "accept-loss":
+        return accept_loss(home, args)
     with lib.connect(home) as db:
         if args.command == "collection":
             return searches.execute(db, args, place)
@@ -384,6 +395,9 @@ def display_choices(data):
 def display(data):
     if data.get("action") in ("list", "rename", "delete"):
         return searches.display(data)
+    if "accepted_loss" in data:
+        print(label_file.describe(data))
+        return
     if "applied" in data:
         print(
             "Saved batch " + data["batch"]

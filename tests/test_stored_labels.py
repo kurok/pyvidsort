@@ -115,6 +115,11 @@ class Work(refusals.Commands):
         with closing(catalog.connect(self.home)) as db:
             return Session.recovery(db, self.home, "Test", **options)
 
+    def identify(self):
+        """Make the file with its ID, which is a change of its own."""
+        with library.connect(self.home):
+            pass
+
     def rows(self, sql, name=LABELS):
         with closing(sqlite3.connect(self.home / name)) as db:
             return db.execute(sql).fetchall()
@@ -173,6 +178,7 @@ class StoredTests(Work, unittest.TestCase):
         self.assertEqual(json.loads(data)["keywords"], ["port", "harbor"])
 
     def test_saved_search_is_stored_before_success(self):
+        self.identify()
         commands = (
             ("find", "--tag", "harbor", "--save-as", "Harbor"),
             ("collection", "rename", "Harbor", "Port", "--apply"),
@@ -193,6 +199,7 @@ class StoredTests(Work, unittest.TestCase):
         self.assertGreaterEqual(self.check(events), 1)
 
     def test_browser_mark_is_stored_before_success(self):
+        self.identify()
         for choice in ("keep", None):
             with self.subTest(choice), recorded(self.home) as events:
                 store = Decisions(self.home)
@@ -351,6 +358,7 @@ class StoredTests(Work, unittest.TestCase):
         store.assert_called_once_with(other)
 
     def test_drive_without_this_request_still_saves(self):
+        self.identify()
         with recorded(self.home, False) as events:
             self.report("tag", "add", self.uid("a.mp4"), "--tag", "harbor")
         self.assertEqual(self.check(events), 1)
@@ -640,7 +648,8 @@ class BrowserTests(ReviewFixture):
         self.assertEqual((code, data["error"]), (503, flush.UNSTORED))
         with recorded(self.home) as events:
             code, _ = self.post("/api/mark", {**self.body, "revision": 1})
-        self.assertEqual((code, events.count("stored")), (200, 1))
+        # The mark, and after it the record that this work directory has labels.
+        self.assertEqual((code, events.count("stored")), (200, 2))
 
     def test_the_workspace_shows_an_unconfirmed_scan(self):
         with library.connect(self.home) as db:

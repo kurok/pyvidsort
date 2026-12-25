@@ -125,11 +125,13 @@ class DamagedStateTests(unittest.TestCase):
         return (self.home / name).read_bytes()
 
     def save(self):
-        names = "catalog.sqlite", "review.sqlite"
+        names = "catalog.sqlite", "review.sqlite", "label-record.sqlite"
         self.files = {self.home / n: self.read(n) for n in names if (self.home / n).exists()}
 
     def damage(self, column, value, table="clips"):
         """Damage one column of the second clip only."""
+        # The saved state can be from before the first label. Then it has no record of labels.
+        (self.home / "label-record.sqlite").unlink(missing_ok=True)
         for path, content in self.files.items():
             path.write_bytes(content)
         if table == "clips":

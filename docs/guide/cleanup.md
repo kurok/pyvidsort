@@ -404,8 +404,8 @@ can still use space.
 If a file is missing or changed, follow the
 [recovery runbook](../results/macos-validation.md#recovery-runbook).
 
-Back up `catalog.sqlite`, `review.sqlite`, `cleanup.sqlite` and the quarantine
-folder together. If the journal is lost, `recovery.json` records the old path
+Back up `catalog.sqlite`, `review.sqlite`, `label-record.sqlite`, `cleanup.sqlite` and the
+quarantine folder together. If the journal is lost, `recovery.json` records the old path
 and checksums for a check by hand. pyvidsort does not import that file. If
 encoding stops before the journal entry exists, the original is still in place,
 but temporary files may remain.

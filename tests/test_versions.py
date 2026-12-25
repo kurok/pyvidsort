@@ -1101,8 +1101,7 @@ class VersionTests(unittest.TestCase):
 
     def person(self, name, path, data):
         """Save a change of a person on a version of a clip that has this ID."""
-        with closing(sqlite3.connect(self.home / "review.sqlite")) as db, db:
-            db.row_factory = sqlite3.Row
+        with library.connect(self.home) as db, db:
             row = db.execute("SELECT * FROM library WHERE id=?", (name,)).fetchone()
             before = json.loads(row["data"]) if row else library.EMPTY
             revision = row["revision"] + 1 if row else 1
@@ -1262,7 +1261,7 @@ class VersionTests(unittest.TestCase):
         self.labels(self.scan(), rejects=1)
         item = self.item("a.mp4")
         self.assertEqual(self.report("history")["files"], 1)
-        with closing(sqlite3.connect(self.home / "review.sqlite")) as db, db:
+        with library.connect(self.home) as db, db:
             data = {**library.EMPTY, "choice": "keep"}
             args = (item["revision"] + 1, item["data"], data, "x", "manual")
             library.write(db, item["id"], "SHOOT", "a.mp4", *args)
@@ -1296,7 +1295,7 @@ class VersionTests(unittest.TestCase):
         self.decide("b.mp4", "--keep")
         # Later changes at the same paths, saved by an earlier pyvidsort.
         for name in ("a.mp4", "b.mp4"):
-            with closing(sqlite3.connect(self.home / "review.sqlite")) as db, db:
+            with library.connect(self.home) as db, db:
                 data = {**library.EMPTY, "rating": 4}
                 library.write(
                     db, name, "SHOOT", name, 1, library.EMPTY, data, "batch-" + name, "manual"

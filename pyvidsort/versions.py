@@ -29,7 +29,7 @@ from collections import Counter, defaultdict, namedtuple
 from contextlib import closing
 from pathlib import Path
 
-from . import catalog, commands, flush, library, media
+from . import catalog, commands, flush, label_file, library, media
 from .duplicates import read
 from .resources import Budget, BudgetReached
 
@@ -105,6 +105,7 @@ def remember(db, root, path, stamp, budget=None):
 
 def used(home):
     """A scan must not add the label tables to a review database that has none."""
+    label_file.check(home)
     store = home / "review.sqlite"
     if not store.exists():
         return False
@@ -216,7 +217,7 @@ def note(home, index, root, unstored):
     about a version before it was back in the list. A change that the drive did not confirm adds to
     the list of unstored ones.
     """
-    if not root or not used(home):
+    if not used(home) or not root:
         return
     with library.connect(home) as db, flush.noting(unstored), db:
         for row, _ in live(db, root["name"]):

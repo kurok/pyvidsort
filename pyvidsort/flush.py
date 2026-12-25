@@ -3,6 +3,7 @@
 import errno
 import fcntl
 import os
+import re
 import sqlite3
 from contextlib import closing, contextmanager, suppress
 
@@ -33,6 +34,8 @@ UNSTORED = (
 )
 # What SQLite says about a file that it cannot use
 DAMAGED = "disk image is malformed", "file is not a database"
+# A statement that ends a transaction without saving it
+UNDO = re.compile(r"(\s|--.*\n|/\*(?s:.*?)\*/)*ROLLBACK\b", re.IGNORECASE)
 
 
 def whole_volume():
@@ -105,6 +108,9 @@ class Stored(sqlite3.Connection):
     """
 
     folder = None
+    # The work directory, and if label_file.py has recorded the ID of this file and its labels
+    home = None
+    recorded = marked = False
 
     def store(self):
         try:
@@ -122,7 +128,7 @@ class Stored(sqlite3.Connection):
     def execute(self, *args):
         open_before = self.in_transaction
         cursor = super().execute(*args)
-        if open_before and not self.in_transaction:
+        if open_before and not self.in_transaction and not UNDO.match(args[0]):
             self.store()
         return cursor
 
@@ -160,6 +166,7 @@ def connect(path, *, stored=False, create=True, timeout=5):
     if stored:
         # SQLite keeps its rollback journal beside the real file, not beside a link to it.
         db.folder = path.resolve().parent
+        db.home = path.parent
     # macOS otherwise lets the drive reorder the writes of a commit. This must come first: other
     # statements read the file, and that already undoes an interrupted write. It covers every
     # sync of SQLite, so checkpoint_fullfsync would add nothing.
@@ -187,9 +194,13 @@ def interrupted(path):
 
 def explain(exc, home):
     """Return the text of an error. If a database is damaged, add which one."""
-    text = str(exc)
-    if home is None or not isinstance(exc, sqlite3.Error) or not text.endswith(DAMAGED):
-        return text
+    return f"{exc}{damaged(exc, home)}"
+
+
+def damaged(exc, home):
+    """Name the damaged databases if this is the cause of an error, or return an empty text."""
+    if home is None or not isinstance(exc, sqlite3.Error) or not str(exc).endswith(DAMAGED):
+        return ""
     names = []
     for path in sorted(home.expanduser().glob("*.sqlite")):
         try:
@@ -200,4 +211,4 @@ def explain(exc, home):
         except sqlite3.Error as problem:
             if str(problem).endswith(DAMAGED):
                 names.append(path.name)
-    return f"{text}. Damaged in the work directory: {', '.join(names)}" if names else text
+    return f". Damaged in the work directory: {', '.join(names)}" if names else ""
