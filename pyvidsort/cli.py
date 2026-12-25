@@ -1245,7 +1245,11 @@ def display(args, data, status):
         )
         print("Quarantine retains originals. Actual edit sizes may differ.")
         for item in data["recordings"]:
-            print(item["path"], "→", item["output"] or "quarantine only")
+            print(
+                repr(item["path"]),
+                "→",
+                repr(item["output"]) if item["output"] else "quarantine only",
+            )
             for mark in item["marks"]:
                 start, end = mark["range"]
                 print(f"  {mark['choice']} {start:.3f}–{end:.3f}s")
@@ -1253,7 +1257,7 @@ def display(args, data, status):
             if item.get("survivor"):
                 print("  Verified survivor", repr(item["survivor"]))
         for item in data["blocked"]:
-            print("Blocked", item["path"], item["reason"])
+            print("Blocked", repr(item["path"]), item["reason"])
         print(
             f"{data['metrics']['cpu_seconds']:.4f} CPU seconds in {data['metrics']['elapsed_seconds']:.4f}s"
         )
@@ -1471,7 +1475,9 @@ def display(args, data, status):
     if told and (note := left_out(args.work_dir.expanduser())):
         print(note, file=sys.stderr if args.command == "redundancy" else sys.stdout)
     for error in data.get("errors", []):
-        print(error.get("path", error.get("clip", "")), error["error"], file=sys.stderr)
+        name = str(error.get("path", error.get("clip", "")))
+        # A terminal could act on a control character in a name.
+        print(name if name.isprintable() else repr(name), error["error"], file=sys.stderr)
 
 
 def main(argv=None, legacy=False):

@@ -15,8 +15,9 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 
 from . import catalog, commands, flush, media, needs
+from .commands import NEW_PLAN, NO_LRF, ONLY_OTHERS, Lines
 from .resources import Budget
-from .review import Stale
+from .review import Blocked, Stale, reading
 
 VAULT = ".pyvidsort-quarantine"
 RESERVE = 64 << 20
@@ -29,7 +30,7 @@ STATES = FINISHED - {RETIRED} | {"prepared", "applied", "restoring", "purging"}
 
 def component(name):
     if not name or name in (".", "..") or "/" in name:
-        raise Stale("Unsafe file name.")
+        raise Stale(f"Unsafe file name: {name!r}.")
     return name
 
 
@@ -53,14 +54,21 @@ def directory(session, relative=".", create=False):
                     os.mkdir(part, 0o700, dir_fd=fd)
                 except FileExistsError:
                     if part != VAULT:
-                        raise Stale("Quarantine destination already exists.") from None
+                        raise Stale(
+                            Lines(
+                                f"Quarantine destination already exists: {str(relative)!r}. "
+                                + NEW_PLAN
+                            )
+                        ) from None
                 # Also for a folder that exists. The run that made it can have been killed.
                 os.fsync(fd)
             opened.append(os.open(part, flags, dir_fd=fd))
             fd = opened[-1]
             os.close(opened.pop(0))
             if os.fstat(fd).st_dev != root["device"]:
-                raise Stale("Cross-device operation blocked.")
+                raise Stale(
+                    f"Cross-device operation blocked. Folder {str(relative)!r} is on another drive."
+                )
         yield fd
     finally:
         media.close_all(opened)
@@ -77,7 +85,9 @@ def check_folder(session, relative, pinned):
     # A descriptor can still be usable after its directory has been renamed.
     with directory(session, relative) as current:
         if not os.path.samestat(os.fstat(current), os.fstat(pinned)):
-            raise Stale("Recording or quarantine folder changed. Inspect recovery.")
+            raise Stale(
+                f"Recording or quarantine folder changed: {str(relative)!r}. Inspect recovery."
+            )
 
 
 def check_locations(session, path, parent, record, vault, *, applying=False):
@@ -193,11 +203,13 @@ def verify(folder, name, expected):
     fd = os.open(component(name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
     with os.fdopen(fd, "rb") as stream:
         if fingerprint(stream) != expected:
-            raise Stale("File identity or contents changed. Operation stopped.")
+            raise Stale(
+                f"File identity or contents changed. Operation stopped. The file is {name!r}."
+            )
         stamp = catalog.stamp(os.fstat(fd))
         current = info_at(folder, name)
         if not current or catalog.stamp(current) != stamp:
-            raise Stale("File moved during verification.")
+            raise Stale(f"File {name!r} moved during verification.")
         return stamp
 
 
@@ -482,6 +494,8 @@ def is_usable(run, record):
     return bool(restore_path(record))
 
 
+# A check that fails after the journal has the entry leaves it there.
+STOPPED = "The next plan names this operation and the command that ends it."
 # Say this wherever a damaged entry stops new work. Only a person can end it.
 STAYS_BLOCKED = (
     "New plans and purges on this volume stay blocked until you retire the damaged entry. You can "
@@ -632,7 +646,9 @@ class Journal:
                    JOIN operations o ON o.id=e.id WHERE o.volume=? ORDER BY e.rowid""",
                 (self.volume,),
             ):
-                history.setdefault(run, []).append({"state": state, "created_utc": created})
+                # Only failure() saves this character. A line break can come from a file name.
+                text = Lines(*state.split("\0")) if "\0" in (state or "") else state
+                history.setdefault(run, []).append({"state": text, "created_utc": created})
         return history
 
     def connect(self):
@@ -644,11 +660,14 @@ class Journal:
     def failure(self, run, reason, action="purge"):
         if not self.path.exists():
             return
+        # Keep the real lines apart from a line break in a name, which can hold any other character.
+        lines = getattr(reason, "lines", [reason])
+        text = "\0".join(line.replace("\0", r"\u0000") for line in lines)
         with closing(self.connect()) as db, db:
             db.execute(
                 """INSERT INTO events(id,state) SELECT id,? FROM operations
                    WHERE id=? AND volume=?""",
-                (action + " failed · " + reason, run, self.volume),
+                (action + " failed · " + text, run, self.volume),
             )
 
     @contextmanager
@@ -696,10 +715,19 @@ class Journal:
 
 
 def check_neighbors(parent, path, lrf):
+    """Refuse a file that can belong to the clip but was not beside it at the last scan."""
     from .scan import COMPANIONS
 
+    clip = str(path)
+
+    def refuse(cause, name, reason, advice):
+        file = str(path.with_name(name))
+        text = Lines(f"{clip!r} cannot move now. {reason}: {file!r}. {advice} {ONLY_OTHERS}")
+        raise Blocked(text, cause=cause, path=clip, file=file)
+
     # Companions and recording locks can appear after the initial inventory.
-    for name in os.listdir(parent):
+    names = sorted(os.listdir(parent))
+    for name in names:
         entry = Path(name)
         keys = catalog.companion_keys(name)
         if (
@@ -707,15 +735,107 @@ def check_neighbors(parent, path, lrf):
             and catalog.side_key(Path(lrf).name) in keys
             and entry.suffix.casefold() in COMPANIONS
         ):
-            raise Stale("Hold or companion on the paired LRF.")
+            kind, advice = protects(entry, "Hold or companion")
+            shown = str(path.with_name(Path(lrf).name))
+            refuse("companion", name, f"{kind} on the paired LRF {shown!r}", advice)
         if keys.isdisjoint({catalog.side_key(path.name), catalog.side_key(path.stem)}):
             continue
         if lrf and name != path.name and entry.suffix.casefold() in {".mp4", ".mov"}:
-            raise Stale("Another master could use this LRF. Rescan.")
+            refuse(
+                "ambiguous LRF",
+                name,
+                "Another master could use its LRF",
+                f"Find out which of the two recordings {str(path.with_name(Path(lrf).name))!r} "
+                "belongs to. If it belongs to this clip, move the other recording to a new empty "
+                "folder. Its labels, choices and holds stay with the old path. Then scan the volume "
+                f"again and make a new plan. {TAKES} {UNSURE}",
+            )
         if name != path.name and entry.suffix.casefold() in COMPANIONS:
-            raise Stale("Companion file or recording lock present. Rescan.")
+            kind, advice = protects(entry, "Companion file or recording lock")
+            refuse("companion", name, f"{kind} present", advice)
         if entry.suffix.casefold() == ".lrf" and (not lrf or name != Path(lrf).name):
-            raise Stale("Unrecognized LRF companion. Rescan.")
+            advice = lrf_advice(path, name, lrf, names)
+            refuse("LRF", name, "Unrecognized LRF companion", advice)
+
+
+# No step may replace a file, so each one names a new empty folder. And a person must know what
+# happens when a file that protects a clip goes.
+TAKES = "The plan can then take the clip."
+AWAY = f"move it to a new empty folder and make the plan again. {TAKES}"
+UNSURE = "If you are not sure, leave all of them in place and take back your decision on the clip."
+
+
+def protects(entry, other):
+    """Say what a new companion is, and that the clip has no protection without it."""
+    from .scan import HOLD_MARKERS, SIDECARS
+
+    kind, suffix = other, entry.suffix.casefold()
+    advice = "Leave both in place and take back your decision on the clip."
+    if suffix in HOLD_MARKERS:
+        kind = "Hold marker"
+        advice = f"This marker protects the clip. {advice}"
+    elif suffix in SIDECARS:
+        advice = f"It can hold data of the clip, so it protects the clip. {advice}"
+    else:
+        advice = (
+            "It protects the clip, because a program can still be writing the clip. Wait until the "
+            "program has finished and this file is gone. Then scan the volume again. If the file "
+            "stays, leave both in place and take back your decision on the clip."
+        )
+    return kind, (
+        f"The last scan did not find it. {advice} If you move it to a new empty folder instead, this "
+        "protection ends, and the next plan can take the clip."
+    )
+
+
+def lrf_advice(path, name, lrf, names):
+    """Say what helps with an LRF that is not the saved one of a clip. Often no scan does."""
+    if lrf:
+        return (
+            f"The clip already has {str(path.with_name(Path(lrf).name))!r}. Look at both files. If "
+            f"the new one is not the preview of the clip, {AWAY} {UNSURE}"
+        )
+    if path.suffix.casefold() not in {".mp4", ".mov"}:
+        return (
+            "Only an MP4 or MOV recording can have an LRF, so a new scan does not help. Look at the "
+            f"file. If you do not need it here, {AWAY} {UNSURE}"
+        )
+    key = catalog.side_key(Path(name).stem)
+    for other in names:
+        entry = Path(other)
+        if (
+            other != path.name
+            and entry.suffix.casefold() in {".mp4", ".mov"}
+            and catalog.side_key(entry.stem) == key
+        ):
+            return (
+                f"By its name, it is the preview of {str(path.with_name(other))!r}. Leave all of "
+                "them in place and take back your decision on this clip."
+            )
+    # An excluded file, a link and a folder have a name too. In doubt, two names are the same.
+    fits = {catalog.side_key(path.name), catalog.side_key(path.stem)}
+    found = [
+        repr(str(path.with_name(other)))
+        for other in names
+        if Path(other).suffix.casefold() == ".lrf" and catalog.side_key(Path(other).stem) in fits
+    ]
+    if len(found) > 1:
+        return (
+            f"Each of these can be the preview of the clip: {', '.join(found)}. Look at all of them. "
+            "Move each one that is not the preview to a new empty folder of its own, so that one "
+            f"stays. Then scan the volume again and make a new plan. {TAKES} {UNSURE}"
+        )
+    if key != catalog.side_key(path.stem):
+        wanted = path.stem + Path(name).suffix
+        return (
+            "A new scan alone does not help, because the name does not match the clip. If it is the "
+            f"preview of this clip, rename it to {wanted!r}, a name that nothing in this folder has "
+            f"now, and scan the volume again. If not, {AWAY}"
+        )
+    return (
+        "Scan the volume again, then make a new plan. If this message comes back, the scan leaves "
+        f"that file out, for example because it is excluded or a link. Then {AWAY}"
+    )
 
 
 def check_pair(master, companion):
@@ -726,7 +846,15 @@ def check_pair(master, companion):
         or preview.suffix.casefold() != ".lrf"
         or catalog.side_key(preview.stem) != catalog.side_key(primary.stem)
     ):
-        raise Stale("Expected a single matching LRF beside the recording.")
+        raise Blocked(
+            Lines(
+                f"Expected a single matching LRF beside the recording. {str(companion)!r} does not "
+                f"match {str(master)!r}. Leave both in place. {NO_LRF}"
+            ),
+            cause="LRF",
+            path=str(master),
+            file=str(companion),
+        )
 
 
 def manifest(vault, entry):
@@ -747,15 +875,17 @@ def proof_id(proof):
 
 def check_pair_progress(session, parent, keepers, moved):
     """Reopen both keepers and check each completed move after the last long read."""
+    clip = moved[0][0]["path"] if moved else keepers[0]["path"]
     for keeper in keepers:
-        check_proof(session, keeper)
+        with reading(session, clip, keeper["path"], "Its surviving copy", STOPPED):
+            check_proof(session, keeper)
     for member, vault, stamp in moved:
         check_folder(session, member["archive"], vault)
         stored = info_at(vault, member["stored"])
         if not stored or catalog.stamp(stored) != stamp:
-            raise Stale("Quarantined file changed. Inspect recovery.")
+            raise Stale(f"Quarantined file of {member['path']!r} changed. Inspect recovery.")
         if info_at(parent, Path(member["path"]).name):
-            raise Stale("Recording path reused. Inspect recovery.")
+            raise Stale(f"Recording path {member['path']!r} reused. Inspect recovery.")
 
 
 def execute_pair(session, plan, journal, recheck, progress, entry):
@@ -809,12 +939,14 @@ def execute_pair(session, plan, journal, recheck, progress, entry):
                 check_folder(session, preview["archive"], lrf_vault)
             if member is preview:
                 if info_at(parent, master.name):
-                    raise Stale("Recording path reused. Inspect recovery.")
+                    raise Stale(f"Recording path {str(master)!r} reused. Inspect recovery.")
                 for keeper in keepers:
                     path = Path(keeper["path"])
                     with directory(session, path.parent) as folder:
                         if verify(folder, path.name, proof_id(keeper)) != keeper["stamp"]:
-                            raise Stale("Paired survivor changed. Inspect recovery.")
+                            raise Stale(
+                                f"Paired survivor {keeper['path']!r} changed. Inspect recovery."
+                            )
             check_locations(session, master, parent, member, vault, applying=True)
             check_hold(session.home, session.root["name"], master)
             check_hold(session.home, session.root["name"], lrf)
@@ -824,7 +956,7 @@ def execute_pair(session, plan, journal, recheck, progress, entry):
             name = Path(member["path"]).name
             current = info_at(parent, name)
             if not current or catalog.stamp(current) != proof["stamp"]:
-                raise Stale("Pair changed before the move. Inspect recovery.")
+                raise Stale(f"Pair changed before the move: {member['path']!r}. Inspect recovery.")
             # Both entries stay "prepared" until both files have moved, and that state allows
             # either place for each file. So the drive is asked once, with the last move.
             move(parent, name, vault, member["stored"], member is preview)
@@ -872,7 +1004,10 @@ def execute_recording(session, plan, journal, recheck, progress):
             progress("Checking original content")
             entry["original"] = fingerprint(src)
             if plan.get("original") and entry["original"][-1] != plan["original"]["sha256"]:
-                raise Stale("The source differs from its frozen plan.")
+                raise Stale(
+                    f"The source {str(path)!r} differs from its frozen plan. Scan the volume again "
+                    "and review the clip again."
+                )
             if plan["output"]:
                 progress("Encoding and verifying retained ranges")
                 fd = os.open(
@@ -905,14 +1040,14 @@ def execute_recording(session, plan, journal, recheck, progress):
             check_staged_edit(vault, edit_stamp)
         current = info_at(parent, path.name)
         if not current or catalog.stamp(current) != session.sources[plan["source"]]["stamp"]:
-            raise Stale("Original changed before the move. Check recovery history.")
+            raise Stale(f"Original {str(path)!r} changed before the move. Check recovery history.")
         # "prepared" allows either place for the original and for the edit. So the drive is asked
         # once, with the last move.
         move(parent, path.name, vault, entry["stored"], not plan["output"])
         if plan["output"]:
             check_locations(session, path, parent, entry, vault, applying=True)
             if info_at(parent, path.name):
-                raise Stale("Source path reused. Inspect recovery.")
+                raise Stale(f"Source path {str(path)!r} reused. Inspect recovery.")
             check_staged_edit(vault, edit_stamp)
             move(vault, "edit.mp4", parent, Path(plan["output"]).name)
         # A second mount can show the file here too. A hold there names this state.
@@ -956,16 +1091,41 @@ def check_restore_target(session, record, parent, path, original, keep_both):
     if keep_both and not record.get("restore_target"):
         occupied = info_at(parent, Path(record["path"]).name)
         if not original or not occupied or not stat.S_ISREG(occupied.st_mode) or in_place:
-            raise Stale("Keep both requires an occupied regular file and a free recovery name.")
+            raise Stale(
+                "Keep both requires an occupied regular file and a free recovery name. The file is "
+                f"{record['path']!r}, and its recovery name is {str(path)!r}."
+            )
         if occupied.st_nlink != 1 or occupied.st_dev != session.root["device"]:
-            raise Stale("Inspect the linked or cross-device conflict manually.")
+            raise Stale(
+                f"Inspect the linked or cross-device conflict at {record['path']!r} manually."
+            )
     if not original and not in_place:
         raise Stale(
             f"{record['path']!r} is not in its quarantine folder. Find the file and move it to "
             f"{str(path)!r}. Then restore it."
         )
     if original and in_place:
-        raise Stale("Original path occupied or missing. Resolve the conflict before Undo.")
+        text = (
+            "Original path occupied or missing. Resolve the conflict before Undo. Another file is at "
+            f"{str(path)!r}."
+        )
+        found = info_at(parent, path.name)
+        single = found and stat.S_ISREG(found.st_mode) and found.st_nlink == 1
+        if keep_both or record.get("restore_target") or not single:
+            text += (
+                " Move that file to a new empty folder, then restore again. Its labels, choices and "
+                "holds stay with the old path."
+            )
+        else:
+            from .retire import told
+
+            command = told(session, "restore", record["id"], "--keep-both", "--preview")
+            text += Lines(
+                " To keep both files, look at the new name:",
+                f"  {command}",
+                "Then run the command with --apply instead of --preview.",
+            )
+        raise Blocked(text, cause="occupied", path=record["path"], file=str(path))
 
 
 def reconcile(session, record, journal, progress, preview, keep_both):
@@ -987,7 +1147,10 @@ def reconcile(session, record, journal, progress, preview, keep_both):
             output = Path(record["output"]).name
             published = bool(info_at(parent, output))
             if published == bool(info_at(vault, "edit.mp4")):
-                raise Stale("Edited copy missing or ambiguous. Check both locations.")
+                raise Stale(
+                    f"Edited copy {record['output']!r} missing or ambiguous. Check that path and "
+                    f"{record['archive'] + '/edit.mp4'!r}."
+                )
             if published:
                 edit_stamp = verify(parent, output, session.live(record["edited"]))
             else:
@@ -1005,7 +1168,7 @@ def reconcile(session, record, journal, progress, preview, keep_both):
             check_locations(session, path, parent, record, vault)
         if original:
             if catalog.stamp(os.stat(name, dir_fd=vault, follow_symlinks=False)) != original_stamp:
-                raise Stale("Quarantined original changed.")
+                raise Stale(f"Quarantined original of {record['path']!r} changed.")
             # This asks the drive also if the edit moves next. The journal keeps the text of an
             # error, and the one below says that the original is restored.
             move(vault, name, parent, path.name)

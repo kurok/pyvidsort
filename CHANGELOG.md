@@ -116,6 +116,13 @@ Cleanup and protection:
   under another path now also counts after the restore. The purge preview names a Keep range
   under another path, which does not stop the purge
   ([#269](https://github.com/kurok/pyvidsort/issues/269)).
+- Other refusals of a plan, a quarantine and a restore now also name the clip and the file that
+  causes them, with a next step that works. This covers a new sidecar, lock or LRF file, a
+  changed or missing copy, a survivor that must stay, an unknown `--clip` and a file at the old
+  path. Before, some of them asked for a new scan that changed nothing. A changed file of a mark
+  still stops every plan of the volume, and the message now says why. A scan reports a file such
+  as `clip.mp4.LRF`, which stops a cleanup of `clip.mp4`. What is refused stays the same
+  ([#188](https://github.com/kurok/pyvidsort/issues/188)).
 - The commands in a refused plan or purge name your work folder if it is not the usual one.
   Before, a copied command changed another catalog or failed
   ([#269](https://github.com/kurok/pyvidsort/issues/269)).
@@ -248,9 +255,8 @@ Cleanup and protection:
 - A cleanup plan that is refused names the protected clips, the changed clips or
   the interrupted operations that block it, and says what to do next. `--json`
   lists all of them. Before, one protected clip stopped the plan with advice to
-  rescan, which could not help. Some other refusals still do not name the clip
-  ([#151](https://github.com/kurok/pyvidsort/issues/151),
-  [#188](https://github.com/kurok/pyvidsort/issues/188)). See
+  rescan, which could not help
+  ([#151](https://github.com/kurok/pyvidsort/issues/151)). See
   [Why a plan is blocked](docs/guide/cleanup.md#why-a-plan-is-blocked).
 - One damaged entry in the cleanup journal no longer stops `restore`, its list, the
   history or the recovery page for the whole volume. All other clips can be

@@ -63,7 +63,9 @@ The clip can have a new ID. The scan moves the labels to it and says how many mo
 If another file now has the old name, restore stops and changes nothing:
 
 ```text
-Error: Original path occupied or missing. Resolve the conflict before Undo.
+Error: Original path occupied or missing. Resolve the conflict before Undo. Another file is at 'C0001.MP4'. To keep both files, look at the new name:
+  pyvidsort restore --volume SHOOT OPERATION_ID --keep-both --preview
+Then run the command with --apply instead of --preview.
 ```
 
 Add `--keep-both` for this one file:

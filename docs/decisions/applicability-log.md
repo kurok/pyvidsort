@@ -5,6 +5,21 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 25 December 2026 · The remaining refusals of a cleanup name the clip, the file that causes them
+  and a next step, for [#188](https://github.com/kurok/pyvidsort/issues/188).
+  - The refusals of [0009](0009-reversible-cleanup.md), [0016](0016-frozen-plans.md) and
+    [0010](0010-permanent-purge.md) have the same conditions as before. Only their text and the
+    details in JSON changed. These gain `path` for the clip and `file` for the cause. With
+    `--redact`, an error is still only a count.
+    A page has no options, so it shows these steps in its own words.
+  - A step never asks for a name that exists, because a move in the terminal can replace a file.
+    If a step ends the protection of a clip, the message says so.
+  - A changed LRF or reference of a mark still stops every plan of the volume, also for one clip.
+    A file that got another name has a new state, so nobody can tell whether it is the clip that
+    a person wants to clean up. The message says this and names the file.
+  - A scan, a plan and an [archive](0014-verified-archives.md) report an LRF file with the full
+    name of a clip, such as `clip.mp4.LRF`. It still pairs with no clip, and it still stops a
+    cleanup of that clip.
 - 25 December 2026 · `archive`, quarantine and purge ask the drive to store files less often, for
   [#243](https://github.com/kurok/pyvidsort/issues/243). The rules of #222 for
   [archives](0014-verified-archives.md), [cleanup](0009-reversible-cleanup.md) and

@@ -75,7 +75,11 @@ def for_page(value):
     """
     if isinstance(value, Lines):
         # A page with this hint has its own one at the top.
-        return "\0".join(for_page(line) for line in value.lines if line != commands.ADD_PLACE)
+        lines = [for_page(line) for line in value.lines if line != commands.ADD_PLACE]
+        text = "\0".join(lines)
+        for words, instead in commands.PAGE_WORDS.items():
+            text = text.replace(words, instead)
+        return text
     if isinstance(value, str):
         return value.replace("\0", r"\u0000")
     if isinstance(value, dict):

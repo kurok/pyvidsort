@@ -1,5 +1,6 @@
 """Local decisions tied to the exact observations a reviewer saw."""
 
+import errno
 import fcntl
 import hashlib
 import json
@@ -28,6 +29,44 @@ class Blocked(Stale):
     def __init__(self, message, **details):
         super().__init__(message)
         self.details = details
+
+
+def why_unread(exc):
+    """Say in plain words why a file cannot be opened as the last scan saved it."""
+    if isinstance(exc, FileNotFoundError):
+        return "is missing."
+    if isinstance(exc, PermissionError):
+        return "cannot be read, because you have no access to it."
+    if exc.errno == errno.ELOOP:
+        return "is a link now, or it is in a linked folder."
+    if exc.errno is None:
+        return "changed after the last scan."
+    return f"cannot be read: {exc.strerror}."
+
+
+@contextmanager
+def reading(session, clip, file, role, advice=None):
+    """Name the clip and the file if a cleanup check cannot read what the last scan saved."""
+    try:
+        yield
+    except OSError as exc:
+        # A lost drive must not look like a changed file.
+        session.check_volume()
+        clip, file = str(clip), str(file)
+        if not advice:
+            advice = f"Scan volume {session.root['name']!r} again, then "
+            if isinstance(exc, PermissionError):
+                advice = "Give yourself read access to it. " + advice
+            if file == clip:
+                advice += "review the clip again."
+            else:
+                advice += (
+                    "make a new plan. If that plan names a mark, end it and review the clip again."
+                )
+        lead = "" if file == clip else f"{clip!r} cannot move now. {role} "
+        raise Blocked(
+            f"{lead}{file!r} {why_unread(exc)} {advice}", cause="file", path=clip, file=file
+        ) from exc
 
 
 RECONNECT = "Connect it again, then repeat this step."
@@ -369,9 +408,11 @@ class CleanupGuards:
                 for path, stamp, lrf in self.catalog.rows(
                     "SELECT path,stamp,lrf FROM clips WHERE root=?", volume
                 ):
-                    clips.append((path, file_state(stamp)))
-                    if lrf is not None:
-                        files.append(saved_file(json.loads(lrf)))
+                    entry = f"catalog entry. Scan it again before cleanup. Clip: {path!r}."
+                    with intact(volume, entry):
+                        clips.append((path, file_state(stamp)))
+                        if lrf is not None:
+                            files.append(saved_file(json.loads(lrf)))
                 self.catalog.results[key] = clips, Files(clips + files)
         return self.catalog.results[key]
 

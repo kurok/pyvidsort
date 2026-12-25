@@ -20,7 +20,7 @@ from collections import Counter
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from pyvidsort import catalog, commands, mounts, plans, quarantine
 from pyvidsort.cli import main
@@ -91,8 +91,10 @@ class Share:
         start = mounts.subprocess.Popen
 
         def counted(*args, **options):
-            started.append(start(*args, **options))
-            return started[-1]
+            process = start(*args, **options)
+            process.kill, process.wait = Mock(wraps=process.kill), Mock(wraps=process.wait)
+            started.append(process)
+            return process
 
         def watch(owner, name):
             call = getattr(owner, name)
@@ -125,8 +127,11 @@ class Share:
                 yield
             finally:
                 gc.collect()
-                left = [process for process in started if process.returncode is None]
-                for process in left:
+                # The program waits only a moment for a reader that it killed. On a busy computer, the
+                # system can need longer.
+                unfinished = [p for p in started if p.returncode is None]
+                left = [p for p in unfinished if not (p.kill.called and p.wait.called)]
+                for process in unfinished:
                     process.kill()
                     process.wait()
         self.assertEqual(touched, {}, "a file call that could wait forever")

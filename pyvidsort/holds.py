@@ -199,6 +199,28 @@ def blockers(home, volume, *paths):
     )
 
 
+def own(home, volume, *paths):
+    """Name the holds of the clip in the list and how to take back each. Empty without any."""
+    try:
+        with (
+            closing(readonly(home / "catalog.sqlite")) as index,
+            closing(readonly(home / "review.sqlite")) as db,
+        ):
+            found = [h for h in holders(index, db, volume, *paths) if h["is"] == "listed"]
+    except (sqlite3.Error, LookupError, TypeError, ValueError, RecursionError):
+        # The refusal stands, also if nobody can read the details.
+        return ""
+    lines = []
+    for holder in found:
+        for hold in holder["holds"]:
+            words = ENDS[hold["kind"]].format(holder["id"]).split()
+            lines.append(f"  {brief(holder['path'])} · {told(hold)}")
+            lines.append("    " + commands.command(*words, *commands.place(home)))
+    if not lines:
+        return ""
+    return Lines(" To take back a hold of the clip in the list, which ends its protection:", *lines)
+
+
 def hint(index, db, ids, place=()):
     """Point to the right command for the ID of an earlier version with a hold."""
     for uid in ids:

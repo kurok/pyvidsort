@@ -370,15 +370,22 @@ def unmatched(names, clips=None):
     parts = {part for s in stems | originals for part in heads(s) | tails(s)}
     recordings = {catalog.side_key(p.name) for p in videos}
     owners = owners | recordings | {catalog.side_key(p.name) for p in previews}
+    # An LRF pairs only by the name without the extension. So clip.mp4.LRF is not the preview of
+    # clip.mp4, but it stops a cleanup of this clip.
+    named = recordings if clips is None else {catalog.side_key(Path(c).name) for c in clips}
+    paired = {catalog.side_key(p.stem) for p in videos}
     result = []
     for path in files:
         if path.suffix.casefold() not in SIDECARS:
+            continue
+        key = catalog.side_key(path.stem)
+        if path.suffix.casefold() == ".lrf" and key in named - paired:
+            result.append(path.name)
             continue
         if not owners.isdisjoint(catalog.companion_keys(path.name)):
             continue
         if catalog.side_key(EXPORTED.sub("", path.name)) in recordings:
             continue
-        key = catalog.side_key(path.stem)
         # C0001M01.XML is close to each copy of C0001.MP4, and the other way round.
         letters = TAGGED.get(path.suffix.casefold(), "")
         sony = [key[: tag.start()] for tag in TAG.finditer(key) if tag[0][0] in letters]

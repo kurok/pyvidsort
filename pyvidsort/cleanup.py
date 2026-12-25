@@ -15,10 +15,11 @@ from typing import NamedTuple
 
 from . import catalog, library, media
 from . import quarantine as storage
+from .commands import UNPROTECTED
 from .library import check_hold
 from .marks import blockers
 from .resources import media_job
-from .review import CleanupGuards, Stale, active_marks
+from .review import Blocked, CleanupGuards, Stale, active_marks, reading
 from .survivors import Survivors
 
 RESCAN = (
@@ -71,12 +72,35 @@ def check_path(session, path, output, lrf):
     with storage.directory(session, path.parent) as parent:
         storage.require_moves(parent)
         if not os.access(".", os.W_OK, dir_fd=parent) or not os.access(session.directory, os.W_OK):
-            raise Stale("The recording folder or volume is read-only.")
+            folder = "the folder of the volume"
+            if path.parent.name:
+                folder = f"folder {str(path.parent)!r}"
+            raise Blocked(
+                f"The recording folder or volume is read-only. {str(path)!r} cannot move now. This "
+                "protects every file there. If you want to end that, give yourself write access to "
+                f"{folder}, or check the write protection of the drive. Then make the plan again.",
+                cause="read-only",
+                path=str(path),
+            )
         info = storage.info_at(parent, path.name)
         if not info or info.st_nlink != 1 or info.st_dev != session.root["device"]:
-            raise Stale("Source is missing, linked or on another drive.")
+            state = "is missing"
+            if info:
+                state = "has another hard link" if info.st_nlink != 1 else "is on another drive"
+            raise Blocked(
+                f"Source is missing, linked or on another drive. {str(path)!r} {state}. Scan the "
+                "volume again, then review the clip again.",
+                cause="file",
+                path=str(path),
+            )
         if output and storage.info_at(parent, Path(output).name):
-            raise Stale("The proposed edited file already exists.")
+            raise Blocked(
+                f"The proposed edited file already exists. {output!r} is the name for the edit of "
+                f"{str(path)!r}. Make a new plan, which uses another name.",
+                cause="edit",
+                path=str(path),
+                file=output,
+            )
         storage.check_neighbors(parent, path, lrf)
 
 
@@ -85,6 +109,15 @@ def recording(session, items, keep, operation, *, guards=None):
     session.check_target(card["id"])
     path = Path(card["path"])
     marks = []
+
+    def refuse(reason, keys=None, advice=""):
+        """Name the clip, and the marks that a person can end. Without keys, these are all."""
+        if keys is None:
+            keys = [item["key"] for item in items]
+        text = f"{reason} Clip: {str(path)!r}.{advice} {UNPROTECTED}"
+        text += blockers(session.home, session.root["name"], keys)
+        return Blocked(text, cause="marks", path=str(path))
+
     for item in items:
         primary = item["cards"][0]
         decision = item["decision"]
@@ -93,7 +126,11 @@ def recording(session, items, keep, operation, *, guards=None):
             not bounds
             or not primary["interval"][0] <= bounds[0] < bounds[1] <= primary["interval"][1]
         ):
-            raise Stale("A decision no longer fits its reviewed segment.")
+            raise refuse(
+                "A decision no longer fits its reviewed segment.",
+                [item["key"]],
+                " End this mark, then review the passage again.",
+            )
         reference = item["cards"][1] if len(item["cards"]) > 1 else None
         marks.append(
             {
@@ -105,27 +142,39 @@ def recording(session, items, keep, operation, *, guards=None):
             }
         )
         for side in item["cards"]:
-            with session.opened(side["id"], side["preview"]):
+            saved = session.sources[side["id"]]
+            role = "The recording" if side is primary else "Its reference"
+            with reading(session, path, saved["path"], role), session.opened(side["id"]):
                 pass
+            if side["preview"]:
+                file = (saved["lrf"] or saved)["path"]
+                with reading(session, path, file, "The LRF"), session.opened(side["id"], True):
+                    pass
     marks.sort(key=lambda mark: mark["range"])
     try:
         removed, retained = intervals([m["range"] for m in marks], card["duration"], keep)
     except Overlap as exc:
         cuts = [m["range"] for m in marks]
-        raise Stale(
-            str(exc) + blockers(session.home, session.root["name"], kept(session, path, cuts))
-        ) from exc
+        raise refuse(str(exc), kept(session, path, cuts)) from exc
+    except Stale as exc:
+        raise refuse(str(exc), advice=" End these marks, then review the clip again.") from exc
     source = session.sources[card["id"]]
     (guards or CleanupGuards(session)).check(
         path, json.loads(source["stamp"]), removed, lrf=source["companion"]
     )
     if retained and any(b - a < 0.1 for a, b in retained):
-        raise Stale("A retained fragment is shorter than 0.1 seconds. Adjust the cut.")
+        raise refuse(
+            "A retained fragment is shorter than 0.1 seconds. Adjust the cut.",
+            advice=" End the mark next to this fragment and mark the passage again, longer or shorter.",
+        )
     stem, suffix = storage.split_name(path.name)
     output = str(path.with_name(f"{stem}.review-{operation[:8]}.mp4")) if retained else None
     proxy = source["companion"]
     if proxy and not card["preview"]:
-        with media.open_checked(session.directory, proxy["path"], proxy["stamp"]):
+        with (
+            reading(session, path, proxy["path"], "Its LRF"),
+            media.open_checked(session.directory, proxy["path"], proxy["stamp"]),
+        ):
             pass
     check_path(session, path, output, proxy["path"] if proxy else None)
     seconds = sum(b - a for a, b in removed)

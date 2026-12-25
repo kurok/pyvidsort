@@ -1360,7 +1360,8 @@ class SegmentLabels(Labels, refusals.ReviewFixture):
                 return route.fulfill(status=409, json={"error": REFUSAL})
             data = route.fetch().json()
             entry = {"id": "r1", "state": "applied", "path": TRICK, "archive": "q/r1"}
-            data["history"] = [{**entry, "damaged": REFUSAL}]
+            event = {"created_utc": "2026-12-25 09:00:00", "state": "restore failed · " + REFUSAL}
+            data["history"] = [{**entry, "damaged": REFUSAL, "events": [event]}]
             route.fulfill(json=data)
 
         page.route("**/api/cleanup", refuse)
@@ -1371,6 +1372,10 @@ class SegmentLabels(Labels, refusals.ReviewFixture):
         )
         card = page.locator(".planCard").filter(has=page.get_by_role("heading", name=SHOWN))
         self.assert_lines(card.locator(".modeNote"), *LINES)
+        card.locator("summary").click()
+        first, *rest = LINES
+        event = f"2026-12-25 09:00:00 · Restore failed · {first}"
+        self.assert_lines(card.locator("details p"), event, *rest)
 
     @browser_only
     def test_player_of_the_segment_asks_if_the_file_is_there(self):

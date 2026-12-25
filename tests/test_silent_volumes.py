@@ -217,7 +217,8 @@ class SilentVolumeTests(ShareCase):
             self.assertEqual(drives.connected([root]), {"NAS": None})
             self.assertEqual(drives.why(self.other), "the check could not run")
             self.assertIsNone(drives.reader)
-            self.assertIsNotNone(self.started[0].returncode)
+            self.started[0].kill.assert_called()
+            self.started[0].wait.assert_called()
 
     def test_another_device_number_is_offline(self):
         self.move_root(SHARE + 1)

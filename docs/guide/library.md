@@ -508,7 +508,7 @@ If the hold belongs to a file that is no longer in the list, the refusal says so
 the earlier file, the hold and the command that ends it:
 
 ```text
-Error: A creator decision, favorite, project hold or saved range protects this path. This is not a decision on the clip that is in the list now:
+Error: 'C0001.MP4' is on hold. A creator decision, favorite, project hold or saved range protects this path. This is not a decision on the clip that is in the list now:
   Earlier file at 'C0001.MP4' · Later, set 2026-12-24 11:46:23 UTC
     pyvidsort tag release dbc781d9900ede42b7e9e996ba97ca1c --earlier
 The command shows the hold and changes nothing. With --apply, it ends the hold.

@@ -1365,7 +1365,8 @@ function displayPlan(plan) {
         const details = el("details");
         details.append(el("summary", null, "Operation history · UTC"));
         for (const event of entry.events) {
-          details.append(el("p", "muted", event.created_utc + " · " + eventName(event.state)));
+          const text = event.created_utc + " · " + eventName(event.state);
+          details.append(showMessage(el("p", "muted"), text));
         }
         card.append(details);
       }

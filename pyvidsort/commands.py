@@ -7,6 +7,20 @@ from pathlib import Path
 
 ADD_PLACE = "Add the --work-dir option that you use now to these commands."
 
+ONLY_OTHERS = "Or plan only other recordings with --clip PATH."
+NEW_PLAN = "Make a new plan with a new file name."
+NO_LRF = "Make a new plan without --with-lrf."
+# A person must know what an ended mark releases.
+UNPROTECTED = "An ended Keep mark or reference no longer protects its footage."
+ALL_IN_JSON = " --json lists all of them."
+# A page has no options, so it says these parts of a message in its own words.
+PAGE_WORDS = {
+    ONLY_OTHERS: "Or clean up only other recordings.",
+    NEW_PLAN: "Make a new plan.",
+    NO_LRF: "Make a new plan without 'Also move the LRF files'.",
+    ALL_IN_JSON: "",
+}
+
 
 class Lines(str):
     """A message with real lines, for example one for each command.

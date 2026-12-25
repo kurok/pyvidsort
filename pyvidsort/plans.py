@@ -14,7 +14,17 @@ from pathlib import Path
 
 from . import catalog, cleanup, failures, flush, library, marks, purge, retire
 from . import quarantine as storage
-from .commands import Lines, command, option, place
+from .commands import (
+    ALL_IN_JSON,
+    NEW_PLAN,
+    NO_LRF,
+    ONLY_OTHERS,
+    UNPROTECTED,
+    Lines,
+    command,
+    option,
+    place,
+)
 from .exchange import MAX_FILE
 from .resources import Budget
 from .review import (
@@ -29,14 +39,17 @@ from .review import (
     is_unchanged,
     overlapping,
     protection,
+    reading,
     waiting,
 )
 from .scan import describe_unmatched, unmatched
-from .survivors import NO_SURVIVOR, Survivors, evidence, live_path
+from .survivors import Survivors, evidence, live_path
 
 TTL = 300
 # A refusal names this many clips or operations. JSON reports list all of them.
 LISTED = 5
+SCAN_ENTRY = "catalog entry. Scan it again"
+NOT_LISTED = "not in the list of the last scan"
 
 
 def size(value):
@@ -146,14 +159,25 @@ def load(db, path):
     return plan, row[1]
 
 
-def saved_preview(volume, text):
-    with intact(volume, "catalog entry. Scan it again before cleanup."):
+def saved_preview(volume, text, path=None):
+    what = f"catalog entry for {path!r}. Scan the volume again" if path else SCAN_ENTRY
+    with intact(volume, f"{what} before cleanup."):
         return catalog.saved_lrf(text)
+
+
+def lrf_change(saved, now):
+    """Return the LRF that is not as it was at the review, and what happened to it."""
+    if not saved:
+        return now["path"], "added"
+    if not now:
+        return saved["path"], NOT_LISTED
+    same = saved["path"] == now["path"]
+    return saved["path"], "changed" if same else f"replaced by {now['path']!r}"
 
 
 def bind_marks(index, session, review):
     """Reopen only saved evidence. Never score new footage into an approval."""
-    changed = []
+    changed, rows, volume = [], [], session.root["name"]
     for key, _, data in active_marks(review, session.root["name"]):
         if any(session.root[k] != v for k, v in data["root"].items()):
             continue
@@ -171,21 +195,36 @@ def bind_marks(index, session, review):
                 "SELECT stamp,lrf FROM clips WHERE root=? AND path=?",
                 (session.root["name"], source["path"]),
             ).fetchone()
-            if (
-                not row
-                or row[0] != source["stamp"]
-                or saved_preview(session.root["name"], row[1]) != source["companion"]
-            ):
+            same = row and row[0] == source["stamp"]
+            lrf = saved_preview(volume, row[1], source["path"]) if same else None
+            if not same or lrf != source["companion"]:
                 changed.append(key)
+                file, reason = source["path"], "changed" if row else NOT_LISTED
+                if same:
+                    file, reason = lrf_change(source["companion"], lrf)
+                rows.append({"path": primary["path"], "file": file, "reason": reason})
                 break
         else:
             session.items[key] = item
             session.sources.update(sources)
     if changed:
-        raise Stale(
-            "Reviewed source, LRF or reference changed. End these marks, then review again."
-            + marks.blockers(session.home, session.root["name"], changed)
+        title = "Reviewed source, LRF or reference changed. End these marks, then review again."
+        lines = [
+            f"{title} {UNPROTECTED}",
+            *(
+                f"  Mark on {row['path']!r} needs {row['file']!r} · {row['reason']}"
+                for row in rows[:LISTED]
+            ),
+        ]
+        if len(rows) > LISTED:
+            lines.append(f"  {len(rows) - LISTED} more.{ALL_IN_JSON}")
+        # A moved file gets a new change time, and then no saved state finds it any more.
+        lines.append(
+            "This stops every plan of the volume, also for other clips. A file that a mark needs can "
+            "have another name now, so pyvidsort cannot rule out that it is a clip of this plan."
         )
+        text = Lines(*lines) + marks.blockers(session.home, volume, changed)
+        raise Blocked(text, cause="marks", blocked=rows)
 
 
 def named_marks(session, paths, first=0):
@@ -243,11 +282,13 @@ def inspect_whole(session, item, row, run):
     }
 
 
-def matching_preview(session, row, companion, budget):
+def matching_preview(session, row, companion, budget, clip):
     other = json.loads(row["lrf"] or "null")
     if not other or not companion["bytes"]:
         return None
-    candidate = evidence(session, other["path"], other["stamp"], budget)
+    candidate = evidence(
+        session, other["path"], other["stamp"], budget, clip, "The LRF of its possible copy"
+    )
     if (
         candidate["sha256"] != companion["sha256"]
         or candidate["bytes"] != companion["bytes"]
@@ -267,22 +308,82 @@ def suggested(session, name, *words, page=False):
     return command(name, *volume, *words, *([] if page else place(session.home)))
 
 
-def refusal(session, cause, title, rows, advice):
+def refusal(session, cause, title, rows, advice, **details):
     """Name each blocker and its next step. Show the total when the text is shortened."""
     lines = [title]
     for row in rows[:LISTED]:
         name = repr(row["path"]) if row["path"] else "unknown file"
-        lines.append(f"  {row['id'] or 'unknown ID'} {name} · {row['reason']}")
+        uid = f"{row['id'] or 'unknown ID'} " if "id" in row else ""
+        lines.append(f"  {uid}{name} · {row['reason']}")
         if row.get("command"):
             lines.append("    " + row["command"])
         if row.get("folder"):
             lines.append("    Quarantine folder: " + row["folder"])
     if len(rows) > LISTED:
-        lines.append(f"  {len(rows) - LISTED} more. --json lists all of them.")
+        lines.append(f"  {len(rows) - LISTED} more.{ALL_IN_JSON}")
     named = any("--volume" in row.get("command", "") for row in rows)
     if named and not session.root["name"].isprintable():
         lines.append("NAME stands for the volume name. It has characters that cannot be shown.")
-    return Blocked(Lines(*lines, *advice), cause=cause, blocked=rows)
+    return Blocked(Lines(*lines, *advice), cause=cause, blocked=rows, **details)
+
+
+def take_back(session, path, item, whole):
+    """Return the command that takes back a reject, or that opens the review to clear marks."""
+    if path in whole:
+        return command("decide", item["id"], "--undecided", *place(session.home))
+    return suggested(session, "web", "--workspace")
+
+
+def unusable(session, selection, targets, by_path, active):
+    """Name each clip of a selection that has nothing to plan."""
+    rows = []
+    for path in dict.fromkeys(selection):
+        item = by_path.get(path)
+        if path in targets:
+            if selection.count(path) == 1:
+                continue
+            reason = "named more than once"
+        elif path in active:
+            reason = "already in quarantine"
+        else:
+            reason = "no reject and no cut" if item else NOT_LISTED
+        rows.append({**({"id": item["id"]} if item else {}), "path": path, "reason": reason})
+    title = "Use distinct relative paths with pending reviewed decisions."
+    advice = "Leave these out of the selection, or reject or mark them first. To see the paths of this volume:"
+    return refusal(session, "selection", title, rows, [advice, "  " + suggested(session, "find")])
+
+
+def conflicting(session, by_path, conflicts):
+    """Refuse clips with a reject and a mark that wants something else."""
+    names = ", ".join(map(repr, sorted(conflicts)[:LISTED]))
+    title = "Whole-clip rejection conflicts with segment choices or a reviewed reference."
+    lines = [f"{title} Clips: {names}. {UNPROTECTED} End the marks below, or take back the reject:"]
+    lines += [
+        "  " + command("decide", by_path[path]["id"], "--undecided")
+        for path in sorted(conflicts)[:LISTED]
+    ]
+    if len(conflicts) > LISTED:
+        lines.append(f"  {len(conflicts) - LISTED} more.{ALL_IN_JSON}")
+    text = Lines(*lines) + named_marks(session, conflicts)
+    rows = [{"id": by_path[path]["id"], "path": path} for path in sorted(conflicts)]
+    return Blocked(text, cause="conflict", blocked=rows)
+
+
+def outdated(session, previous, plan):
+    """Name the clips that are not as in the saved plan. A change elsewhere can have no clip."""
+    old, new = ({r["path"]: r for r in p["recordings"]} for p in (previous, plan))
+    rows = [
+        {"path": path, "reason": "not as in the plan"}
+        for path in sorted(old.keys() | new.keys())
+        if old.get(path) != new.get(path)
+    ]
+    return refusal(
+        session,
+        "outdated",
+        "Plan, volume, decisions or survivor changed. Review again.",
+        rows,
+        [NEW_PLAN],
+    )
 
 
 def interrupted(session, records):
@@ -377,9 +478,7 @@ def check_recordings(index, session, targets, pending, by_path, whole):
                 "path": path,
                 "reason": "protected: " + ", ".join(protected[path]),
                 "decision": "reject" if path in whole else "segments",
-                "command": command("decide", uid, "--undecided", *place(session.home))
-                if path in whole
-                else suggested(session, "web", "--workspace"),
+                "command": take_back(session, path, by_path[path], whole),
             }
         )
     if rows:
@@ -387,7 +486,7 @@ def check_recordings(index, session, targets, pending, by_path, whole):
         if any(row["decision"] == "segments" for row in rows):
             advice = ["Change these decisions. Clear segment marks under Preview cleanup."]
         if any(not protected[path] for path in pending):
-            advice.append("Or plan only other recordings with --clip PATH.")
+            advice.append(ONLY_OTHERS)
         advice.append("A rescan helps only after the cause of the protection is gone.")
         advice += sorted({failures.advice(protected[path]) for path in targets} - {""})
         raise refusal(
@@ -429,7 +528,7 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
         raise Stale(library.refusal(unread))
     if selection:
         if len(set(selection)) != len(selection) or not set(selection).issubset(targets):
-            raise Stale("Use distinct relative paths with pending reviewed decisions.")
+            raise unusable(session, selection, targets, by_path, active)
         targets = set(selection)
     # Nobody can tell whether a person rejected these clips. A list of clips leaves them out on
     # purpose, but a plan for the volume must say so.
@@ -437,10 +536,7 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
     if not targets:
         raise Stale("No pending reviewed rejects or segment cuts on this volume.")
     if conflicts := (targets & whole).intersection(set(selected) | set(keep)):
-        raise Stale(
-            "Whole-clip rejection conflicts with segment choices or a reviewed reference."
-            + named_marks(session, conflicts)
-        )
+        raise conflicting(session, by_path, conflicts)
     if needed := targets.intersection(
         {
             side["path"]
@@ -449,8 +545,14 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
             if side["path"] != i["cards"][0]["path"]
         }
     ):
-        text = "A referenced recording must remain available."
-        raise Stale(text + named_marks(session, needed, first=1))
+        rows = [{"id": by_path[path]["id"], "path": path} for path in sorted(needed)]
+        text = (
+            "A referenced recording must remain available. Marks on other passages use "
+            f"{', '.join(repr(row['path']) for row in rows[:LISTED])}. End these marks first. "
+            f"{UNPROTECTED}"
+        )
+        text += named_marks(session, needed, first=1)
+        raise Blocked(text, cause="reference", blocked=rows)
     if len(targets) > 32:
         raise Stale("Select up to 32 recordings per confirmation with repeated --clip paths.")
     revision = previous["revision"] if previous else secrets.token_hex(16)
@@ -463,8 +565,8 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
         with_lrf = bool(paired)
     survivors = Survivors(session, history, budget)
 
-    def verify(path):
-        return survivors.proof(path, by_path[path]["stamp"])
+    def verify(path, clip=None):
+        return survivors.proof(path, by_path[path]["stamp"], clip, "Its reference")
 
     pending = []
     with storage.directory(session) as folder:
@@ -493,15 +595,27 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
         p["batch"] = revision
         p["original"] = verify(path)
         proxy = session.sources[p["source"]]["companion"]
-        p["companion"] = evidence(session, proxy["path"], proxy["stamp"], budget) if proxy else None
+        p["companion"] = (
+            evidence(session, proxy["path"], proxy["stamp"], budget, path, "Its LRF")
+            if proxy
+            else None
+        )
         if with_lrf:
             if not p.get("whole") or not p["companion"]:
-                raise Stale("Select only rejected whole recordings with one paired LRF.")
+                reason = "has no paired LRF" if p.get("whole") else "has cuts and no reject"
+                raise Blocked(
+                    Lines(
+                        "Select only rejected whole recordings with one paired LRF. "
+                        f"{path!r} {reason}. {NO_LRF} {ONLY_OTHERS}"
+                    ),
+                    cause="LRF",
+                    path=path,
+                )
             storage.check_pair(path, p["companion"]["path"])
-            survivors.check_target(p["companion"]["path"], p["companion"]["stamp"])
+            survivors.check_target(p["companion"]["path"], p["companion"]["stamp"], path)
             library.check_hold(home, volume, p["companion"]["path"])
         p["references"] = [
-            verify(ref)
+            verify(ref, path)
             for ref in sorted({m["reference"] for m in p.get("marks", []) if m["reference"]})
         ]
         pending.append(p)
@@ -516,7 +630,7 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
         if not p["output"] or shared:
             for row, candidate in survivors.alternatives(original, reviewed):
                 if with_lrf:
-                    keeper = matching_preview(session, row, p["companion"], budget)
+                    keeper = matching_preview(session, row, p["companion"], budget, path)
                     if not keeper:
                         continue
                     preview_id = paired.get(path) or secrets.token_hex(16)
@@ -529,12 +643,19 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
                 p["survivor"] = candidate
                 break
         if shared and not p["survivor"]:
-            raise survivors.no_survivor(original, NO_SURVIVOR)
+            rows = [
+                {
+                    "id": by_path[p["path"]]["id"],
+                    "path": p["path"],
+                    "reason": "same content, in this plan",
+                    "command": take_back(session, p["path"], by_path[p["path"]], whole),
+                }
+                for p in pending
+                if p["original"]["sha256"] == original["sha256"]
+            ]
+            raise survivors.no_survivor(original, rows)
         if with_lrf and not p.get("paired_lrf"):
-            raise survivors.no_survivor(
-                original,
-                "No independent exact master and LRF pair was verified. Leave previews in place.",
-            )
+            raise survivors.no_pair(original)
         p["last_copy"] = not p["output"] and not p["survivor"]
         unread_copies = survivors.unread_copies(original) if p["last_copy"] else []
         if unread_copies:
@@ -579,7 +700,7 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
         "remaining_bytes": max(0, goal - projected),
     }
     if previous and {**plan, "free_bytes": previous["free_bytes"]} != previous:
-        raise Stale("Plan, volume, decisions or survivor changed. Review again.")
+        raise outdated(session, previous, plan)
     return plan, session, pending
 
 
@@ -645,6 +766,13 @@ def confirm(phrase):
     raise Stale("Cancelled.")
 
 
+def stopped_at(item, exc):
+    """Name the clip in an error. The checks of one file do not know its clip."""
+    name, text = repr(item["path"]), str(exc)
+    text = text if name in text else f"Stopped at {name}. " + text
+    return {"id": item["id"], "path": item["path"], "error": text}
+
+
 def apply(index, session, pending, plan, *, stopped=None, progress=None):
     journal = storage.Journal(session)
     result = {"revision": plan["revision"], "entries": [], "errors": [], "immediate_bytes": 0}
@@ -673,7 +801,10 @@ def apply(index, session, pending, plan, *, stopped=None, progress=None):
                 survivors = Survivors(session, history)
                 survivors.check_target(item["path"], item["original"]["stamp"])
                 if survivors.matches_archive(item["original"]) and not item["survivor"]:
-                    raise Stale("A new quarantine requires a verified survivor. Rebuild the plan.")
+                    raise Stale(
+                        "A new quarantine requires a verified survivor. Rebuild the plan. A copy of "
+                        f"{item['path']!r} is in quarantine now."
+                    )
                 CleanupGuards(session).check(
                     item["path"],
                     json.loads(item["original"]["stamp"]),
@@ -683,19 +814,29 @@ def apply(index, session, pending, plan, *, stopped=None, progress=None):
                 cleanup.check_path(session, Path(item["path"]), item["output"], item["lrf"])
                 with library.connect(session.home) as db:
                     if snapshot(index, session, db) != plan["snapshot"]:
-                        raise Stale("Catalog or decisions changed.")
-                proofs = [item["companion"], item["survivor"], *item["references"]]
+                        raise Stale(Lines(f"Catalog or decisions changed. {NEW_PLAN}"))
+                proofs = [
+                    ("Its LRF", item["companion"]),
+                    ("Its surviving copy", item["survivor"]),
+                    *(("Its reference", proof) for proof in item["references"]),
+                ]
                 if item.get("paired_lrf"):
-                    survivors.check_target(item["lrf"], item["companion"]["stamp"])
+                    survivors.check_target(item["lrf"], item["companion"]["stamp"], item["path"])
                     library.check_hold(session.home, session.root["name"], item["lrf"])
-                    proofs.append(item["paired_lrf"]["survivor"])
-                for proof in proofs:
+                    proofs.append(("The LRF of its surviving copy", item["paired_lrf"]["survivor"]))
+                clip = item["path"]
+                for role, proof in proofs:
                     if not proof:
                         continue
+                    file = proof["path"]
                     if prepared:
-                        storage.check_proof(session, proof)
-                    elif evidence(session, proof["path"], proof["stamp"], None) != proof:
-                        raise Stale("A survivor, reference or companion changed.")
+                        with reading(session, clip, file, role, storage.STOPPED):
+                            storage.check_proof(session, proof)
+                    elif evidence(session, file, proof["stamp"], None, clip, role) != proof:
+                        raise Stale(
+                            f"A survivor, reference or companion changed. {clip!r} needs {file!r}. "
+                            "Scan the volume again, then make a new plan."
+                        )
 
             recheck()
             with storage.directory(session) as fd:
@@ -710,7 +851,7 @@ def apply(index, session, pending, plan, *, stopped=None, progress=None):
                     {"id": item["paired_lrf"]["id"], "state": entry["state"], "path": item["lrf"]}
                 )
         except (OSError, ValueError, sqlite3.Error) as exc:
-            result["errors"].append({"id": item["id"], "error": str(exc)})
+            result["errors"].append(stopped_at(item, exc))
             break
     return result
 
@@ -909,9 +1050,16 @@ def restore(index, home, args):
     for row in selected:
         if renumbered:
             session.check_entry(row)
-        storage.restore(
-            session, row, journal, lambda message: None, preview=True, keep_both=args.keep_both
-        )
+        try:
+            storage.restore(
+                session, row, journal, lambda message: None, preview=True, keep_both=args.keep_both
+            )
+        except Blocked:
+            raise
+        except Stale as exc:
+            # The checks of one file do not know which clip it is.
+            text = f"{row['path']!r} cannot be restored now. " + str(exc)
+            raise Blocked(text, cause="restore", path=row["path"]) from exc
     result = {"entries": [summary(r) for r in selected], "applied": False, "errors": []}
     if args.batch:
         # Only an entry with another readable revision is certainly not part of this plan.
@@ -952,7 +1100,7 @@ def restore(index, home, args):
             result["entries"].append(summary(row))
             result["applied"] = True
         except (OSError, ValueError, sqlite3.Error) as exc:
-            result["errors"].append({"id": row["id"], "error": str(exc)})
+            result["errors"].append(stopped_at(row, exc))
             break
     if result["applied"]:
         print(

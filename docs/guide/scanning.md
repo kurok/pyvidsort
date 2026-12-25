@@ -255,7 +255,7 @@ camera card folder. The clip is protected, and an
 know these names. The new scan can protect a clip that you
 [rejected before](cleanup.md#why-a-plan-is-blocked). Until you scan again, `duplicates` can
 still count the clip as space to save. A cleanup looks into the folder first. It then stops
-with `Companion file or recording lock present. Rescan.` before it moves a file.
+with `Companion file or recording lock present` and the name of the file before it moves a file.
 
 ### Files that look like part of a clip
 
@@ -272,7 +272,7 @@ matching name, these files are reported:
 
 | Clip | Examples |
 | --- | --- |
-| `C0001.MP4` | `C0001M01 2.XML`, `C0001M02.XML`, `C0001I02.PPN`, `C0001 copy.xmp`, `C0001.en.srt` |
+| `C0001.MP4` | `C0001M01 2.XML`, `C0001M02.XML`, `C0001I02.PPN`, `C0001 copy.xmp`, `C0001.en.srt`, `C0001.MP4.LRF` |
 | `C0001 2.MP4` | `C0001M01.XML`, `C0001.xmp` |
 | `C0001 Kopie.MP4`, `C0001 (2).MP4` or `C0001 beach.MP4` | `C0001M01.XML` and `C0001M01 Kopie.XML` |
 
@@ -280,7 +280,9 @@ matching name, these files are reported:
 reported, and `clip.xmp` next to `clip Kopie.mp4` is not either. If you renamed or copied
 clips, look at the other files in the folder yourself.
 
-- The file does not protect the clip.
+- The file does not protect the clip. But a file such as `C0001.MP4.LRF` stops a cleanup of
+  `C0001.MP4` until you rename it to `C0001.LRF` or move it to a new empty folder. Rename it
+  only if no file has the name `C0001.LRF` yet, because a rename can replace that file.
 - A file that [`tags export --adjacent`](batch-and-exchange.md#export) wrote is not reported
   while its clip is in the folder. An example is `clip.mp4.pyvidsort.json` next to `clip.mp4`.
 - A scan, a [cleanup plan](cleanup.md#step-2-plan) and an

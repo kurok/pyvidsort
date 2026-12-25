@@ -192,16 +192,17 @@ list was made, stops a batch with the same message.
 - **Recover interrupted operations first.** See
   [finish an interrupted operation](#finish-an-interrupted-operation).
 
-Other refusals do not always name the clip:
+Most other refusals name the clip, the file that causes them and a next step:
 
-- **A file that you added after the last scan.** `Companion file or recording lock present.
-  Rescan.` means that a sidecar or lock file is now next to a clip. After a new scan, the
-  message names the clip. A paired LRF alone does not block a plan.
+- **A file that you added after the last scan.** `Companion file or recording lock present:
+  'C0001M01.XML'.` means that this sidecar or lock file is now next to a clip. The message
+  names both files and says what you can do. A paired LRF alone does not block a plan.
 - **A Keep mark or a reference.** A Keep at 1 to 3.5 s blocks a later request to
   remove 0 to 7 s, even if the review does not show the Keep. The message names the
   mark and [the command that ends it](browser-review.md#end-a-mark-of-an-earlier-version).
   Do not delete the review history to clear a hold.
-- **A survivor.** An earlier quarantine depends on this recording. See
+- **A survivor.** An earlier quarantine depends on this recording. The message names the
+  clips in quarantine and prints a restore command for each. See
   [Keep a live original](#keep-a-live-original).
 - **Overlapping folders.** The same file is registered under two volume names, or it has
   two paths in one volume.

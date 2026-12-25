@@ -18,7 +18,7 @@ from . import catalog, failures, flush, label_file, media
 from .commands import Lines, command
 from .mounts import Drives
 from .resources import Budget, BudgetReached
-from .review import RECONNECT, Stale, damaged_entry, need, no_answer, still_waiting
+from .review import RECONNECT, Blocked, Stale, damaged_entry, need, no_answer, still_waiting
 
 CHOICES = ("undecided", "keep", "protected", "later", "reject")
 # The origin of a change with "decide". It sets the choice, also if it stays undecided.
@@ -375,12 +375,16 @@ def labeled(home, root, rows):
 def check_hold(home, volume, path):
     held = held_paths(home, volume, path)
     if held:
-        from .holds import blockers
+        from .holds import blockers, own
 
-        raise Stale(
-            "A creator decision, favorite, project hold or saved range protects this path."
-            + blockers(home, volume, *held)
+        text = (
+            f"{str(path)!r} is on hold. A creator decision, favorite, project hold or saved range "
+            "protects this path."
         )
+        listed, earlier = own(home, volume, *held), blockers(home, volume, *held)
+        # Nothing may follow a command on its line.
+        text += listed + Lines("", "") if listed and earlier else listed
+        raise Blocked(text + earlier, cause="hold", path=str(path))
 
 
 def clip_id(root, path, stamp):
