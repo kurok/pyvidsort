@@ -566,9 +566,7 @@ def collect_features(
     root = db.execute("SELECT * FROM roots WHERE name=?", (name,)).fetchone()
     if not root or not root["complete"] or not catalog.online(root):
         raise ValueError("Scan the connected folder with --profile light first")
-    version = media.tool("ffmpeg", "-version").partition("\n")[0]
-    if not version or "fd" not in media.tool("ffmpeg", "-hide_banner", "-protocols").split():
-        raise ValueError("FFmpeg with fd support is required")
+    version = media.require_ffmpeg()
     mode = "original" if originals else "auto"
     if secondary:
         prefix, count, revision, usable = secondary

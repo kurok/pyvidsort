@@ -8,7 +8,7 @@ import threading
 from collections import Counter
 from contextlib import closing, contextmanager
 
-from . import archive, catalog, cleanup, flush, library, plans
+from . import archive, catalog, cleanup, flush, library, needs, plans
 from .commands import work_dir
 from .quarantine import Journal
 from .resources import BudgetReached
@@ -187,6 +187,7 @@ class Workspace:
             "damaged": cleanup.describe_blocked(damage),
             "ranked": self.ranked,
             "segments": len(session.items) if session else 0,
+            "rank_needs": needs.ranking(),
         }
 
     def request(self, server, body=None):
@@ -281,10 +282,8 @@ class Workspace:
                     )
         except (OSError, ValueError, sqlite3.Error, BudgetReached) as exc:
             self.error = (
-                "Install the audio extra to analyze segments."
-                if "audio extra" in str(exc)
-                else str(exc)
-                if isinstance(exc, flush.Unstored)
+                str(exc)
+                if isinstance(exc, (needs.Missing, flush.Unstored))
                 else "Job stopped. Check the drive, available space, limits and other running jobs."
             )
         finally:

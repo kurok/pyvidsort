@@ -12,7 +12,7 @@ from collections import Counter, defaultdict
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-from . import catalog, library, marks, media, versions
+from . import catalog, library, marks, media, needs, versions
 from .organize import FORMATS, is_helper
 from .resources import BudgetReached
 from .review import Blocked
@@ -624,7 +624,8 @@ def scan(
             probe_key = f"3:{profile}:{threads}:{version}"
         else:
             warnings.append(
-                "ffprobe with fd protocol unavailable. Only file statistics were collected."
+                "ffprobe with fd protocol unavailable. Only file statistics were collected. "
+                + (needs.fd_input("ffprobe") if version else needs.program("ffprobe"))
             )
     replacements = False
     arrived = []

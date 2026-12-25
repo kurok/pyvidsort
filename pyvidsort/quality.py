@@ -197,9 +197,7 @@ def quality(
     root = db.execute("SELECT * FROM roots WHERE name=?", (name,)).fetchone()
     if not root or not root["complete"] or not catalog.online(root):
         raise ValueError("Scan the connected folder with --profile light before scoring")
-    version = media.tool("ffmpeg", "-version").partition("\n")[0]
-    if not version or "fd" not in media.tool("ffmpeg", "-hide_banner", "-protocols").split():
-        raise ValueError("FFmpeg with fd support is required")
+    version = media.require_ffmpeg()
     directory = Path(root["path"])
     mode = "original" if originals else "auto"
     result = {

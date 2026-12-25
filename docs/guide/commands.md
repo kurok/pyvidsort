@@ -10,6 +10,8 @@ To see all options of a command in the terminal:
 pyvidsort duplicates --help
 ```
 
+`pyvidsort --version` prints the version.
+
 In the examples, `SHOOT` is a volume name that you gave in a
 [scan](scanning.md). Replace words in capitals such as `CLIP_ID` with a value that
 a command printed. `pyvidsort find --volume SHOOT` prints clip IDs.
@@ -149,8 +151,9 @@ copy does not change the status, so look at `without_copy` in `keeper_check`.
 pyvidsort doctor --redact
 ```
 
-Checks FFmpeg, ffprobe, free space and the Rust extension. It has no options of its
-own. See [check your tools](scanning.md#check-your-tools).
+Checks FFmpeg, ffprobe, free space and the Rust extension. It names each missing program
+and extra, and what needs it. Without `--redact` it also says how to install it. It ends
+with status 1 if FFmpeg or ffprobe is missing or does not fit. It has no options of its own. See [check your tools](scanning.md#check-your-tools).
 
 ### scan
 
@@ -581,7 +584,8 @@ pyvidsort suggestions list --volume SHOOT
 ```
 
 `suggest-tags` can ask a model on your own computer for keywords. It is optional. A
-preview checks the model and the memory but sends no pictures. You approve every
+preview checks the model and the memory but sends no pictures. If the model cannot run, the
+command says why and ends with status 1. You approve every
 keyword with `suggestions`. See [local tags](local-tags.md).
 
 | Option of `suggest-tags` | Default | What it does |

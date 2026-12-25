@@ -18,7 +18,7 @@ from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import flush, inspection
+from . import flush, inspection, needs
 from .cleanup import Cleanup
 from .library_web import Library
 from .purge import Purge
@@ -530,7 +530,7 @@ class Handler(BaseHTTPRequestHandler):
                     {
                         "error": str(exc)
                         if isinstance(exc, Stale)
-                        else "Media unavailable or changed. Rescan and restart."
+                        else needs.explain(exc, "Media unavailable or changed. Rescan and restart.")
                     },
                 )
         except (ValueError, subprocess.SubprocessError):

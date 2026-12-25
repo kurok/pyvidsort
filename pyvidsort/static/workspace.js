@@ -62,6 +62,9 @@ function nextStep(data) {
     const segments = numbers.format(data.segments);
     return ["Review ranked segments", `${segments} ${data.segments === 1 ? "segment is" : "segments are"} ready for review.`];
   }
+  if (data.files && data.rank_needs) {
+    return ["Browse the library or review storage", data.rank_needs];
+  }
   if (data.files) {
     return ["Analyze segments", "Prepare a segment review using the cataloged footage."];
   }
@@ -109,7 +112,8 @@ function render() {
   $("scanProfile").disabled = $("scan").disabled;
   $("rank").hidden = !online || !data.files || (data.ranked && !data.error);
   setText("rank", data.ranked ? "Retry analysis" : "Analyze segments");
-  $("rank").disabled = !editable;
+  $("rank").disabled = !editable || Boolean(data.rank_needs);
+  $("library").classList.toggle("primary", Boolean(data.files && data.rank_needs && !data.ranked));
   $("review").hidden = !online || !data.ranked || !data.segments;
   enableLink("review", editable && data.ranked && data.segments > 0);
   $("scanHelp").hidden = data.state === "offline" || data.can_scan;

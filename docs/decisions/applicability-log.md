@@ -5,6 +5,30 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · Missing programs, extras and models are named with a step that installs them,
+  for [#189](https://github.com/kurok/pyvidsort/issues/189). Both kinds of tagging job check a clip
+  again before its suggestions are saved, for
+  [#248](https://github.com/kurok/pyvidsort/issues/248).
+  - The advice installs the packages of an extra by name, with the Python that runs pyvidsort. This
+    needs no folder and no option `-e`, so it fits an installation from a folder, a wheel or an
+    editable checkout. A Python that refuses packages gets a virtual environment instead. The
+    package list is in `needs.py`, and a test compares it with `pyproject.toml`.
+  - [Local proposals](0018-local-proposals.md) and [Gemma routing](0042-gemma-routing.md) still
+    apply. Nothing is downloaded, and no picture is sent before the checks. A job whose model
+    cannot run now ends with status 1, also as a preview. A job whose clips are all finished keeps
+    status 0 if only the end of the model program failed. A job without a clip that fits also keeps
+    status 0, because nothing failed, but its reason is now printed.
+  - A job with one model now follows the rule of the automatic mode: the clip must be unprotected,
+    unchanged, marked Keep and without a new decision. The last check is inside the transaction
+    that saves the suggestions. The original can still replace an unreadable LRF. Labels that became
+    damaged during the job refuse the clip too. If the drive does not confirm a save, the job stops,
+    and the saved clip counts as analyzed.
+  - The [workspace](0050-drive-workspace.md) looks for the packages and FFmpeg without loading
+    them. It shows the commands only to the person with the private link.
+  - `doctor --redact` names the missing parts but leaves out the commands, because they can hold a
+    path. Tested without the programs, without the packages and with simulated models. No real
+    model was used, and no package was installed.
+
 - 24 December 2026 · Saved reference frames that no listed clip uses can be counted and
   deleted on their own, for [#217](https://github.com/kurok/pyvidsort/issues/217). The
   [amendment in 0029](0029-preview-eviction.md#amendment--frames-that-no-clip-uses) has the

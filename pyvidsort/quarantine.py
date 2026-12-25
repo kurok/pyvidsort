@@ -14,7 +14,7 @@ import sys
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-from . import catalog, flush, media
+from . import catalog, flush, media, needs
 from .resources import Budget
 from .review import Stale
 
@@ -275,7 +275,9 @@ def render(src, dest, plan, home, limit):
         ):
             raise Stale("Edited file failed duration or audio checks. Original untouched.")
     except (subprocess.SubprocessError, OSError) as exc:
-        raise Stale("Could not encode or verify the edit. Original untouched.") from exc
+        cause = needs.explain(exc, "")
+        message = "Could not encode or verify the edit. Original untouched."
+        raise Stale(f"{message} {cause}".strip()) from exc
 
 
 def journal_volume(root):

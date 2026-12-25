@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from . import archive, library, media
+from . import archive, library, media, needs
 from . import quarantine as storage
 from .review import Stale
 
@@ -367,7 +367,9 @@ def execute(index, db, home, args):
         raise Stale(f"Choose a standalone derivative and the same extension. {SIDECAR}")
     for tool in ["exiftool", "ffprobe"] + (["mkvpropedit", "mkvextract"] if ext == "mkv" else []):
         if not shutil.which(tool):
-            raise Stale(f"Missing {tool}. {SIDECAR}")
+            step = needs.program(tool) if tool == "ffprobe" else needs.optional(tool)
+            advice = f"{SIDECAR} Or install the program. {step}"
+            raise Stale(f"Missing {tool}. {advice}")
     dest = archive.destination(index, home, target.parent)
     root = library.checked(index, item)
     with (

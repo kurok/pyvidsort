@@ -39,8 +39,8 @@ body:
     id: environment
     attributes:
       label: Version and environment
-      description: If known, include the pyvidsort commit from `git rev-parse --short HEAD`, the Python version, the operating system and the filesystem of the drive. For a problem on a web page, add the browser and its version.
-      placeholder: main at abc1234, Python 3.14, macOS 27, exFAT
+      description: If known, include the version from `pyvidsort --version` and the commit from `git rev-parse --short HEAD`, the Python version, the operating system and the filesystem of the drive. For a problem on a web page, add the browser and its version.
+      placeholder: pyvidsort 0.1.0 at abc1234, Python 3.14, macOS 27, exFAT
   - type: textarea
     id: doctor
     attributes:

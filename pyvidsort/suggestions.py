@@ -9,13 +9,14 @@ import sqlite3
 import subprocess
 import tempfile
 import time
+from collections import Counter
 from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 
-from . import catalog, flush, library, media, mlx_runtime, previews, routing, visual
+from . import catalog, flush, library, media, mlx_runtime, needs, previews, routing, visual
 from . import local_model as model
-from .commands import work_dir
+from .commands import command, work_dir
 from .resources import TIME_REACHED, Budget, BudgetReached
 from .review import Stale, damaged_entry
 
@@ -208,6 +209,8 @@ def picture(f, target, budget):
         )
     except subprocess.SubprocessError:
         raise Stale("Could not decode the sampled picture within the time budget.") from None
+    except FileNotFoundError as exc:
+        raise Stale(needs.explain(exc)) from None
     match = re.search(rb"Parsed_showinfo[^\n]+?\bpts_time:([0-9.eE+-]+)", p.stderr)
     if not match or not p.stdout.startswith(b"\xff\xd8") or len(p.stdout) > 512 * 1024:
         raise Stale("Missing timestamp or invalid image.")
@@ -394,10 +397,10 @@ def combined_terms(runtime, alias, frames, predictions, check):
     return found, checked
 
 
-def publish(db, item, key, found, evidence, check):
+def publish(db, item, key, found, evidence, check, created):
+    """Save the suggestions of a clip and add their IDs to the given list."""
     uid = item["id"]
     words = {library.key(word) for word in item["data"]["keywords"]}
-    created = []
     with db:
         if key.startswith(AUTO_SIGNATURE):
             db.execute("DELETE FROM suggestions WHERE clip=? AND state='pending'", (uid,))
@@ -422,10 +425,23 @@ def publish(db, item, key, found, evidence, check):
                 created.append(proposal_id)
         db.execute("INSERT INTO model_runs VALUES(?,?)", (uid, key))
         check()
-    return created
 
 
-def completed(report, uid, created, **routing_details):
+def save(report, db, item, *result, terrain=0, **routing_details):
+    """Save the result of a clip, then count the clip as analyzed."""
+    created = []
+    try:
+        publish(db, item, *result, created)
+    except flush.Unstored:
+        # The suggestions are saved. Only the drive did not confirm it, so the job stops.
+        completed(report, item["id"], created, terrain, **routing_details)
+        raise
+    completed(report, item["id"], created, terrain, **routing_details)
+
+
+def completed(report, uid, created, terrain, **routing_details):
+    if terrain:
+        report["terrain_frames"] += terrain
     report["analyzed_clips"].append({"id": uid, "proposal_ids": created, **routing_details})
     report["proposed"] += len(created)
     report["analyzed"] += 1
@@ -479,18 +495,42 @@ def auto_stage(home, deadline, args, report, alias, installation):
             report["mlx_peak_bytes"] = max(peaks)
 
 
-def check_auto_sources(index, db, item, proxy):
+def check_eligible(index, db, item, proxy):
+    """Both kinds of job refuse a clip that a scan or a person changed after the selection."""
     row = catalog_entry(index, item)
-    if (
-        row["stamp"] != item["stamp"]
-        or catalog.saved_lrf(row["lrf"]) != proxy
-        or catalog.saved_protections(row["protections"])
-    ):
+    if protections := catalog.saved_protections(row["protections"]):
+        raise Stale(
+            "Clip eligibility or source changed. The clip is now protected: "
+            f"{', '.join(protections)}."
+        )
+    if row["stamp"] != item["stamp"] or catalog.saved_lrf(row["lrf"]) != proxy:
         raise Stale("Clip eligibility or source changed. Rescan before retrying.")
-    state = db.execute("SELECT revision FROM library WHERE id=?", (item["id"],)).fetchone()
-    if state is None or state["revision"] != item["revision"]:
+    query = "SELECT revision,path,data FROM library WHERE id=?"
+    state = db.execute(query, (item["id"],)).fetchone()
+    labels = state and library.saved_row(state)
+    if state and labels is None:
+        raise Stale(library.damaged_labels([item["path"]]))
+    if state is None or labels["choice"] != "keep":
+        raise Stale("The clip is no longer marked Keep.")
+    if state["revision"] != item["revision"]:
         raise Stale("Review state changed during tagging. Retry with current decisions.")
+
+
+def check_auto_sources(index, db, item, proxy):
+    check_eligible(index, db, item, proxy)
     check_sources(index, item, proxy)
+
+
+def over_limit(info):
+    """Say why the model was not admitted, and what a person can do."""
+    text = "Model and estimated working memory exceed the admission limit."
+    needed, limit, available = map(info.get, ("estimated_mib", "max_mib", "available_mib"))
+    if needed is None or limit is None:
+        return text
+    text += f" The job needs about {needed} MiB, and --max-mib allows {limit}."
+    if available is not None and needed > available:
+        return f"{text} This computer reports only {available} MiB. Choose a smaller model."
+    return f"{text} If this computer has enough free memory, add: --max-mib {needed}"
 
 
 def auto_infer(index, db, home, args, items, budget, report):
@@ -508,6 +548,7 @@ def auto_infer(index, db, home, args, items, budget, report):
     def process_clip(runtime, alias, item, proxy, inputs, frames, reasons=None):
         verify = partial(check, runtime, item, proxy)
         predictions, found = predict_frames(runtime, alias, frames, verify)
+        checked = 0
         report["stages"][alias]["clips"] += 1
         if alias == routing.FAST:
             reasons = routing.reasons(predictions, policy=policy)
@@ -527,10 +568,8 @@ def auto_infer(index, db, home, args, items, budget, report):
             "policy": policy,
             "signature": key,
         }
-        created = publish(db, item, key, found, evidence, verify)
-        if policy == routing.COMBINED_POLICY:
-            report["terrain_frames"] += checked
-        completed(report, item["id"], created, producer=alias, reasons=reasons)
+        result = key, found, evidence, verify
+        save(report, db, item, *result, terrain=checked, producer=alias, reasons=reasons)
 
     # Hold at most 100 × 3 bounded JPEGs in a file with no directory entry.
     with tempfile.TemporaryFile(dir=home) as scratch:
@@ -556,7 +595,7 @@ def auto_infer(index, db, home, args, items, budget, report):
                 fits=first["fits"] and second["fits"],
             )
             if not report["fits"]:
-                report["skipped"] = "Model and estimated working memory exceed the admission limit."
+                report["skipped"] = over_limit(report)
                 return
             runtime.monitor(args.max_mib, stage)
             fast.verify()
@@ -670,9 +709,13 @@ def infer(index, db, home, args, review_before):
         report["warnings"] = damaged
     report["selected"] = min(len(items), args.limit)
     if not items:
+        # Nothing failed, so the status stays 0. The terminal still shows the reason.
+        keep = command("decide", "CLIP_ID", "--keep", *work_dir(args))
         return {
             **report,
-            "skipped": "No eligible online Keep clips with duration. " + media.DURATION_HELP,
+            "skipped": "No eligible online Keep clips with duration. Mark each clip to tag Keep, "
+            f"for example with: {keep}\nIf the clips are already marked Keep, connect their drive "
+            f"and check that they are not protected. {media.DURATION_HELP}",
         }
     try:
         if auto:
@@ -691,6 +734,16 @@ def infer(index, db, home, args, review_before):
             report["errors"].append({"error": str(exc)})
     if args.apply:
         report["unfinished_clips"] = unfinished(items, args.limit, report)
+    if (
+        "skipped" in report
+        and not report["errors"]
+        and (report["unfinished_clips"] if args.apply else True)
+    ):
+        # Without a usable model, the job did not do its work. It must not look complete.
+        report["warnings"] = [*report.get("warnings", ()), report["skipped"]]
+    reasons = Counter(error["error"] for error in report["errors"] if "clip" in error)
+    if reasons:
+        report["left_out"] = {"clips": sum(reasons.values()), "reasons": dict(reasons)}
     report["metrics"] = budget.metrics()
     report["review_growth_bytes"] = (home / "review.sqlite").stat().st_size - review_before
     report["gpu_usage"] = None
@@ -706,7 +759,7 @@ def single_infer(index, db, home, args, items, budget, report, mlx):
         info = runtime.inspect(args.model, args.max_mib)
         report.update(info)
         if not info["fits"]:
-            report["skipped"] = "Model and estimated working memory exceed the admission limit."
+            report["skipped"] = over_limit(info)
         else:
             runtime.monitor(args.max_mib, report)
         if info["fits"] and args.apply:
@@ -721,6 +774,7 @@ def single_infer(index, db, home, args, items, budget, report, mlx):
                     key = signature(
                         args.model, info["digest"], report["prompt_version"], args.frames, proxy
                     )
+                    check_eligible(index, db, item, proxy)
                     if use_run(db, uid, key):
                         check_sources(index, item, proxy)
                         reused(report, uid)
@@ -728,25 +782,28 @@ def single_infer(index, db, home, args, items, budget, report, mlx):
                     frames = images(index, item, proxy, args.frames, budget, report)
                     sampled_lrf = proxy if any(s == "lrf" for s, _, _ in frames) else None
 
-                    def check(item=item, sampled_lrf=sampled_lrf):
+                    def recheck(item=item, proxy=proxy, sampled_lrf=sampled_lrf):
+                        check_eligible(index, db, item, proxy)
+                        check_sources(index, item, sampled_lrf)
+                        runtime.check_memory()
+
+                    def check(recheck=recheck):
                         budget.check()
                         runtime.verify_identity(info)
-                        catalog_entry(index, item)
-                        check_sources(index, item, sampled_lrf)
+                        recheck()
 
                     _, found = predict_frames(runtime, args.model, frames, check)
+                    evidence = {
+                        "model": args.model,
+                        "digest": info["digest"],
+                        "prompt": report["prompt_version"],
+                    }
+                    # The last check is inside the transaction that saves the suggestions.
+                    save(report, db, item, key, found, evidence, recheck)
                 except model.Unavailable:
                     raise
                 except (ValueError, OSError) as exc:
                     failed(report, budget, uid, exc)
-                    continue
-                evidence = {
-                    "model": args.model,
-                    "digest": info["digest"],
-                    "prompt": report["prompt_version"],
-                }
-                created = publish(db, item, key, found, evidence, runtime.check_memory)
-                completed(report, uid, created)
 
 
 def review(index, db, home, args, *, expected=None, place=()):

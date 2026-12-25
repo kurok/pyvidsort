@@ -36,11 +36,13 @@ To see the status of the last command, run `echo $?`.
 | --- | --- | --- |
 | `command not found: pyvidsort` | The Python environment is not active in this terminal window. | Go to the `pyvidsort` folder and run `source .venv/bin/activate`. |
 | `"setup.py" or "setup.cfg" not found. Directory cannot be installed in editable mode` | The pip of the macOS system Python 3.9 is too old for the option `-e`. | Install without `-e`, for example `python -m pip install .`. The option `-e` is only for people who change the code. |
-| `Install the quality extra with pip install -e '.[quality]'` | The command checks pictures and needs NumPy. | Run `python -m pip install '.[quality]'` in the `pyvidsort` folder, without the `-e` of the message. |
-| `Install the audio extra with pip install -e '.[audio]'` or `Install the audio extra to analyze segments.` | `rank`, the ranked browser review, **Analyze segments** and the sound checks need this extra. | Run `python -m pip install '.[audio]'` in the `pyvidsort` folder, without the `-e` of the message. It needs Python 3.10 to 3.14. |
-| `ffprobe with fd protocol unavailable. Only file statistics were collected.` | FFmpeg is missing, or this build cannot read a file that is already open. | See [FFmpeg with the fd protocol](getting-started.md#ffmpeg-with-the-fd-protocol). Then scan again with `--profile light`. |
-| `FFmpeg with fd support is required` | The same. | The same. |
-| `Technical sampling unavailable.` | The storage review cannot check picture quality without NumPy. The other results are usable. | Install the quality extra. To compare copies and versions without it, use `--evidence visual`. |
+| `This needs the quality extra.` | The command checks pictures and needs NumPy. | Copy the command after `Run:` in the message. It installs NumPy in the Python environment that pyvidsort uses. |
+| `This needs the audio extra.` or `Analyze segments needs the audio extra.` | `rank`, the ranked browser review, **Analyze segments** and the sound checks need this extra. | Copy the command after `Run:` in the message. If the message has no command, your Python does not fit. The extra needs standard CPython 3.10 to 3.14. [Install pyvidsort again](getting-started.md#install-on-macos) with such a Python. |
+| `This Python accepts no packages, so use a virtual environment.` | You started pyvidsort without installing it, and the Python of Homebrew or of your Linux system refuses packages. | Run the commands at the end of the message. Then start pyvidsort as the message says. |
+| `FFmpeg is missing or does not start.` or `ffprobe is missing or does not start.` | FFmpeg is not installed, is damaged, or is in a folder that `PATH` does not name. | Do what the rest of the message says. Then repeat the command. After a change of `PATH`, start `pyvidsort web` again in the same terminal. |
+| `ffprobe with fd protocol unavailable. Only file statistics were collected.` | ffprobe is missing, or this build cannot read a file that is already open. | See [FFmpeg with the fd protocol](getting-started.md#ffmpeg-with-the-fd-protocol). Then scan again with `--profile light`. |
+| `This FFmpeg cannot read a file that is already open, because it has no fd input protocol.` | This FFmpeg build is too old or not complete. | See [FFmpeg with the fd protocol](getting-started.md#ffmpeg-with-the-fd-protocol). |
+| `Technical sampling unavailable.` | The storage review cannot check picture quality without NumPy or FFmpeg. The message says which one is missing. The other results are usable. | Do what the message says. To compare copies and versions without it, use `--evidence visual`. |
 
 ## Scanning
 
@@ -251,7 +253,7 @@ Read [how to get help](../../.github/SUPPORT.md). Include these details:
 
 ```sh
 pyvidsort doctor --redact
-python -m pip show pyvidsort
+pyvidsort --version
 git rev-parse --short HEAD
 ```
 

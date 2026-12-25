@@ -23,7 +23,11 @@ ask for help.
 | `ffmpeg_fd_input` | Must be `true` before any command can look at pictures or sound. |
 | `video_decoders_count` | How many video formats your FFmpeg build lists. |
 | `free_bytes` | Free space on the disk that holds the private work directory. |
+| `missing` | The programs and extras that are not there, and what needs them. Without `--redact` it also says how to install each one. |
 | `native_visual` | The [optional Rust extension](duplicates.md#optional-rust-acceleration) is active. |
+
+If FFmpeg or ffprobe is missing or does not fit, `status` is `partial` and the exit status is
+1. Missing extras, and programs for one task such as `exiftool`, do not change the status.
 
 You can list files and find exact copies without FFmpeg. For everything else,
 install it. On macOS run `brew install ffmpeg`.

@@ -15,7 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from pyvidsort import catalog, local_model, mlx_runtime, routing, suggestions
+from pyvidsort import catalog, flush, library, local_model, mlx_runtime, routing, suggestions
 from pyvidsort.cli import main, parser, run
 from pyvidsort.resources import BYTES_REACHED, TIME_REACHED
 from tests.test_mlx_runtime import STAND_IN
@@ -887,7 +887,7 @@ class AutoTests(ReviewFixture):
             report = json.loads(out.getvalue())
             self.assertEqual((code, report["unfinished_clips"]), (1, clips))
             self.assertIn("allocation limit", report["skipped"])
-            self.assertIn(report["skipped"], errors.getvalue())
+            self.assertEqual(errors.getvalue().count(report["skipped"]), 1)
 
     def test_memory_stop_before_the_first_clip_is_a_stop(self):
         clips = self.two_clips()
@@ -901,11 +901,12 @@ class AutoTests(ReviewFixture):
                 self.assertEqual((code, report["unfinished_clips"]), (1, clips))
                 self.assertEqual(report["errors"], [{"error": report["skipped"]}])
                 code, preview = self.report(*args, "--preview")
-                self.assertEqual((code, preview["errors"]), (0, []))
+                self.assertEqual((code, preview["errors"]), (1, []))
                 self.assertIn("memory limit", preview["skipped"])
+                self.assertEqual(preview["warnings"], [preview["skipped"]])
         self.frames.assert_not_called()
 
-    def test_job_that_never_started_keeps_status_0(self):
+    def test_job_that_never_started_ends_with_status_1_and_the_reason(self):
         clips = self.two_clips()
         for args in self.commands():
             for options, reason, fits in (
@@ -915,8 +916,9 @@ class AutoTests(ReviewFixture):
                 for action in ("--preview", "--apply"):
                     with self.subTest(model=args[2], options=options[0], action=action):
                         code, report = self.report(*args, *options, action)
-                        self.assertEqual((code, report["status"]), (0, "ok"))
+                        self.assertEqual((code, report["status"]), (1, "partial"))
                         self.assertIn(reason, report["skipped"])
+                        self.assertEqual(report["warnings"], [report["skipped"]])
                         self.assertEqual((report["errors"], report["applied"]), ([], False))
                         self.assertEqual(report.get("fits"), fits)
                         left = clips if action == "--apply" else None
@@ -989,27 +991,281 @@ class AutoTests(ReviewFixture):
                     self.assertEqual({p["clip"] for p in self.proposals()}, {first})
             self.check_repeat(args, clips, [first])
 
-    def test_clip_that_becomes_protected_in_an_automatic_job_fails_alone(self):
+    def test_clip_that_loses_its_eligibility_during_a_job_is_left_out_in_both_modes(self):
         first, second = self.two_clips()
-        self.modes[self.fast] = "confident"
+        self.modes[self.slow] = "review"
+        frames = self.frames.return_value
+        publish = suggestions.publish
+        clips = [tuple(row) for row in self.db.execute("SELECT * FROM clips")]
+        review = sqlite3.connect(self.home / "review.sqlite")
+        self.addCleanup(review.close)
+        labels = review.execute("SELECT * FROM library").fetchall()
+
+        query = "SELECT stamp FROM clips WHERE path='master.mp4'"
+        stamp = json.loads(self.db.execute(query).fetchone()[0])
+        stamp[-1] += 1
+        lrf = json.dumps({"path": "master.lrf", "stamp": json.dumps(stamp)})
+
+        def decide(choice):
+            with review:
+                review.execute(
+                    "UPDATE library SET revision=revision+1, data=json_set(data,'$.choice',?) "
+                    "WHERE id=?",
+                    (choice, second),
+                )
+
+        def store(text):
+            with self.db:
+                self.db.execute(text)
+
+        changes = {
+            "is now protected: lock marker": lambda: store(
+                "UPDATE clips SET protections='[\"lock marker\"]' WHERE path='master.mp4'"
+            ),
+            "source changed. Rescan": lambda: store(
+                f"UPDATE clips SET stamp='{json.dumps(stamp)}' WHERE path='master.mp4'"
+            ),
+            # Before the clip is read, the job looks for the new LRF, which does not exist.
+            "Rescan before retrying.": lambda: store(
+                f"UPDATE clips SET lrf='{lrf}' WHERE path='master.mp4'"
+            ),
+            "no longer marked Keep": lambda: decide("reject"),
+            "Review state changed": lambda: decide("keep"),
+        }
+
+        def change_at(moment, uid):
+            if moment == when and uid == second:
+                change()
+
+        def read(index, item, *args):
+            # The first clip comes before the second one is looked at.
+            change_at("before", second if item["id"] == first else None)
+            change_at("read", item["id"])
+            return frames
+
+        def save(db, item, *args):
+            change_at("save", item["id"])
+            return publish(db, item, *args)
+
+        single, both = self.commands()
+        for args, mode in ((single, "ok"), (both, "confident"), (both, "ok")):
+            self.modes[self.fast] = mode
+            for when in ("before", "read", "save"):
+                for reason, change in changes.items():
+                    with (
+                        self.subTest(model=args[2], mode=mode, when=when, reason=reason),
+                        patch.object(suggestions, "images", side_effect=read),
+                        patch.object(suggestions, "publish", side_effect=save),
+                    ):
+                        self.invoke("suggestions", "clear", "--volume", "Test", "--apply")
+                        code, report = self.report(*args, "--apply")
+                        self.assertEqual((code, report["status"]), (1, "partial"))
+                        (error,) = report["errors"]
+                        self.assertEqual(error["clip"], second)
+                        self.assertIn(reason, error["error"])
+                        self.assertEqual(
+                            report["left_out"], {"clips": 1, "reasons": {error["error"]: 1}}
+                        )
+                        self.assertEqual([c["id"] for c in report["analyzed_clips"]], [first])
+                        self.assertEqual(report["unfinished_clips"], [])
+                        self.assertNotIn("skipped", report)
+                    self.restore(clips)
+                    with review:
+                        marks = ",".join("?" * len(labels[0]))
+                        review.executemany(
+                            f"INSERT OR REPLACE INTO library VALUES ({marks})", labels
+                        )
+                    self.assertEqual({p["clip"] for p in self.proposals()}, {first})
+                    runs = review.execute("SELECT DISTINCT clip FROM model_runs").fetchall()
+                    self.assertEqual(runs, [(first,)])
+            self.check_repeat(args, [first, second], [first])
+
+    def test_clip_whose_labels_become_damaged_is_left_out_in_both_modes(self):
+        first, second = self.two_clips()
+        self.modes[self.slow] = "review"
+        frames = self.frames.return_value
+        publish = suggestions.publish
+        review = sqlite3.connect(self.home / "review.sqlite")
+        self.addCleanup(review.close)
+        query = "SELECT path,data FROM library WHERE id=?"
+        path, labels = review.execute(query, (second,)).fetchone()
+        labels = json.loads(labels)
+        values = ["[]", "{}", "5", "null", "{", "", '{"choice":"keep"}', b"\xff"]
+        values += [json.dumps({**labels, "keywords": 5}), json.dumps({**labels, "choice": []})]
+        values = [("data", value) for value in values] + [("path", b"\xff.mp4")]
+
+        def write(column, value):
+            with review:
+                review.execute(f"UPDATE library SET {column}=? WHERE id=?", (value, second))
+
+        def change_at(moment, uid):
+            if moment == when and uid == second:
+                write(column, value)
+
+        def read(index, item, *args):
+            change_at("read", item["id"])
+            return frames
+
+        def save(db, item, *args):
+            change_at("save", item["id"])
+            return publish(db, item, *args)
+
+        single, both = self.commands()
+        for args, mode in ((single, "ok"), (both, "confident"), (both, "ok")):
+            self.modes[self.fast] = mode
+            for column, value in values:
+                for when in ("read", "save"):
+                    with (
+                        self.subTest(model=args[2], mode=mode, value=value, when=when),
+                        patch.object(suggestions, "images", side_effect=read),
+                        patch.object(suggestions, "publish", side_effect=save),
+                    ):
+                        self.invoke("suggestions", "clear", "--volume", "Test", "--apply")
+                        code, report = self.report(*args, "--apply")
+                        self.assertEqual((code, report["status"]), (1, "partial"))
+                        reason = library.damaged_labels(["master.mp4"])
+                        self.assertEqual(report["errors"], [{"clip": second, "error": reason}])
+                        self.assertEqual(report["left_out"], {"clips": 1, "reasons": {reason: 1}})
+                        self.assertEqual([c["id"] for c in report["analyzed_clips"]], [first])
+                        self.assertEqual(report["unfinished_clips"], [])
+                    write("data", json.dumps(labels))
+                    write("path", path)
+                    self.assertEqual({p["clip"] for p in self.proposals()}, {first})
+                    runs = review.execute("SELECT DISTINCT clip FROM model_runs").fetchall()
+                    self.assertEqual(runs, [(first,)])
+
+    def test_unconfirmed_save_counts_the_clip_as_analyzed(self):
+        first, second = self.two_clips()
+        self.modes[self.slow] = "review"
+        real = suggestions.publish
+
+        def publish(db, *args):
+            with patch.object(db, "folder", self.home / "none"):
+                real(db, *args)
+
+        single, both = self.commands()
+        combined = [*both, "--auto-policy", "clip-combined-v5"]
+        terrain = {
+            (mlx_runtime.EVIDENCE_PROMPT, "abc"): {
+                "setting": ["coast"],
+                "actions": ["standing"],
+                "shot_type": ["wide shot", "landscape"],
+                "subjects": ["boat", "sky", "water"],
+            },
+            (mlx_runtime.TERRAIN_PROMPT, "abc"): {"subjects": ["water", "trail"]},
+        }
+        for prompt in (mlx_runtime.EVIDENCE_PROMPT, mlx_runtime.TERRAIN_PROMPT):
+            terrain[prompt, "abd"] = terrain[prompt, "abc"]
+        for args, mode in ((single, "ok"), (both, "confident"), (both, "ok"), (combined, "ok")):
+            self.modes[self.fast] = mode
+            if args is combined:
+                self.responses[self.fast] = terrain
+            with self.subTest(args=args[2:], mode=mode):
+                self.invoke("suggestions", "clear", "--volume", "Test", "--apply")
+                with patch.object(suggestions, "publish", publish):
+                    code, report = self.report(*args, "--apply")
+                self.assertEqual((code, report["errors"]), (1, [{"error": flush.UNSTORED}]))
+                (clip,) = report["analyzed_clips"]
+                self.assertEqual((clip["id"], report["unfinished_clips"]), (first, [second]))
+                self.assertEqual(report["proposed"], len(clip["proposal_ids"]))
+                self.assertEqual({p["id"] for p in self.proposals()}, set(clip["proposal_ids"]))
+                if args is combined:
+                    self.assertEqual(report["terrain_frames"], 2)
+
+    def test_left_out_counts_each_clip_for_its_reason(self):
+        first, second = self.two_clips()
         frames = self.frames.return_value
 
         def read(index, item, *args):
-            if item["id"] == second:
-                with self.db:
-                    self.db.execute(
-                        "UPDATE clips SET protections='[\"lock marker\"]' WHERE path='master.mp4'"
-                    )
+            with self.db:
+                for uid, path in ((first, "edit.mp4"), (second, "master.mp4")):
+                    if item["id"] == uid:
+                        text = json.dumps([marks[uid]])
+                        self.db.execute("UPDATE clips SET protections=? WHERE path=?", (text, path))
             return frames
 
-        _, both = self.commands()
-        with patch.object(suggestions, "images", side_effect=read):
-            code, report = self.report(*both, "--apply")
-        self.assertEqual(code, 1)
-        (error,) = report["errors"]
-        self.assertEqual(error["clip"], second)
-        self.assertIn("Clip eligibility or source changed", error["error"])
-        self.assertEqual({p["clip"] for p in self.proposals()}, {first})
+        for args in self.commands():
+            for names in (("lock marker", "lock marker"), ("lock marker", "span")):
+                marks = dict(zip((first, second), names))
+                with (
+                    self.subTest(model=args[2], names=names),
+                    patch.object(suggestions, "images", side_effect=read),
+                ):
+                    code, report = self.report(*args, "--apply")
+                    self.assertEqual((code, report["analyzed"]), (1, 0))
+                    self.assertEqual(report["left_out"]["clips"], 2)
+                    counts = report["left_out"]["reasons"]
+                    for name in set(names):
+                        (found,) = [n for text, n in counts.items() if text.endswith(f"{name}.")]
+                        self.assertEqual(found, names.count(name))
+                with self.db:
+                    self.db.execute("UPDATE clips SET protections='[]'")
+
+    def test_damaged_clip_stays_in_the_warnings_of_a_job_that_cannot_run(self):
+        self.two_clips()
+        with self.db:
+            self.db.execute("UPDATE clips SET lrf='{' WHERE path='master.mp4'")
+        for args in self.commands():
+            for options, others in (([], []), (["--max-mib", 1], ["admission limit"])):
+                with self.subTest(model=args[2], options=options):
+                    code, report = self.report(*args, *options, "--preview")
+                    self.assertEqual((code, report["selected"]), (1, 1))
+                    reasons = ["master.mp4", *others]
+                    self.assertEqual(len(report["warnings"]), len(reasons))
+                    for text, reason in zip(report["warnings"], reasons):
+                        self.assertIn(reason, text)
+
+    def test_no_picture_of_a_clip_is_sent_after_it_becomes_protected(self):
+        frames = self.frames.return_value
+
+        def read(*args):
+            with self.db:
+                self.db.execute("UPDATE clips SET protections='[\"lock marker\"]'")
+            return frames
+
+        for args in self.commands():
+            self.requests.write_text("")
+            with (
+                self.subTest(model=args[2]),
+                patch.object(suggestions, "images", side_effect=read),
+            ):
+                with self.db:
+                    self.db.execute("UPDATE clips SET protections='[]'")
+                code, report = self.report(*args, "--apply")
+                self.assertEqual((code, report["analyzed"], len(report["errors"])), (1, 0, 1))
+                self.assertEqual(self.request_log(), [])
+
+    def test_finished_clip_that_becomes_protected_is_not_counted_as_reused(self):
+        local = mlx_runtime.local
+
+        def start(*args, **kwargs):
+            with self.db:
+                self.db.execute("UPDATE clips SET protections='[\"lock marker\"]'")
+            return local(*args, **kwargs)
+
+        self.modes[self.fast] = "confident"
+        for args in self.commands():
+            with self.subTest(model=args[2]):
+                with self.db:
+                    self.db.execute("UPDATE clips SET protections='[]'")
+                code, report = self.report(*args, "--clip", self.uid, "--apply")
+                self.assertEqual((code, report["analyzed"]), (0, 1))
+                self.assertNotIn("left_out", report)
+                with patch.object(mlx_runtime, "local", start):
+                    code, report = self.report(*args, "--clip", self.uid, "--apply")
+                self.assertEqual((code, report["reused"], report["left_out"]["clips"]), (1, 0, 1))
+
+    def test_refused_model_names_its_need_and_the_limit(self):
+        for args in self.commands():
+            with self.subTest(model=args[2]):
+                _, report = self.report(*args, "--max-mib", 100, "--preview")
+                need = report["estimated_mib"]
+                self.assertIn(f"about {need} MiB, and --max-mib allows 100.", report["skipped"])
+                self.assertTrue(report["skipped"].endswith(f"add: --max-mib {need}"))
+                with patch.object(local_model, "available_mib", return_value=50):
+                    _, report = self.report(*args, "--max-mib", 9000, "--preview")
+                self.assertIn("reports only 50 MiB", report["skipped"])
+                self.assertNotIn("add: --max-mib", report["skipped"])
 
     def test_first_clip_that_left_the_catalog_does_not_stop_the_job(self):
         first, second = self.two_clips()

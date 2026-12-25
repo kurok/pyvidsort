@@ -11,6 +11,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import needs
 from .catalog import stamp
 
 
@@ -19,6 +20,16 @@ def tool(*args):
         return subprocess.run(args, capture_output=True, text=True, timeout=5, check=True).stdout
     except (OSError, subprocess.SubprocessError):
         return ""
+
+
+def require_ffmpeg():
+    """Return the version line of a usable FFmpeg, or say what is missing."""
+    version = tool("ffmpeg", "-version").partition("\n")[0]
+    if not version:
+        raise needs.Missing(needs.program("ffmpeg"))
+    if "fd" not in tool("ffmpeg", "-hide_banner", "-protocols").split():
+        raise needs.Missing(needs.fd_input("ffmpeg"))
+    return version
 
 
 def _advertises_fd_input(name):
@@ -51,6 +62,9 @@ def doctor(home):
             fields = line.split()
             if len(fields) > 1 and fields[0].startswith("V") and fields[1] != "=":
                 decoders.append(fields[1])
+    available = {"ffmpeg": ffmpeg_available, "ffprobe": ffprobe_available}
+    fd = {name: found and _advertises_fd_input(name) for name, found in available.items()}
+    missing, warnings = needs.report(available, fd)
     return dict(
         work_dir=str(home),
         writable=True,
@@ -59,9 +73,11 @@ def doctor(home):
         video_decoders_count=len(decoders),
         ffmpeg_available=ffmpeg_available,
         ffprobe_available=ffprobe_available,
-        ffmpeg_fd_input=ffmpeg_available and _advertises_fd_input("ffmpeg"),
-        ffprobe_fd_input=ffprobe_available and _advertises_fd_input("ffprobe"),
+        ffmpeg_fd_input=fd["ffmpeg"],
+        ffprobe_fd_input=fd["ffprobe"],
         native_visual=native.backend is not None,
+        missing=missing,
+        **({"warnings": warnings} if warnings else {}),
         **versions,
     )
 

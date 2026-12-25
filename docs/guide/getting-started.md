@@ -92,9 +92,12 @@ You see one line. These four values must be `true`:
 "ffmpeg_available": true, "ffprobe_available": true, "ffmpeg_fd_input": true, "ffprobe_fd_input": true
 ```
 
-- If one is `false`, FFmpeg is missing or does not fit, even if the line also says
-  `"status": "ok"`. Read [FFmpeg with the fd protocol](#ffmpeg-with-the-fd-protocol).
+- If one is `false`, FFmpeg is missing or does not fit. The line then says
+  `"status": "partial"`, and the exit status is 1. Run `pyvidsort doctor` to see what to
+  do, or read [FFmpeg with the fd protocol](#ffmpeg-with-the-fd-protocol).
   You can still list files and find exact copies.
+- `missing` names each part that is not there and what needs it. Extras and programs for
+  one task, such as `exiftool`, are optional and do not change the status.
 - `native_visual` is normally `false`. It is `true` only if you install the
   [optional Rust extension](duplicates.md#optional-rust-acceleration).
 

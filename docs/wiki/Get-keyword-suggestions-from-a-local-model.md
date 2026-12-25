@@ -34,10 +34,10 @@ pyvidsort suggest-tags --volume SHOOT --model gemma3:4b --limit 5 --frames 2 --p
 ```text
 "selected": 3,
 "analyzed": 0,
-"skipped": "Ollama or its existing model store is unavailable. No download attempted.",
+"skipped": "Ollama is unavailable, because the command ollama was not found. No download attempted. Install Ollama from https://ollama.com/download. Then install a model with: ollama pull MODEL",
 ```
 
-`selected` is the number of clips. **If there is a `skipped` line, the model will not run, and the line says why.** The command ends without an error in this case, so look for the line. If the model is ready, the answer has `"fits": true` instead.
+`selected` is the number of clips. **If there is a `skipped` line, the model will not run, and the line says why.** The command also prints the reason as a message. It ends with status 1 if the model cannot run, and with status 0 if no clip fits. If the model is ready, the answer has `"fits": true` instead.
 
 ## 3. Ask for suggestions
 
@@ -106,8 +106,8 @@ To see what a removal of all waiting suggestions would do, use `pyvidsort sugges
 
 ## If it looks different
 
-- **`"selected": 0`**: no connected clip is marked Keep under this name.
-- **`skipped` mentions memory or the model does not fit**: the default limit is 6144 MiB. Raise `--max-mib` only if your computer has that much free memory. Close other large programs first.
+- **`"selected": 0`**: no clip fits, for example because no connected clip is marked Keep under this name. The message says what to do. Nothing failed, so the exit status is 0.
+- **`skipped` mentions memory or the model does not fit**: the default limit is 6144 MiB. The line says how much the model needs. Raise `--max-mib` only if your computer has that much free memory. Close other large programs first.
 - **`Incomplete or unsupported local MLX Gemma 4 vision bundle.`**: the model folder for MLX is missing or not complete. See [Gemma 4 with MLX](../guide/local-tags.md#gemma-4-with-mlx).
 - **`"proposed": 0`**: the model had no usable word for these pictures. Add keywords by hand.
 

@@ -16,6 +16,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import needs
 from .model_memory import group_rss
 
 PROMPT_VERSION = "visible-v1"
@@ -299,7 +300,10 @@ class Runtime:
             raise Unavailable("Cannot verify local model inventory.")
         found = [m for m in models if isinstance(m, dict) and m.get("name") == name]
         if len(found) != 1:
-            raise Unavailable("Requested model is not installed locally. No download attempted.")
+            raise Unavailable(
+                "Requested model is not installed locally. No download attempted. "
+                f"To install it, start Ollama and run: ollama pull {name}"
+            )
         entry = found[0]
         if entry.get("remote_host") or entry.get("remote_model"):
             raise Unavailable("A local vision-capable model is required.")
@@ -432,9 +436,16 @@ def managed(runtime):
 def local(home, deadline):
     executable = shutil.which("ollama")
     models = Path(os.environ.get("OLLAMA_MODELS", "~/.ollama/models")).expanduser()
-    if not executable or not models.is_dir():
+    if not executable:
         raise Unavailable(
-            "Ollama or its existing model store is unavailable. No download attempted."
+            "Ollama is unavailable, because the command ollama was not found. No download "
+            f"attempted. {needs.ollama()} Then install a model with: ollama pull MODEL"
+        )
+    if not models.is_dir():
+        raise Unavailable(
+            "The Ollama model store is unavailable. No download attempted. If your models are in "
+            "another folder, name it in OLLAMA_MODELS. Otherwise start Ollama and install a "
+            "model with: ollama pull MODEL"
         )
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))

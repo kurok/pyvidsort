@@ -205,7 +205,10 @@ class MLXRuntime(model.Runtime):
         ):
             raise Unavailable("Offline MLX startup could not be verified. No image sent.")
         if hello.get("structured") is not True:
-            raise Unavailable("MLX JSON schema support is unavailable. No image sent.")
+            raise Unavailable(
+                "MLX JSON schema support is unavailable. No image sent. "
+                "Install llguidance in the Python environment of mlx-vlm."
+            )
         self.max_mib = max_mib
         return describe(name, self.inventory, version, max_mib, self.report.get("metal_buffer_mib"))
 
@@ -275,9 +278,21 @@ def prepare(python_path, name, root_path, *, check_variant=False):
     python = (python_path or Path("~/.venvs/mlx-vlm/bin/python")).expanduser().absolute()
     root = (root_path or Path("~/models/mlx") / MODELS[name]).expanduser()
     if sys.platform != "darwin" or not os.access(SANDBOX, os.X_OK):
-        raise Unavailable("MLX tagging needs macOS with network isolation. No image sent.")
-    if not python.is_file() or not os.access(python, os.X_OK) or not root.is_dir():
-        raise Unavailable("Local MLX Python or model directory unavailable. No download attempted.")
+        raise Unavailable(
+            "MLX tagging needs macOS with network isolation. No image sent. "
+            "Choose an Ollama model instead."
+        )
+    if not python.is_file() or not os.access(python, os.X_OK):
+        raise Unavailable(
+            f"The Python for MLX is unavailable at {python}. No download attempted. "
+            "Install mlx-vlm there, or name another Python with --mlx-python."
+        )
+    if not root.is_dir():
+        option = "--mlx-review-dir" if check_variant and name == "gemma4" else "--mlx-model-dir"
+        raise Unavailable(
+            f"The folder of the model {name} is unavailable at {root}. No download attempted. "
+            f"Put the model there, or name its folder with {option}."
+        )
     root = root.resolve()
     return Installation(python, root, bundle(root, name if check_variant else None))
 

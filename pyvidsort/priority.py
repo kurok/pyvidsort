@@ -6,7 +6,7 @@ import os
 import shutil
 from pathlib import Path
 
-from . import catalog, evidence, library, media, plans, visual
+from . import catalog, evidence, library, media, needs, plans, visual
 from .duplicates import duplicates, not_final
 from .exchange import to_cell
 from .resources import Budget
@@ -319,7 +319,9 @@ def run(index, db, home, args, filters):
                 errors.extend(report["errors"])
                 warnings.extend(report["warnings"])
             except (ModuleNotFoundError, ValueError) as exc:
-                warnings.append("Technical sampling unavailable. " + str(exc))
+                numpy = getattr(exc, "name", None) == "numpy"
+                reason = needs.extra("quality") if numpy else str(exc)
+                warnings.append("Technical sampling unavailable. " + reason)
     if mode != "exact" and target_missing:
         reasons = [untimed[n] for n in eligible - reserved if n in untimed]
         for reason in sorted(set(reasons)):

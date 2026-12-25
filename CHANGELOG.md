@@ -47,9 +47,20 @@ separate backup.
   `PYVIDSORT_VIDEOTOOLBOX=1` uses the video hardware of a Mac for `--adaptive`.
 - **License.** The project uses the Apache License 2.0
   ([#100](https://github.com/kurok/pyvidsort/pull/100)).
+- **Version.** `pyvidsort --version` prints the version
+  ([#189](https://github.com/kurok/pyvidsort/issues/189)).
 
 ### Changed
 
+- `doctor` names each missing program and extra, and what needs it. It ends with
+  status 1 if FFmpeg or ffprobe is missing or cannot read an open file. Before, it
+  reported `ok` ([#189](https://github.com/kurok/pyvidsort/issues/189)).
+- `suggest-tags` prints the reason and ends with status 1 if the model or its
+  program is missing or does not fit in the memory limit. Before, it ended with
+  status 0, so a script could take it for a finished job. If no clip fits, for example
+  because none is marked Keep, the status stays 0, and the command now prints the reason
+  and the next step
+  ([#189](https://github.com/kurok/pyvidsort/issues/189)).
 - Opening an older catalog upgrades it to schema 3. Stop running jobs and back up
   the private work directory first.
 - The guides are in `docs/guide/`, the contributor pages in `docs/development/`
@@ -371,6 +382,17 @@ Copies and imports:
 - A private tag import no longer drops notes on time ranges without a message
   ([#136](https://github.com/kurok/pyvidsort/pull/136)).
 
+Installation:
+
+- A command that needs a missing program or extra says so and gives a command that
+  installs it for the Python and the system that you use. Before, the advice was
+  `pip install -e`, which fails with the pip of the macOS system Python, or a bare
+  error such as "No module named 'numpy'". pyvidsort still installs nothing itself
+  ([#189](https://github.com/kurok/pyvidsort/issues/189)).
+- Without the audio extra or FFmpeg, the workspace offers the library and the storage
+  review as the next step, and says what **Analyze segments** needs
+  ([#189](https://github.com/kurok/pyvidsort/issues/189)).
+
 Scans and comparisons:
 
 - A scan without `-r` no longer drops the clips in subfolders from the catalog
@@ -552,6 +574,12 @@ Saved searches:
 
 Keywords and suggestions:
 
+- `suggest-tags` with one model gives no suggestions to a clip that becomes protected,
+  loses its Keep mark or gets other tags or notes while the job runs. Before, only
+  `gemma4-auto` checked this. A clip whose labels become damaged gets none either. The
+  other clips are finished. The report names the clip
+  in `errors`, and `left_out` counts such clips for each reason
+  ([#248](https://github.com/kurok/pyvidsort/issues/248)).
 - `suggest-tags` with one model prints its report when it reaches `--max-bytes` or
   `--max-seconds`. Before, the job could end with only an error, and you could not
   see which clips were finished. With one model and with `gemma4-auto`, such a job now
@@ -562,10 +590,9 @@ Keywords and suggestions:
 - `suggest-tags --apply` ends with exit status 1 if it stops before all selected clips
   are finished, also if the model changed, the model program ended or the memory limit
   was reached. `errors` names the reason. Before, the status was 0, and a script could
-  take the job for complete. A preview, and a job that did not start because the model
-  is missing or does not fit, keep status 0. If a clip leaves the catalog or its entry
-  is damaged during the job, only this clip fails. Before, the job could end without a
-  report. If the time runs out while the last clip is read, the report names the limit
+  take the job for complete. If a clip leaves the catalog or its entry is damaged
+  during the job, only this clip fails. Before, the job could end without a report. If
+  the time runs out while the last clip is read, the report names the limit
   ([#227](https://github.com/kurok/pyvidsort/issues/227)).
 - A comma can no longer hide two words in one new keyword. **Rename** on a
   suggestion asks again and keeps your text. **Merge keyword spellings**,

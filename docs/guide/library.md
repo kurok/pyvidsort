@@ -65,7 +65,9 @@ view brings you back. **Refresh** checks the connection and the latest decisions
    volume, shows up to 500 candidates and analyzes for up to 120 seconds unless you
    start with other limits, such as `--max-seconds`, `--max-bytes` or `--duty`.
 4. **Analyze segments** builds the [ranked review](browser-review.md) and opens it.
-   This needs the audio extra. If a part fails, return to the workspace, read the
+   This needs FFmpeg and the audio extra. If one is missing, the button is off and the page
+   says how to install it. If the message gives a new `PATH`, stop `pyvidsort web`, run the command
+   and start `pyvidsort web` again in the same terminal. The library and the storage review still open. If a part fails, return to the workspace, read the
    message and choose **Retry analysis**.
 5. **Preview cleanup** shows what your rejects and marks would do, and the recovery
    history. It moves nothing. In a session with
@@ -707,7 +709,7 @@ Keep or Protect decision.
 | `all` | Also technical quality of the remaining clips |
 
 Everything beyond `exact` needs a light scan and FFmpeg. Only the technical concerns also
-need the quality extra. Without it, `auto` and `all` skip that part, print a warning and
+need the quality extra. Without it, `auto` and `all` skip that part, print how to install it and
 end with status 1. `visual` works without the extra.
 
 Limit the work with `--max-bytes`, `--max-seconds` or `--duty`. `--limit` shortens the

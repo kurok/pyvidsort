@@ -23,8 +23,8 @@ pyvidsort doctor --redact
 
 ## What to include, and what to leave out
 
-Include the expected result, what happened, the commit that you use
-(`git rev-parse --short HEAD`) and a minimal example made with
+Include the expected result, what happened, the version (`pyvidsort --version`), the
+commit that you use (`git rev-parse --short HEAD`) and a minimal example made with
 [generated clips](../docs/guide/getting-started.md#practice-with-generated-clips).
 
 - For a problem on a particular drive, note the OS and filesystem type.

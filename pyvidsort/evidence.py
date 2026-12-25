@@ -5,7 +5,7 @@ import json
 import time
 from pathlib import Path
 
-from . import library, media
+from . import library, media, needs
 from .resources import BudgetReached
 from .review import Stale
 
@@ -74,7 +74,7 @@ def audio_samples(index, item, budget, windows):
     try:
         from . import audio
     except ModuleNotFoundError as exc:
-        raise Stale("Install the audio extra to check original sound.") from exc
+        raise Stale(needs.extra("audio")) from exc
     root = library.checked(index, item)
     row = index.execute(
         "SELECT metadata FROM clips WHERE root=? AND path=?", (item["volume"], item["path"])
@@ -123,7 +123,7 @@ def inspect(index, db, uid, budget, *, audio=False, originals=False, dismiss=Non
     try:
         from .quality import quality
     except ModuleNotFoundError as exc:
-        raise Stale("Install the quality extra for technical evidence.") from exc
+        raise Stale(needs.extra("quality")) from exc
     if dismiss is not None and restore is not None:
         raise Stale("Choose one flag operation at a time.")
     if not isinstance(uid, str):

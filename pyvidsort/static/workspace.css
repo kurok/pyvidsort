@@ -365,6 +365,10 @@ code {
   font-size: 12px;
 }
 
+#nextHint {
+  overflow-wrap: anywhere;
+}
+
 .damaged {
   margin-top: 8px;
   color: var(--amber);

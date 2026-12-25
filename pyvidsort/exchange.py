@@ -13,7 +13,7 @@ from collections import Counter
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from . import catalog, library_cli, media
+from . import catalog, library_cli, media, needs
 from . import library as lib
 from .commands import command, option, work_dir
 from .holds import brief
@@ -331,6 +331,8 @@ def embedded(index, item):
             )
         except subprocess.SubprocessError as exc:
             raise ValueError("Embedded keyword read failed.") from exc
+        except FileNotFoundError as exc:
+            raise ValueError(needs.explain(exc)) from exc
     data = json.loads(p.stdout)
     values = []
     for part in [data.get("format", {}), *data.get("streams", [])]:

@@ -16,7 +16,7 @@ from contextlib import contextmanager, redirect_stderr
 from importlib.util import find_spec
 from pathlib import Path
 
-from pyvidsort import catalog, media
+from pyvidsort import catalog, media, needs
 from pyvidsort.cli import parser, run
 from pyvidsort.duplicates import EDGE
 from pyvidsort.resources import (
@@ -534,8 +534,7 @@ def main():
     # Only look for the packages. Importing them here would hide that cost from the rank stage.
     if args.rank and not all(map(find_spec, ("numpy", "silero_vad_lite"))):
         raise SystemExit(
-            "--rank needs the audio extra. No scan was started. "
-            "Install it with pip install -e '.[audio]'"
+            "--rank needs the audio extra. No scan was started. " + needs.install_extra("audio")
         )
     try:
         source = args.input.expanduser()

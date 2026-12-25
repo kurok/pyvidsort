@@ -10,7 +10,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from pyvidsort import duplicates
+from pyvidsort import duplicates, needs
 from tools import benchmark_readonly as benchmark
 
 PROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
@@ -193,7 +193,7 @@ class CoverageTests(unittest.TestCase):
                 self.assertEqual(
                     status,
                     "--rank needs the audio extra. No scan was started. "
-                    "Install it with pip install -e '.[audio]'",
+                    + needs.install_extra("audio"),
                 )
                 self.assertEqual((out, err), ("", ""))
                 execute.assert_not_called()

@@ -11,6 +11,7 @@ from contextlib import closing, nullcontext
 from pathlib import Path
 
 from . import (
+    __version__,
     archive,
     batch,
     catalog,
@@ -19,6 +20,7 @@ from . import (
     library,
     library_cli,
     media,
+    needs,
     organize,
     plans,
     suggestions,
@@ -73,6 +75,7 @@ class Parser(argparse.ArgumentParser):
 
 def parser():
     cli = Parser(prog="pyvidsort", description=__doc__)
+    cli.add_argument("--version", action="version", version=f"pyvidsort {__version__}")
     commands = cli.add_subparsers(dest="command", required=True)
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
@@ -621,14 +624,10 @@ def run(args):
                             args.command in ("rank", "web", "plan") or getattr(args, "audio", False)
                         )
                     ):
-                        raise ValueError(
-                            "Install the audio extra with pip install -e '.[audio]'"
-                        ) from exc
+                        raise needs.Missing(needs.extra("audio")) from exc
                     if exc.name != "numpy":
                         raise
-                    raise ValueError(
-                        "Install the quality extra with pip install -e '.[quality]'"
-                    ) from exc
+                    raise needs.Missing(needs.extra("quality")) from exc
                 data = analyze(
                     db,
                     args.volume,
@@ -1043,6 +1042,8 @@ def display(args, data, status):
         summary = {key: data[key] for key, kind in allowed.items() if type(data.get(key)) is kind}
         if isinstance(data.get("errors"), list):
             summary["errors_count"] = len(data["errors"])
+        if isinstance(data.get("missing"), list):
+            summary["missing"] = needs.public(data["missing"])
         data = summary
     elif args.redact:
         # Allow-list only aggregate values. Never include arbitrary filenames or errors.
@@ -1431,10 +1432,14 @@ def display(args, data, status):
         display_exact(args, data)
     else:
         print(json.dumps(data, indent=2, ensure_ascii=False))
+    reason = data.get("skipped") if args.command == "suggest-tags" else None
+    if reason and not data["errors"] and reason not in data.get("warnings", []):
+        # A reason that is not a warning leaves the status at 0. A person must still see it.
+        print(reason, file=sys.stderr)
     for warning in data.get("warnings", []):
         print(warning, file=sys.stderr)
     for error in data.get("errors", []):
-        print(error.get("path", ""), error["error"], file=sys.stderr)
+        print(error.get("path", error.get("clip", "")), error["error"], file=sys.stderr)
 
 
 def main(argv=None, legacy=False):
@@ -1512,7 +1517,7 @@ def main(argv=None, legacy=False):
         )
         return 130
     except (OSError, ValueError, sqlite3.Error, BudgetReached) as exc:
-        text = flush.explain(exc, getattr(args, "work_dir", None))
+        text = needs.explain(exc, flush.explain(exc, getattr(args, "work_dir", None)))
         if getattr(args, "json", False) or getattr(args, "redact", False):
             details = getattr(exc, "details", {})
             display(args, {"errors": [{"error": text, **details}]}, "error")

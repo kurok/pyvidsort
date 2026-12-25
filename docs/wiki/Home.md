@@ -42,7 +42,7 @@ These pages each follow one real situation from start to finish. You copy the co
    "ffmpeg_available": true, "ffprobe_available": true, "ffmpeg_fd_input": true, "ffprobe_fd_input": true
    ```
 
-   Do not rely on `"status": "ok"`. It appears even when FFmpeg is missing. If one of the values above is `false`, exact copies still work. Durations, picture checks and sound checks need FFmpeg. See [check the installation](../guide/getting-started.md#check-the-installation).
+   If one of these values is `false`, the answer also says `"status": "partial"`. Run `pyvidsort doctor` to see how to install what is missing. Without FFmpeg, exact copies still work. Durations, picture checks and sound checks need FFmpeg. See [check the installation](../guide/getting-started.md#check-the-installation).
 3. Make a separate backup of footage that you cannot film again. A second copy on the same drive is not a backup.
 
 ## How to read the examples

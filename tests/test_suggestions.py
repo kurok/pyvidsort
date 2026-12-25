@@ -174,7 +174,7 @@ class SuggestionTests(ReviewFixture):
             patch.object(suggestions, "images") as frames,
             patch("http.client.HTTPConnection") as client,
         ):
-            self.assertIn("unavailable", self.invoke(*self.args, "--apply")["skipped"])
+            self.assertIn("unavailable", self.invoke(*self.args, "--apply", code=1)["skipped"])
             self.invoke(*self.args, "--model", "gemma3:4b-cloud", "--apply", code=2)
             self.invoke(*self.args, "--model", "https://example.invalid", "--apply", code=2)
             frames.assert_not_called()
@@ -233,7 +233,7 @@ class SuggestionTests(ReviewFixture):
         runtime = self.fake()
         self.assertFalse(self.invoke(*self.args)["applied"])
         runtime.inspect.return_value = {**DETAILS, "fits": False}
-        self.assertIn("memory", self.invoke(*self.args, "--apply")["skipped"])
+        self.assertIn("memory", self.invoke(*self.args, "--apply", code=1)["skipped"])
         runtime.predict.assert_not_called()
         runtime.inspect.return_value = DETAILS
         runtime.predict.side_effect = KeyboardInterrupt
@@ -324,7 +324,8 @@ class SuggestionTests(ReviewFixture):
         command = ["suggest-tags", "--model", NAME, "--limit", 1]
         self.assertNotIn("unfinished_clips", self.invoke(*command))
         runtime.inspect.return_value = {**DETAILS, "fits": False}
-        self.assertEqual(self.invoke(*command, "--apply")["unfinished_clips"], [first])
+        refused = self.invoke(*command, "--apply", code=1)
+        self.assertEqual(refused["unfinished_clips"], [first])
         runtime.inspect.return_value = DETAILS
         runtime.predict.side_effect = ValueError("bad reply")
         failed = self.invoke(*command, "--apply", code=1)

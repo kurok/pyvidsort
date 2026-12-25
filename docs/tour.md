@@ -152,8 +152,8 @@ pyvidsort doctor --redact
 ```
 
 Look for `"ffmpeg_fd_input": true` and `"ffprobe_fd_input": true`. If one of them is
-`false`, FFmpeg is missing or its version does not fit, even when the line also says
-`"status": "ok"`.
+`false`, FFmpeg is missing or its version does not fit. The line then also says
+`"status": "partial"`.
 
 Make a folder for the trial and put copies of a few clips there. Do not use your only
 copy of a clip.

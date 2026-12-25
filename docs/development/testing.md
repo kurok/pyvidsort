@@ -355,6 +355,7 @@ python -m build
 python3 -m venv /tmp/pyvidsort-wheel
 /tmp/pyvidsort-wheel/bin/python -m pip install dist/pyvidsort-*.whl
 cd /tmp
+/tmp/pyvidsort-wheel/bin/pyvidsort --version
 /tmp/pyvidsort-wheel/bin/pyvidsort --help
 /tmp/pyvidsort-wheel/bin/python -I -m pyvidsort doctor --redact
 ```
@@ -423,7 +424,7 @@ request. Runs on `main` always finish.
 | --- | --- |
 | Tests (Python 3.14) | Installs FFmpeg and the quality extra, fails if NumPy cannot be imported, runs the unit suite, then `ruff check` and `ruff format --check`. It has no Playwright, `CHROME_PATH` or audio extra, so it shows the browser and audio tests as skipped. |
 | Browser and audio tests | Runs every test module that needs a browser or the audio extra, and fails if one of their tests is [skipped](#browser-and-audio-tests-in-ci). |
-| Install and check wheel | Builds the source archive and the wheel, installs the wheel without other packages, starts it, and compares the license and all web files with the source. |
+| Install and check wheel | Builds the source archive and the wheel, installs the wheel without other packages, starts it, checks that `doctor` names the missing extras, and compares the license and all web files with the source. |
 
 Downloads are cached. The Python packages are pinned in `.github/requirements-tests.txt`,
 `.github/requirements-browser.txt` and `.github/requirements-wheel.txt`, and a changed file starts a

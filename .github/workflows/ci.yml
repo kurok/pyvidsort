@@ -118,6 +118,7 @@ jobs:
             tests.test_evidence \
             tests.test_label_player \
             tests.test_library \
+            tests.test_needs \
             tests.test_observe_lookup \
             tests.test_observe_review \
             tests.test_observe_tags \
@@ -154,8 +155,17 @@ jobs:
         run: |
           cd "$RUNNER_TEMP" || exit
           package="$RUNNER_TEMP/package/bin"
+          "$package/pyvidsort" --version
           "$package/pyvidsort" --help
-          "$package/python" -I -m pyvidsort doctor --work-dir "$RUNNER_TEMP/catalog" --redact
+          # doctor ends with status 1 only if this runner has no FFmpeg or ffprobe.
+          expected=1
+          if command -v ffmpeg && command -v ffprobe; then expected=0; fi
+          status=0
+          report="$("$package/python" -I -m pyvidsort doctor --work-dir "$RUNNER_TEMP/catalog" --redact)" \
+            || status=$?
+          echo "$report"
+          test "$status" -eq "$expected"
+          [[ "$report" == *'"name": "audio extra"'* ]]
           "$package/python" -I - "$GITHUB_WORKSPACE" <<'PY'
           import sys
           from importlib.metadata import distribution

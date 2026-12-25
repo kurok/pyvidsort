@@ -16,7 +16,17 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from pyvidsort import catalog, duplicates, library, media, native, plans, references, scan
+from pyvidsort import (
+    catalog,
+    duplicates,
+    library,
+    media,
+    native,
+    needs,
+    plans,
+    references,
+    scan,
+)
 from pyvidsort.cli import main
 from pyvidsort.duplicates import Clip, report_group
 from pyvidsort.organize import is_helper
@@ -1322,7 +1332,7 @@ class InventoryTests(unittest.TestCase):
     def test_no_tools_and_redaction(self):
         self.video("personal.mov")
         with patch.object(media, "tool", return_value=""):
-            self.assertIsNone(self.invoke("doctor")["ffprobe"])
+            self.assertIsNone(self.invoke("doctor", code=1)["ffprobe"])
             self.assertEqual(self.scan("--profile", "light", code=1)["files"], 1)
         data = self.scan("--details", "--redact")
         self.assertNotIn("personal", str(data))
@@ -1333,15 +1343,24 @@ class InventoryTests(unittest.TestCase):
         with (
             patch.object(media, "tool", return_value="") as tool,
             patch.object(native, "backend", None),
+            patch.object(needs, "importable", return_value=False),
+            patch("shutil.which", return_value=None),
         ):
-            data = self.invoke("doctor", "--redact")
+            data = self.invoke("doctor", "--redact", code=1)
+        missing = {entry["name"]: entry["needed_for"] for entry in data.pop("missing")}
+        self.assertEqual(
+            list(missing),
+            ["ffmpeg", "ffprobe", "quality extra", "audio extra"]
+            + ["exiftool", "mkvpropedit", "mkvextract", "ollama"],
+        )
+        self.assertTrue(all(missing.values()))
         self.assertIs(type(data.pop("free_bytes", None)), int)
         self.assertEqual(
             data,
             {
                 "schema": 1,
                 "command": "doctor",
-                "status": "ok",
+                "status": "partial",
                 "ffmpeg_available": False,
                 "ffprobe_available": False,
                 "ffmpeg_fd_input": False,
@@ -1374,8 +1393,17 @@ class InventoryTests(unittest.TestCase):
             patch.object(media, "tool", side_effect=lambda *args: reports[args]),
             patch.object(native, "backend", object()),
         ):
-            private = self.invoke("doctor")
-            redacted = self.invoke("doctor", "--redact")
+            private = self.invoke("doctor", code=1)
+            redacted = self.invoke("doctor", "--redact", code=1)
+        # A shared report names what is missing. The commands to install it can hold a path.
+        (warning,) = private.pop("warnings")
+        self.assertIn("ffprobe cannot read a file that is already open", warning)
+        missing = private.pop("missing")
+        self.assertEqual(missing[0]["name"], "ffprobe fd input")
+        self.assertEqual(
+            redacted.pop("missing"),
+            [{key: entry[key] for key in ("name", "needed_for")} for entry in missing],
+        )
         self.assertEqual(private["work_dir"], str(self.work))
         self.assertEqual(private["ffprobe"], version)
         self.assertEqual(private["ffmpeg"], version)
@@ -1389,7 +1417,7 @@ class InventoryTests(unittest.TestCase):
             {
                 "schema": 1,
                 "command": "doctor",
-                "status": "ok",
+                "status": "partial",
                 "ffmpeg_available": True,
                 "ffprobe_available": True,
                 "ffmpeg_fd_input": True,

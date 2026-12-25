@@ -33,7 +33,8 @@ This feature is optional and experimental:
    ```
 
    Look for `"selected": 1` and `"fits": true`. A `skipped` line with a reason means that the job
-   cannot run.
+   cannot run. The command also prints the reason as a message. It ends with status 1 if the model
+   cannot run, and with status 0 if no clip fits, for example because none is marked Keep.
 
 4. Run the same command with `--apply` instead of `--preview`.
 5. [Review the suggestions](#review-before-adding-keywords).
@@ -75,7 +76,8 @@ Use software and model files that you trust. Do not change them during a job.
 | `gemma4` | `~/models/mlx/gemma-4-31b-it-4bit` | 24576 |
 | `gemma4-auto` | Both folders above | 24576 |
 
-Always set `--max-mib`. The default of 6144 is too small for these models, and the job is skipped.
+Always set `--max-mib`. The default of 6144 is too small for these models. The job is then
+skipped, and the message names the memory that the model needs.
 
 The default Python is `~/.venvs/mlx-vlm/bin/python`. Choose another one with `--mlx-python PATH`.
 Use `--mlx-model-dir DIRECTORY` if the same model is in another folder. Both options take local
@@ -175,15 +177,20 @@ already saved for finished clips stay. You get no report, and the exit status is
 
 **Running again.** Unchanged, finished clips are skipped and counted as `reused`. After a change of
 the model, the next job looks at all clips again. It also looks again at a clip with a
-[damaged suggestion](troubleshooting.md#decisions-and-tags). A clip that changed, disappeared or
-left the catalog during the job is listed in `errors` and gets no suggestions. The job goes on with
-the next clip. Reconnect the drive, scan again and retry.
+[damaged suggestion](troubleshooting.md#decisions-and-tags).
+
+**Changes during the job.** A clip gets no suggestions if it changes, disappears, leaves the
+catalog, becomes protected or loses its Keep mark while the job runs, or if its labels are damaged. This also applies if you change
+its tags or notes. The clip is listed in `errors`, and the job goes on with the next clip. `left_out`
+counts these clips and all others that failed, for each reason. Read the reason, correct the cause
+and repeat the job.
 
 | Report shows | Meaning | What to do |
 | --- | --- | --- |
-| `skipped`, and `errors` is empty | The job did not start. For example, the model is missing or does not fit. The exit status is 0 if there are no `warnings`. If `unfinished_clips` is there but empty, all clips are finished, and only the end of the model program failed. | Read the reason. Then preview again. |
+| `skipped`, and `"selected": 0` | No clip fits. Nothing failed, so the exit status is 0 if there are no `warnings`. | Mark clips Keep, or [check eligibility](#check-eligibility). Then preview again. |
+| `skipped`, clips are selected, and `errors` is empty | The job did not start. For example, the model is missing or does not fit. The reason is also in `warnings`, and the exit status is 1. If `unfinished_clips` is there but empty, all clips are finished, and only the end of the model program failed. The exit status is then 0 if there are no other `warnings`. | Do what the reason says. Then preview again. |
 | The same reason in `skipped` and `errors` | The job stopped before all clips were finished. For example, the model changed, the model program ended or used more memory than `--max-mib`, or a result could not be saved. The exit status is 1. | Read the reason and correct the cause. Then repeat the job. |
-| `errors` with a `clip` | This clip failed. The exit status is 1. | Scan again and repeat the job. |
+| `errors` with a `clip` | This clip failed. `left_out` counts such clips for each reason. The exit status is 1. | Read the reason. Correct the cause or scan again, then repeat the job. |
 | `Time budget reached` or `Media byte budget reached` in `errors` | The job used up `--max-seconds` or `--max-bytes`. The exit status is 1. | Raise the limit and repeat the job. Finished clips are reused. |
 | `Paused` in `errors` | The work directory has a pause file. The exit status is 1. | Remove the pause file. Then repeat the job. |
 
