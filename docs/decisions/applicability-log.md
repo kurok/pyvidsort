@@ -5,6 +5,18 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · Saved reference frames that no listed clip uses can be counted and
+  deleted on their own, for [#217](https://github.com/kurok/pyvidsort/issues/217). The
+  [amendment in 0029](0029-preview-eviction.md#amendment--frames-that-no-clip-uses) has the
+  rules and the reasons.
+  - [0023](0023-offline-reference.md) still applies. A frame belongs to one clip ID and proves
+    nothing about a recording. No plan, hold or purge reads one, so none loses evidence.
+  - Labels still move to a new ID under [0055](0055-labels-and-versions.md), and frames do not.
+  - `tests.test_unused_frames` covers a changed and a deleted clip, a new ID for the same
+    recording, a clip that returns, disconnected drives, an unfinished scan, a lost catalog with
+    frames that name no clip, a volume name that leads to another folder, two
+    cards with the same numbers, a damaged entry, foreign files, links, an interruption, and
+    changes between the preview and the deletion.
 - 24 December 2026 · Cleanup of one drive does not wait without end for an unrelated volume, for
   [#161](https://github.com/kurok/pyvidsort/issues/161), and names the folder of a volume that
   overlaps, for [#157](https://github.com/kurok/pyvidsort/issues/157).

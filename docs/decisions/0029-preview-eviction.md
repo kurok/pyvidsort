@@ -62,6 +62,55 @@ eviction of frames in [0023](0023-offline-reference.md) and
 [0033](0033-shared-samples.md). Evicting the oldest frame for a new one was
 rejected, because the lost frame can need a drive that is away.
 
+## Amendment · Frames that no clip uses
+
+[Issue #217](https://github.com/kurok/pyvidsort/issues/217) asked for a way to
+delete only the frames whose clip changed or left the catalog.
+
+A frame is unused if its clip ID is not the ID of any catalog entry, saved data
+proves which clip it shows, and the last complete list of its folder has no such
+version. This does not prove that the clip is deleted, see below.
+Whether a drive is connected does not matter, because its entries stay. `catalog
+stats` counts these frames, and `cache prune --unused-frames` lists and deletes
+them. No other command does.
+
+- The deletion needs the revision from a preview. It covers the names and the
+  contents of the files, the warnings and `--same-recording`, so a changed frame
+  or warning, one more unused frame or a clip
+  that came back refuses the whole deletion. Before each unlink, the state of
+  the file is compared again. Ctrl-C waits for the current file, and the report
+  names each deleted one.
+- The name of a frame holds only the ID, which is a digest. So a new frame also
+  names its volume, path, file stamp and scanned folder in a JPEG comment. This
+  needs no table, and it goes away together with the picture. For an earlier
+  frame, the labels of its clip and the table `versions` can hold the same data.
+- The list counts if its folder has the same device and file number as before.
+  After another number, it counts only for a file with the same file number, size
+  and modification time, or if a scan moved the labels to the very version that is
+  in the list now. Otherwise the frame stays, also if the clip changed.
+- macOS can give two cards the same numbers. If both are scanned at one path
+  under one volume name, the clips of the first card look deleted or changed. A
+  clip can also return after a scan at an earlier path. So the preview warns
+  about each frame unless the listed file has the same file number, size and
+  modification time, or got the labels as above. The content is not compared, so
+  another recording with the same three values gets no warning.
+  `--same-recording` leaves out all frames with a warning. The number of a
+  volume that stays the same (a UUID) would tell cards apart, but clip IDs do not
+  have it. That is a larger change of its own.
+- The frame also stays, with the reason, if the last scan of the volume did not
+  finish, if the entry of the clip is damaged or if the catalog does not know
+  the volume.
+- An earlier frame without labels stays and is counted on its own. After a lost
+  catalog its clip can be on a drive that is away, and nothing shows this. Only
+  `cache prune --max-mib 0` removes it, together with all other pictures.
+- A file with a reserved name that is not a complete JPEG within the size limit
+  stays. `cache prune --max-mib 0` still deletes it.
+
+Moving a frame to the new ID of the same recording was rejected. pyvidsort can
+prove that two versions are the same recording only for labeled clips, and a new
+frame costs one command. An automatic deletion after a scan was rejected,
+because a clip that a wrong `--exclude` left out returns with the same ID.
+
 ## Verification
 
 See the [eviction checks](../results/test-history.md#offline-references-and-relinking)

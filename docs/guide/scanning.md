@@ -406,7 +406,8 @@ If both the earlier and the listed version have labels, the scan joins them:
 A clip can show only one choice and one project. If two of them have a hold, both holds stay
 active. Take back the one that you see and scan again. Then the clip shows the other one.
 
-A [saved frame](library.md#save-a-private-reference-frame) does not move. Save it again.
+A [saved frame](library.md#save-a-private-reference-frame) does not move. Save it again. You can
+then [delete the old one](library.md#delete-frames-that-no-clip-uses).
 
 **Marks on passages do not move.** They stay with the exact file that you saw. The scan names
 each mark that no longer fits, once, and the clips that it still protects. See
@@ -614,7 +615,8 @@ pyvidsort cache prune --max-mib 0
 ```
 
 This removes saved reference frames too. It does not touch recordings, tags or
-decisions.
+decisions. To delete only the frames of clips that changed or left the list, see
+[delete frames that no clip uses](library.md#delete-frames-that-no-clip-uses).
 
 ## Use a scan in a script
 

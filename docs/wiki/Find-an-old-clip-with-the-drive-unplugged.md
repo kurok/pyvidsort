@@ -124,7 +124,7 @@ To use the drive with the tool again:
 
 Every clip gets a new ID. The scan moves your tags, ratings, notes, saved passages and decisions to it if the recording has not changed, and says how many moved. A Reject can need a new decision.
 
-**The saved pictures do not move.** Save them again with step 3 before you unplug the drive.
+**The saved pictures do not move.** Save them again with step 3 before you unplug the drive. `pyvidsort cache prune --unused-frames` then lists old ones and shows the command that deletes only these. It keeps a picture if it cannot tell which clip it shows, for example one from an earlier version of pyvidsort. If you scanned several cards under one volume name, pictures of another card can be in this list. Read the [warning](../guide/library.md#clips-that-can-still-exist) first. A picture has no warning if the file in the list has the same file number, size and modification time. The content is not compared.
 
 If labels stay behind, the scan says so. To see them, run `pyvidsort history --volume SHOOT`. [When a clip gets a new ID](../guide/scanning.md#when-a-clip-gets-a-new-id) explains the reasons. You can then label the clip again, or load the labels from the file that you saved in step 4:
 
@@ -139,7 +139,7 @@ If the drive now has another path, such as `/Volumes/SHOOT-1`, read [reconnect a
 
 ## How to undo
 
-Reverse a tag with the batch ID from `Saved batch …`: `pyvidsort tag undo BATCH_ID --apply`. Remove all saved frames with `pyvidsort cache prune --max-mib 0`. No video file changes on this page.
+Reverse a tag with the batch ID from `Saved batch …`: `pyvidsort tag undo BATCH_ID --apply`. Remove all saved frames with `pyvidsort cache prune --max-mib 0`. You cannot undo that. No video file changes on this page.
 
 ## What the tool does not do
 

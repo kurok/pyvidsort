@@ -179,6 +179,7 @@ Reads a folder and replaces the list for that volume. See [scan a drive](scannin
 ```sh
 pyvidsort catalog stats
 pyvidsort cache prune --max-mib 0
+pyvidsort cache prune --unused-frames
 ```
 
 `catalog stats` lists the volumes with their state, the size of each database, and the
@@ -186,6 +187,24 @@ number and size of saved reference frames. `cache prune` deletes saved pictures 
 `--max-mib`, which is 128 by default. Temporary samples go first, then the reference
 frames you viewed least recently. `0` deletes all of them. The output counts both. It
 does not touch recordings, tags or decisions.
+
+`cache prune --unused-frames` is for saved reference frames that
+[no listed clip uses](library.md#delete-frames-that-no-clip-uses). It cannot be combined
+with `--max-mib`.
+
+| Option | What it does |
+| --- | --- |
+| `--unused-frames` | Lists these frames and deletes nothing. |
+| `--same-recording` | Shows only frames [without a warning](library.md#clips-that-can-still-exist): the listed file has the same file number, size and modification time, or a scan moved the labels to it. The content is not compared. |
+| `--preview` | The same as `--unused-frames` alone. This is the default. |
+| `--apply` | Deletes the frames from the preview. Needs `--approved-revision`. |
+| `--approved-revision REVISION` | The value from the preview. If the frames are not the same any more, nothing is deleted. |
+
+In `catalog stats`, `unused_frames` and `unused_frame_bytes` count these frames.
+`unnamed_frames` and `unnamed_frame_bytes` count frames from an earlier version that do
+not say which clip they show. They stay. `unclear_frames` counts the other files that stay
+because pyvidsort cannot tell. If you press Ctrl-C during `--apply`, the report still
+lists each deleted frame, and the exit status is 130.
 
 ## Find copies and versions
 

@@ -8,7 +8,7 @@ import secrets
 import stat
 from pathlib import Path
 
-from . import catalog, library, media, previews
+from . import catalog, library, media, previews, unused_frames
 from .review import Stale
 from .suggestions import picture
 
@@ -53,6 +53,7 @@ def save(index, item, home, at, budget, cap):
         refuse(saved, MAX_JPEG)
     with media.open_checked(Path(root["path"]), item["path"], item["stamp"]) as f:
         pts, jpeg = picture(f, at, budget)
+    jpeg = unused_frames.sign(jpeg, item, root)
     if not (
         0 <= pts < item["duration"] + 0.1
         and len(jpeg) <= min(cap, MAX_JPEG)

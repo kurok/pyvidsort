@@ -224,16 +224,15 @@ or delete it. It proves nothing about the source file and allows no cleanup.
   a `--cache-mib` that is high enough. In a library session, `--cache-mib 0` turns off
   saving frames.
 - `pyvidsort catalog stats` shows how many frames you saved (`saved_frames`) and
-  their size (`saved_frame_bytes`).
+  their size (`saved_frame_bytes`). `unused_frames` and `unused_frame_bytes` count the
+  frames that [no listed clip uses](#delete-frames-that-no-clip-uses).
 - `pyvidsort cache prune` is the only command that deletes saved frames. It keeps 128
   MiB, or the space you set with `--max-mib`. Samples go first, then the frames you
   viewed least recently. It says how many of each it deleted. `--max-mib 0` deletes
   all of them. Tags, ranges and times stay. You can save a deleted frame again only
   with the drive connected.
-- If a clip changes or leaves the catalog, you can no longer view its saved frame, but
-  the file still counts toward the limit. No command deletes only these frames. Use
-  `cache prune` with a `--max-mib` below the present size, then save the frames you
-  still need again.
+- The picture file also holds the volume name, the path, the file numbers, the size
+  and the times of the clip. Remember this if you give the file to someone.
 - An older pyvidsort still deletes saved frames above its own limit. Do not run it on
   the same work directory.
 - Do not put your own files into the `previews` folder. The limit covers only
@@ -242,6 +241,77 @@ or delete it. It proves nothing about the source file and allows no cleanup.
   32 hexadecimal digits and the checksum has 64. Other names and links are ignored.
 - If a preview changes while it is being pruned, the command stops. Look at the
   work directory before you try again.
+
+### Delete frames that no clip uses
+
+If a clip changes, gets a new ID or leaves the list, you can no longer view its saved
+frame. The file stays and still counts toward the limit. No scan or other media command
+deletes it.
+
+1. Look at these frames. This deletes nothing.
+
+   ```sh
+   pyvidsort cache prune --unused-frames
+   ```
+
+   You see the clip, the date, the size and the file of each frame.
+2. Read the warning. **pyvidsort cannot always tell a deleted clip from a clip on another
+   card.** See [clips that can still exist](#clips-that-can-still-exist).
+3. If the list has a clip at this path, the preview shows the command for a new frame.
+   Save it first if you want one. The drive must be connected.
+4. Copy the last command of the preview:
+
+   ```sh
+   pyvidsort cache prune --unused-frames --apply --approved-revision REVISION
+   ```
+
+To delete only frames without a warning, add `--same-recording` to the first command.
+
+It deletes exactly the frames that you saw. If a frame or a warning changed, if one more is unused or
+if a clip came back, it deletes nothing and asks you to look again. It does not touch
+recordings, labels, marks, plans or the frames of listed clips.
+
+**You cannot undo this.** The files do not go to the Trash. A backup or a snapshot of the
+work directory can still contain them.
+
+- **A drive that is not connected** changes nothing. Its clips stay in the list, and so
+  do their frames.
+- **A frame from an earlier version of pyvidsort** does not say which clip it shows. It
+  stays, unless the labels of the clip prove it. The clip can be on a drive that the list
+  does not know, for example after you lost the catalog. `unnamed_frames` in `catalog
+  stats` counts these frames. To remove them, you can only delete all saved pictures with
+  `pyvidsort cache prune --max-mib 0`. This also deletes the frames of listed clips. While
+  a clip is in the list and its drive is connected, you can save its frame again. The new
+  frame names its clip.
+- **In doubt a frame stays.** The command says why, and `unclear_frames` counts these
+  files. If the last scan of the volume did not finish, a catalog entry is damaged or the
+  catalog does not know the volume, scan the drive again. If the folder or the drive now
+  has another number, the frames of missing and of changed clips stay too. A file that is
+  not a picture from pyvidsort also stays.
+
+#### Clips that can still exist
+
+A frame has no warning in two cases only:
+
+- The file that is now in the list at this path has the same file number, size and
+  modification time as the file of the frame. pyvidsort does not compare the content here.
+  A different recording with the same three values gets no warning.
+- A scan [moved the labels](scanning.md#when-a-clip-gets-a-new-id) of the clip to the version
+  that is now in the list. That scan compared the same three values, and the change time or
+  a sample of the content.
+
+For all other frames, the clip can be deleted, or it can come back with the same ID. Then
+its frame works again. **Keep
+the frame if one of these cases is possible:**
+
+- **You use one volume name for several cards.** macOS can give two cards the same numbers.
+  After you scan the second card, the clips of the first one look deleted or changed. Give
+  each card its own volume name.
+- **You scanned the same drive at another path,** for example `/Volumes/SHOOT-1`. Each clip
+  gets a new ID, so all its frames are listed. Files with the same three values get no
+  warning. A scan at the old path brings back the old IDs, and the old frames work again.
+- **A scan left the clip out,** for example with a wrong `--exclude` or with
+  `--no-recursive`. Repeat the correct scan first.
 
 ## Metadata and selects
 

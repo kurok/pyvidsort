@@ -259,6 +259,17 @@ Saved pictures:
   of saved frames. Save a lost frame again with the drive connected. An older
   pyvidsort on the same work directory still deletes frames
   ([#200](https://github.com/kurok/pyvidsort/issues/200)).
+- `cache prune --unused-frames` lists the saved reference frames that no listed clip
+  uses, because the clip changed, got a new ID or left the list. With `--apply` and
+  the revision from this preview, it deletes exactly these. The preview warns if the
+  clip can still exist, for example on another card that was scanned under the same
+  volume name. There is no warning if the listed file has the same file number, size and
+  modification time, or if a scan moved the labels to it. The content is not compared.
+  `--same-recording` shows only frames without a warning. A new frame holds the volume name, the path, the file numbers, the size and the
+  times of its clip. **A frame from an earlier version does not,** so it stays unless the
+  labels of its clip say which clip it shows. `catalog stats` counts the frames in
+  `unused_frames`, `unnamed_frames` and `unclear_frames`
+  ([#217](https://github.com/kurok/pyvidsort/issues/217)).
 
 Copies and imports:
 

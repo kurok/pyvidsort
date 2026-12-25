@@ -621,9 +621,10 @@ search and tag exports do not replay history.
 [Offline visual recall](../decisions/0023-offline-reference.md) uses
 `references.py`, which saves an explicitly requested JPEG in the `previews`
 directory. A new frame must fit the cap, but only `cache prune` evicts saved
-frames, so a lower cap does not shrink them. `library_web.py` serves it from
-the cache by versioned clip ID. The CLI can include its private path in Find
-results. The catalog and storage monitor share the [managed preview
+frames, so a lower cap does not shrink them. `unused_frames.py` finds the frames whose
+clip changed or left the list, for `catalog stats` and `cache prune --unused-frames`.
+`library_web.py` serves a frame from the cache by versioned clip ID. The CLI can
+include its private path in Find results. The catalog and storage monitor share the [managed preview
 rules](../decisions/0029-preview-eviction.md). Viewing an image refreshes the
 access time on the open local descriptor.
 

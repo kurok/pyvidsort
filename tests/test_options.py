@@ -52,6 +52,7 @@ OTHER = {
     "scan": {"volume"},
     "inspect": {"dismiss", "restore"},
     "plan": {"goal"},
+    "cache": {"approved_revision"},
     "quarantine": {"approved_revision"},
     "suggest-tags": {"model"},
     "suggestions": {"rename"},

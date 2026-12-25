@@ -22,6 +22,7 @@ from . import (
     organize,
     plans,
     suggestions,
+    unused_frames,
     visual,
 )
 from .commands import work_dir
@@ -349,13 +350,34 @@ def parser():
         "cache", parents=[common], help="delete saved pictures above a limit"
     )
     cache.add_argument("operation", choices=["prune"])
-    cache.add_argument(
+    which = cache.add_mutually_exclusive_group()
+    which.add_argument(
         "--max-mib",
         type=number,
         default=128,
         help="space to keep in MiB, default 128. Temporary samples go first, then the "
         "reference frames that you viewed least recently. 0 deletes all",
     )
+    which.add_argument(
+        "--unused-frames",
+        action="store_true",
+        help="show only the saved reference frames that no clip in the list uses, and delete "
+        "them with --apply",
+    )
+    cache.add_argument(
+        "--same-recording",
+        action="store_true",
+        help="with --unused-frames, only frames without a warning. The listed file has the same "
+        "file number, size and modification time, or a scan moved the labels to it",
+    )
+    mode = cache.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--preview", action="store_true", help="with --unused-frames, delete nothing (default)"
+    )
+    mode.add_argument(
+        "--apply", action="store_true", help="with --unused-frames, delete the frames you saw"
+    )
+    cache.add_argument("--approved-revision", help="the revision from the preview, for --apply")
     copy = commands.add_parser("organize", help="preview or copy videos into folders")
     copy.add_argument("source", type=Path)
     copy.add_argument("destination", type=Path)
@@ -458,7 +480,15 @@ def run(args):
             raise ValueError("This catalog is busy. Wait for the current job.") from exc
         for name in ("review.sqlite", "cleanup.sqlite"):
             flush.settle(home / name)
+        if args.command == "cache" and args.unused_frames:
+            with closing(catalog.connect(home)) as db:
+                return unused_frames.prune(db, home, args)
         if args.command == "cache":
+            if args.preview or args.apply or args.approved_revision or args.same_recording:
+                raise ValueError(
+                    "Use --preview, --apply, --approved-revision and --same-recording only with "
+                    "--unused-frames."
+                )
             return catalog.cache(home, args.max_mib << 20, frames=True)
         with closing(catalog.connect(home)) as db:
             known = "SELECT 1 FROM roots WHERE name=?"
@@ -503,7 +533,7 @@ def run(args):
                     session.archive_dest = archive.destination(db, home, args.archive_dest)
                 return session
             if args.command == "catalog":
-                return catalog.stats(db, home)
+                return {**catalog.stats(db, home), **unused_frames.count(db, home)}
             byte_limit, time_limit = args.max_bytes, args.max_seconds
             if args.command == "compare":
                 if byte_limit is None:
@@ -1040,6 +1070,7 @@ def display(args, data, status):
                 "journal_bytes",
                 "temp_bytes",
                 *catalog.CACHE_FIELDS,
+                *unused_frames.FIELDS,
                 "metrics",
                 "sources",
                 "reused",
@@ -1230,6 +1261,8 @@ def display(args, data, status):
     elif args.command == "reference":
         print("Saved local JPEG at", data["at"], "s", repr(data["reference"]))
         print(data["cache_bytes"], "bytes in preview cache")
+    elif args.command == "cache" and args.unused_frames:
+        print("\n".join(unused_frames.describe(data)))
     elif args.command == "cache":
         print(
             f"Deleted {data['pruned_frames']} saved reference frames and "
@@ -1454,6 +1487,8 @@ def main(argv=None, legacy=False):
             )
         partial = bool(data.get("errors") or data.get("warnings"))
         display(args, data, "partial" if partial else "ok")
+        if data.get("interrupted"):
+            return 130
         return 1 if partial else 0
     except KeyboardInterrupt as exc:
         manifest = None if getattr(args, "redact", False) else getattr(exc, "manifest", None)
@@ -1470,6 +1505,8 @@ def main(argv=None, legacy=False):
             if args.command in (*exchange.COMMANDS, *library_cli.COMMANDS, *suggestions.COMMANDS)
             else "Canceled. Rerun to copy the remaining files."
             if args.command == "organize"
+            else "Interrupted. Some pictures can be deleted already. Check with catalog stats."
+            if args.command == "cache"
             else "Canceled. Rerun to resume from saved probe results.",
             file=sys.stderr,
         )
