@@ -181,6 +181,9 @@ no secure erasure guarantee.
 [ADR 0011](0011-volume-capabilities.md) also requires a verified macOS
 exclusive rename capability before issuing or acting on purge approval.
 
+A damaged journal entry blocks new plans and purges until a person
+[retires it](0057-retire-damaged-entry.md).
+
 ## Verification
 
 [Unit and service tests](../../tests/test_purge.py) cover changed and missing

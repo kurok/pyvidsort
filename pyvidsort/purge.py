@@ -11,7 +11,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from . import catalog, flush, library, media
+from . import catalog, commands, flush, library, media, retire
 from . import quarantine as storage
 from .cleanup import exclusive
 from .library import check_hold
@@ -239,6 +239,34 @@ def is_held_elsewhere(guards, record, path, master=None):
     return any(guards.held_elsewhere(files, purge=True, only=path))
 
 
+def unknown_states(guards, record, identity):
+    """Refuse a purge that could miss a protection. Name what is known, and each safe step."""
+    volume = guards.session.root["name"]
+    found = guards.protections_of(record["path"], identity)
+    known = (
+        f"It is protected by {', '.join(found)}, and there can be more."
+        if found
+        else "pyvidsort finds no protection under another path, but there can be one."
+    )
+    volume_option, place = commands.option("--volume", volume), commands.place(guards.session.home)
+    clip, pair = record["path"], ""
+    if record.get("master_path"):
+        # An LRF has no clip ID. Its clip protects both.
+        clip = record["master_path"]
+        pair = f"It belongs to {clip!r}. If that clip is in quarantine too, restore it as well. "
+    return (
+        f"The journal entry of {record['path']!r} has a damaged file state, so its "
+        f"protections cannot be checked. {known} Restore it first:\n  "
+        + commands.command("restore", record["id"], *volume_option, "--apply", *place)
+        + f"\n{pair}Then scan volume {volume!r} again. If you reject the clip after that, a "
+        "protection can be lost without another warning. So decide first whether you want to keep "
+        "it. To protect it, find its clip ID and use it in place of CLIP_ID:\n  "
+        + commands.command("find", *volume_option, f"--path={clip}", *place)
+        + "\n  "
+        + commands.command("decide", "CLIP_ID", "--protect", *place)
+    )
+
+
 def check_holds(session, record, prior, db):
     paths = PurgePaths()
     session.check_volume()
@@ -253,10 +281,7 @@ def check_holds(session, record, prior, db):
         # After an interrupted purge, the last one is the state before the hidden name.
         states = [*moved_states(record), *earlier]
         if None in states or any(known[:4] != identity[:4] for known in states):
-            raise Stale(
-                f"The journal entry of {record['path']!r} has a damaged file state, so its "
-                "protections cannot be checked. Restore it first. Then make a new plan."
-            )
+            raise Stale(unknown_states(guards, record, identity))
     else:
         blocks, copy = ", and it blocks nothing", record["archive"]
         if record["state"] == "purging":
@@ -471,6 +496,7 @@ def inspect(session, record):
         raise Stale(record["damaged"])
     storage.refuse_damaged(storage.Journal(session).records())
     prior, name, target = describe(record)
+    retire.check_purge(session, record, prior)
     risk = prior == "applied" and bool(record["output"])
     exact_original = None
     with closing(
@@ -522,9 +548,20 @@ def inspect(session, record):
         "exact_original": exact_original,
         "logical_bytes": target[2],
         "allocated_bytes": allocated,
+        "earlier_marks": earlier_marks(session, record) if prior == "applied" else [],
         "cuts": record["cuts"] if risk else [],
         "ack": ("LOSE " + record["id"][:8]) if risk else None,
     }
+
+
+def earlier_marks(session, record):
+    """Name the marks that a move or a restore took away from this file. They stop nothing."""
+    guards = CleanupGuards(session)
+    guards.refresh()
+    return [
+        f"A {role} range names this file as {path!r}. It no longer stops the purge."
+        for role, path in guards.marks_left_behind(record["path"], record["original"])
+    ]
 
 
 def public(item):
@@ -659,14 +696,19 @@ def check_gone(session, vault, target):
     return "folder", len(unread)
 
 
-def check_manifest(vault, record):
-    """Match the folder to its journal entry. The manifest can only block, never authorize."""
+def read_manifest(vault):
+    """Return what recovery.json in a quarantine folder says, or None."""
     try:
         fd = os.open("recovery.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=vault)
         with os.fdopen(fd, "rb") as stream:
-            saved = json.loads(stream.read(16 << 20))
+            return json.loads(stream.read(16 << 20))
     except (OSError, ValueError, RecursionError):
-        saved = None
+        return None
+
+
+def check_manifest(vault, record):
+    """Match the folder to its journal entry. The manifest can only block, never authorize."""
+    saved = read_manifest(vault)
     # Only these fields are added after the manifest was written.
     added = ("state", "purge", "restore_target", "stored_stamp")
     if saved != {k: v for k, v in record.items() if k not in added}:
@@ -923,6 +965,8 @@ def terminal(session, args):
     """The CLI never accepts confirmation via flags, a pipe or a saved report."""
     import sys
 
+    if args.at_root is not None and not args.retire:
+        raise ValueError("Use --at-root with --retire. To get a clip back, use restore --at-root.")
     service = Purge(session)
     if args.redact:
         raise ValueError("Purge needs itemized local review. Use --json for a private preview.")
@@ -930,6 +974,8 @@ def terminal(session, args):
         args.json or not args.ids or not sys.stdin.isatty() or not sys.stdout.isatty()
     ):
         raise ValueError("Use explicit operation IDs and an interactive terminal for purge.")
+    if args.retire:
+        return retire.terminal(session, args)
     if args.close_missing:
         return close_missing(session, args)
     if not args.ids:
@@ -940,7 +986,8 @@ def terminal(session, args):
             print("Quarantine history ·", repr(data["volume"]))
             for item in data["entries"]:
                 if item.get("damaged"):
-                    print(item["damaged"], "File", repr(item["path"] or "unknown"))
+                    # The note can end with a command, so nothing may follow it.
+                    print("File", repr(item["path"] or "unknown"), "·", item["damaged"])
                     continue
                 print(item["id"], item["state"], repr(item["path"]))
                 if item["waiting_for_master"]:
@@ -961,6 +1008,8 @@ def terminal(session, args):
         )
         if item["exact_original"]:
             print("  Also verified an exact original", repr(item["exact_original"]))
+        for note in item["earlier_marks"]:
+            print("  Check first.", note)
         if item["ack"]:
             print("  Original quality, metadata and these cuts may be lost forever", item["cuts"])
     for item in preview["blocked"]:

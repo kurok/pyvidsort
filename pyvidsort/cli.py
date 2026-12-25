@@ -3,7 +3,6 @@
 import argparse
 import fcntl
 import json
-import os
 import sqlite3
 import sys
 from collections import Counter
@@ -27,7 +26,7 @@ from . import (
     unused_frames,
     visual,
 )
-from .commands import work_dir
+from .commands import default_home, left_out, work_dir
 from .duplicates import REASONS, check_copies, duplicates
 from .edit_windows import SOFTWARE, VIDEOTOOLBOX
 from .holds import brief
@@ -82,7 +81,7 @@ def parser():
         "--work-dir",
         action=WorkDir,
         type=Path,
-        default=Path(os.getenv("PYVIDSORT_HOME", "~/.pyvidsort")),
+        default=default_home(),
     )
     common.set_defaults(work_dir_given=False)
     output = common.add_mutually_exclusive_group()
@@ -286,6 +285,17 @@ def parser():
         "--close-missing",
         action="store_true",
         help="record one interrupted purge whose file is gone, without removing anything",
+    )
+    purge.add_argument(
+        "--retire",
+        action="store_true",
+        help="end one damaged journal entry whose quarantine folder is empty, without removing "
+        "anything",
+    )
+    purge.add_argument(
+        "--at-root",
+        type=Path,
+        help="with --retire: the same drive at a new mount path or with a new device number",
     )
     mode = purge.add_mutually_exclusive_group()
     mode.add_argument("--preview", action="store_true", help="verify survivors only (default)")
@@ -525,6 +535,9 @@ def run(args):
             ):
                 from .review import Session
 
+                if args.command == "purge" and args.at_root is not None:
+                    # The command connects it to that folder.
+                    Session = plans.RemountedRecovery
                 session = Session.recovery(
                     db, home, args.volume, marks=args.command == "purge" or not args.restore_only
                 )
@@ -733,7 +746,11 @@ def display_shortage(reasons):
 
 
 def display_insufficient(args, reasons):
-    """Suggest exact positions only for clips that can gain pictures from them."""
+    """Suggest exact positions only for clips that can gain pictures from them.
+
+    Say whether a command was printed.
+    """
+    again = None
     few = {path: info for path, info in reasons.items() if info["aligned_can_help"]}
     rest = {path: info for path, info in reasons.items() if path not in few}
     if few:
@@ -749,9 +766,11 @@ def display_insufficient(args, reasons):
         print("Not compared, because these clips have too few different pictures:")
         display_shortage(rest)
         print("  Another option seldom finds more. Compare these clips yourself.")
+    return bool(again)
 
 
 def display_exact(args, data):
+    """Print the groups. Say whether a command was printed."""
     peers = args.keeper_volume
     copies, others = data.get("excluded_copies", []), data.get("keeper_excluded", {})
     grouped = {entry["group_id"]: entry for entry in copies if "group_id" in entry}
@@ -828,14 +847,16 @@ def display_exact(args, data):
     print(data["allocation"])
     if data["excluded"]:
         print("Excluded clips never count as potential bytes, also if they have copies.")
+    told = False
     if peers:
-        display_keeper_check(args, data["keeper_check"])
+        told = display_keeper_check(args, data["keeper_check"])
     elif data["excluded"]:
-        display_excluded(args, data)
+        told = display_excluded(args, data)
     if "possible active recording" in data["exclusions"]:
         print("To compare active recordings, finish recording or copying and scan again.")
     if "retained backup" in data["exclusions"]:
         print("To compare the clips of --backup too, leave out this option.")
+    return told
 
 
 def not_compared(unknown):
@@ -865,13 +886,14 @@ def display_keeper_check(args, check):
     print(f"  This says nothing about other videos on {where}.")
     if again := visual.command("duplicates", peers[0], *visual.option("--keeper-volume", target)):
         print(f"  To check those on [{peers[0]}]: {again}")
+    return bool(again)
 
 
 def display_excluded(args, data):
     """Say what is known about copies of the excluded clips, and what a person can do next."""
     if args.skip_excluded:
         print("  Not compared, because of --skip-excluded. They can have identical copies.")
-        return
+        return False
     check, excluded = data["excluded_check"], data["excluded"]
     found, missing, unknown = check["with_copy"], check["without_copy"], check["not_compared"]
     print(f"  With an identical copy on this volume: {len(found)} of {len(excluded)}")
@@ -887,7 +909,8 @@ def display_excluded(args, data):
             words = visual.option("--path", entry["identical"][0]["path"])
             if find := visual.command("find", args.volume, *words):
                 print(f"To decide about a copy of a clip that you hold, look up its ID: {find}")
-                break
+                return True
+    return False
 
 
 def display_redundancy(data):
@@ -1178,6 +1201,7 @@ def display(args, data, status):
     if args.json or args.redact:
         print(json.dumps({"schema": 1, "command": args.command, "status": status, **data}))
         return
+    told = any("pyvidsort redundancy" in warning for warning in data.get("warnings", []))
     if "recordings" in data and "snapshot" in data:
         plans.show(data)
     elif args.command == "archive":
@@ -1209,6 +1233,7 @@ def display(args, data, status):
         from .priority import display as display_priority
 
         display_priority(data)
+        told = bool(data["compare_command"])
     elif args.command in (*library_cli.COMMANDS, *exchange.COMMANDS):
         library_cli.display(data)
     elif args.command == "plan":
@@ -1367,7 +1392,7 @@ def display(args, data, status):
         )
         if data.get("aligned"):
             print("Aligned timestamps · decoded forward from each seek")
-        display_insufficient(args, data.get("insufficient_reasons", {}))
+        told = display_insufficient(args, data.get("insufficient_reasons", {}))
         print(f"Sources: {dict(data['sources'])}. Visual candidates only. Audio is unverified.")
         adaptive = data.get("edit_checks", {}).get("adaptive", False)
         if "edit_checks" in data:
@@ -1434,7 +1459,7 @@ def display(args, data, status):
             print("  Differing fields", pair["differences"], pair["uncertainty"])
         print(f"{len(data['pairs'])} candidate pairs. No storage savings inferred.")
     elif args.command == "duplicates":
-        display_exact(args, data)
+        told = display_exact(args, data)
     else:
         print(json.dumps(data, indent=2, ensure_ascii=False))
     reason = data.get("skipped") if args.command == "suggest-tags" else None
@@ -1443,6 +1468,8 @@ def display(args, data, status):
         print(reason, file=sys.stderr)
     for warning in data.get("warnings", []):
         print(warning, file=sys.stderr)
+    if told and (note := left_out(args.work_dir.expanduser())):
+        print(note, file=sys.stderr if args.command == "redundancy" else sys.stdout)
     for error in data.get("errors", []):
         print(error.get("path", error.get("clip", "")), error["error"], file=sys.stderr)
 

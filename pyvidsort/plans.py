@@ -5,7 +5,6 @@ import json
 import os
 import re
 import secrets
-import shlex
 import sqlite3
 import sys
 import time
@@ -13,8 +12,9 @@ from collections import Counter
 from contextlib import closing
 from pathlib import Path
 
-from . import catalog, cleanup, flush, library, marks, purge
+from . import catalog, cleanup, flush, library, marks, purge, retire
 from . import quarantine as storage
+from .commands import command, option, place
 from .exchange import MAX_FILE
 from .mounts import Drives, Unanswered
 from .resources import Budget
@@ -269,13 +269,13 @@ def matching_preview(session, row, companion, budget):
     return candidate
 
 
-def suggested(session, name, *words):
-    """Quote a command for the terminal. Never print control characters from a volume name."""
-    volume = session.root["name"]
-    if not volume.isprintable():
-        volume = "NAME"
-    option = ["--volume=" + volume] if volume.startswith("-") else ["--volume", volume]
-    return shlex.join(["pyvidsort", name, *option, *words])
+def suggested(session, name, *words, page=False):
+    """Quote a command for the terminal. Never print control characters from a volume name.
+
+    A page shows no full path, so its command does not name the work folder.
+    """
+    volume = option("--volume", session.root["name"])
+    return command(name, *volume, *words, *([] if page else place(session.home)))
 
 
 def refusal(session, cause, title, rows, advice):
@@ -314,6 +314,14 @@ def interrupted(session, records):
     stays_blocked = any(record["state"] not in storage.FINISHED for record in damaged)
     if damaged:
         advice.append(storage.STAYS_BLOCKED if stays_blocked else storage.BLOCKED_BY_LRF)
+        ends = [
+            "  " + storage.retire_command(session.home, session.root["name"], record["handle"])
+            for record in damaged
+            if record["state"] not in storage.FINISHED
+        ]
+        if ends:
+            advice.append("To see what is known about an entry, and what to do before that:")
+            advice += ends[:LISTED]
     if any("--history" in step for step in steps):
         advice.append("For restore --history, inspect the quarantine folder by hand first.")
     if any("--close-missing" in step for step in steps):
@@ -366,7 +374,8 @@ def check_recordings(index, session, targets, pending, by_path, whole):
             (session.root["name"],),
         )
     }
-    damaged = [(None, p, kind) for p in sorted(targets) for kind in library.damage(by_path[p])]
+    volume = session.root["name"]
+    damaged = [(volume, p, k) for p in sorted(targets) for k in library.damage(by_path[p])]
     if damaged:
         raise Stale(library.refusal(damaged))
     for path in sorted(targets):
@@ -379,7 +388,7 @@ def check_recordings(index, session, targets, pending, by_path, whole):
                 "path": path,
                 "reason": "protected: " + ", ".join(protected[path]),
                 "decision": "reject" if path in whole else "segments",
-                "command": shlex.join(["pyvidsort", "decide", uid, "--undecided"])
+                "command": command("decide", uid, "--undecided", *place(session.home))
                 if path in whole
                 else suggested(session, "web", "--workspace"),
             }
@@ -475,6 +484,7 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
         if vault:
             with storage.directory(session, storage.VAULT):
                 pass
+    retire.check_decisions(session, [(path, by_path[path]["stamp"]) for path in sorted(targets)])
     check_recordings(index, session, targets, reviewed - active, by_path, whole)
     guards = CleanupGuards(session)
     for path in sorted(targets):
@@ -774,6 +784,8 @@ class RemountedRecovery(Session):
             device = catalog.identity(directory)[0]
         except OSError as exc:
             raise Stale("Recovery requires the scanned folder at a real path.") from exc
+        if catalog.inside(directory, self.home) or catalog.inside(self.home, directory):
+            raise Stale("Recovery and private work directories must be separate.")
         self.renumbered = device != self.mapping["device"]
         self.root = {**self.mapping, "device": device}
 
@@ -790,7 +802,7 @@ class RemountedRecovery(Session):
         if self.directory == old and not self.renumbered:
             raise Stale(
                 "The old root is still present with its saved device number. "
-                "Use restore without --at-root."
+                "Use the command without --at-root."
             )
         if self.directory != old:
             try:
@@ -827,7 +839,11 @@ def restore(index, home, args):
                 {
                     **{k: r.get(k) for k in ("id", "state", "batch", "path", "restore_target")},
                     "events": events.get(r["id"], []),
-                    **({k: r[k] for k in ("archive", "damaged")} if r.get("damaged") else {}),
+                    **(
+                        {k: r[k] for k in ("archive", "damaged", "handle", "retired") if k in r}
+                        if r.get("damaged")
+                        else {}
+                    ),
                 }
                 for r in journal.records()
             ],
@@ -838,8 +854,6 @@ def restore(index, home, args):
         session = RemountedRecovery.recovery(index, home, args.volume, marks=False)
         journal = storage.Journal(session)
         session.attach(args.at_root.expanduser().absolute())
-        if catalog.inside(session.directory, home) or catalog.inside(home, session.directory):
-            raise Stale("Recovery and private work directories must be separate.")
     else:
         session = Session.recovery(index, home, args.volume, marks=False)
         journal = storage.Journal(session)
@@ -851,8 +865,10 @@ def restore(index, home, args):
 
     damaged = [r for r in rows if r.get("damaged")]
     for row in damaged:
-        if row["id"] in args.ids:
+        if row["id"] in args.ids or row["handle"] in args.ids:
             raise Stale(row["damaged"])
+    # Nobody has to do anything about a retired one.
+    damaged = [r for r in damaged if r["state"] != storage.RETIRED]
 
     def can_restore(row):
         return not row.get("damaged") and (
@@ -959,7 +975,9 @@ def restore(index, home, args):
 
 
 def warned(plan, session):
-    warnings = library.describe_damaged(session.left_out, library.LEFT_OUT)
+    # The file of this plan exists now, and it stays as it is.
+    repeat = "then make a new plan with a new file name"
+    warnings = library.describe_damaged(session.left_out, library.LEFT_OUT, repeat)
     return {**plan, "warnings": warnings} if warnings else plan
 
 

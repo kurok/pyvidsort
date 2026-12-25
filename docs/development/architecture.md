@@ -218,6 +218,7 @@ operation and release it while idle.
 | [quarantine.py](../../pyvidsort/quarantine.py) | Encode from checked originals, journal linked operations, move exclusively and reconcile interrupted restores and alternate names. |
 | [mounts.py](../../pyvidsort/mounts.py) | Tell from the list of mounts which folders are on other drives, and read those in another process with a time limit. |
 | [purge.py](../../pyvidsort/purge.py) | Resolve selected journal IDs, verify live survivor bytes and current holds, issue single-use confirmations and measure reclaimed space. |
+| [retire.py](../../pyvidsort/retire.py) | Show a damaged journal entry, let a person end it and refuse older decisions after that. See [ADR 0057](../decisions/0057-retire-damaged-entry.md). |
 
 ### Copies and exchange
 

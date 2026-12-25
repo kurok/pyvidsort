@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import re
 import shlex
 import shutil
@@ -25,8 +26,10 @@ class Commands:
     volume = "Test"
     RESTORE = "restore --volume Test {run} --preview"
     launch, request = ReviewFixture.launch, ReviewFixture.request
+    usual = None
 
-    def terminal(self, *args, code=0):
+    def terminal(self, *args, code=0, printed=False):
+        """Run a command in the work folder of this test. A printed one must name it itself."""
         out, err = io.StringIO(), io.StringIO()
         with (
             redirect_stdout(out),
@@ -38,7 +41,11 @@ class Commands:
                 side_effect=lambda text: re.search("[Tt]ype (.+?)(?: to confirm.*)? > ", text)[1],
             ),
         ):
-            result = main([*map(str, args), "--work-dir", str(self.home)])
+            place = [] if printed else ["--work-dir", str(self.home)]
+            # Without its own work folder, a printed command would use this other one.
+            usual = self.usual or self.home.parent / "other"
+            with patch.dict(os.environ, {"PYVIDSORT_HOME": str(usual)}):
+                result = main([*map(str, args), *place])
         self.assertEqual(result, code, out.getvalue() + err.getvalue())
         return out.getvalue() + err.getvalue()
 
@@ -63,7 +70,9 @@ class Commands:
         (error,) = report["errors"]
         self.assertEqual(text, f"Error: {error['error']}\n")
         self.assertFalse((self.home / "no.json").exists() or self.file.exists())
-        self.assertNotIn(str(self.home.parent), text + json.dumps(report))
+        # Only a printed command may show a full path, because it has to find the work folder.
+        shown = (text + json.dumps(report)).replace(f" --work-dir {self.home.resolve()}", "")
+        self.assertNotIn(str(self.home.parent), shown)
         self.assertEqual(before, snapshot(self.root))
         return text, error
 
@@ -77,15 +86,22 @@ class Commands:
         code, _, data = self.request(path, headers, json.dumps(body), "POST")
         return code, json.loads(data)
 
-    def follow(self, command, *, preview=True):
-        """Run a suggested command exactly as printed, then its version with --apply."""
+    def follow(self, command, *, preview=True, named=True):
+        """Run a suggested command exactly as printed, then its version with --apply.
+
+        The commands of a page and of a report do not name the work folder, and a note says so.
+        """
         words = shlex.split(command)
         self.assertEqual(words[0], "pyvidsort")
-        shown = self.terminal(*words[1:])
+        shown = self.terminal(*words[1:], printed=named)
         if preview:
             self.assertIn("--preview", words)
-            self.terminal(*[w.replace("--preview", "--apply") for w in words[1:]])
+            apply = [w.replace("--preview", "--apply") for w in words[1:]]
+            self.terminal(*apply, printed=named)
         return shown
+
+    def command(self, words):
+        return f"pyvidsort {words} --work-dir {shlex.quote(str(self.home.resolve()))}"
 
     def quarantine(self, code=0):
         self.plan()
@@ -116,7 +132,7 @@ class Commands:
         for row in error["blocked"]:
             self.assertEqual(row["reason"], reason)
             self.assertEqual(
-                row["command"], f"pyvidsort {command.format(run=row['id'])}", error["error"]
+                row["command"], self.command(command.format(run=row["id"])), error["error"]
             )
             self.assertIn(f"  {row['id']} {row['path']!r} · {reason}\n    {row['command']}\n", text)
         return error["blocked"]
@@ -462,8 +478,12 @@ class RejectedClips(Commands, unittest.TestCase):
         (row,) = self.post("/api/batch", {"action": "list"})[1]["rows"]
         self.assertEqual((row["path"], row["blocked"]), ("x/b.mp4", ""))
         reply = self.post("/api/batch", {"action": "preview", "ids": [row["id"]]})
-        self.assertEqual(reply, (409, {"error": error["error"]}))
-        self.assertIn(error["blocked"][0]["command"], reply[1]["error"])
+        # A page names no work folder, and says that once at its top.
+        shown = error["error"].replace(f" --work-dir {self.home.resolve()}", "")
+        self.assertNotEqual(shown, error["error"])
+        self.assertEqual(reply, (409, {"error": shown}))
+        command = error["blocked"][0]["command"].partition(" --work-dir ")[0]
+        self.assertIn(command, reply[1]["error"])
 
     def test_interrupted_pair_names_both_files(self):
         self.clips("a.mp4", scan=False)
@@ -494,7 +514,7 @@ class SegmentMarks(Commands, ReviewFixture):
         text, error = self.refused()
         (row,) = error["blocked"]
         self.assertEqual((row["path"], row["decision"]), ("edit.mp4", "segments"))
-        self.assertEqual(row["command"], "pyvidsort web --volume Test --workspace")
+        self.assertEqual(row["command"], self.command("web --volume Test --workspace"))
         self.assertIn(row["command"], text)
         self.assertIn("Clear segment marks under Preview cleanup.", text)
         # The suggested session still shows the marks and can clear them.

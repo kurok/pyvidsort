@@ -359,7 +359,7 @@ scan(catalog.connect(home), root, "Trial", Budget(home), recursive=True, progres
     def test_file_without_read_access_protects_only_that_clip(self):
         denied = self.root / "a" / "take.mp4"
         mode = denied.stat().st_mode & 0o777
-        found = {"duration": 4, "streams": []}
+        found = {"duration": 4, "streams": [{"codec_type": "video"}]}
         try:
             denied.chmod(0)
             if os.access(denied, os.R_OK):

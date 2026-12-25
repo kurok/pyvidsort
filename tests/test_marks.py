@@ -717,7 +717,11 @@ class MarkTests(unittest.TestCase):
                 self.assertIsNone(mark["protects"])
                 self.assertIn("Unknown clip · Keep", self.terminal("history", "--marks"))
                 self.assertEqual(self.commands(text), ["pyvidsort tag release " + mark["id"]])
-                self.assertIn("cannot tell what it protects", self.follow(mark["command"]))
+                shown = self.follow(mark["command"])
+                self.assertIn("cannot tell what it protects", shown)
+                # It stops the other volumes too.
+                self.assertRegex(shown, "No cleanup (of any volume )?works until you end it")
+                self.assertNotIn("this volume works", shown)
                 self.follow(mark["command"], "--apply")
                 self.plan.unlink(missing_ok=True)
                 self.invoke("plan", "--volume", "T", "--clip", A, "--out", self.plan)

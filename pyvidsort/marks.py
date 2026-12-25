@@ -38,8 +38,8 @@ STATES = {
     "entry": "The list has a damaged entry for this clip. Scan the volume again.",
     "reference": "The clip has not changed, but its reference or an LRF file has. No plan of this "
     "volume works until you end this mark.",
-    "damaged": "This mark is damaged, so pyvidsort cannot tell what it protects. No cleanup of this "
-    "volume works until you end it.",
+    "damaged": "This mark is damaged, so pyvidsort cannot tell what it protects. No cleanup of "
+    "any volume works until you end it.",
     "unmapped": "An earlier pyvidsort saved this mark without its clip, so pyvidsort cannot tell "
     "what it protects. No cleanup works until you end it or open its ranked review again.",
 }

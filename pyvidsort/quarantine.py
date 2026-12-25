@@ -14,15 +14,17 @@ import sys
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-from . import catalog, flush, media, needs
+from . import catalog, commands, flush, media, needs
 from .resources import Budget
 from .review import Stale
 
 VAULT = ".pyvidsort-quarantine"
 RESERVE = 64 << 20
+# A damaged entry that a person has checked and ended. No saved entry has this state.
+RETIRED = "retired"
 # Entries that no longer need recovery. "missing" is a file that vanished during a purge.
-FINISHED = frozenset({"restored", "purged", "missing"})
-STATES = FINISHED | {"prepared", "applied", "restoring", "purging"}
+FINISHED = frozenset({"restored", "purged", "missing", RETIRED})
+STATES = FINISHED - {RETIRED} | {"prepared", "applied", "restoring", "purging"}
 
 
 def component(name):
@@ -296,16 +298,44 @@ def read_journal(path):
     return sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
 
 
+# A retired entry stays as it is, so an earlier pyvidsort still stops at it. The columns have no
+# type, because the copy must be equal to a damaged value of any type.
+RETIRED_TABLE = """CREATE TABLE IF NOT EXISTS retired (
+    entry INTEGER, id, volume, data, reason TEXT, last INTEGER,
+    token TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP)"""
+# An entry that changed after that is another one, and it blocks again.
+IS_RETIRED = "r.entry=o.rowid AND r.id IS o.id AND r.volume IS o.volume AND r.data IS o.data"
+
+
+def has_retired(db):
+    sql = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='retired'"
+    return bool(db.execute(sql).fetchone()[0])
+
+
 def saved_entries(path, volume):
-    """Yield the key and the saved fields of each entry. Unreadable parts are None or empty."""
+    """Yield the key and the saved fields of each entry. Unreadable parts are None or empty.
+
+    Add its number in the journal, and when and why a person retired it, or None.
+    """
     if not path.exists():
         return
     with closing(read_journal(path)) as db:
         # Decode here, so that one broken text cannot end the whole query.
         db.text_factory = bytes
-        for run, data in db.execute(
-            "SELECT id,data FROM operations WHERE volume=? ORDER BY rowid DESC", (volume,)
-        ):
+        last = "NULL"
+        if has_retired(db):
+            last = f"(SELECT MAX(r.rowid) FROM retired r WHERE {IS_RETIRED})"
+        for run, data, number, ended in db.execute(
+            f"SELECT o.id,o.data,o.rowid,{last} FROM operations o WHERE o.volume=? "
+            "ORDER BY o.rowid DESC",
+            (volume,),
+        ).fetchall():
+            if ended is not None:
+                sql = "SELECT created,reason FROM retired WHERE rowid=?"
+                ended = [
+                    raw.decode(errors="replace") if isinstance(raw, bytes) else str(raw)
+                    for raw in db.execute(sql, (ended,)).fetchone()
+                ]
             try:
                 run = run.decode()
             except (AttributeError, ValueError):
@@ -314,7 +344,7 @@ def saved_entries(path, volume):
                 record = json.loads(data)
             except (TypeError, ValueError, RecursionError):
                 record = None
-            yield run, record if isinstance(record, dict) else {}
+            yield run, record if isinstance(record, dict) else {}, number, ended
 
 
 def is_run(value):
@@ -443,10 +473,10 @@ def is_usable(run, record):
     return bool(restore_path(record))
 
 
-# Say this wherever a damaged entry stops new work. Nothing in the program can end it.
+# Say this wherever a damaged entry stops new work. Only a person can end it.
 STAYS_BLOCKED = (
-    "New plans and purges on this volume stay blocked, and pyvidsort has no command yet to end "
-    "that. You can still scan, review and restore other clips."
+    "New plans and purges on this volume stay blocked until you retire the damaged entry. You can "
+    "still scan, review and restore other clips."
 )
 BLOCKED_BY_LRF = (
     "New plans and purges on this volume stay blocked until you restore the LRF that belongs to "
@@ -482,7 +512,14 @@ def whereabouts(state, folder):
     )
 
 
-def damaged_entry(run, record):
+def retire_command(home, volume, handle):
+    """Return the command that shows what is known about a damaged entry. It changes nothing."""
+    volume = commands.option("--volume", volume)
+    place = commands.place(home)
+    return commands.command("purge", *volume, handle, "--retire", "--preview", *place)
+
+
+def damaged_entry(home, run, record, volume, number, ended=None):
     """Keep only what is still known. Nothing here may start or finish an operation."""
 
     def shown(value):
@@ -494,11 +531,24 @@ def damaged_entry(run, record):
     archive = next((folder for folder in folders if re.fullmatch(layout, folder)), VAULT)
     # Trust a state only if the entry certainly belongs to this ID.
     state = shown(record.get("state")) if run and record.get("id") == run else None
-    note = (
-        f"Journal entry {run or 'without a readable ID'} is damaged. pyvidsort never restores, "
-        f"purges or closes it. {whereabouts(state, archive)} Leave the quarantine folder and the "
-        "journal unchanged."
-    )
+    # A person can name an entry without an ID by its number.
+    handle = run if is_run(run) else f"entry-{number}"
+    note = f"Journal entry {run or 'without a readable ID'} is damaged."
+    if ended:
+        created, reason = ended
+        note += f" You retired it on {created} UTC, so it blocks nothing any more. "
+        note += f"Your note: {reason!r}."
+        state = RETIRED
+    else:
+        note += (
+            f" pyvidsort never restores, purges or closes it. {whereabouts(state, archive)} "
+            "Do not delete anything there, and leave the journal unchanged."
+        )
+    if state not in FINISHED:
+        note += (
+            f" {STAYS_BLOCKED} To see what is known about the entry, and what to do before you "
+            f"retire it: {retire_command(home, volume, handle)}"
+        )
     return {
         "id": run,
         "path": shown(record.get("path")),
@@ -506,18 +556,22 @@ def damaged_entry(run, record):
         "state": state,
         "batch": shown(record.get("batch")),
         "archive": archive,
-        "damaged": note if state in FINISHED else f"{note} {STAYS_BLOCKED}",
+        "handle": handle,
+        "number": number,
+        **({"retired": {"created_utc": ended[0], "reason": ended[1]}} if ended else {}),
+        "damaged": note,
     }
 
 
 def operations(path, volume):
     """Read every entry. One that later code cannot use is replaced by a note about it."""
-    for run, record in saved_entries(path, volume):
+    name = json.loads(volume)[0]
+    for run, record, number, ended in saved_entries(path, volume):
         try:
-            usable = is_usable(run, record)
+            usable = not ended and is_usable(run, record)
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
             usable = False
-        yield record if usable else damaged_entry(run, record)
+        yield record if usable else damaged_entry(path.parent, run, record, name, number, ended)
 
 
 def damaged_dependencies(records):
@@ -542,7 +596,7 @@ def edit_identities(home, root):
     """Inventory hints only. Recovery still verifies the full content digest."""
     return {
         (r["output"], *r["edited"][:4])
-        for _, r in saved_entries(home / "cleanup.sqlite", journal_volume(root))
+        for _, r, *_ in saved_entries(home / "cleanup.sqlite", journal_volume(root))
         if is_path(r.get("output")) and is_identity(r.get("edited"))
     }
 

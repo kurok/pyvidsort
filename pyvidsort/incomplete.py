@@ -191,7 +191,7 @@ def describe(data, place=()):
 
 def usable(db, volume, home, profile=None):
     """Return a volume that is connected and completely scanned. Refuse any other one."""
-    place = commands.work_folder(home) if home else []
+    place = commands.place(home) if home else []
     root = db.execute("SELECT * FROM roots WHERE name=?", (volume,)).fetchone()
     if not root:
         raise Unusable(

@@ -690,8 +690,8 @@ class OtherPathTests(unittest.TestCase):
             ({"state": "purged"}, True),
             # The number, size and time still show that it is the same file.
             (damaged, True),
-            # Damage in a finished entry stops no other clip.
-            ({**damaged, "original": None}, False),
+            # Nothing in the entry tells which file it was, but the hold still names this one.
+            ({**damaged, "original": None}, True),
         ):
             with self.subTest(change):
                 uid = self.protect_in_quarantine("protected", "b.mp4")
@@ -1124,7 +1124,7 @@ class OtherPathTests(unittest.TestCase):
                     self.journal(lambda e, key=key, value=value: {**e, key: value})
                     error = self.purge(uid)
                     self.assertIn("The journal entry of 'v/b.mp4' has a damaged file state", error)
-                    self.assertIn("Restore it first. Then make a new plan.", error)
+                    self.assertIn("Restore it first:", error)
                     self.restore(uid)
                     self.assertEqual(self.clip.read_bytes(), b"0123456789")
                     # Do what the message says. A finished entry blocks nothing.
@@ -1166,8 +1166,11 @@ class OtherPathTests(unittest.TestCase):
                     error = self.purge(uid) or "purged"
                     path = str(home.relative_to(self.root))
                     self.assertIn(f"The journal entry of {path!r} has a damaged file state", error)
-                    self.assertIn("Restore it first. Then make a new plan.", error)
+                    self.assertIn("Restore it first:", error)
                     self.assertEqual(staged.read_bytes(), content)
+                    # An LRF has no clip ID. The message leads to its clip.
+                    self.assertIn("find --volume T --path=v/b.mp4 --work-dir ", error)
+                    self.assertEqual("It belongs to 'v/b.mp4'." in error, kind == "LRF")
             # The right state finds the hold. With a wrong one, the way out of the message works.
             self.save_start(uid, record["purge"]["stamp"])
             self.assertIn("is the same file as 'w/other.mp4'", self.purge(uid))
@@ -1416,7 +1419,7 @@ class OtherPathTests(unittest.TestCase):
             self.journal(lambda e, key=key: {**e, key: "[1, 2, 3, 4, 5, 1]"})
             error = self.purge(uid)
             self.assertIn("'v/b.mp4' has a damaged file state", error)
-            self.assertIn("Restore it first.", error)
+            self.assertIn("Restore it first:", error)
             self.restore(uid)
             self.assertEqual(self.clip.read_bytes(), b"0123456789")
 

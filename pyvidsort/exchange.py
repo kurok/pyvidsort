@@ -18,7 +18,7 @@ from . import library as lib
 from .commands import command, option, work_dir
 from .holds import brief
 from .library_cli import collection
-from .review import Blocked, Stale
+from .review import Blocked, Stale, damaged_entry
 
 COMMANDS = ("tags", "decisions", "export")
 SOURCE = ("id", "volume", "path")
@@ -877,6 +877,16 @@ def display(data, args):
         print(line)
 
 
+def unknown_row(index, row):
+    """Say why no listed clip has the ID of a row. A damaged entry hides the ID."""
+    volume, path = row["volume"], row["path"]
+    sql = "SELECT * FROM clips WHERE root=? AND path=?"
+    clip = index.execute(sql, (volume, path)).fetchone()
+    if clip and catalog.DAMAGED in catalog.saved_clip(clip)[0]:
+        return damaged_entry([path], volume)
+    return f"Unknown, offline or changed recording {brief(path)} on volume {brief(volume)}."
+
+
 def incoming(index, db, home, args, items, volume=None):
     by_id = {i["id"]: i for i in items}
     if args.operation == "inspect":
@@ -918,7 +928,8 @@ def incoming(index, db, home, args, items, volume=None):
     for row, item in pairs:
         relink = bool(item) and item["id"] != row["id"]
         if not item or not relink and any(row[k] != item[k] for k in ("volume", "path")):
-            raise Stale("Unknown, offline or changed recording.")
+            raise Stale(unknown_row(index, row))
+        lib.check_entry(item)
         lib.check_readable(item)
         if args.command == "decisions":
             if (
@@ -1020,9 +1031,12 @@ def execute(index, home, args):
             missed = [clip for clip in damaged if clip[:2] not in shown]
             warnings = lib.describe_damaged(missed, lib.LEFT_OUT)
         else:
-            items, warnings = lib.selection(index, db, filters, args.clip)
+            # An export never replaces a file, and this run has already written one.
+            repeat = "then repeat this command with another file name for --output"
+            items, warnings = lib.selection(index, db, filters, args.clip, repeat)
         if args.clip and len(items) != len(args.clip):
-            raise Stale("Missing, duplicate or offline ID.")
+            hidden = lib.hidden_id(index, args.volume)
+            raise Stale("Missing, duplicate or offline ID." + hidden)
         if args.operation in ("import", "inspect"):
             if args.output:
                 raise ValueError("Import only changes the local catalog.")

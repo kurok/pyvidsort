@@ -951,9 +951,10 @@ class MessageTests(Commands, unittest.TestCase):
 
     def test_default_work_folder_is_not_repeated(self):
         self.register("INBOX", self.root / "x")
+        self.usual = self.home
+        text = self.plan_refused()["error"]
+        self.assertNotIn("--work-dir", text)
         with patch.dict(os.environ, {"PYVIDSORT_HOME": str(self.home)}):
-            text = self.plan_refused()["error"]
-            self.assertNotIn("--work-dir", text)
             self.assertEqual(len(self.run_printed(text)), 2)
 
     def test_quarantine_and_purge(self):
@@ -987,7 +988,11 @@ class MessageTests(Commands, unittest.TestCase):
         ids = [row["id"] for row in rows if not row["blocked"]]
         code, answer = self.post("/api/batch", {"action": "preview", "ids": ids})
         self.assertEqual(code, 409)
-        self.assertEqual(answer["error"], self.message("INBOX", self.root / "x", "a.mp4"))
+        text = self.message("INBOX", self.root / "x", "a.mp4")
+        # A page does not name the work folder, and a note on it says so.
+        shown = text.replace(f" --work-dir {self.home.resolve()}", "")
+        self.assertNotEqual(shown, text)
+        self.assertEqual(answer["error"], shown)
 
     def test_guide_quotes_the_texts(self):
         guide = GUIDE.read_text(encoding="utf-8")

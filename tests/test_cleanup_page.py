@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from pyvidsort import catalog, library, quarantine
 from pyvidsort.cli import parser, run
+from pyvidsort.commands import shell
 from pyvidsort.review import Session
 from tests import test_plan_refusals as refusals
 from tests.test_damaged_state import DAMAGED
@@ -44,7 +45,7 @@ class Pages(refusals.Commands):
     def run_as_printed(self, reason):
         """Run the command at the end of a text, as a person who copies the rest of the line."""
         command = reason.partition(" run: ")[2]
-        self.follow(command, preview=False)
+        self.follow(command, preview=False, named=False)
         return command
 
     def damage(self, column, value, path):
@@ -125,6 +126,33 @@ class Pages(refusals.Commands):
         lines = [line.strip() for line in text.removeprefix("Error: ").splitlines()]
         self.assertEqual(sum(line.startswith("pyvidsort ") for line in lines), 2)
         return "\n".join(lines) + "\n"
+
+    def check_commands(self, page, note, text):
+        """The page says what the terminal says, but its commands do not name the work folder.
+
+        Without a hint beside them, a copied command would change another catalog.
+        """
+        home = str(self.home.resolve())
+        option = " " + shell(["--work-dir", home])
+        self.assertGreater(text.count(option), 0, text)
+        self.assertEqual(note.inner_text(), text.replace(option, ""))
+        for folder in (home, str(self.home)):
+            self.assertNotIn(folder, page.content())
+            self.assertNotIn(folder, page.locator("body").inner_text())
+        # Without scrolling, and with nothing over it, such as the dialog over the page.
+        seen = """notes => notes.filter(note => {
+            const box = note.getBoundingClientRect(), x = box.x + box.width / 2;
+            return [box.top + 2, box.bottom - 2].every(
+                y => note.contains(document.elementFromPoint(x, y)));
+        }).map(note => note.innerText)"""
+        hint = (
+            "The commands on this page do not name your work directory. "
+            "Add --work-dir and its folder to each command that you copy."
+        )
+        self.assertEqual(page.locator(".workFolder").evaluate_all(seen), [hint])
+        with patch.dict(os.environ, PYVIDSORT_HOME=str(self.home)):
+            page.reload()
+            self.assertEqual(page.locator(".workFolder").count(), 0)
 
     def refused_plan(self):
         words = "plan", "--volume", "Test", "--out", self.home / "no.json"
@@ -523,7 +551,7 @@ class RejectedClips(Pages, unittest.TestCase):
         self.scan()
         text = self.refused()[0]
         self.assertIn(cause, text)
-        self.assertIn(f"    {command}\n", text)
+        self.assertIn(f"    {command} --work-dir {self.home.resolve()}\n", text)
         self.run_as_printed(reasons[0])
 
     def test_long_list_of_blocked_clips_keeps_its_total(self):
@@ -681,7 +709,7 @@ class RejectedClips(Pages, unittest.TestCase):
         page.get_by_role("button", name="Verify selected").click()
         note = page.locator("#planNotice").filter(has_text="ambiguous")
         note.wait_for()
-        self.assertEqual(note.inner_text() + "\n", self.overlap("INBOX", self.root / "x"))
+        self.check_commands(page, note, self.overlap("INBOX", self.root / "x").rstrip("\n"))
 
     @browser_only
     def test_other_volume_that_blocks_a_purge(self):
@@ -699,8 +727,8 @@ class RejectedClips(Pages, unittest.TestCase):
         note = page.locator(".planCard").filter(has_text="ambiguous")
         note.wait_for()
         lines = [line.strip() for line in blocked["error"].splitlines()]
-        self.assertEqual(note.inner_text(), "x/a.mp4 · " + "\n".join(lines))
         self.assertIn(f"Volume 'INBOX' is the folder {str(self.root / 'x')!r}.", lines)
+        self.check_commands(page, note, "x/a.mp4 · " + "\n".join(lines))
 
     @browser_only
     def test_workspace_and_a_session_that_moves_nothing(self):
@@ -1126,7 +1154,7 @@ class SegmentMarks(Pages, refusals.ReviewFixture):
         note = page.locator("#basketBody .modeNote").filter(has_text="ambiguous")
         note.wait_for()
         text = self.overlap("AGAIN", self.root)
-        self.assertEqual(note.inner_text() + "\n", f"{self.target.name} · {text}")
+        self.check_commands(page, note, f"{self.target.name} · {text}".rstrip("\n"))
 
     @browser_only
     def test_unknown_cuts_keep_the_way_to_the_cleanup_page(self):

@@ -18,7 +18,7 @@ from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import flush, inspection, needs
+from . import commands, flush, inspection, needs
 from .cleanup import Cleanup
 from .library_web import Library
 from .purge import Purge
@@ -28,6 +28,10 @@ from .web_plans import Basket
 from .workspace import Workspace
 
 STATIC = Path(__file__).with_name("static")
+WORK_FOLDER = (
+    '<p class="workFolder" role="note">The commands on this page do not name your work directory. '
+    "Add <code>--work-dir</code> and its folder to each command that you copy.</p>"
+)
 ASSETS = {
     "/workspace.js": ("workspace.js", "text/javascript"),
     "/workspace-nav.js": ("workspace-nav.js", "text/javascript"),
@@ -295,8 +299,30 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header(k, v)
         self.end_headers()
 
+    @property
+    def home(self):
+        return (self.server.workspace or self.server.session).home
+
+    def html(self, name):
+        """Return a page. It says once if its commands need the option for the work folder."""
+        page = (STATIC / name).read_text(encoding="utf-8")
+        if commands.place(self.home):
+            page = page.replace("</header>", "</header>" + WORK_FOLDER, 1)
+            # The cleanup plan covers the page and has most of its commands.
+            body = '<div id="basketBody">'
+            page = page.replace(body, WORK_FOLDER + body, 1)
+        return page.encode()
+
     def respond(self, status, body, kind="application/json", extra=None):
-        payload = body if isinstance(body, bytes) else json.dumps(body).encode()
+        payload = body
+        if not isinstance(body, bytes):
+            payload = json.dumps(body)
+            # A page does not show where the work folder is, so no command on it names that folder.
+            for home in {str(self.home), str(self.home.resolve())}:
+                if place := commands.shell(["--work-dir", home]):
+                    payload = payload.replace(json.dumps(" " + place)[1:-1], "")
+                payload = payload.replace(json.dumps(repr(home))[1:-1], "the work directory")
+            payload = payload.encode()
         self.headers_for(status, kind, len(payload), extra)
         if self.command != "HEAD":
             self.wfile.write(payload)
@@ -375,11 +401,13 @@ class Handler(BaseHTTPRequestHandler):
                 "/library": "library.html",
                 "/storage": "library.html",
             }.get(self.path, "index.html")
-            return self.respond(200, (STATIC / page).read_bytes(), "text/html; charset=utf-8")
+            return self.respond(200, self.html(page), "text/html; charset=utf-8")
         if self.command != "POST" and self.path in ASSETS:
             filename, kind = ASSETS[self.path]
             if self.path == "/" and srv.library:
                 filename = "library.html"
+            if filename.endswith(".html"):
+                return self.respond(200, self.html(filename), kind)
             return self.respond(200, (STATIC / filename).read_bytes(), kind)
         if self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
             return self.respond(403, {"error": "Cross-origin request refused"})
@@ -522,9 +550,8 @@ class Handler(BaseHTTPRequestHandler):
             if not self.started:
                 text = str(exc)
                 if not isinstance(exc, flush.Unstored):
-                    home = (self.server.workspace or self.server.session).home
                     text = "Local catalog or decision store unavailable" + (
-                        flush.damaged(exc, home) + "."
+                        flush.damaged(exc, self.home) + "."
                     )
                 self.respond(503, {"error": text})
         except (OSError, Stale) as exc:

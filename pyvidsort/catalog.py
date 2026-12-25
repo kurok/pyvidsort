@@ -317,6 +317,12 @@ def is_whole(metadata):
     return "streams" in (metadata or {})
 
 
+def is_finished(metadata):
+    """Say whether a scan can keep a saved probe result. No probe saves one without video."""
+    streams = (metadata or {}).get("streams", [])
+    return any(stream["codec_type"] == "video" for stream in streams)
+
+
 def saved_probe(text):
     """Return a complete saved probe result, or an empty one if a light scan must repeat it."""
     data = saved_metadata(text)
@@ -334,7 +340,7 @@ def saved_lrf(text):
         or type(lrf.get("size", 0)) is not int
         or saved_stamp(lrf.get("stamp")) is None
     ):
-        raise ValueError("Damaged catalog entry. Scan the volume again.")
+        raise ValueError("Damaged catalog entry. Scan its volume again.")
     return lrf
 
 

@@ -50,6 +50,14 @@ separate backup.
 - **Version.** `pyvidsort --version` prints the version
   ([#189](https://github.com/kurok/pyvidsort/issues/189)).
 
+- **A way out of a damaged journal entry.** `purge --retire` ends the block of an entry that
+  pyvidsort cannot read. It shows a preview, asks for a note and a typed phrase, keeps the old
+  entry and moves no file. It refuses while a file is still in quarantine for that entry, and if
+  its own quarantine folder does not show that this is the right drive. After
+  that, scan and review the clips again before a cleanup. See
+  [a damaged journal entry](docs/guide/cleanup.md#a-damaged-journal-entry)
+  ([#216](https://github.com/kurok/pyvidsort/issues/216)).
+
 ### Changed
 
 - `doctor` names each missing program and extra, and what needs it. It ends with
@@ -97,6 +105,20 @@ Cleanup and protection:
   clip now stops too. Some cases can still be missed.
   [A folder mounted twice in one volume](docs/guide/cleanup.md#a-folder-mounted-twice-in-one-volume)
   lists them ([#178](https://github.com/kurok/pyvidsort/issues/178)).
+- A protected clip could be purged after you followed the advice for a damaged file state in
+  the cleanup journal: restore it, reject it again and purge it. The message now names each
+  protection that it still finds, and tells you to protect the clip before you reject it. A hold
+  under another path now also counts after the restore. The purge preview names a Keep range
+  under another path, which does not stop the purge
+  ([#269](https://github.com/kurok/pyvidsort/issues/269)).
+- The commands in a refused plan or purge name your work folder if it is not the usual one.
+  Before, a copied command changed another catalog or failed
+  ([#269](https://github.com/kurok/pyvidsort/issues/269)).
+- Messages about a damaged catalog entry name the clip and its volume, and a next step that
+  works. `tag add` with the same time range, name, tags and notes adds it only once. A
+  damaged clip on another volume that cannot belong to your selection no longer ends a command
+  with status 1. An ordinary scan repairs a clip whose saved list of streams is empty
+  ([#242](https://github.com/kurok/pyvidsort/issues/242)).
 - `purge` finds the protection of a clip under its other path also when that path is
   not mounted any more and the volume was scanned again. Before, it removed such a
   clip for good. While the other path is still mounted, `purge` compares the file

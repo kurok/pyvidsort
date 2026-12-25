@@ -27,10 +27,23 @@ def work_dir(args):
     return ["--work-dir", str(args.work_dir.expanduser().resolve())] if args.work_dir_given else []
 
 
-def work_folder(home):
-    """Return the option that names a work folder, unless a command finds this one by itself."""
-    default = Path(os.getenv("PYVIDSORT_HOME", "~/.pyvidsort")).expanduser().absolute()
-    return [] if home == default else ["--work-dir", str(home)]
+def default_home():
+    return Path(os.getenv("PYVIDSORT_HOME", "~/.pyvidsort"))
+
+
+def place(home):
+    """Return the same option for code that knows only the work folder."""
+    try:
+        same = home.resolve() == default_home().expanduser().resolve()
+    except RuntimeError:
+        same = False
+    return [] if same else ["--work-dir", str(home.resolve())]
+
+
+def left_out(home):
+    """Say once that the commands of a report leave out the work folder. Empty if none is needed."""
+    text = "The commands in this report do not name your work directory. Add --work-dir to them."
+    return text if place(home) else ""
 
 
 def shell(parts):

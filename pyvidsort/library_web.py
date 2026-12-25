@@ -458,7 +458,7 @@ class Library:
             "warnings": shortened(warnings),
             "excluded": shortened(excluded),
             "command": plans.suggested(
-                self.session, "review", "--list", "--goal", goal, "--evidence", mode
+                self.session, "review", "--list", "--goal", goal, "--evidence", mode, page=True
             ),
         }
 

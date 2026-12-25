@@ -638,6 +638,11 @@ class DamagedLabelTests(unittest.TestCase):
             self.assertEqual([r["path"] for r in report["recordings"]], ["c.mp4"])
             self.named(report["warnings"][0])
             self.assertIn("leaves out such a clip", report["warnings"][0])
+            # The same words again would stop at the file of this plan.
+            step = "from your backup, then make a new plan with a new file name."
+            self.assertTrue(report["warnings"][0].endswith(step), report["warnings"][0])
+            again = self.report("plan", "--volume", "SHOOT", "--out", plan, code=2)
+            self.assertIn("File exists", again["errors"][0]["error"])
             # Only this report has the warning. The plan does not change.
             self.assertNotIn("warnings", json.loads(plan.read_text()))
             again = self.report("plan", "show", plan, code=1)

@@ -107,9 +107,10 @@ class ScopeTests(unittest.TestCase):
         self.assertNotIn("SHOOT", json.dumps(summary))
 
     def test_refusal_keeps_saved_probes(self):
+        found = {"duration": 2, "streams": [{"codec_type": "video"}]}
         with (
             patch.object(media, "tool", return_value="version fd"),
-            patch.object(media, "probe", return_value={"duration": 2, "streams": []}) as probe,
+            patch.object(media, "probe", return_value=found) as probe,
             patch.object(catalog, "coarse_stamp", return_value=False),
         ):
             self.scan("-r", "--profile", "light")

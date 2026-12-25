@@ -91,7 +91,10 @@ class Survivors:
                 self.archived[original[2]].add(original[-1])
 
     def check_target(self, path, stamp):
+        from . import retire  # That module imports this one through cleanup.
+
         storage.refuse_damaged(self.history)
+        retire.check_decisions(self.session, [(str(path), stamp)])
         if str(path) in self.pinned or tuple(json.loads(stamp)[:4]) in self.identities:
             raise Stale(
                 "This recording is a survivor for an earlier quarantine. Check recovery history."

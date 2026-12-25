@@ -187,7 +187,9 @@ class StoragePage(refusals.Commands, unittest.TestCase):
         rows = [{"path": name, "reason": "creator hold"} for name in ("a.mp4", "b.mp4")]
         self.assertEqual(shown["excluded"], {"total": 2, "rows": rows})
         self.assertEqual(shown["excluded_not_compared"], 2)
-        self.assertIn("Identical: 'c.mp4'", self.follow(shown["compare_command"], preview=False))
+        self.assertIn(
+            "Identical: 'c.mp4'", self.follow(shown["compare_command"], preview=False, named=False)
+        )
 
     @browser_only
     def test_page_names_the_command_for_recordings_left_out(self):

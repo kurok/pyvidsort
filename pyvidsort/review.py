@@ -13,8 +13,8 @@ from contextlib import ExitStack, closing, contextmanager
 from functools import cached_property
 from pathlib import Path
 
-from . import catalog, flush, media
-from .commands import option, shell, work_folder
+from . import catalog, commands, flush, media
+from .commands import option, shell
 from .mounts import Drives, Unanswered
 
 
@@ -55,9 +55,9 @@ def protection(clip):
     )
 
 
-def damaged_entry(paths):
+def damaged_entry(paths, volume):
     names = ", ".join(map(repr, paths))
-    return f"Damaged catalog entry of {names}. Scan the volume again first."
+    return f"Damaged catalog entry of {names} on volume {volume!r}. Scan that volume again first."
 
 
 def saved_evidence(text):
@@ -366,12 +366,15 @@ class CleanupGuards:
             self.review.results[key] = Files(paths=ids), ids, states
         return self.review.results[key]
 
-    def entries_of(self, volume):
+    def entries_of(self, volume, retired=True):
         """Read the journal entries of a volume, also from an earlier place or device number."""
+        from .quarantine import IS_RETIRED, has_retired
+
         prefix = json.dumps([volume])[:-1] + ","
-        return self.journal.rows(
-            "SELECT data FROM operations WHERE substr(volume,1,?)=?", len(prefix), prefix
-        )
+        sql = "SELECT o.data FROM operations o WHERE substr(o.volume,1,?)=?"
+        if not retired and self.journal.file and has_retired(self.journal.db):
+            sql += f" AND NOT EXISTS (SELECT 1 FROM retired r WHERE {IS_RETIRED})"
+        return self.journal.rows(sql, len(prefix), prefix)
 
     def needed(self, volume):
         """Files that an unfinished quarantine or purge of the volume still needs.
@@ -385,7 +388,8 @@ class CleanupGuards:
             from .survivors import Survivors
 
             with intact(volume, "recovery journal entry. Check its recovery history."):
-                rows = self.entries_of(volume)
+                # Nothing of a retired entry is in quarantine, so it needs no copy.
+                rows = self.entries_of(volume, retired=False)
                 saved = Survivors(None, [json.loads(data) for (data,) in rows])
                 files = Files(
                     [(path, list(state[1:])) for state, path in saved.identities.items()],
@@ -410,20 +414,32 @@ class CleanupGuards:
 
         A second mount can show the file there, and a hold that was saved through it still names
         that state. The entry under check is included. A purged file has no later state. For a
-        damaged one, only the fields that a move keeps are known.
+        damaged one, only the fields that a move keeps are known. The key None says that an entry
+        does not even tell these, so it can be about any file.
         """
+        from .quarantine import is_identity
+
         key = "moved"
         if key not in self.journal.results:
             states = defaultdict(list)
             for (data,) in self.entries_of(self.session.root["name"]):
                 try:
                     entry = json.loads(data)
-                    for state in () if is_gone(entry) else moved_states(entry):
-                        state = state or entry["original"][:4]
-                        states[tuple(state[1:4])].append(state)
+                    if is_gone(entry):
+                        continue
+                    if not is_identity(entry["original"]):
+                        raise ValueError("Damaged identity.")
+                    known = entry["original"][:4]
+                    for state in moved_states(entry):
+                        # A valid state of another file is damage too.
+                        if state is None or state[1:4] != known[1:4]:
+                            states[tuple(known[1:4])].append(known)
+                        if state:
+                            states[tuple(state[1:4])].append(state)
                 except (ValueError, TypeError, LookupError, AttributeError, RecursionError):
-                    # A damaged entry stops the purge elsewhere, unless it is finished.
-                    continue
+                    # It stops plans and purges until a person has retired it. After that, a file
+                    # that came back by hand still has its number, size and time.
+                    states[None].append(None)
             self.journal.results[key] = states
         return self.journal.results[key]
 
@@ -615,7 +631,10 @@ class CleanupGuards:
                 names = names | unlisted
         # Read the journal only if a hold can need it.
         if names:
-            states += self.moved().get(tuple(identity[1:4]), ())
+            moved = self.moved()
+            states += moved.get(tuple(identity[1:4]), ())
+            if None in moved:
+                states.append(list(identity[:4]))
         stamps = {json.dumps([root["device"], *state[1:]]) for state in states}
         return found | {
             saved for saved in names if any(self.held_there(root, saved, stamp) for stamp in stamps)
@@ -838,7 +857,7 @@ class CleanupGuards:
         )
         lines = [text, f"Volume {root['name']!r} is the folder {root['path']!r}."]
         volume = option("--volume", root["name"])
-        place = work_folder(self.session.home)
+        place = commands.place(self.session.home)
         clips = self.recordings_of(root["name"])[0]
         there = [name for name, state in clips for _, own in files if state[:3] == own[1:4]]
         words = option("--path", min(there)) if there else []
@@ -865,6 +884,22 @@ class CleanupGuards:
             lines += ["To scan it again:", f"  {scan}"]
         text = "\n".join(lines) + self.marks_there(root["name"], files)
         return Blocked(text, cause="overlap", volume=root["name"], folder=root["path"])
+
+    def marks_left_behind(self, path, identity):
+        """Return the marks on this file that name another path, and stop nothing any more.
+
+        A move or a restore changes the state of the file, and then such a mark no longer holds it.
+        """
+        found = self.intervals().get(tuple(identity[:4]), ())
+        return sorted({(role, saved) for *_, saved, _, role, _, _ in found if saved != str(path)})
+
+    def protections_of(self, path, identity):
+        """Describe what can still protect a file if the journal lost its exact states."""
+        self.refresh()
+        files = [(str(path), list(identity[:4]))]
+        found = [f"a hold on {saved!r}" for saved in self.held_elsewhere(files, purge=True)]
+        marks = self.marks_left_behind(path, identity)
+        return found + [f"a saved {role} range on {saved!r}" for role, saved in marks]
 
     def refresh(self):
         for database in self.session.databases:
@@ -1192,7 +1227,7 @@ class Session:
             raise Stale(f"{name} changed since its review. Rescan, then review it again.")
         reasons = protection(row)
         if catalog.DAMAGED in reasons:
-            raise Stale(damaged_entry([source["path"]]))
+            raise Stale(damaged_entry([source["path"]], self.root["name"]))
         if reasons:
             raise Stale(
                 f"{name} is protected ({', '.join(reasons)}). Change its decision before cleanup. "

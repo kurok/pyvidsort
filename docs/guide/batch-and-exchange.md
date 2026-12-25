@@ -400,8 +400,9 @@ that a copy failed.** After `--apply`, all files were copied and checked if `err
 and `verified` equals `files`. `unmatched` lists the named files. A clip with a
 [damaged catalog entry](troubleshooting.md#scanning) or
 [damaged labels](troubleshooting.md#decisions-and-tags) is not in `files`. Only `warnings`
-names it. In `members`, `drive_confirmed` is `true` for a file that the drive has stored, as far as
-it says so. If it is `false` for one file or more, `unconfirmed` has the message about it.
+names it. It does not name a damaged catalog entry on a volume that has nothing for your
+selection. In `members`, `drive_confirmed` is `true` for a file that the drive has stored, as
+far as it says so. If it is `false` for one file or more, `unconfirmed` has the message about it.
 Without such a file, `unconfirmed` is missing.
 
 To get status 0, do one of these for each named file. Then repeat the command with

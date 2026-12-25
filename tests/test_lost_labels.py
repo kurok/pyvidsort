@@ -905,6 +905,32 @@ class BrowserTests(Losing, unittest.TestCase):
                     self.assertIn(GONE, data["error"])
                     self.assertEqual(self.content(), content)
 
+    def test_a_page_does_not_say_where_the_work_folder_is(self):
+        """Also with a name that a shell, Python or JSON writes in another way."""
+        work = self.home
+        for name in ("it's here", 'a "b" é', "back\\slash"):
+            for linked in (False, True):
+                with self.subTest(name, linked=linked):
+                    self.home = work.rename(work.with_name(name))
+                    link = work.with_name("link")
+                    link.symlink_to(self.home)
+                    if linked:
+                        self.home = link
+                    with patch.dict(os.environ, PYVIDSORT_HOME=str(self.home)):
+                        self.open("--library")
+                        self.session.home = self.home
+                        self.launch(library_only=True)
+                        labels = self.home / LABELS
+                        away = labels.rename(self.home / "away")
+                        body = {"action": "find", "filters": {}}
+                        code, data = self.post("/api/library", body)
+                    self.assertEqual(code, 409, data)
+                    self.assertIn("from your backup back into the work directory.", data["error"])
+                    self.assertTrue(data["error"].endswith("pyvidsort tag accept-loss"), data)
+                    away.rename(labels)
+                    link.unlink()
+                    self.home = work.with_name(name).rename(work)
+
     def test_the_workspace_names_the_file(self):
         self.open("--workspace", "--scan-folder", str(self.root))
         for job in ({"action": "scan", "profile": "inventory"}, {"action": "rank"}):

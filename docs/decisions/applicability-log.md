@@ -5,6 +5,38 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · A person can [retire a damaged journal entry](0057-retire-damaged-entry.md),
+  for [#216](https://github.com/kurok/pyvidsort/issues/216). The next steps in messages about
+  damaged entries are safe to follow and to repeat, for
+  [#269](https://github.com/kurok/pyvidsort/issues/269) and
+  [#242](https://github.com/kurok/pyvidsort/issues/242).
+  - A [purge](0010-permanent-purge.md) that refuses an entry with a damaged file state names each
+    protection that it still finds. It says that there can be more, and to protect the clip before
+    it is rejected again. Before, a restore, a new reject and a purge could remove a clip that was
+    protected under another path, without a warning.
+  - After the restore, a hold is also found if the damaged state had another file number, size or
+    time. The comparison then uses the four numbers of the entry, so it matches more holds and not
+    fewer. If an entry does not have these either, a hold counts for each file with the same
+    number, size and time.
+  - A mark on a passage under another path still does not stop a purge, as
+    [before](0010-permanent-purge.md), because no command could clear it. The purge preview now
+    names it, in the terminal and in the browser.
+  - The same time range with the same name, tags and notes is saved once, so `tag add` can be
+    repeated. Messages tell you to use another file name for an export and `--resume` for an
+    archive.
+  - Refusals name the damaged clip and its volume. Damaged clips on a volume without any clip
+    that can belong to the selection no longer change the result. In doubt they are named.
+  - Printed commands name the work folder if it is not the usual one. Before, a copied command
+    could protect a clip in another catalog. Messages on pages and comparison reports do not show
+    the work folder. If it is not the usual one, they say once to add `--work-dir`.
+  - An entry can be retired only on a drive that has its own quarantine folder with its
+    `recovery.json`. A path, numbers and the folder of a healthy entry are not enough, because two
+    drives can share or have them. Without this folder, the entry keeps blocking its volume.
+    [#160](https://github.com/kurok/pyvidsort/issues/160) stays open for a drive that is gone.
+  - Clips with [damaged labels](https://github.com/kurok/pyvidsort/issues/237) count as protected
+    when an entry is retired. The preview names those that can be the clip of the entry.
+  - A saved list of streams without video counts as incomplete, so an ordinary scan reads the
+    clip again.
 - 25 December 2026 · A scan names clips and folders that cause trouble later, and a refusal gives
   the exact cause, for [#203](https://github.com/kurok/pyvidsort/issues/203).
   - [0001](0001-local-catalog.md) still applies. Only `complete` in the table `roots` decides

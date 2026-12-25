@@ -92,7 +92,7 @@ def decide(session, index, db, body):
         raise Stale("Release protected footage explicitly in the terminal.")
     changes = [(item, library.edit(item, {"choice": choice}))]
     return library.save(
-        index, session.home, db, changes, "browser-clip", acknowledge=body.get("unique") is True
+        index, session.home, db, changes, library.BROWSER, acknowledge=body.get("unique") is True
     )
 
 

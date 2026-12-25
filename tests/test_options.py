@@ -226,6 +226,7 @@ class OptionTests(SearchFixture):
             ("export", "input", ("selects", None, "--output", out)),
             ("compare", "clip", ("edit.mp4", None, "--overlap", *volume)),
             ("purge", "ids", (None, *volume)),
+            ("purge", "ids", (None, "--retire", *volume)),
             ("restore", "ids", (None, *volume)),
             ("suggestions", "ids", ("dismiss", None, "--apply")),
         )

@@ -613,18 +613,22 @@ def scan(
     details=False,
     progress=lambda message: None,
 ):
+    from . import retire  # That module imports this one through cleanup.
+
     cleanup = budget.home / "cleanup.sqlite"
 
     def check_remap(old):
         if cleanup.exists():
             from .quarantine import FINISHED, journal_volume, operations
 
-            records = operations(cleanup, journal_volume(old))
+            records = list(operations(cleanup, journal_volume(old)))
             if any(row["state"] not in FINISHED for row in records):
+                damaged = any(r.get("damaged") and r["state"] not in FINISHED for r in records)
                 raise ValueError(
                     "Recover pending quarantines before changing this volume mapping. "
                     "Use restore --at-root for the same drive, also if only its device number "
                     "changed. Choose a new volume name for another drive."
+                    + (" For a damaged entry, use purge --retire --at-root." if damaged else "")
                 )
 
     old = db.execute("SELECT * FROM roots WHERE name=?", (name,)).fetchone()
@@ -798,9 +802,9 @@ def scan(
             if unchanged and not (force or coarse):
                 key, metadata = prev["probe_key"], prev["metadata"]
                 probe = catalog.saved_metadata(metadata)
-                # A finished probe has a list of streams or an error. Repeat it after any other damage.
+                # A finished probe has a video stream or an error. Repeat it after any other damage.
                 unfinished = (
-                    key and key == probe_key and not (prev["failure"] or catalog.is_whole(probe))
+                    key and key == probe_key and not (prev["failure"] or catalog.is_finished(probe))
                 )
                 if unfinished or (probe is None and metadata is not None):
                     key = metadata = None
@@ -955,6 +959,7 @@ def scan(
                 damaged = labels.pop("damaged")
                 warnings += library.describe_damaged(damaged, versions.UNTOUCHED)
                 result.update(labels)
+                retire.start_review(budget.home, name)
             except UNREADABLE:
                 if replacements:
                     warnings.append(

@@ -168,8 +168,9 @@ Error: Protected since the review: 1 of 2 recordings in this plan.
 Change these decisions. Or plan only other recordings with --clip PATH. A rescan helps only after the cause of the protection is gone.
 ```
 
-The message shows up to five entries and the total. `--json` lists all of them. If you use
-`--work-dir`, add it to the printed command. A plan file that you made earlier is refused
+The message shows up to five entries and the total. `--json` lists all of them. If your work
+directory is not the usual one, the printed command names it with `--work-dir`. On a page it does
+not, so add it there. A plan file that you made earlier is refused
 with the same message. In the browser, a protected clip shows the reason and the same
 command, and you can select the others. An interrupted operation, or a change after the
 list was made, stops a batch with the same message.
@@ -232,9 +233,10 @@ and names the quarantine folder. It never restores, purges or closes that entry.
 still scan, review and restore all other clips.
 
 **New plans and purges on this volume stay blocked, unless the state of the entry is
-`restored`, `purged` or `missing`.** pyvidsort has no command yet to end that. A second
-volume name for the same folder is refused too. Do not use a second work directory for
-this drive, because it does not know what is in quarantine.
+`restored`, `purged`, `missing` or `retired`.** To end the block, first find the file, then
+[retire the entry](#retire-the-entry). A second volume name for the same folder is refused
+too. Do not use a second work directory for this drive, because it does not know what is in
+quarantine.
 
 **Plans and purges on your other drives can stop too.** pyvidsort checks there if the
 damaged entry needs the same file, and some damage makes this impossible. The message is
@@ -279,9 +281,88 @@ If you cut the clip, its edited copy is `edit.mp4` in the quarantine folder, or 
    cp -n /Volumes/SHOOT/.pyvidsort-quarantine/OPERATION_ID/.purge-NAME ~/Videos/clip.mp4
    ```
 
-3. Play the copy. Leave the quarantine folder and the journal unchanged.
+3. Play the copy. Do not delete anything in the quarantine folder, and leave the journal
+   unchanged.
 
-You can end the block only with a [backup of the work directory](library.md#back-up-and-upgrade-the-catalog).
+#### Retire the entry
+
+This ends the block. **pyvidsort can never restore the file of this entry after that**, so
+first make sure that you have the file. No file is moved or removed by this command.
+
+1. Move each file out of the quarantine folder of the entry, for example back to its old
+   path. **Leave `recovery.json` in the folder**, because it shows that this is the right drive.
+   With `-n`, `mv` does not replace another file. Then list the
+   folder to see that the file is gone from there.
+
+   ```sh
+   mv -n /Volumes/SHOOT/.pyvidsort-quarantine/OPERATION_ID/original.mp4 /Volumes/SHOOT/clip.mp4
+   ls -lA /Volumes/SHOOT/.pyvidsort-quarantine/OPERATION_ID
+   ```
+
+2. Look at the preview. It shows what pyvidsort still knows about the entry and what
+   retiring changes. It changes nothing. For an entry without a readable ID, the message
+   about the entry prints this command with a name such as `entry-7`.
+
+   ```sh
+   pyvidsort purge --volume SHOOT OPERATION_ID --retire --preview
+   ```
+
+   If it names damaged labels, first put back `review.sqlite` from your
+   [backup](library.md#back-up-and-upgrade-the-catalog). Such a clip counts as protected.
+   If it says `Not possible yet`, do what the text after it says. The reason can be a file in
+   the folder, a missing or unreadable folder, a file in another folder that no entry names,
+   a clip or LRF of the same recording that is still in quarantine, or a drive that can be
+   another one.
+3. Run the command with `--apply` in place of `--preview`. Type a note that says where the file
+   is now, then the phrase that the command shows. The journal keeps your note, the time and
+   the old text of the entry.
+4. Scan the volume again. Only decisions from after this scan count.
+5. **Protect the clip again if you want to keep it.** pyvidsort cannot tell all protections that
+   it had. Find its clip ID, and use it in place of `CLIP_ID`:
+
+   ```sh
+   pyvidsort find --volume SHOOT --path clip.mp4
+   pyvidsort decide CLIP_ID --protect
+   ```
+
+6. Review the clips again. A reject or a segment mark from before that scan does not count for
+   cleanup. This is also so if the clip has a new ID, or if an undo or a new path brings the
+   reject back. The next plan names each such clip and prints the command that helps. If you put
+   back an older `review.sqlite` later, scan and review again.
+
+Files that were already in quarantine can then only be restored, not purged. Restore them, scan
+and review them again.
+
+**If the same drive has another path or device number now**, add `--at-root` and its folder to
+the commands of steps 2 and 3. Disconnect a copy or clone of the drive first, because it can
+look the same. [Restore the other clips](#restore-after-the-device-number-changed) in the same way,
+then scan with `--confirm-root`.
+
+```sh
+pyvidsort purge --volume SHOOT OPERATION_ID --retire --at-root /Volumes/SHOOT-1 --preview
+```
+
+**`Nothing on this drive shows that it is the one of this entry`** means that another drive can
+have the same name, path or device number. The file would then still be in quarantine on the real
+drive, and nobody could restore it. Only the quarantine folder of the entry with its own
+`recovery.json` shows the right drive. The folder of another clip does not. Connect the right
+drive, or put this folder back. A new folder that you make by hand does not help.
+
+If the entry has no readable ID, pyvidsort looks for the folder of each ID that the journal has
+lost. All of them must be on this drive.
+
+**If the folder with `recovery.json` is gone, you cannot retire the entry, and it keeps blocking
+new plans and purges.** Then only a [backup of the journal](#use-a-backup-of-the-journal) ends the
+block. There is no command yet to retire a volume whose drive is gone. See
+[#160](https://github.com/kurok/pyvidsort/issues/160).
+
+An earlier version of pyvidsort does not know retired entries. With the same work directory,
+it still blocks new plans and purges on this volume.
+
+#### Use a backup of the journal
+
+If you cannot retire the entry, you can use a
+[backup of the work directory](library.md#back-up-and-upgrade-the-catalog).
 All volumes share one journal, the file `cleanup.sqlite`. So the backup must be newer than
 the last quarantine, restore and purge on **any** of your drives. The history of each volume
 shows the times in UTC.
@@ -295,9 +376,13 @@ bring them back, and a plan can pass that the current journal would stop.
    `cleanup.sqlite-journal` if there is one.
 3. Copy `cleanup.sqlite` from the backup into the work directory.
 
-An entry with the state `restored`, `purged` or `missing` blocks nothing, with one
-exception. If the LRF that belongs to it is still in quarantine, new plans and purges stay
-blocked until you [restore that LRF](#step-4-restore).
+#### Finished entries
+
+A damaged entry with the state `restored`, `purged` or `missing` in the history blocks
+nothing, with one exception. If the LRF that belongs to it is still in quarantine, new plans
+and purges stay blocked until you [restore that LRF](#step-4-restore). If the entry has lost
+its own ID, the history shows no state for it, also after a finished purge. Then it blocks like
+any other damaged entry, also on your other drives, until you [retire it](#retire-the-entry).
 
 ## Quarantine and restore
 
@@ -880,7 +965,8 @@ one of these things happened:
   interrupted, or after the clip had changed inside the quarantine folder.
 - The clip changed after you marked a passage as Keep, or as the reference of a match. A
   restore and a new Finder tag count as a change here. A later scan does not help, because it
-  moves holds to the changed clip, but not marks.
+  moves holds to the changed clip, but not marks. If the clip still has the same size and
+  modification time, the purge preview names the mark after `Check first.`
 - An earlier version moved the clip to quarantine after you had protected it under the other
   path. Before you purge such a clip, mount the folder at both places again and scan.
 - Only a sidecar file or the name of the folder protected the clip under the other path, and

@@ -92,6 +92,7 @@ def candidates(index, db, args, warnings):
     if args.clip and len(items) != len(args.clip):
         raise Stale(
             "Unknown, repeated or ineligible clip. Inference requires online Keep decisions."
+            + library.hidden_id(index, args.volume)
         )
     return items
 
@@ -288,7 +289,7 @@ def catalog_entry(index, item):
     if row is None:
         raise Stale("The clip left the catalog. Rescan before retrying.")
     if catalog.DAMAGED in catalog.saved_clip(row)[0]:
-        raise Stale(damaged_entry([item["path"]]))
+        raise Stale(damaged_entry([item["path"]], item["volume"]))
     return row
 
 

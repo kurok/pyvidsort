@@ -161,6 +161,7 @@ async function initPurge() {
       );
       if (row.exact_original)
         card.append(el("div", "keepPath", "Verified exact original · " + row.exact_original));
+      for (const text of row.earlier_marks) card.append(el("p", "modeNote", "Check first. " + text));
       if (row.ack) {
         const loss = el("div", "modeNote");
         loss.append(

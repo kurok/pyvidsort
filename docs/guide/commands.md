@@ -66,7 +66,7 @@ These work for every command except `organize`.
 
 | Option | Default | What it does |
 | --- | --- | --- |
-| `--work-dir DIR` | `PYVIDSORT_HOME`, or `~/.pyvidsort` | Chooses the private work directory. |
+| `--work-dir DIR` | `PYVIDSORT_HOME`, or `~/.pyvidsort` | Chooses the private work directory. Commands on a page or in a comparison report do not name it, and a note says so. |
 | `--json` | off | Prints a full report for scripts. It can contain private paths and names. |
 | `--redact` | off | Prints totals only, without paths or names. |
 
@@ -636,9 +636,13 @@ Collects your rejected clips and marked cuts and checks them. It moves nothing. 
 `--out` it only shows a preview of the marks from the browser review. `plan show FILE`
 checks a saved plan again.
 
+Status 1 means that the plan was written, but it leaves out clips with
+[damaged labels](troubleshooting.md#decisions-and-tags). `warnings` names them. After the
+repair, make a new plan with a new file name, because a plan file is never replaced.
+
 A refused plan ends with status 2 and [says what blocks it](cleanup.md#why-a-plan-is-blocked).
-With `--json`, the entry in `errors` can also have a `cause` (`protected`, `changed` or
-`interrupted`) and the full list in `blocked`.
+With `--json`, the entry in `errors` can also have a `cause` (`protected`, `changed`,
+`interrupted` or `retired`) and the full list in `blocked`.
 
 | Option | Default | What it does |
 | --- | --- | --- |
@@ -697,6 +701,8 @@ quarantine history.
 | `--apply` | off | Deletes after you type a confirmation. Works only in a terminal, not in a script. |
 | `--goal-bytes N` | `0` | Compares the result with the space you want. A plain number of bytes. |
 | `--close-missing` | off | Closes the record of an interrupted purge whose file is already gone. Removes nothing. |
+| `--retire` | off | Ends the block of [a damaged journal entry](cleanup.md#retire-the-entry) whose quarantine folder is empty. Removes nothing. |
+| `--at-root DIR` | none | With `--retire`: the same drive at a new path or with a new device number. |
 
 ## Copy into folders
 

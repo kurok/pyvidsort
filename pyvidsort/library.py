@@ -21,6 +21,8 @@ from .review import Stale, damaged_entry
 CHOICES = ("undecided", "keep", "protected", "later", "reject")
 # The origin of a change with "decide". It sets the choice, also if it stays undecided.
 DECISION = "decision"
+# The origin of a choice for a whole clip on the review page.
+BROWSER = "browser-clip"
 # The origin of an undo of a batch that is not the last change of the clip. All later changes are
 # undone too, or they made no difference. An "undo" takes back the change just before it.
 UNDO_EARLIER = "undo of an earlier batch"
@@ -492,7 +494,11 @@ STILL_SAVED = {
 }
 
 
-def describe_damaged(clips, result=MISSED):
+# Say how to repeat a command after the repair. The same words again must not change anything twice.
+REPEAT = "then repeat this command"
+
+
+def describe_damaged(clips, result=MISSED, repeat=REPEAT):
     """Name the damaged clips from records(), in one line for each kind. Empty without any."""
     lines = []
     for kind in (catalog.DAMAGED, DAMAGED):
@@ -506,10 +512,11 @@ def describe_damaged(clips, result=MISSED):
             what, state, step = "damaged labels", "Such a clip counts as protected.", RESTORE
         else:
             volumes = ", ".join(map(repr, sorted({volume for volume, _ in found})))
-            what, state = "a damaged catalog entry", STILL_SAVED[result]
+            what, state = "a damaged catalog entry", STILL_SAVED.get(result)
             step = f"Scan {volumes} again"
-        repeat = ", then repeat this command" if result == LEFT_OUT else ""
-        lines.append(f"{count} {what}: {names}{more}. {result} {state} {step}{repeat}.")
+        after = f", {repeat}" if result == LEFT_OUT else ""
+        told = " ".join(filter(None, (result, state, step)))
+        lines.append(f"{count} {what}: {names}{more}. {told}{after}.")
     return lines
 
 
@@ -528,9 +535,14 @@ def damaged_history(paths, advice=BY_HAND):
 
 def refusal(clips):
     """Say why a command cannot go on without the damaged clips from records()."""
-    kinds = (catalog.DAMAGED, damaged_entry), (DAMAGED, damaged_labels)
-    found = [(say, [path for _, path, what in clips if what == kind]) for kind, say in kinds]
-    return " ".join(say(paths) for say, paths in found if paths)
+    entries, labels = {}, []
+    for volume, path, kind in clips:
+        if kind == DAMAGED:
+            labels.append(path)
+        else:
+            entries.setdefault(volume, []).append(path)
+    found = [damaged_entry(paths, volume) for volume, paths in sorted(entries.items())]
+    return " ".join(found + ([damaged_labels(labels)] if labels else []))
 
 
 def check_readable(item):
@@ -539,11 +551,46 @@ def check_readable(item):
         raise Stale(damaged_labels([item["path"]]))
 
 
+def possible_labels(state, row, uid):
+    """Return the labels that a clip with a damaged catalog entry can have. None is unreadable."""
+    if catalog.saved_stamp(row["stamp"]):
+        return [saved_row(state[uid]) if uid in state else EMPTY]
+    # Its ID is unknown too. Then it can have the labels of each version that was saved for its
+    # path, or none. A drive can return the accents of a name in another form.
+    place = catalog.side_key(row["path"])
+    found = [
+        saved_row(saved)
+        for saved in state.values()
+        if not is_path(saved["path"]) or catalog.side_key(saved["path"]) == place
+    ]
+    return [*found, EMPTY]
+
+
+def can_match(item, versions, query):
+    """Say whether a clip with a damaged catalog entry can belong to a selection.
+
+    Its size, duration and date are unknown.
+    """
+    unread = ("min_duration", "max_duration", "min_width", "min_height", "since", "until")
+    query = {k: v for k, v in query.items() if k not in unread}
+    tags, without = ({key(t) for t in query.get(k) or ()} for k in ("tag", "exclude_tag"))
+    for data in versions:
+        if data is None:
+            return True
+        found = tagset(data)
+        wanted = tags & found if query.get("any_tag") else tags <= found
+        labeled = (wanted or not tags) and not without & found
+        if labeled and selection_query({**item, "data": data}, query):
+            return True
+    return False
+
+
 def records(catalog_db, db, filters=None, ids=None, *, include_match=False, damaged=None):
     """Check each root once. Text queries never open a recording.
 
-    Add the volume and path of clips with a damaged catalog entry or damaged labels to the given
-    list, and which of both it is.
+    Add the volume, the path and the kind of damage of each clip with a damaged catalog entry or
+    damaged labels to the given list. Leave out the damaged entries of a volume if none of its
+    clips can belong to the selection.
     """
     q = filters or {}
     for date in ("since", "until"):
@@ -584,6 +631,7 @@ def records(catalog_db, db, filters=None, ids=None, *, include_match=False, dama
             )
         else:
             rows = catalog_db.execute("SELECT * FROM clips WHERE root=? ORDER BY path", (volume,))
+        unread, used, count = [], False, len(result)
         wanted = q.get("path") and catalog.resolve_paths(catalog_db, volume, [q["path"]])[0]
         for row in rows:
             if row is None:
@@ -591,24 +639,34 @@ def records(catalog_db, db, filters=None, ids=None, *, include_match=False, dama
             if wanted and wanted != row["path"]:
                 continue
             uid = clip_id(root, row["path"], row["stamp"])
-            if (include is not None and uid not in include) or uid in exclude:
-                # Without a stamp, nobody knows the ID. A named clip is one with a known ID.
-                if ids is None and damaged is not None and not catalog.saved_stamp(row["stamp"]):
-                    damaged.append((volume, row["path"], catalog.DAMAGED))
+            left_out = (include is not None and uid not in include) or uid in exclude
+            # Without a stamp, nobody knows the ID. A named clip is one with a known ID.
+            known = catalog.saved_stamp(row["stamp"]) is not None
+            if left_out and (known or damaged is None or ids is not None):
                 continue
             item = clip_info(row, root, online, uid)
+            if damaged is not None and catalog.DAMAGED in item["protections"]:
+                unread.append((volume, row["path"], catalog.DAMAGED))
+                # A named clip must be readable, also if another filter would leave it out.
+                used = (
+                    used or ids is not None or can_match(item, possible_labels(state, row, uid), q)
+                )
+            if left_out:
+                continue
             if uid in state:
                 item["revision"] = state[uid]["revision"]
                 item["data"] = saved_row(state[uid]) or copy.deepcopy(UNREAD)
                 if item["data"]["choice"] == UNKNOWN:
                     item["protections"].append(DAMAGED)
-            if damaged is not None:
-                damaged += [(volume, row["path"], kind) for kind in damage(item)]
+            if damaged is not None and DAMAGED in item["protections"]:
+                damaged.append((volume, row["path"], DAMAGED))
             if selection_query(item, q):
                 item["seek"], matched = playback_target(item["data"]["ranges"], q)
                 if include_match and matched is not None:
                     item["matched_range"] = matched
                 result.append(item)
+        if unread and (used or len(result) > count):
+            damaged += unread
     return result
 
 
@@ -616,7 +674,7 @@ def damage(item):
     return [kind for kind in (catalog.DAMAGED, DAMAGED) if kind in item["protections"]]
 
 
-def selection(catalog_db, db, filters, ids=None):
+def selection(catalog_db, db, filters, ids=None, repeat=REPEAT):
     """Return the records that a command saves or copies, and the warnings that name the others.
 
     The labels of a clip with a damaged entry are unknown, so the result would lack them. Refuse
@@ -627,14 +685,36 @@ def selection(catalog_db, db, filters, ids=None):
     if damaged and ids is not None:
         raise Stale(refusal(damaged))
     items = [i for i in items if not damage(i)]
-    warnings = describe_damaged(damaged, LEFT_OUT)
-    if warnings and not items:
-        raise Stale("Nothing else matched the selection. " + warnings[0])
-    return items, warnings
+    if damaged and not items:
+        # Nothing was saved, so the same words work again.
+        raise Stale("Nothing else matched the selection. " + describe_damaged(damaged, LEFT_OUT)[0])
+    return items, describe_damaged(damaged, LEFT_OUT, repeat)
+
+
+def hidden_id(catalog_db, volume=None):
+    """Name the clips that an unknown ID can belong to, because damage hides theirs."""
+    rows = catalog_db.execute("SELECT root,path,stamp FROM clips ORDER BY root,path").fetchall()
+    hidden = [
+        (root, path, catalog.DAMAGED)
+        for root, path, stamp in rows
+        if volume in (None, root) and catalog.saved_stamp(stamp) is None
+    ]
+    if not hidden:
+        return ""
+    them = "it" if len(hidden) == 1 else "one of them"
+    note = describe_damaged(hidden, f"An unknown ID can belong to {them}.")[0]
+    return f" {note.rstrip('.')}, {REPEAT}."
+
+
+def check_entry(item):
+    """Refuse a clip whose catalog entry only a scan can repair."""
+    if catalog.DAMAGED in item["protections"]:
+        raise Stale(damaged_entry([item["path"]], item["volume"]))
 
 
 def reachable(catalog_db, item):
-    """Check the drive, the scan and the file of a clip. Its labels can be damaged."""
+    """Check the entry, the drive, the scan and the file of a clip. Its labels can be damaged."""
+    check_entry(item)
     root = catalog_db.execute("SELECT * FROM roots WHERE name=?", (item["volume"],)).fetchone()
     if not item["complete"] or not root or not root["complete"] or not catalog.online(root):
         raise Stale("Reconnect the same volume and finish a scan first.")
@@ -730,6 +810,11 @@ def edit(
             target["keywords"] = [new if key(t) == key(old) else t for t in target["keywords"]]
     d.update(fields)
     validate(d, item["duration"])
+    if start is not None or end is not None:
+        # A person can repeat a command that left out some clips.
+        *earlier, added = d["ranges"]
+        if added in earlier:
+            d["ranges"] = earlier
     return d
 
 
@@ -942,7 +1027,7 @@ def missing_clip(catalog_db, db, clip, row):
     if current is None:
         return f"{path} is not in the list of the last scan, so this batch cannot be undone."
     if catalog.saved_stamp(stamp) is None:
-        return damaged_entry([clip["path"]])
+        return damaged_entry([clip["path"]], clip["volume"])
     listed = db.execute("SELECT data FROM library WHERE id=?", (current,)).fetchone()
     if listed and saved_labels(listed["data"]) is None:
         # Nobody can change them by hand.

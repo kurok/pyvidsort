@@ -172,7 +172,7 @@ def by_paths(catalog, db, args):
         if len(matches) != 1:
             errors.append({"path": raw, "error": "ambiguous" if matches else "unmatched"})
         elif lib.damage(matches[0]):
-            errors.append({"path": raw, "error": lib.damage(matches[0])[0]})
+            errors.append({"volume": args.volume, "path": raw, "error": lib.damage(matches[0])[0]})
         else:
             selected[matches[0]["id"]] = matches[0]
     return list(selected.values()), errors
@@ -308,7 +308,10 @@ def execute(catalog, home, args):
             if len(items) != len(args.ids):
                 raise ValueError(
                     "Unknown, repeated, changed or offline clip. Search again."
-                    + holds.hint(catalog, db, args.ids, place)
+                    + (
+                        holds.hint(catalog, db, args.ids, place)
+                        or lib.hidden_id(catalog, args.volume)
+                    )
                 )
         if args.revision is not None and (len(items) != 1 or args.revision != items[0]["revision"]):
             raise ValueError("Refresh the stale revision.")

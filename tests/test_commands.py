@@ -4,11 +4,13 @@ import os
 import shlex
 import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from pyvidsort.cli import parser
-from pyvidsort.commands import option, shell, work_dir
+from pyvidsort.commands import option, place, shell, work_dir
 
 # With the setting of the last one, zsh also replaces =ls after an equals sign or a colon.
 SHELLS = (
@@ -30,6 +32,17 @@ def read_by_shells(command):
 
 
 class CommandTests(unittest.TestCase):
+    def test_place_names_every_work_folder_but_the_usual_one(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder).resolve() / "a b"
+            with patch.dict(os.environ, {"PYVIDSORT_HOME": str(home)}):
+                self.assertEqual(place(home), [])
+                self.assertEqual(place(home / "x"), ["--work-dir", str(home / "x")])
+            with patch.dict(os.environ, {"HOME": folder}):
+                os.environ.pop("PYVIDSORT_HOME", None)
+                self.assertEqual(place(Path(folder) / ".pyvidsort"), [])
+                self.assertEqual(place(home), ["--work-dir", str(home)])
+
     def test_every_shell_reads_the_same_words(self):
         special = 'it\'s "x" $HOME `ls` a\\b * ~ a=~ !1 # {a,b} a;b & a^b %1 \u65c5 a=b --tag=-b'
         equals = "= =it's =ls ==ls a==ls a:=ls a=b:=ls --tag==ls"

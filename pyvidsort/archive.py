@@ -539,9 +539,11 @@ def execute(index, home, args):
         q["include_offline"] = True
         if args.volume:
             q["volume"] = args.volume
-        items, damaged = library.selection(index, db, q, args.clip)
+        # Without --resume, a second run stops at the copies of the first one.
+        repeat = "then repeat this command with --resume"
+        items, damaged = library.selection(index, db, q, args.clip, repeat)
         if args.clip and len(items) != len(args.clip):
-            raise Stale("Unknown or repeated keeper.")
+            raise Stale("Unknown or repeated keeper." + library.hidden_id(index, args.volume))
         if favorites and not items:
             where = f" on the volume {args.volume!r}" if args.volume else ""
             raise Stale(
