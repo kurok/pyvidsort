@@ -13,7 +13,7 @@ import shlex
 import sqlite3
 import stat
 from collections import defaultdict
-from contextlib import closing
+from contextlib import closing, nullcontext
 from pathlib import Path
 
 from . import catalog, commands, library
@@ -169,14 +169,17 @@ def readonly(path):
     return db
 
 
-def blockers(home, volume, *paths):
-    """Say which decisions of earlier files hold these paths. Empty if only the listed clip does."""
+def blockers(home, volume, *paths, db=None):
+    """Say which decisions of earlier files hold these paths. Empty if only the listed clip does.
+
+    An open label database can be a copy that is not in the work folder.
+    """
     try:
         with (
             closing(readonly(home / "catalog.sqlite")) as index,
-            closing(readonly(home / "review.sqlite")) as db,
+            nullcontext(db) if db else closing(readonly(home / "review.sqlite")) as labels,
         ):
-            found = holders(index, db, volume, *paths)
+            found = holders(index, labels, volume, *paths)
     except (sqlite3.Error, LookupError, TypeError, ValueError, RecursionError):
         # The refusal stands, also if nobody can read the details.
         return ""
@@ -199,14 +202,17 @@ def blockers(home, volume, *paths):
     )
 
 
-def own(home, volume, *paths):
-    """Name the holds of the clip in the list and how to take back each. Empty without any."""
+def own(home, volume, *paths, db=None):
+    """Name the holds of the clip in the list and how to take back each. Empty without any.
+
+    An open label database can be a copy, as in blockers().
+    """
     try:
         with (
             closing(readonly(home / "catalog.sqlite")) as index,
-            closing(readonly(home / "review.sqlite")) as db,
+            nullcontext(db) if db else closing(readonly(home / "review.sqlite")) as labels,
         ):
-            found = [h for h in holders(index, db, volume, *paths) if h["is"] == "listed"]
+            found = [h for h in holders(index, labels, volume, *paths) if h["is"] == "listed"]
     except (sqlite3.Error, LookupError, TypeError, ValueError, RecursionError):
         # The refusal stands, also if nobody can read the details.
         return ""
@@ -232,9 +238,9 @@ def hint(index, db, ids, place=()):
             if current and current != uid and catalog.saved_stamp(stamp) is None:
                 return " " + damaged_entry(row["volume"], row["path"])
             if current != uid:
-                return (
-                    f" {uid} is an earlier version with a hold. To look at it and end it:\n  "
-                    + release_command(uid, place)
+                return Lines(
+                    f" {uid} is an earlier version with a hold. To look at it and end it:",
+                    "  " + release_command(uid, place),
                 )
     return ""
 
@@ -343,7 +349,7 @@ def is_held(db, uid):
     return uid is not None and any(live(db, uid=uid, only_held=True))
 
 
-def release(index, home, db, uid, *, revision=None, apply=False):
+def release(index, home, db, uid, *, revision=None, apply=False, drives=None):
     """End the holds of one version that is not in the list. Leave its labels and other versions.
 
     In doubt the hold stays. Without its drive nobody can tell whether the clip is still there. If
@@ -362,7 +368,8 @@ def release(index, home, db, uid, *, revision=None, apply=False):
     if revision is not None and revision != saved["revision"]:
         raise Stale("Refresh the stale revision.")
     root = index.execute("SELECT * FROM roots WHERE name=?", (volume,)).fetchone()
-    need(index, home, [volume], "Without volume {}, nobody can tell if this clip is still there.")
+    reason = "Without volume {}, nobody can tell if this clip is still there."
+    need(index, home, [volume], reason, drives=drives)
     if not root or not root["complete"] or not catalog.online(root):
         raise Stale(
             f"Connect the drive of volume {brief(volume)} and finish a scan first. Until then "

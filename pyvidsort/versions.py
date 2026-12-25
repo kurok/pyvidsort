@@ -27,6 +27,7 @@ import json
 import secrets
 from collections import Counter, defaultdict, namedtuple
 from contextlib import closing
+from functools import lru_cache
 from pathlib import Path
 
 from . import catalog, commands, flush, label_file, library, media
@@ -286,13 +287,12 @@ def follow(rows):
 
 def traceable(steps, row):
     """Say whether the history shows which step an undo of an earlier batch took back."""
-    before, after = both(row)
-    if before is None or after is None:
+    if is_damaged(row):
         return False
     counted = (step["row"] for step in reversed(steps) if step["counts"])
     # The first damaged step before it can be the one, or can have made no difference.
     step = next(filter(differs, counted), None)
-    return before == after or step is None or None not in both(step)
+    return not differs(row) or step is None or not is_damaged(step)
 
 
 def both(row):
@@ -300,10 +300,23 @@ def both(row):
     return library.saved_labels(row["before_data"]), library.saved_labels(row["data"])
 
 
+@lru_cache(maxsize=1 << 13, typed=True)
+def look(before, after):
+    """Say whether one of two saved texts is damaged, and whether their labels differ.
+
+    A refused undo follows the same history again for each later change.
+    """
+    before, after = library.saved_labels(before), library.saved_labels(after)
+    return before is None or after is None, before != after
+
+
+def is_damaged(row):
+    return look(row["before_data"], row["data"])[0]
+
+
 def differs(row):
     """Say whether a change made a difference. Damaged labels can hide one, so they count as one."""
-    before, after = both(row)
-    return before is None or after is None or before != after
+    return any(look(row["before_data"], row["data"]))
 
 
 def others(db, clip):

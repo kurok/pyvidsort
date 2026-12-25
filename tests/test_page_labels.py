@@ -27,6 +27,7 @@ from pyvidsort import (
     purge,
     references,
     retire,
+    undo_trial,
     web,
 )
 from pyvidsort.commands import ADD_PLACE, Lines, shell
@@ -1474,18 +1475,28 @@ class Messages(unittest.TestCase):
         session = SimpleNamespace(root={"name": name})
         row = {"id": name, "path": name, "reason": name, "folder": name}
         self.sent(str(plans.refusal(session, "x", "Stop " + name, [row], ["Rescan."])), 4)
-        later = library.Later("Stop.", "later", "")
-        for steps, reason, count in (
-            ([later, {}], "", 2),
-            ([later, Stale(Lines("No " + name, "Two"))], "", 2),
+        # A refused undo prints the next step, or says what blocks the way for now or for ever.
+        lines = Lines("No " + name, "  pyvidsort Two")
+        trial = SimpleNamespace(run=lambda: ["later"], expired=False, needed={"later"}, asked=set())
+        blocked = undo_trial.Trial(home, MagicMock(), "one", "Stop.", None, (), None)
+        blocked.problems = [Stale(lines), Stale("Three " + name)]
+        with (
+            patch.object(undo_trial, "Trial", return_value=trial),
+            patch.object(undo_trial, "effects", return_value=("", False)),
+            patch.object(undo_trial.label_file, "check"),
         ):
-            with (
-                self.subTest(reason=reason),
-                patch.object(library, "take_back", side_effect=steps),
-                self.assertRaises(Stale) as caught,
+            for kind, found, count in (
+                ("step", library.Later("Stop.", "later", ""), 2),
+                ("reason", library.Later("Stop.", "later", lines), 2),
             ):
-                library.undo(None, home, None, "one", True)
-            self.sent(str(caught.exception), count)
+                compare = SimpleNamespace(known={}, assumed=False)
+                with self.subTest(kind):
+                    refusal = undo_trial.refusal_of(home, MagicMock(), "one", found, (), compare)
+                    self.sent(str(refusal), count)
+        parts = self.sent(str(undo_trial.not_yet("Stop.", library.Passing(lines))), 2)
+        self.assertEqual(parts[-1], "  pyvidsort Two")
+        parts = self.sent(str(blocked.no_way(["Stop."])), 3)
+        self.assertEqual(parts[1], "  pyvidsort Two")
 
     def test_messages_about_scans_and_the_journal_mark_their_lines(self):
         name, home = self.NAME, Path("/none")

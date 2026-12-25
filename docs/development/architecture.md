@@ -180,6 +180,7 @@ operation and release it while idle.
 | [review.py](../../pyvidsort/review.py) | Freeze ranked targets, check volume and file identity, store local mark revisions and resolve saved interval protections across queues. |
 | [inspection.py](../../pyvidsort/inspection.py) | Join the ranked queue to whole-clip choices and verify a selected pair byte by byte. |
 | [library.py](../../pyvidsort/library.py) | Store creator metadata, normalized keywords and bulk revisions. Enforce whole-clip holds and verify exact survivors before rejection. |
+| [undo_trial.py](../../pyvidsort/undo_trial.py) | Try the steps of a refused undo on a copy of the labels, and name the first step and its effect on other clips. |
 | [versions.py](../../pyvidsort/versions.py) | Move labels and holds to the new clip ID of the same recording after a scan. List labels that stayed with an earlier version. |
 | [label_file.py](../../pyvidsort/label_file.py) | Notice that `review.sqlite` is missing, empty or another file, refuse then, and record that a person accepts the loss. |
 | [holds.py](../../pyvidsort/holds.py) | Explain which earlier version holds a path, and end or restore the holds of one such version. |

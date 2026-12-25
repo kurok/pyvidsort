@@ -1095,7 +1095,7 @@ class StepTests(Commands, unittest.TestCase):
     def test_random_commands_of_refusals_work(self):
         """Choices, rejects, tags, undos and scans in any order. The last step is a full undo."""
         counts = Counter()
-        for seed in range(8):
+        for seed in range(12):
             with self.subTest(seed=seed):
                 self.home = self.base / f"work {seed}"
                 self.random_steps(random.Random(seed), counts)

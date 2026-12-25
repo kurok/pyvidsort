@@ -170,7 +170,13 @@ class Library:
                     if not self.last_choice or self.last_choice != body.get("batch"):
                         raise Stale("No current clip decision to undo.")
                     result = library.undo(
-                        index, self.home, db, self.last_choice, True, place=self.place
+                        index,
+                        self.home,
+                        db,
+                        self.last_choice,
+                        True,
+                        place=self.place,
+                        drives=self.drives,
                     )
                     self.last_choice = None
                     return result
@@ -235,6 +241,7 @@ class Library:
                             True,
                             restore=lambda store: suggestions.move(store, reverse),
                             place=self.place,
+                            drives=self.drives,
                         )
                     self.last = None
                     self.corrected = []

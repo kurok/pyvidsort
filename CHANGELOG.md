@@ -731,5 +731,16 @@ Keywords and suggestions:
   that changed nothing no longer block an undo. See
   [Undo a change](docs/guide/library.md#undo-a-change)
   ([#251](https://github.com/kurok/pyvidsort/issues/251)).
+- A refused `tag undo` first tries all steps, and prints a command only if they lead to your undo.
+  Before, you could take back a good rating or a Keep, and then read that the undo is not
+  possible. Now the first refusal says this, with the reason. A cause that can end, such as
+  an offline drive or a pause file, is named with the step that solves it. If you rejected the
+  only other copy in the meantime, the refusal prints the command that takes back this Reject.
+  If a step changes other clips, the message names them and what they lose, and asks you to
+  decide first if one loses a hold. The check ends after 3 seconds and does not compare large
+  files. The message then says that not all steps are tested. It also
+  says if a step compares whole files, which can take long, and explains `NAME` in a command
+  if the path of your work directory cannot be printed
+  ([#263](https://github.com/kurok/pyvidsort/issues/263)).
 
 [Unreleased]: https://github.com/kurok/pyvidsort/commits/main

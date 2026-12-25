@@ -31,6 +31,10 @@ class Blocked(Stale):
         self.details = details
 
 
+class Unreachable(Blocked):
+    """A volume does not answer now. Only this kind of Blocked can end by itself."""
+
+
 def why_unread(exc):
     """Say in plain words why a file cannot be opened as the last scan saved it."""
     if isinstance(exc, FileNotFoundError):
@@ -79,7 +83,7 @@ WAY_OUT = (
 
 def no_answer(root, reason, exc, step=RECONNECT + WAY_OUT):
     """Refuse because nobody can tell now what the folder of another volume holds."""
-    return Blocked(
+    return Unreachable(
         f"{reason} Its folder {root['path']!r} cannot be checked: {exc}. {step} See 'Other drives "
         "and network shares' in the cleanup guide.",
         cause="unreachable",
@@ -97,13 +101,14 @@ def still_waiting(_=None):
     print("Waiting for a drive or network share that does not answer yet", file=sys.stderr)
 
 
-def need(index, home, volumes, reason, step=RECONNECT):
+def need(index, home, volumes, reason, step=RECONNECT, drives=None):
     """Stop if a volume does not answer, before a command reads its files.
 
-    Return by name whether each one is connected. After that, it can be read here.
+    Return by name whether each one is connected. After that, it can be read here. A command that
+    asks several times gives its drives, so it does not wait again for the same one.
     """
     listed = index.execute("SELECT * FROM roots ORDER BY name").fetchall()
-    roots, drives = [root for root in listed if root["name"] in volumes], Drives(home)
+    roots, drives = [root for root in listed if root["name"] in volumes], drives or Drives(home)
     found = drives.connected(roots, still_waiting)
     for root in roots:
         if found[root["name"]] is None:

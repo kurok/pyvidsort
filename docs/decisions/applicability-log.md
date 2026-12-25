@@ -5,6 +5,37 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 25 December 2026 · A refused undo says at once whether the way through the later changes ends
+  well, for [#263](https://github.com/kurok/pyvidsort/issues/263). No decision record changes.
+  - The refusal takes the same steps as a person: it undoes the later batches one after the
+    other, and then tries the undo itself. It uses the code of the real undo, so every rule for
+    holds, damaged labels, copies and drives counts, and there is no second version of a rule.
+  - A Reject needs a copy that is not rejected. If that is missing, the refusal also tries the undo
+    of the Reject of each copy, and another order of the same steps. It says that an undo is not
+    possible only if every way needs a step that nothing can allow. In all other cases it says that
+    it found no way, and names what blocked it.
+  - No printed step changes a clip outside of the batch without a word. The search takes the way
+    that costs the fewest holds of other clips, and then the one that changes the fewest of them.
+    If a hold of another clip must go, the command follows the request to decide first.
+  - The trial ends after 3 seconds. It has its own thread, because nothing else can end a read of a
+    drive that does not answer. It does not start to compare files over 64 MiB. Both are no proof
+    against the undo, so the next step is printed with the note that not all steps are tested. The
+    undo itself has no limit and takes no file as equal.
+  - The steps run on a copy of `review.sqlite` in memory. A transaction that is rolled back
+    would lock the labels for other commands while it compares whole files, and a killed command
+    would leave a journal file. The copy needs as much memory as the file has bytes.
+  - The rule for a Reject in [0012](0012-creator-library.md) stays the same. An undo still
+    compares the clip with a copy byte by byte. One refusal compares each pair once and says that
+    this can take long. The printed command compares again, because files can change in between.
+  - Holds under [0055](0055-labels-and-versions.md) and
+    [0056](0056-release-earlier-holds.md) are read from the copy during the trial.
+    Every other check still reads the saved file.
+  - The copy is no label file, so a trial writes nothing to `label-record.sqlite`. Each check of
+    the holds, and the end of the trial, still refuse if the saved labels are lost.
+  - `tests.test_undo_chain` covers both sequences of the issue, causes that can end, read errors
+    and limits, a lock, a page of the browser library, a folder that cannot be printed, and random
+    changes whose ways are all walked to the end. Another random test compares each answer with a
+    search that tries the undos in every order and does not use the rules of the program.
 - 25 December 2026 · The remaining refusals of a cleanup name the clip, the file that causes them
   and a next step, for [#188](https://github.com/kurok/pyvidsort/issues/188).
   - The refusals of [0009](0009-reversible-cleanup.md), [0016](0016-frozen-plans.md) and

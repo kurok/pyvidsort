@@ -106,3 +106,14 @@ def shell(parts):
 def command(*parts):
     """Return a command to copy. A terminal could act on a control character in a name."""
     return shell(["pyvidsort", *(part if part.isprintable() else "NAME" for part in parts)])
+
+
+def placeholder(place):
+    """Explain the NAME in a command with this option. Empty if the command shows the folder."""
+    if all(map(str.isprintable, place)):
+        return ""
+    return Lines(
+        "",
+        "NAME stands for your work directory. Its path has a character that is not safe to print: "
+        f"{place[-1]!r}. Put the real path in place of NAME.",
+    )

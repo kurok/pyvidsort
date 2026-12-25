@@ -8,6 +8,7 @@ process reads the rest, and this one waits for it only for a limited time.
 import ctypes
 import errno
 import json
+import math
 import os
 import re
 import select
@@ -206,10 +207,11 @@ class Reader:
         self.answers.update(map(json.loads, lines))
         return True
 
-    def wait(self, numbers, tell):
+    def wait(self, numbers, tell, limit):
         """Wait for the answers to these questions, but only for a limited time."""
         missing = set(numbers) - self.answers.keys()
-        for seconds, late in ((PATIENCE, tell), (LIMIT - PATIENCE, lambda: None)):
+        first = min(PATIENCE, limit)
+        for seconds, late in ((first, tell), (limit - first, lambda: None)):
             end = time.monotonic() + seconds
             while missing and self.receive(max(0, end - time.monotonic())):
                 missing -= self.answers.keys()
@@ -232,6 +234,9 @@ class Drives:
     def __init__(self, folder, lasting=False):
         self.folder = folder
         self.lasting = lasting
+        # The end of work with its own time limit, see within(). A question still gets half a
+        # second, so a drive that answers at once does not count as silent.
+        self.until = math.inf
         self.reader = None
         self.silent = {}
         self.owed = {}
@@ -250,6 +255,16 @@ class Drives:
             # Another mount can have taken the place of the one that owes the answer.
             if number not in self.reader.answers and new.mount(place) == self.mount(place):
                 new.owed[place], new.silent[place] = number, self.silent[place]
+        return new
+
+    def within(self, until):
+        """Return the same for work in another thread, which nobody waits for after this moment.
+
+        It has its own reader, and shares what is known about silent mounts. So neither one waits
+        for a mount that did not answer the other.
+        """
+        new = Drives(self.folder)
+        new.until, new.silent = until, self.silent
         return new
 
     def end(self):
@@ -333,13 +348,14 @@ class Drives:
                 if place not in self.silent:
                     self.reader = self.reader or Reader()
                     asked[path] = self.reader.ask(path)
+            limit = min(LIMIT, max(0.5, self.until - time.monotonic()))
             if asked:
-                self.reader.wait(asked.values(), tell)
+                self.reader.wait(asked.values(), tell, limit)
             for path, number in asked.items():
                 if number in self.reader.answers:
                     found[path] = self.reader.answers.pop(number)
                 else:
-                    self.silent[places[path]] = f"no answer within {LIMIT} seconds"
+                    self.silent[places[path]] = f"no answer within {limit:.2g} seconds"
                     self.owed[places[path]] = number
             if self.owed and not self.lasting:
                 self.end()

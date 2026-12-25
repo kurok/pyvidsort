@@ -10,12 +10,12 @@ import secrets
 import sqlite3
 import unicodedata
 from collections import Counter
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from pathlib import Path
 from typing import NamedTuple
 
 from . import catalog, failures, flush, label_file, media
-from .commands import Lines, command
+from .commands import Lines, command, placeholder
 from .mounts import Drives
 from .resources import Budget, BudgetReached
 from .review import RECONNECT, Blocked, Stale, damaged_entry, need, no_answer, still_waiting
@@ -73,24 +73,38 @@ CREATE TABLE IF NOT EXISTS collections (name TEXT PRIMARY KEY, filters TEXT NOT 
 
 
 class Unacknowledged(Stale):
-    """No other copy of a clip would stay, and the person did not say that this is right."""
+    """No other copy of a clip would stay, and the person did not say that this is right.
 
-    def __init__(self, path):
-        super().__init__(
-            "Keep an exact survivor. A unique rejection needs explicit acknowledgment."
-        )
-        self.path = path
+    Name the clips that are copies too, but rejected outside of this batch, and the damage of others.
+    """
+
+    def __init__(self, path, rejected, damage=""):
+        reason = damage or "A unique rejection needs explicit acknowledgment."
+        super().__init__(f"Keep an exact survivor. {reason}")
+        self.path, self.rejected, self.damage = path, rejected, damage
 
 
 class Later(Stale):
     """A later batch still counts, so an undo must take back that one first.
 
-    With a reason, no undo can do that.
+    With a reason, no undo can do that. The others must go too, in an order that fits.
     """
 
-    def __init__(self, message, batch, reason):
+    def __init__(self, message, batch, reason, others=()):
         super().__init__(message)
-        self.batch, self.reason = batch, reason
+        self.batch, self.reason, self.others = batch, reason, others
+
+
+class NoSurvivor(Stale):
+    """An undo would reject the last copy of a clip. It can work after the undo of another Reject."""
+
+    def __init__(self, reason, rejected):
+        super().__init__(f"{reason} {BY_HAND}")
+        self.reason, self.rejected = reason, rejected
+
+
+class Passing(Stale):
+    """A cause that can end, such as a drive that is not connected. The text names the step."""
 
 
 @contextmanager
@@ -299,20 +313,25 @@ def held_rows(db, volume, name=None, *, damaged=False):
     return found
 
 
-def held_paths(home, volume, target=None):
+def held_paths(home, volume, target=None, db=None):
     """Keep paths protected even when an older file version has been replaced.
 
-    With a target, return the held paths that lead to the same file as this one.
+    With a target, return the held paths that lead to the same file as this one. An open database
+    can be a copy that is not in the work folder. The file can be gone since somebody opened it.
     """
     label_file.check(home)
     store = home / "review.sqlite"
-    if not store.exists():
+    if db is None and not store.exists():
         return set()
     # A drive reformatted since the decision can return accents in another form. A drive that
     # ignores case finds the file under both names.
     key = None if target is None else catalog.side_key(str(target))
-    with closing(sqlite3.connect(store.as_uri() + "?mode=ro", uri=True)) as db:
-        paths = {path for path, *_ in held_rows(db, volume, key)}
+    with (
+        nullcontext(db)
+        if db
+        else closing(sqlite3.connect(store.as_uri() + "?mode=ro", uri=True)) as labels
+    ):
+        paths = {path for path, *_ in held_rows(labels, volume, key)}
     if target is None:
         return paths
     folder = volume_folder(home, volume) if paths else None
@@ -372,8 +391,8 @@ def labeled(home, root, rows):
     }
 
 
-def check_hold(home, volume, path):
-    held = held_paths(home, volume, path)
+def check_hold(home, volume, path, db=None):
+    held = held_paths(home, volume, path, db)
     if held:
         from .holds import blockers, own
 
@@ -381,7 +400,8 @@ def check_hold(home, volume, path):
             f"{str(path)!r} is on hold. A creator decision, favorite, project hold or saved range "
             "protects this path."
         )
-        listed, earlier = own(home, volume, *held), blockers(home, volume, *held)
+        listed = own(home, volume, *held, db=db)
+        earlier = blockers(home, volume, *held, db=db)
         # Nothing may follow a command on its line.
         text += listed + Lines("", "") if listed and earlier else listed
         raise Blocked(text + earlier, cause="hold", path=str(path))
@@ -621,6 +641,7 @@ def records(
     drives=None,
     look=True,
     unanswered=RECONNECT,
+    saved=False,
 ):
     """Look at each needed volume once. Text queries never open a recording.
 
@@ -632,6 +653,9 @@ def records(
     one that does not answer to the list of silent ones, with the reason. Without such a list,
     refuse, and say with "unanswered" what a person does then. The "online" of its clips is None,
     because nobody knows it. It is None for all clips if nobody is to look.
+
+    With saved, all given IDs have readable labels, so their paths are known and the rest of the
+    labels is not read.
     """
     q = filters or {}
     for date in ("since", "until"):
@@ -667,8 +691,12 @@ def records(
         if known.get(volume) is False and not away:
             continue
         result, broken, unread, used = [], [], [], False
-        state = {r["id"]: r for r in db.execute("SELECT * FROM library WHERE volume=?", (volume,))}
-        if q.get("tag"):
+        if saved:
+            labeled = [db.execute("SELECT * FROM library WHERE id=?", (i,)).fetchone() for i in ids]
+        else:
+            labeled = db.execute("SELECT * FROM library WHERE volume=?", (volume,))
+        state = {r["id"]: r for r in labeled}
+        if q.get("tag") or saved:
             candidates = sorted(
                 {saved_path(r["path"]) for uid, r in state.items() if uid in include}
             )
@@ -807,16 +835,19 @@ def hidden_id(catalog_db, volume=None):
 def check_entry(item):
     """Refuse a clip whose catalog entry only a scan can repair."""
     if catalog.DAMAGED in item["protections"]:
-        raise Stale(damaged_entry([item["path"]], item["volume"]))
+        raise Passing(damaged_entry([item["path"]], item["volume"]))
 
 
 def reachable(catalog_db, item):
     """Check the entry, the drive, the scan and the file of a clip. Its labels can be damaged."""
+    from .duplicates import Clip, naming
+
     check_entry(item)
     root = catalog_db.execute("SELECT * FROM roots WHERE name=?", (item["volume"],)).fetchone()
     if not item["complete"] or not root or not root["complete"] or not catalog.online(root):
-        raise Stale("Reconnect the same volume and finish a scan first.")
-    with media.open_checked(Path(root["path"]), item["path"], item["stamp"]):
+        raise Passing("Reconnect the same volume and finish a scan first.")
+    clip = Clip(Path(root["path"]), item["path"], item["stamp"], item["bytes"])
+    with naming(clip), clip.open():
         pass
     return root
 
@@ -933,23 +964,28 @@ def correct(item, old, new=None):
     return d
 
 
-def guard_rejections(catalog_db, home, db, changes, acknowledge):
+def guard_rejections(catalog_db, home, db, changes, acknowledge, compare=None):
     """Require one independently checked, non-rejected survivor of each exact group."""
-    from .duplicates import Clip, identical
+    from .duplicates import Clip
+    from .undo_trial import Comparison
 
+    compare = compare or Comparison(home)
     pending = {i["id"]: d for i, d in changes}
     for item, d in changes:
         if d["choice"] != "reject" or item["data"]["choice"] == "reject":
             continue
-        check_hold(home, item["volume"], item["path"])
+        check_hold(home, item["volume"], item["path"], db)
         if item["protections"] or held(item["data"]):
             advice = failures.advice(item["protections"])
-            raise Stale(f"A protected or retained recording cannot be rejected. {advice}".strip())
+            # The next scan can read the clip, but only a person ends a hold.
+            ends = {failures.REASON, failures.ACTIVE}.intersection(item["protections"])
+            kind = Passing if ends and not held(item["data"]) else Stale
+            raise kind(f"A protected or retained recording cannot be rejected. {advice}".strip())
         root = checked(catalog_db, item)
         directory = Path(root["path"])
         source = Clip(directory, item["path"], item["stamp"], item["bytes"])
         matched = False
-        damaged = []
+        damaged, rejected = [], []
         for row in catalog_db.execute(
             "SELECT * FROM clips WHERE root=? AND generation=? AND size=? AND path!=?",
             (item["volume"], root["generation"], item["bytes"], item["path"]),
@@ -958,7 +994,7 @@ def guard_rejections(catalog_db, home, db, changes, acknowledge):
             if "hard link" in reasons:
                 continue
             peer = Clip(directory, row["path"], row["stamp"], row["size"])
-            if not identical(source, peer, Budget(home)):
+            if not compare(source, peer):
                 continue
             # A second path of the same file is no copy.
             if json.loads(row["stamp"])[:2] == json.loads(item["stamp"])[:2]:
@@ -975,12 +1011,19 @@ def guard_rejections(catalog_db, home, db, changes, acknowledge):
             matched = True
             if current["choice"] != "reject":
                 break
+            if uid not in pending:
+                rejected.append(uid)
         else:
             if damaged:
                 # One of these can be a copy that is rejected too.
-                raise Stale("Keep an exact survivor. " + refusal(damaged))
+                # After a scan, one readable copy is enough.
+                scan = any(kind == catalog.DAMAGED for *_, kind in damaged)
+                kind = Passing if scan else Stale
+                if rejected:
+                    raise Unacknowledged(item["path"], rejected, refusal(damaged))
+                raise kind("Keep an exact survivor. " + refusal(damaged))
             if matched or not acknowledge:
-                raise Unacknowledged(item["path"])
+                raise Unacknowledged(item["path"], rejected)
 
 
 def write(db, uid, volume, path, revision, before, data, batch, origin):
@@ -1049,6 +1092,7 @@ def save(
     acknowledge=False,
     on_commit=None,
     always=False,
+    compare=None,
 ):
     """Save a batch. A clip that stays as it is gets no new revision, which would block an undo.
 
@@ -1065,7 +1109,7 @@ def save(
         row = db.execute("SELECT revision FROM library WHERE id=?", (item["id"],)).fetchone()
         if item["revision"] != (row[0] if row else 0):
             raise Stale("Metadata changed. Refresh before editing.")
-    guard_rejections(catalog_db, home, db, changes, acknowledge)
+    guard_rejections(catalog_db, home, db, changes, acknowledge, compare)
     same = {
         item["id"]
         for item, d in changes
@@ -1100,38 +1144,42 @@ def suggested(db, batch):
     return bool(db.execute("SELECT 1 FROM suggestions WHERE batch=? LIMIT 1", (batch,)).fetchone())
 
 
-def missing_clip(catalog_db, home, db, clip, row):
-    """Say why an undo cannot reach a clip version, and what a person can do."""
+def missing_clip(catalog_db, home, db, clip, row, drives=None):
+    """Return an error that says why an undo cannot reach a clip version, and what to do."""
     from .holds import brief, shown
     from .versions import LEFT, MOVED, compare, history, live
 
     volume, path = brief(clip["volume"]), brief(clip["path"])
     root = catalog_db.execute("SELECT * FROM roots WHERE name=?", (clip["volume"],)).fetchone()
     if not root:
-        return f"Volume {volume} of {path} is not in the catalog. Scan it, then repeat the undo."
-    need(catalog_db, home, [clip["volume"]], "This undo needs volume {}.")
+        return Passing(
+            f"Volume {volume} of {path} is not in the catalog. Scan it, then repeat the undo."
+        )
+    need(catalog_db, home, [clip["volume"]], "This undo needs volume {}.", drives=drives)
     if catalog.renumbered(root):
-        return (
+        return Stale(
             f"The folder of volume {volume} has another device number than in the last scan. If it "
             "is the same drive, scan it again with --confirm-root. The labels then move to new "
             "clip IDs. Change them there with tag or decide instead."
         )
     if not catalog.online(root):
-        return (
+        return Passing(
             f"The drive of volume {volume} with {path} is not connected in the folder of the last "
             "scan. Connect it, then repeat the undo."
         )
     if not root["complete"]:
-        return f"The last scan of volume {volume} did not finish. Scan it, then repeat the undo."
+        return Passing(
+            f"The last scan of volume {volume} did not finish. Scan it, then repeat the undo."
+        )
     spelled, current, stamp = shown(catalog_db, root, clip["path"])
     if current is None:
-        return f"{path} is not in the list of the last scan, so this batch cannot be undone."
+        return Stale(f"{path} is not in the list of the last scan, so this batch cannot be undone.")
     if catalog.saved_stamp(stamp) is None:
-        return damaged_entry([clip["path"]], clip["volume"])
+        return Passing(damaged_entry([clip["path"]], clip["volume"]))
     listed = db.execute("SELECT data FROM library WHERE id=?", (current,)).fetchone()
     if listed and saved_labels(listed["data"]) is None:
         # Nobody can change them by hand.
-        return damaged_labels([spelled])
+        return Stale(damaged_labels([spelled]))
     known = history(db, [clip["id"]])[0]
     if current in known:
         # A scan has checked the recording. It moves labels only to the same one.
@@ -1155,13 +1203,13 @@ def missing_clip(catalog_db, home, db, clip, row):
                 "first."
             )
         elif "changed" in verdicts:
-            return (
+            return Stale(
                 f"The file {path} was changed or replaced after this batch, so the clip in the "
                 f"list has another ID: {current}. {BY_HAND}"
             )
         else:
             same = "pyvidsort cannot tell whether it is the same recording."
-    return f"After this batch, a scan gave {path} a new clip ID: {current}. {same} {BY_HAND}"
+    return Stale(f"After this batch, a scan gave {path} a new clip ID: {current}. {same} {BY_HAND}")
 
 
 def later_change(db, clip, row):
@@ -1169,24 +1217,28 @@ def later_change(db, clip, row):
 
     It can if every later change is undone or made no difference. A later change without a
     difference still counts if it accepted a suggestion, or if the clip has another version.
-    Return the later change too that must be undone first, if that is what it needs.
+    If it needs the undo of later changes, return the one that must go first, and all of them.
     """
     from .holds import brief
     from .versions import CARRIED, MOVED, differs, follow, others, split
 
     path, number = brief(clip["path"]), row["revision"]
     if number == clip["revision"]:
-        return "", None
+        return "", None, ()
     changes = db.execute("SELECT * FROM changes WHERE id=? ORDER BY revision", (clip["id"],))
     changes = changes.fetchall()
     later = [change for change in changes if change["revision"] > number]
     if any(change["origin"] in (MOVED, CARRIED) for change in later):
-        return f"After this batch, a scan joined {path} with an earlier version. {BY_HAND}", None
+        return (
+            f"After this batch, a scan joined {path} with an earlier version. {BY_HAND}",
+            None,
+            (),
+        )
     counts = {step["row"]["revision"]: step["counts"] for step in follow(changes)[0]}
     if number not in counts:
-        return f"This batch is an undo, and {path} was changed after it. {BY_HAND}", None
+        return f"This batch is an undo, and {path} was changed after it. {BY_HAND}", None, ()
     if not counts[number]:
-        return f"This batch is already undone for {path}.", None
+        return f"This batch is already undone for {path}.", None, ()
     known = others(db, clip)
     later = [
         change
@@ -1197,21 +1249,26 @@ def later_change(db, clip, row):
     if later:
         # Nobody should undo the newest change in vain. So first name one that must stay.
         stuck = next((change for change in later if lasting(change, clip)), later[-1])
-        return f"{path} was changed after this batch.", stuck
+        return f"{path} was changed after this batch.", stuck, later
     if split(clip["data"]) != split(saved_labels(row["data"])):
-        return f"The history of {path} does not lead from this batch to its labels. {BY_HAND}", None
-    return "", None
+        return (
+            f"The history of {path} does not lead from this batch to its labels. {BY_HAND}",
+            None,
+            (),
+        )
+    return "", None, ()
 
 
-def release_step(catalog_db, home, db, uid, place):
+def release_step(catalog_db, home, db, uid, place, drives=None):
     """Name the command that ends the hold of an earlier version. Empty if it does not work now."""
-    from .holds import hint, release
+    from .holds import hint, release, release_command
 
     try:
-        release(catalog_db, home, db, uid)
+        release(catalog_db, home, db, uid, drives=drives)
     except (OSError, ValueError, BudgetReached):
         return ""
-    return hint(catalog_db, db, [uid], place)
+    text = hint(catalog_db, db, [uid], place)
+    return text + placeholder(place) if release_command(uid, place) in text else text
 
 
 def blind(change, clip):
@@ -1250,36 +1307,32 @@ def lasting(change, clip):
     return ""
 
 
-def undo(catalog_db, home, db, batch, apply, *, restore=None, place=()):
+def undo(catalog_db, home, db, batch, apply, *, restore=None, place=(), drives=None):
     """Take back a batch if no later change of its clips still counts.
 
-    A refusal prints a command only if this command works now. The place is the option that names
-    the catalog, if a person gave it.
+    A refusal prints a command if a trial of all steps reached the undo, or if the trial could not
+    tell. The place is the option that names the catalog, if a person gave it. All steps ask the
+    volumes through the same drives, so nobody waits twice for one that does not answer.
     """
+    from .undo_trial import Comparison, refusal_of
+
+    compare = Comparison(home, drives)
     try:
-        return take_back(catalog_db, home, db, batch, apply, restore, place)
-    except Later as exc:
-        text, later, reason = str(exc), exc.batch, exc.reason
-    # The later batch can have a later one too, also on another clip. Each is newer, so this ends.
-    while not reason:
-        try:
-            take_back(catalog_db, home, db, later, False, None, place)
-        except Later as exc:
-            later, reason = exc.batch, exc.reason
-        except (OSError, ValueError, BudgetReached) as exc:
-            reason = str(exc) or type(exc).__name__
-        else:
-            line = command("tag", "undo", later, *place, "--apply")
-            raise Stale(text + Lines(" First undo this later change:", f"  {line}"))
-    advice = "" if BY_HAND in reason else " " + BY_HAND
-    raise Stale(text + f"{advice} The later batch {later} cannot be undone. " + reason)
+        return take_back(catalog_db, home, db, batch, apply, restore, place, compare)
+    except (Later, NoSurvivor) as exc:
+        if isinstance(exc, NoSurvivor) and not exc.rejected:
+            raise
+        error = exc
+    raise refusal_of(home, db, batch, error, place, compare)
 
 
-def take_back(catalog_db, home, db, batch, apply, restore, place):
+def take_back(catalog_db, home, db, batch, apply, restore, place, compare=None):
     """Undo a batch, or say why that is not possible. Later names a batch that must go first."""
     from .holds import brief, hold_again
+    from .undo_trial import Comparison
     from .versions import MOVED, RELEASED, differs, others
 
+    compare = compare or Comparison(home)
     rows = {r["id"]: r for r in db.execute("SELECT * FROM changes WHERE batch=?", (batch,))}
     accepted = suggested(db, batch)
     if not rows:
@@ -1288,6 +1341,7 @@ def take_back(catalog_db, home, db, batch, apply, restore, place):
                 "This batch only dismissed suggestions. To undo it:",
                 "  " + command("suggestions", "undo", batch, *place, "--apply"),
             )
+            + placeholder(place)
             if accepted
             else f"No change has the batch ID {brief(batch)}. pyvidsort history CLIP_ID lists them."
         )
@@ -1313,22 +1367,24 @@ def take_back(catalog_db, home, db, batch, apply, restore, place):
     ):
         if damaged:
             raise Stale(say([saved_path(clips[uid]["path"]) for uid in damaged]) + whole)
-    items = records(catalog_db, db, ids=wanted)
+    items = records(catalog_db, db, ids=wanted, saved=True, drives=compare.drives)
     if len(empty) == len(rows):
         return outcome([(i, i["data"]) for i in items], None, empty)
     found = {i["id"]: i for i in items}
     for uid in wanted:
         if uid not in found:
-            reason = missing_clip(catalog_db, home, db, clips[uid], rows[uid])
-            raise Stale(reason + whole + release_step(catalog_db, home, db, uid, place))
-        reason, later = later_change(db, found[uid], rows[uid])
+            reason = missing_clip(catalog_db, home, db, clips[uid], rows[uid], compare.drives)
+            step = release_step(catalog_db, home, db, uid, place, compare.drives)
+            raise type(reason)(str(reason) + whole + step)
+        reason, later, every = later_change(db, found[uid], rows[uid])
         if later:
-            raise Later(reason + whole, later["batch"], lasting(later, found[uid]))
+            others = [change["batch"] for change in reversed(every)]
+            raise Later(reason + whole, later["batch"], lasting(later, found[uid]), others)
         if reason:
             raise Stale(reason + whole)
     changes = [(i, saved_labels(rows[i["id"]]["before_data"])) for i in items]
     again = [i for i, d in changes if d["choice"] == "reject" != i["data"]["choice"]]
-    holds = {volume: held_paths(home, volume) for volume in {i["volume"] for i in again}}
+    holds = {volume: held_paths(home, volume, db=db) for volume in {i["volume"] for i in again}}
     for item in again:
         if item["path"] in holds[item["volume"]]:
             at = item["volume"], item["path"]
@@ -1360,7 +1416,19 @@ def take_back(catalog_db, home, db, batch, apply, restore, place):
             apply=apply,
             on_commit=reset,
             always=True,
+            compare=compare,
         )
     except Unacknowledged as exc:
-        text = f"{AGAIN.format(brief(exc.path))}. {exc} An undo cannot give it."
-        raise Stale(f"{text} {BY_HAND}") from exc
+        text = f"{AGAIN.format(brief(exc.path))}. "
+        if exc.rejected:
+            sql = "SELECT path FROM library WHERE id=?"
+            paths = [db.execute(sql, (uid,)).fetchone()[0] for uid in exc.rejected]
+            more = f" and {len(paths) - 5} more" if len(paths) > 5 else ""
+            text += "Keep an exact survivor. "
+            text += "Every other readable copy" if exc.damage else "Every other copy"
+            text += " is rejected: "
+            text += ", ".join(map(brief, paths[:5])) + more + "."
+            text += f" {exc.damage}" if exc.damage else ""
+        else:
+            text += f"{exc} An undo cannot give it."
+        raise NoSurvivor(text, exc.rejected) from exc

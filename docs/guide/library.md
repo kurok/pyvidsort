@@ -414,15 +414,38 @@ none. Without the batch ID, look it up with `pyvidsort history CLIP_ID`.
 
 **Undo the newest change first.** If a clip changed again after the batch, the refusal
 prints the command that takes the later change back. It is on a line of its own, and it
-works now. Repeat this until your undo works or a refusal prints no command. The later
-changes that you took back by then stay undone, also a Keep. So look at them first with
-`pyvidsort history CLIP_ID`. The command can name a batch of another clip, if that one
-must go first. A later change that is already undone does not count. An undo is a batch
-too, so you can undo it as long as it is the newest change.
+works now. Before pyvidsort prints it, it tries all steps up to your undo on a copy of the
+labels in memory. So you can repeat this until your undo works, unless a file, a drive or
+the labels change in between. The later changes that you take back on the way stay undone,
+also a Keep. So look at them first with `pyvidsort history CLIP_ID`. A later change that is
+already undone does not count. An undo is a batch too, so you can undo it as long as it is
+the newest change.
+
+**The way can change other clips.** An undo that rejects a clip again needs an exact copy that
+is not rejected. If you rejected the only other copy in the meantime, the command takes back this
+Reject. A later batch can also have clips that your batch does not have. Before the command, the
+refusal names the other clips and what they lose, for example Protected, a rating or a Reject.
+It names up to three clips and the number of all. pyvidsort takes the way that changes the
+fewest other clips, also if it has more steps. If another clip would lose Protected, Keep, Later,
+a favorite or a hold, the refusal asks you to decide first. Do not run the command if you want to
+keep these labels.
+
+**The check ends after 3 seconds, and it does not compare files over 64 MiB.** The refusal then
+says that pyvidsort has not tested all steps, and prints the next one. A step after it can still
+be refused.
 
 Some later changes cannot be undone, for example a Keep on a clip that you rejected before:
-the undo would reject a clip that has a hold. Then the refusal prints no command and gives
-the reason. Change the labels by hand instead, with `tag`, `decide` or the browser library.
+the undo would reject a clip that has a hold. The same can be true for your batch itself after
+all later changes are undone. Then the first refusal prints no command and gives the reason,
+so you do not take back good changes for nothing. Change the labels by hand instead, with
+`tag`, `decide` or the browser library.
+
+"pyvidsort found no way to undo this batch" is less certain. The search tried several ways, and
+none of them reached your undo. The refusal names what blocked them.
+There can still be a way that it did not try.
+
+If an undo rejects a clip again, pyvidsort compares the whole file with a copy. It does this
+for the refusal and again for the command, so both can take long for large files.
 
 | Refusal | What to do |
 | --- | --- |
@@ -434,7 +457,11 @@ the reason. Change the labels by hand instead, with `tag`, `decide` or the brows
 | A scan gave the clip a new ID | The recording is the same, for example after the drive got another device number or folder, or the file other permissions. Its labels moved to the new ID, so change them there by hand. If they did not move yet, scan the volume again first. |
 | A scan joined the clip with an earlier version | Change the labels by hand. |
 | A clip was changed after this batch | Run the command in the message first. Without a command, change the labels by hand. |
-| An undo would reject the clip again | The clip has a hold, or no other copy of it would stay. Change the choice with `decide`. |
+| pyvidsort cannot tell yet whether this undo can work | Something stops the check only for now, such as a drive that is not connected or does not answer, a clip that no scan could read, or a pause file. Do the step in the message, then repeat the undo. |
+| `NAME` stands for your work directory | The path has a character that is not safe to print. Put the real path in place of `NAME`. |
+| Decide first whether you want that | The command takes labels from the clips that the message names. Run it only if you accept this. |
+| pyvidsort found no way to undo this batch | Look at the changes with `pyvidsort history CLIP_ID`, or change the labels by hand. |
+| An undo would reject the clip again | The clip has a hold, or no other copy of it would stay. If the message prints a command, it takes back the Reject of the copy. Otherwise change the choice with `decide`. |
 | The batch is already undone | Nothing. |
 | The history entry or the labels are damaged | See [Decisions and tags](troubleshooting.md#decisions-and-tags). |
 
