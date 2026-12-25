@@ -615,6 +615,7 @@ def run(args):
 
                     session = Session(db, home, data)
                     session.place = work_dir(args)
+                    session.redact = args.redact
                     if args.command == "web":
                         return session
                     preview = Cleanup(session).preview_locked(budget=budget)

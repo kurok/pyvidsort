@@ -5,6 +5,50 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · Cleanup of one drive does not wait without end for an unrelated volume, for
+  [#161](https://github.com/kurok/pyvidsort/issues/161), and names the folder of a volume that
+  overlaps, for [#157](https://github.com/kurok/pyvidsort/issues/157).
+  - The rule for a refusal in [0009](0009-reversible-cleanup.md) and
+    [0010](0010-permanent-purge.md) stays the same. Only the way to the answer changed. The
+    check compares the device and file number of another folder with the target and its parents.
+    A folder on another file system can be equal to one of these only through a link there.
+  - The list of mounts tells which file system a path is on. Linux has it in
+    `/proc/self/mountinfo`, and macOS returns it from `getfsstat` with `MNT_NOWAIT`. Neither
+    asks a drive. A path is followed from `/`, and links are read only on file systems of the
+    target and its parents, because these have just answered.
+  - A saved device number proves no identity. After a reconnect, the target's drive can have the
+    number that another volume saved, and a link can have taken the place of that volume's folder.
+    So a folder on another file system is read if its volume saved the number of the target's
+    drive, if both volumes list the same file, or if a record can be the clip. Before a purge,
+    the paths of holds that the last scan does not list are read too.
+  - Another file system alone does not make a volume unrelated. If its recordings, holds, marks or
+    journal name a file with the number, size and time of the target, only a look at the folder
+    shows whether this is a copy on a connected drive. The same is true for a damaged entry of
+    this size. No answer is then a refusal that names the volume, never a guess. So is an error
+    other than a missing path. A folder on the drive of the target is read directly. Without
+    access rights it counts as missing there, as before.
+  - The list does not settle some paths: a mount that starts when someone looks at it, this
+    drive mounted below a share, the name of a mount in another spelling, and a computer without
+    a readable list. These are read, and no answer refuses the cleanup.
+  - A file call on a dead mount cannot be ended from inside the process, also not by a thread
+    with a time limit. So another process makes the call, and the check waits for its answer for
+    10 seconds. It is then ended by its own process ID. If the system does not let go of it, it
+    stays until the mount answers, but cleanup does not wait for it.
+  - One pass reads each other folder at most once. A plan, each recheck before a move and each
+    check of a purge is a pass of its own, with a new list of mounts.
+  - The list of `/` on macOS has another device number than the files there, and so has Btrfs.
+    Both numbers count as the target's drive. Equal numbers only lead to a direct read, as before.
+  - If none of this is true, a folder on any other drive that became a link to the drive of the
+    target after its last scan is not followed. A scan saves the path without links, so this
+    needs a change on that drive. After a copy to the target's drive, the files have new numbers,
+    and a look at the link does not show an earlier protection. The guide names this limit.
+  - The refusal prints commands only if they can work. A scan needs the folder at its path with
+    the saved numbers, and a name that cannot be printed gives no command. `--redact` shows
+    neither a name nor the notice about a slow volume.
+  - The tests cannot mount a share. They use a list with one more entry and a reader that waits
+    at a pipe, and fail at any file call on the share in the main process. A run in a container
+    blocked the calls themselves with a preloaded library. A real mount that hangs, on Linux or
+    macOS, was not tested.
 - 24 December 2026 · A person can list each mark on a passage and end it, also if the review does
   not show it, for [#239](https://github.com/kurok/pyvidsort/issues/239).
   - A mark does not move to the new clip ID, also if the content stayed the same. A label under

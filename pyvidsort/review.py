@@ -6,6 +6,7 @@ import json
 import math
 import secrets
 import sqlite3
+import sys
 import weakref
 from collections import defaultdict
 from contextlib import ExitStack, closing, contextmanager
@@ -13,6 +14,8 @@ from functools import cached_property
 from pathlib import Path
 
 from . import catalog, flush, media
+from .commands import option, shell, work_folder
+from .mounts import Drives, Unanswered
 
 
 class Stale(ValueError):
@@ -25,6 +28,21 @@ class Blocked(Stale):
     def __init__(self, message, **details):
         super().__init__(message)
         self.details = details
+
+
+def no_answer(root, reason, exc):
+    """Refuse because nobody can tell now what the folder of another volume holds."""
+    return Blocked(
+        f"{reason} Its folder {root['path']!r} cannot be checked: {exc}. Connect it again, then "
+        "repeat this step. See 'Other drives and network shares' in the cleanup guide.",
+        cause="unreachable",
+        volume=root["name"],
+        folder=root["path"],
+    )
+
+
+def waiting(root):
+    print(f"Waiting for volume {root['name']!r} at {root['path']!r}", file=sys.stderr)
 
 
 def protection(clip):
@@ -263,8 +281,10 @@ class CleanupGuards:
         self.way_out = way_out
         self.warning = warning
         self.catalog, self.review, self.journal = session.databases
+        self.drives = Drives(session.directory)
         self.places = {}
         self.folders = {}
+        self.slow = set()
 
     def other_roots(self):
         if "roots" not in self.catalog.results:
@@ -382,8 +402,7 @@ class CleanupGuards:
         volume, device = root["name"], root["device"]
         sizes = self.needed(volume)[1]
         return any(state[2] in sizes for _, state in files) and (
-            device == self.session.root["device"]
-            or not self.is_connected(volume, Path(root["path"]), device, root["inode"])
+            device == self.session.root["device"] or not self.is_connected(root)
         )
 
     def moved(self):
@@ -408,9 +427,10 @@ class CleanupGuards:
             self.journal.results[key] = states
         return self.journal.results[key]
 
-    def shows_file(self, root, path, inode):
+    def shows_file(self, root, path, inode, certain=False):
         """Check whether this path of a volume shows the file with this number now."""
-        return catalog.numbers(Path(root["path"]) / path) == (self.session.root["device"], inode)
+        found = self.numbers(root, Path(root["path"]) / path, certain)
+        return found == (self.session.root["device"], inode)
 
     def edited(self, root, path, identity, gone):
         """An edit in place keeps the file number and the name. So can a clip on another card.
@@ -460,21 +480,49 @@ class CleanupGuards:
             self.catalog.results[key] = dict(found)
         return self.catalog.results[key]
 
-    def place(self, folder):
-        if folder not in self.places:
-            self.places[folder] = catalog.numbers(folder)
-        return self.places[folder]
+    def wait(self, root):
+        """Name a volume that is slow, but not in a report without names."""
+        if root["name"] not in self.slow and not getattr(self.session, "redact", False):
+            waiting(root)
+        self.slow.add(root["name"])
 
-    def shows(self, volume, folder, path, chain):
-        """Find the folder of the target inside a volume that is not among its parents.
+    def look(self, root, read, *args):
+        """Read something of another volume. Without an answer, do not guess what is there."""
+        try:
+            return read(*args, tell=lambda: self.wait(root))
+        except Unanswered as exc:
+            reason = f"Volume {root['name']!r} can hold or protect this recording too."
+            raise no_answer(root, reason, exc) from exc
 
-        This happens with a second mount of a subfolder. Read only folders where the volume
-        recorded, holds or needs a file of this name.
+    def numbers(self, root, path, certain=False):
+        """Read a path of a volume. This drive has just answered, but another one may never do."""
+        if root["name"] == self.session.root["name"]:
+            return catalog.numbers(path)
+        return self.look(root, self.drives.numbers, path, certain)
+
+    def place(self, root, folder, certain=False):
+        """Read a folder once. Without need to be certain, one on another drive is None."""
+        key = folder, certain and self.drives.is_apart(folder)
+        if key not in self.places:
+            self.places[key] = self.numbers(root, folder, certain)
+        return self.places[key]
+
+    def shows(self, root, path, chain, certain):
+        """Find the target in the folder of a volume that is not among its parents by name.
+
+        With a second mount of a subfolder, the folder of the volume is not among them by number
+        either. Then read only folders where it recorded, holds or needs a file of this name.
         """
-        return any(
-            self.place(folder / parent) in chain
-            for parent in self.folders_of(volume, path)
-            if parent
+        folder = Path(root["path"])
+        place = self.place(root, folder, certain)
+        return place in chain or (
+            place is not None
+            and place[0] == self.session.root["device"]
+            and any(
+                self.place(root, folder / parent, certain) in chain
+                for parent in self.folders_of(root["name"], path)
+                if parent
+            )
         )
 
     def protected(self, root, path, files, purge):
@@ -561,7 +609,8 @@ class CleanupGuards:
             # Do not look at the paths where the last scan found other files.
             listed = self.recordings_of(root["name"])[1].numbers.get(identity[1], ())
             paths = unlisted | {path for path, _ in listed if path in ids}
-            found = {path for path in paths if self.shows_file(root, path, identity[1])}
+            # Without a look, nobody can tell which file such a hold protects now.
+            found = {path for path in paths if self.shows_file(root, path, identity[1], True)}
             if not keeps_time(files):
                 names = names | unlisted
         # Read the journal only if a hold can need it.
@@ -577,11 +626,12 @@ class CleanupGuards:
 
         A file in quarantine is at neither path. Then both folders must be the same one.
         """
-        if self.shows_file(self.session.root, saved, inode):
+        root = self.session.root
+        if self.shows_file(root, saved, inode):
             return True
         saved, path = self.session.directory / saved, self.session.directory / path
-        place = self.place(saved.parent)
-        same = place is not None and place == self.place(path.parent)
+        place = self.place(root, saved.parent)
+        same = place is not None and place == self.place(root, path.parent)
         return same and catalog.same_name(path.parent, path.name, saved.name)
 
     def held_elsewhere(self, files, purge=False, gone=False, only=None):
@@ -647,32 +697,34 @@ class CleanupGuards:
         """
         drive = self.session.root["device"]
         other = Path(root["path"])
-        if self.place(other) != (drive, int(root["inode"])):
+        if self.place(root, other) != (drive, int(root["inode"])):
             return False
-        place = self.place((other / path).parent)
+        place = self.place(root, (other / path).parent)
         return place is not None and place[0] == drive and place not in chain
 
-    def holds(self, volume, folder, fields=3):
+    def shows_state(self, root, path, state):
+        found = self.look(root, self.drives.state, path)
+        return found is not None and found[: len(state)] == state
+
+    def holds(self, root, folder, fields=3):
         """Look for an unchanged recording that proves a folder still holds a volume."""
-        key = (volume, folder, fields)
+        key = (root["name"], folder, fields)
         if key not in self.folders:
             self.folders[key] = any(
-                is_unchanged(folder / name, state[:fields])
-                for name, state in self.recordings_of(volume)[0]
+                self.shows_state(root, folder / name, state[:fields])
+                for name, state in self.recordings_of(root["name"])[0]
             )
         return self.folders[key]
 
-    def is_connected(self, volume, path, device, inode):
+    def is_connected(self, root):
         """Check for a drive in its own place. Then a match by number is a copy of it.
 
         A copy can take the place of the original and have equal numbers and times. Only the
         change time, the fourth field, is new.
         """
-        try:
-            found = catalog.identity(path)
-        except OSError:
-            return False
-        return found == (device, int(inode)) and self.holds(volume, path, 4)
+        path = Path(root["path"])
+        found = self.place(root, path, certain=True)
+        return found == (root["device"], int(root["inode"])) and self.holds(root, path, 4)
 
     def intervals(self):
         # Apply and purge check each recording again. Saved marks can change in between.
@@ -715,12 +767,12 @@ class CleanupGuards:
         """Check whether another volume can hold or protect the target."""
         volume, other, device = root["name"], Path(root["path"]), root["device"]
         drive = self.session.root["device"]
+        # Another drive can be there now, or a link to this one, and a drive that comes back can
+        # get any number. So leave a folder on another drive unread only if nothing that the volume
+        # saved points to this drive or this clip.
+        certain = device == drive or bool(self.ties(volume))
         live = (self.session.directory / path).is_relative_to(other)
-        if not live:
-            place = self.place(other)
-            live = place in chain or (
-                place is not None and place[0] == drive and self.shows(volume, other, path, chain)
-            )
+        live = live or self.shows(root, path, chain, certain)
         if device == drive and (live or root["inode"] == self.session.root["inode"]):
             return True
         # A returned drive can also be mounted at another path. Find the folder by number.
@@ -742,20 +794,20 @@ class CleanupGuards:
         if device == drive:
             return bool(
                 names
-                or (folder is not None and self.holds(volume, folder))
+                or (folder is not None and self.holds(root, folder))
                 # Another drive can have an equal file number and name. Look for a sign
                 # that both volumes are on this drive.
                 or any(self.edited(root, file, state, gone) for file, state in files)
                 and (folder is not None or self.ties(volume))
             )
+        live = live or (bool(names) and self.shows(root, path, chain, True))
         # A clip directly in the volume folder has that folder among its parents. For a clip
         # in a subfolder, a second mount can hide it.
         found = any("/" in saved for saved in names) or (
-            folder is not None and (names or self.holds(volume, folder))
+            folder is not None and (names or self.holds(root, folder))
         )
         return bool(
-            (live and (names or self.holds(volume, other)))
-            or (found and not self.is_connected(volume, other, device, root["inode"]))
+            (live and (names or self.holds(root, other))) or (found and not self.is_connected(root))
         )
 
     def marks_there(self, volume, files):
@@ -770,6 +822,49 @@ class CleanupGuards:
         found = blockers(self.session.home, volume, keys)
         lead = "\nThat volume also has a mark on this file. It stays until you end it:"
         return lead + found if found else ""
+
+    def ambiguous(self, root, files, purge):
+        """Name the volume that can hold or protect the target too, and how to look there."""
+        # A scan does not see a file in quarantine, and would drop its card protection.
+        advice = (
+            f"{self.way_out} Then scan that volume again and check it there.{self.warning}"
+            if purge
+            else "Check it there. If the recording has moved, scan that volume again."
+        )
+        text = (
+            f"Recording belongs to ambiguous volume roots. Volume {root['name']!r} can hold or "
+            f"protect it too. {advice} If this message comes back, see 'Overlapping folders and "
+            "copied drives' in the cleanup guide."
+        )
+        lines = [text, f"Volume {root['name']!r} is the folder {root['path']!r}."]
+        volume = option("--volume", root["name"])
+        place = work_folder(self.session.home)
+        clips = self.recordings_of(root["name"])[0]
+        there = [name for name, state in clips for _, own in files if state[:3] == own[1:4]]
+        words = option("--path", min(there)) if there else []
+        subfolders = ["-r"] if any("/" in name for name, _ in clips) else []
+        find = shell(["pyvidsort", "find", *volume, *words, "--include-offline", *place])
+        scan = shell(["pyvidsort", "scan", root["path"], *subfolders, *volume, *place])
+        if find:
+            what = "this recording" if there else "its recordings"
+            lines += [f"To see {what} there:", f"  {find}"]
+        try:
+            seen = self.place(root, Path(root["path"]), certain=True)
+        except Blocked as exc:
+            lines.append(
+                f"This folder cannot be checked now: {exc.__cause__}. Connect it again before you "
+                "scan it."
+            )
+            scan, seen = None, (root["device"], int(root["inode"]))
+        if seen != (root["device"], int(root["inode"])):
+            lines.append(
+                "This folder is not there now, or its drive has another device number. Connect "
+                "the drive first. The guide says when a scan needs --confirm-root."
+            )
+        elif scan:
+            lines += ["To scan it again:", f"  {scan}"]
+        text = "\n".join(lines) + self.marks_there(root["name"], files)
+        return Blocked(text, cause="overlap", volume=root["name"], folder=root["path"])
 
     def refresh(self):
         for database in self.session.databases:
@@ -810,18 +905,7 @@ class CleanupGuards:
                     "'A damaged journal entry' in the cleanup guide."
                 )
             if self.overlaps(root, path, files, chain, purge, gone):
-                # A scan does not see a file in quarantine, and would drop its card protection.
-                advice = (
-                    f"{self.way_out} Then scan that volume again and check it there.{self.warning}"
-                    if purge
-                    else "Check it there. If the recording has moved, scan that volume again."
-                )
-                raise Stale(
-                    f"Recording belongs to ambiguous volume roots. Volume {root['name']!r} can "
-                    f"hold or protect it too. {advice} If this message comes back, see "
-                    "'Overlapping folders and copied drives' in the cleanup guide."
-                    + self.marks_there(root["name"], files)
-                )
+                raise self.ambiguous(root, files, purge)
         self.check_paths(path, files, purge, gone)
         found = list(self.marks_on(path, files, cuts, purge, gone))
         if found:

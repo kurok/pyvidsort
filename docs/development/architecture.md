@@ -184,7 +184,7 @@ operation and release it while idle.
 | [library_cli.py](../../pyvidsort/library_cli.py) and [library_web.py](../../pyvidsort/library_web.py) | Handle terminal decisions, metadata previews, dynamic collections and offline queries. |
 | [searches.py](../../pyvidsort/searches.py) | Save, list, replace, rename and delete the filters of a collection, and refuse damaged ones. |
 | [options.py](../../pyvidsort/options.py) | Refuse an option that selects or protects clips, or a folder or file, without a value, before a command reads or writes a clip. |
-| [commands.py](../../pyvidsort/commands.py) | Write a command that a person can copy to `sh` or `zsh`, with the work folder if the person gave it. |
+| [commands.py](../../pyvidsort/commands.py) | Write a command that a person can copy to `sh` or `zsh`, with the work folder if the command needs it. |
 | [previews.py](../../pyvidsort/previews.py) | Read checked JPEGs, bind optional sample checksums to visual results and share preview space with explicit references. |
 | [references.py](../../pyvidsort/references.py) | Save one requested JPEG for a clip version, for offline recall. |
 
@@ -213,6 +213,7 @@ operation and release it while idle.
 | [plans.py](../../pyvidsort/plans.py) | Rebuild frozen selections, verify exact keeper identity and digest, bind a single approval and restore selected journal entries at a checked root. |
 | [survivors.py](../../pyvidsort/survivors.py) | Read outstanding dependencies from the recovery journal, resolve current exact keepers and reuse checked file digests within one planning pass. |
 | [quarantine.py](../../pyvidsort/quarantine.py) | Encode from checked originals, journal linked operations, move exclusively and reconcile interrupted restores and alternate names. |
+| [mounts.py](../../pyvidsort/mounts.py) | Tell from the list of mounts which folders are on other drives, and read those in another process with a time limit. |
 | [purge.py](../../pyvidsort/purge.py) | Resolve selected journal IDs, verify live survivor bytes and current holds, issue single-use confirmations and measure reclaimed space. |
 
 ### Copies and exchange

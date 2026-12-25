@@ -117,6 +117,16 @@ Cleanup and protection:
   mount or a second volume name of the same folder could remove it. See
   [A damaged journal entry](docs/guide/cleanup.md#a-damaged-journal-entry)
   ([#223](https://github.com/kurok/pyvidsort/issues/223)).
+- Cleanup of a local drive no longer waits without end for another registered volume, such as
+  a network share that does not answer. It does not read a volume on another drive if nothing
+  that pyvidsort saved about it points to this drive or the clip. If it has to look there, it
+  waits for 10 seconds at most, names the volume while it waits, and stops without an answer. See
+  [Other drives and network shares](docs/guide/cleanup.md#other-drives-and-network-shares)
+  ([#161](https://github.com/kurok/pyvidsort/issues/161)).
+- When overlapping folders stop a cleanup, the message also names the folder of the other
+  volume and prints the commands to look there and to scan it again. With `--json`, a refused
+  plan or quarantine has both names as fields
+  ([#157](https://github.com/kurok/pyvidsort/issues/157)).
 - Clips in Sony, Panasonic and Canon card folders are protected like clips in
   `DCIM` and AVCHD folders. Scan an existing volume again to get this protection.
   A card clip that is already in quarantine can still be purged, so restore it

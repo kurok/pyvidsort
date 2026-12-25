@@ -686,13 +686,24 @@ the exact copy.
 ### Overlapping folders and copied drives
 
 Use one volume name for each folder tree. If the same file belongs to two
-registered folders, quarantine and purge stop and name the other volume:
+registered folders, quarantine and purge stop and name the other volume and its folder:
 
 ```text
-Error: Recording belongs to ambiguous volume roots. Volume 'INBOX' can hold or protect it too. ...
+Error: Recording belongs to ambiguous volume roots. Volume 'INBOX' can hold or protect it too. Check it there. If the recording has moved, scan that volume again. If this message comes back, see 'Overlapping folders and copied drives' in the cleanup guide.
+Volume 'INBOX' is the folder '/Volumes/CARD/DCIM/INBOX'.
+To see this recording there:
+  pyvidsort find --volume INBOX --path A001.MP4 --include-offline
+To scan it again:
+  pyvidsort scan /Volumes/CARD/DCIM/INBOX --volume INBOX
 ```
 
-This is also true when the path is spelled differently, or when a folder is mounted at a
+Both commands change none of your files. If the folder is not at this path now, or its drive
+has another device number, or it does not answer, a sentence takes the place of the scan
+command. The cleanup page in the browser shows the same text. With `--json`, a refused plan
+or quarantine also has the fields `volume` and `folder`. `--redact` shows neither name nor
+path.
+
+Cleanup also stops when the path is spelled differently, or when a folder is mounted at a
 second place, for example with a Linux bind mount or as a second mount of a container. macOS
 does something similar with a few system folders, such as `/usr/local` (a firmlink). A
 sibling folder is fine. Restore always works with the original operation ID.
@@ -719,6 +730,21 @@ these steps with the folder or the clip:
    and a clip can overwrite it.
 2. [Take back the hold](library.md#what-blocks-cleanup).
 3. Move it again and scan both places.
+
+**If one registered folder is inside the other,** a new scan does not end the overlap, and
+the message comes back. No command removes a volume name, so give the name an empty folder:
+
+1. Look up the clips that you protected under the name that you give up, here `INBOX`.
+   Protect them under the name that you keep.
+2. If `INBOX` has files in quarantine, restore them.
+3. Make an empty folder outside your registered folders and scan it under the old name:
+
+   ```sh
+   pyvidsort scan ~/empty-inbox -r --volume INBOX --confirm-root
+   ```
+
+The scan forgets all recordings of `INBOX`, and its holds and marks can stop counting. Do
+step 1 first.
 
 If you deleted the old main folder, create it again, with an empty folder of the old name
 inside. Scan it with `--confirm-root`, and keep both folders until you have purged the
@@ -760,6 +786,50 @@ seen. Before cleanup, connect every registered folder of the drive and scan it a
 - **You have an image clone.** A clone also keeps the change times. If you connect
   the clone at the old path of the original, scan every registered folder of the
   original again before cleanup. Otherwise its protections can be missed.
+
+### Other drives and network shares
+
+You can register folders on other drives and on network shares too. Cleanup of a local drive
+does not need them all. It leaves a volume alone if all these points are true:
+
+- **Its folder is on another file system.** pyvidsort asks your computer for its list of
+  mounted drives. The computer keeps this list itself, so no drive has to answer.
+- **Its last scan saved another device number than your local drive has.** The computer can
+  give the number of one drive to another one when you connect them again.
+- **What pyvidsort saved about the volume names no file that can be this clip.** This covers
+  its last scan, holds, marks and recovery journal. A file with the same number, size and time
+  counts, and so does a damaged journal entry of a file with this size. Before a purge, a hold
+  counts too if the last scan does not list its clip.
+- **The last scans of both volumes list no file with the same number, size and time.**
+
+pyvidsort does not read such a volume. A plan, quarantine or purge then continues while a
+share does not answer. Restore needs no other volume.
+
+In all other cases, cleanup has to look at the folder. After 2 seconds without an answer it
+says so, for example `Waiting for volume 'NAS' at '/Volumes/NAS/footage'`. After 10 seconds it
+stops, because the share could have the only protection of the clip:
+
+```text
+Error: Volume 'NAS' can hold or protect this recording too. Its folder '/Volumes/NAS/footage' cannot be checked: no answer within 10 seconds. Connect it again, then repeat this step. See 'Other drives and network shares' in the cleanup guide.
+```
+
+Connect the share again and repeat the step. Each file is checked again right before it moves
+or is removed, so a share that stops in between stops the cleanup too.
+
+This has limits:
+
+- Only cleanup works this way. Some other commands also read the folders of other volumes and
+  can still wait for a share, for example `catalog stats`, `archive`, and `find` without a
+  volume. So can the library page across all volumes.
+- If you clean up the share itself, each step waits for it.
+- A drive can hang while the computer still lists it as part of the drive that you clean up.
+  Then cleanup waits as before.
+- A link can take the place of a registered folder on any other drive or share, and lead to
+  the drive that you clean up. If all points above are true, cleanup does not see this, and it
+  can remove a clip that you protected in the other volume. This happens for example if you
+  copy the folder to your local drive and put a link in its old place, because the copies are
+  new files. Scan the folder again with `--confirm-root` after such a change, and protect the
+  clips again.
 
 ### A folder mounted twice in one volume
 

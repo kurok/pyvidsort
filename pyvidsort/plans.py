@@ -16,6 +16,7 @@ from pathlib import Path
 from . import catalog, cleanup, flush, library, marks, purge
 from . import quarantine as storage
 from .exchange import MAX_FILE
+from .mounts import Drives, Unanswered
 from .resources import Budget
 from .review import (
     Blocked,
@@ -25,7 +26,9 @@ from .review import (
     active_marks,
     intact,
     is_unchanged,
+    no_answer,
     protection,
+    waiting,
 )
 from .scan import describe_unmatched, unmatched
 from .survivors import NO_SURVIVOR, Survivors, evidence, live_path
@@ -104,8 +107,21 @@ def database(home):
 def write(index, db, output, plan):
     target = output.expanduser()
     parent = target.parent.resolve(strict=True)
-    if any(catalog.inside(parent, Path(row[0])) for row in index.execute("SELECT path FROM roots")):
-        raise Stale("Save the private plan outside source folders.")
+    drives, chain = Drives(parent), catalog.folder_chain(parent)
+    own = catalog.numbers(parent)[0]
+    for root in index.execute("SELECT name,path,device FROM roots"):
+        folder = Path(root["path"])
+        try:
+            # With the number of this drive, the folder can be a link to it now.
+            inside = parent.is_relative_to(folder) or (
+                drives.numbers(folder, root["device"] == own, lambda root=root: waiting(root))
+                in chain
+            )
+        except Unanswered as exc:
+            reason = f"Volume {root['name']!r} can contain the folder of the plan file."
+            raise no_answer(root, reason, exc) from exc
+        if inside:
+            raise Stale("Save the private plan outside source folders.")
     data = (json.dumps(plan, sort_keys=True, allow_nan=False, indent=2) + "\n").encode()
     if len(data) > MAX_FILE:
         raise Stale("Plan exceeds 16 MiB. Reduce the reviewed set.")

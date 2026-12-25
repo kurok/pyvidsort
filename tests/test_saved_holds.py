@@ -314,12 +314,12 @@ class SavedHoldTests(ReviewFixture):
 
         # Pretend that the other folder is on its own drive, with equal numbers.
         saved = self.db.execute("SELECT device,inode FROM roots WHERE name='Nested'").fetchone()
-        identity = catalog.identity
+        real = catalog.numbers
 
         def numbers(path):
-            return (saved[0], int(saved[1])) if path == original else identity(path)
+            return (saved[0], int(saved[1])) if path == original else real(path)
 
-        with patch.object(catalog, "identity", numbers):
+        with patch.object(catalog, "numbers", numbers):
             self.assertTrue(service.preview()["files"])
             # A copy can take the old place. Only its change time is different.
             info = kept.stat()

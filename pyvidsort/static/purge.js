@@ -188,7 +188,7 @@ async function initPurge() {
     }
     if (plan.blocked.length) {
       warn("Batch blocked. Nothing was removed. Resolve the conflict or select a different subset.");
-      for (const b of plan.blocked) entries.append(el("p", "planCard", b.path + " · " + b.error));
+      for (const b of plan.blocked) entries.append(blockedNote("planCard", b.path, b.error));
       entries.append(button("Back to selection", showList));
       return;
     }

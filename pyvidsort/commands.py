@@ -1,7 +1,9 @@
 """Write commands that a person can copy from a report to a terminal."""
 
+import os
 import re
 import shlex
+from pathlib import Path
 
 
 def option(name, value):
@@ -23,6 +25,12 @@ def work_dir(args):
     person can be in another folder by then.
     """
     return ["--work-dir", str(args.work_dir.expanduser().resolve())] if args.work_dir_given else []
+
+
+def work_folder(home):
+    """Return the option that names a work folder, unless a command finds this one by itself."""
+    default = Path(os.getenv("PYVIDSORT_HOME", "~/.pyvidsort")).expanduser().absolute()
+    return [] if home == default else ["--work-dir", str(home)]
 
 
 def shell(parts):

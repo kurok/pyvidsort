@@ -51,6 +51,13 @@ function el(tag, cls, text) {
   if (text !== undefined) n.textContent = visibleText(text);
   return n;
 }
+function blockedNote(cls, path, reason) {
+  // A refusal has a line for each command. A line break inside a name is already escaped.
+  const [first, ...rest] = reason.split("\n");
+  const note = el("p", cls, path + " · " + first);
+  for (const line of rest) note.append(el("br"), visibleText(line));
+  return note;
+}
 function time(t, fraction = false) {
   const ms = Math.round(t * 1000),
     p = (n) => String(n).padStart(2, "0");
@@ -1210,7 +1217,7 @@ function displayPlan(plan) {
       );
     for (const row of plan.files) area.append(filePanel(row));
     for (const blocked of plan.blocked)
-      area.append(el("p", "modeNote", blocked.path + " · " + blocked.reason));
+      area.append(blockedNote("modeNote", blocked.path, blocked.reason));
     const left = [
       plan.excluded ? amount(plan.excluded, "range") + " excluded by ranking" : "",
       plan.skipped ? amount(plan.skipped, "skipped recording") : "",

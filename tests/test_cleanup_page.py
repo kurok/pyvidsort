@@ -9,6 +9,7 @@ from contextlib import closing
 from unittest.mock import patch
 
 from pyvidsort import catalog, library, quarantine
+from pyvidsort.cli import parser, run
 from pyvidsort.review import Session
 from tests import test_plan_refusals as refusals
 from tests.test_damaged_state import DAMAGED
@@ -116,6 +117,19 @@ class Pages(refusals.Commands):
     def text(self, page):
         self.assertEqual(self.problems, [])
         return page.locator("#basketBody").inner_text()
+
+    def overlap(self, volume, folder):
+        """Return the refusal of the terminal. Each command in it has a line of its own."""
+        text, error = self.refused_plan()
+        self.assertEqual((error["volume"], error["folder"]), (volume, str(folder)))
+        lines = [line.strip() for line in text.removeprefix("Error: ").splitlines()]
+        self.assertEqual(sum(line.startswith("pyvidsort ") for line in lines), 2)
+        return "\n".join(lines) + "\n"
+
+    def refused_plan(self):
+        words = "plan", "--volume", "Test", "--out", self.home / "no.json"
+        text = self.terminal(*words, code=2)
+        return text, self.report(*words, code=2)["errors"][0]
 
 
 class RejectedClips(Pages, unittest.TestCase):
@@ -657,6 +671,38 @@ class RejectedClips(Pages, unittest.TestCase):
         self.assertEqual(snapshot(self.root), before)
 
     @browser_only
+    def test_other_volume_that_blocks_a_batch(self):
+        self.clips("a.mp4")
+        self.reject("a.mp4")
+        self.terminal("scan", self.root / "x", "--volume", "INBOX")
+        page = self.open("--allow-cleanup")
+        page.get_by_role("button", name=BATCH).click()
+        page.locator(".batchEntry input").first.check()
+        page.get_by_role("button", name="Verify selected").click()
+        note = page.locator("#planNotice").filter(has_text="ambiguous")
+        note.wait_for()
+        self.assertEqual(note.inner_text() + "\n", self.overlap("INBOX", self.root / "x"))
+
+    @browser_only
+    def test_other_volume_that_blocks_a_purge(self):
+        self.clips("a.mp4")
+        self.reject("a.mp4")
+        run_id = self.quarantine()["x/a.mp4"]
+        self.terminal("scan", self.root / "x", "--volume", "INBOX")
+        (blocked,) = self.report("purge", "--volume", "Test", run_id, code=1)["blocked"]
+        words = ["web", "--volume", "Test", "--allow-purge", "--work-dir", str(self.home)]
+        self.session = run(parser().parse_args(words))
+        self.launch(allow_purge=True)
+        page = self.show("/")
+        page.locator(".purgeRow input").check()
+        page.locator(".verifySelection").click()
+        note = page.locator(".planCard").filter(has_text="ambiguous")
+        note.wait_for()
+        lines = [line.strip() for line in blocked["error"].splitlines()]
+        self.assertEqual(note.inner_text(), "x/a.mp4 · " + "\n".join(lines))
+        self.assertIn(f"Volume 'INBOX' is the folder {str(self.root / 'x')!r}.", lines)
+
+    @browser_only
     def test_workspace_and_a_session_that_moves_nothing(self):
         self.clips("a.mp4")
         self.reject("a.mp4")
@@ -1069,6 +1115,18 @@ class SegmentMarks(Pages, refusals.ReviewFixture):
         text = self.text(page)
         self.assertIn("Some saved cuts belong to clips outside this review.", text)
         self.assertNotIn(EMPTY, text)
+
+    @browser_only
+    def test_other_volume_that_blocks_a_cut(self):
+        self.terminal("scan", self.root, "--volume", "AGAIN")
+        self.session = Session(self.db, self.home, self.result)
+        self.launch(allow_cleanup=True)
+        page = self.show("/")
+        page.get_by_role("button", name="Cleanup", exact=True).click()
+        note = page.locator("#basketBody .modeNote").filter(has_text="ambiguous")
+        note.wait_for()
+        text = self.overlap("AGAIN", self.root)
+        self.assertEqual(note.inner_text() + "\n", f"{self.target.name} · {text}")
 
     @browser_only
     def test_unknown_cuts_keep_the_way_to_the_cleanup_page(self):
