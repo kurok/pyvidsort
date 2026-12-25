@@ -63,6 +63,10 @@ separate backup.
   same files on other volumes. It refuses while the drive is connected or has open work. See
   [retire a volume](docs/guide/cleanup.md#retire-a-volume)
   ([#160](https://github.com/kurok/pyvidsort/issues/160)).
+- **Help for every option.** `--help` of each command says what every option and argument does,
+  with its unit and default. An option that deletes saved pictures, leaves clips out or writes files
+  says so. Some earlier texts were wrong and are corrected, for example `--samples` of `duplicates`
+  and `--at` of `reference` ([#205](https://github.com/kurok/pyvidsort/issues/205)).
 
 ### Changed
 

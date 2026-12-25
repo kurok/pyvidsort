@@ -9,6 +9,7 @@ from pathlib import Path
 from . import holds, label_file, marks, searches, versions
 from . import library as lib
 from .commands import command, place, work_dir
+from .options import HELP
 from .review import RECONNECT
 from .searches import FILTERS, collection
 from .wording import count
@@ -19,47 +20,99 @@ OTHERS = (
 )
 
 
+CHOICE_HELP = {
+    "undecided": "take back the choice of the clip",
+    "keep": "keep the clip. Cleanup leaves it alone",
+    "protected": "protect the clip. Cleanup leaves it alone",
+    "later": "decide later. Cleanup leaves the clip alone until you choose again",
+    "reject": "mark the clip for cleanup, which moves nothing yet. Needs an exact copy on the volume "
+    "that is not rejected, or --acknowledge-unique",
+}
+
+
 def add_commands(commands, common):
     def sub(name, help):
         return commands.add_parser(name, parents=[common], help=help, allow_abbrev=False)
 
     for name in ("find", "review"):
         p = sub(name, "search clip metadata or review whole recordings")
-        p.add_argument("--volume")
-        p.add_argument("--path", help="exact relative path")
-        p.add_argument("--include-offline", action="store_true")
-        p.add_argument("--offline-only", action="store_true")
-        p.add_argument("--tag", action="append")
-        p.add_argument("--any-tag", action="store_true")
-        p.add_argument("--exclude-tag", action="append")
-        p.add_argument("--favorite", action="store_true")
-        p.add_argument("--rating-min", type=int, choices=range(6))
-        for arg in ("min-width", "min-height"):
-            p.add_argument("--" + arg, type=int)
-        for arg in ("min-duration", "max-duration"):
-            p.add_argument("--" + arg, type=float)
-        for arg in (
-            "camera",
-            "project",
-            "client",
-            "subject",
-            "location",
-            "shot-type",
-            "since",
-            "until",
-            "search",
-        ):
-            p.add_argument("--" + arg)
-        p.add_argument("--due", action="store_true")
-        p.add_argument("--choice", choices=lib.CHOICES)
+        p.add_argument("--volume", help=HELP["only_volume"])
+        p.add_argument("--path", help="only the clip with this exact path in the scanned folder")
+        p.add_argument(
+            "--include-offline",
+            action="store_true",
+            help="also show clips on drives that are not connected, as in the last scan",
+        )
+        p.add_argument(
+            "--offline-only",
+            action="store_true",
+            help="only clips on drives that are not connected",
+        )
+        p.add_argument(
+            "--tag",
+            action="append",
+            help="only clips with this keyword. Repeatable, and then a clip needs all of them",
+        )
+        p.add_argument(
+            "--any-tag", action="store_true", help="with several --tag: one of them is enough"
+        )
+        p.add_argument(
+            "--exclude-tag", action="append", help="leave out clips with this keyword. Repeatable"
+        )
+        p.add_argument(
+            "--favorite", action="store_true", help="only clips that you marked as favorites"
+        )
+        p.add_argument(
+            "--rating-min",
+            type=int,
+            choices=range(6),
+            help="only clips with at least this rating, 0 to 5",
+        )
+        for side in ("width", "height"):
+            p.add_argument(
+                "--min-" + side,
+                type=int,
+                help=f"only clips with at least this picture {side} in pixels. {HELP['unknown']}",
+            )
+        for arg, bound in (("min-duration", "least"), ("max-duration", "most")):
+            p.add_argument(
+                "--" + arg,
+                type=float,
+                help=f"only clips with a duration of at {bound} this, in seconds. {HELP['unknown']}",
+            )
+        for arg in ("camera", "project", "client", "subject", "location", "shot-type"):
+            name_of = arg.replace("-", " ")
+            p.add_argument(
+                "--" + arg,
+                help=f"only clips whose {name_of} in your labels is this text. Upper and lower case "
+                "do not matter",
+            )
+        for arg, bound in (("since", "or later"), ("until", "or earlier")):
+            p.add_argument(
+                "--" + arg,
+                help=f"only clips recorded on this day {bound}, as YYYY-MM-DD. {HELP['unknown']}",
+            )
+        p.add_argument(
+            "--search",
+            help="only clips with this text in the path, keywords, notes, ranges or other labels",
+        )
+        p.add_argument(
+            "--due", action="store_true", help="only clips with a reminder for today or earlier"
+        )
+        p.add_argument("--choice", choices=lib.CHOICES, help="only clips with this choice")
         p.add_argument("--save-as", metavar="NAME", help="save these filters under an unused name")
         p.add_argument(
             "--replace",
             action="store_true",
             help="with --save-as: change the filters of the saved search with this name",
         )
-        p.add_argument("--collection", metavar="NAME", help="use the filters of a saved search")
-        p.add_argument("--limit", type=int, default=0, help="maximum results, 0 for all")
+        p.add_argument(
+            "--collection",
+            metavar="NAME",
+            help="use the filters of a saved search. A filter that you also give replaces the same "
+            "saved one, and the other saved ones stay",
+        )
+        p.add_argument("--limit", type=int, default=0, help="maximum results, default 0 for all")
         if name == "find":
             p.add_argument(
                 "--references", action="store_true", help="include paths to available cached JPEGs"
@@ -73,10 +126,19 @@ def add_commands(commands, common):
             from .priority import arguments
 
             arguments(p)
-            p.add_argument("--interactive", action="store_true")
+            p.add_argument(
+                "--interactive",
+                action="store_true",
+                help="ask in the terminal for a choice for each clip, and save it at once",
+            )
             p.add_argument("--resume", action="store_true", help="show undecided clips only")
     p = sub("history", "list revisions of one clip, or earlier clip versions with labels")
-    p.add_argument("id", nargs="?")
+    p.add_argument(
+        "id",
+        nargs="?",
+        help=HELP["one_clip_id"] + ". Without it, list clip versions that are not in the list any "
+        "more but still have labels, a choice or a hold",
+    )
     p.add_argument("--volume", help="only earlier clip versions or marks of this volume")
     p.add_argument(
         "--marks",
@@ -86,45 +148,130 @@ def add_commands(commands, common):
     decide = sub("decide", "record a whole-clip choice without moving media")
     choices = decide.add_mutually_exclusive_group(required=True)
     for c in lib.CHOICES:
-        choices.add_argument("--" + c, action="store_const", dest="choice", const=c)
-    choices.add_argument("--protect", action="store_const", dest="choice", const="protected")
-    decide.add_argument("--acknowledge-unique", action="store_true")
+        choices.add_argument(
+            "--" + c, action="store_const", dest="choice", const=c, help=CHOICE_HELP[c]
+        )
+    choices.add_argument(
+        "--protect",
+        action="store_const",
+        dest="choice",
+        const="protected",
+        help="the same as --protected",
+    )
+    decide.add_argument(
+        "--acknowledge-unique",
+        action="store_true",
+        help="with --reject: allow it for a clip without an exact copy that stays. Cleanup can "
+        "then quarantine the only copy",
+    )
     decide.add_argument(
         "--only-undecided",
         action="store_true",
         help="leave clips that already have a choice as they are",
     )
-    decide.add_argument("--reason")
     decide.add_argument(
-        "--remind", metavar="YYYY-MM-DD", help="set a reminder, or clear it with an empty text"
+        "--reason",
+        help="save why you chose this. Without it, a new choice clears the earlier reason",
+    )
+    decide.add_argument(
+        "--remind",
+        metavar="YYYY-MM-DD",
+        help="set a reminder for find --due, or clear it with an empty text",
     )
     tag = sub("tag", "edit local labels, mark reusable ranges or undo a batch")
-    tag.add_argument("action", choices=("add", "merge", "release", "undo", "accept-loss"))
-    tag.add_argument("--tag", action="append", default=[])
-    tag.add_argument("--rename", nargs=2, metavar=("OLD", "NEW"))
-    tag.add_argument("--in", dest="start", type=float)
-    tag.add_argument("--out", dest="end", type=float)
-    tag.add_argument("--name", default="")
+    tag.add_argument(
+        "action",
+        choices=("add", "merge", "release", "undo", "accept-loss"),
+        help="add labels or a range, merge a keyword into another one, release a hold of saved "
+        "ranges, an earlier version or a mark, undo one saved change, or accept-loss of a missing "
+        "label file",
+    )
+    tag.add_argument(
+        "--tag",
+        action="append",
+        default=[],
+        help="with add: a keyword without a comma, for the clip or, with --in and --out, for the "
+        "new range. Repeatable",
+    )
+    tag.add_argument(
+        "--rename",
+        nargs=2,
+        metavar=("OLD", "NEW"),
+        help="with merge: replace the keyword OLD by NEW on the clips and in their ranges",
+    )
+    tag.add_argument(
+        "--in",
+        dest="start",
+        type=float,
+        help="with add: start of a new range in seconds. A saved range keeps cleanup away",
+    )
+    tag.add_argument("--out", dest="end", type=float, help="with add: end of the range in seconds")
+    tag.add_argument("--name", default="", help="with add: name of the new range")
     tag.add_argument(
         "--earlier",
         action="store_true",
         help="with release: end all holds of one clip version that is not in the list",
     )
-    tag.add_argument("--rating", type=int, choices=range(6))
+    tag.add_argument(
+        "--rating", type=int, choices=range(6), help="with add: rating of the clip, 0 to 5"
+    )
     for p in (decide, tag):
-        p.add_argument("ids", nargs="*", metavar="CLIP")
-        p.add_argument("--volume")
-        p.add_argument("--paths-from", type=Path, help="UTF-8 editor paths, one per line")
-        p.add_argument("--collection")
+        other = ". undo needs a batch ID, release also takes a mark ID, and accept-loss a code"
+        p.add_argument(
+            "ids",
+            nargs="*",
+            metavar="CLIP",
+            help=HELP["one_clip_id"] + ", or several" + (other if p is tag else ""),
+        )
+        p.add_argument(
+            "--volume",
+            help=f"{HELP['only_volume']}. Needed with --paths-from. Alone it selects no clips. "
+            + HELP["search_volume"],
+        )
+        p.add_argument(
+            "--paths-from",
+            type=Path,
+            help="change the clips in this UTF-8 text file with editor paths, one per line",
+        )
+        p.add_argument("--collection", help=HELP["search"])
         for f in lib.FIELDS:
             if f != "reason":
-                p.add_argument("--" + f.replace("_", "-"))
-        p.add_argument("--favorite", action=argparse.BooleanOptionalAction, default=None)
-        p.add_argument("--project-hold", action=argparse.BooleanOptionalAction, default=None)
-        p.add_argument("--revision", type=int)
+                about = f"save this text as {f.replace('_', ' ')}. An empty text clears it"
+                if f == "notes" and p is tag:
+                    about += ". With --in and --out, it belongs to the new range"
+                p.add_argument("--" + f.replace("_", "-"), help=about)
+        p.add_argument(
+            "--favorite",
+            action=argparse.BooleanOptionalAction,
+            default=None,
+            help="mark as a favorite, which keeps cleanup away, or remove the mark",
+        )
+        p.add_argument(
+            "--project-hold",
+            action=argparse.BooleanOptionalAction,
+            default=None,
+            help="set a hold for a project, which keeps cleanup away, or remove it",
+        )
+        p.add_argument(
+            "--revision",
+            type=int,
+            help="change one clip only if its labels still have this revision from find",
+        )
         mode = p.add_mutually_exclusive_group()
-        mode.add_argument("--preview", action="store_true")
-        mode.add_argument("--apply", action="store_true", help="required for bulk, release or undo")
+        later = ". release, undo and accept-loss are saved only with --apply"
+        mode.add_argument(
+            "--preview",
+            action="store_true",
+            help="show the change and do not save it. Without --preview and --apply, a change to "
+            "one given clip is saved at once" + (later if p is tag else ""),
+        )
+        needed = "Needed for several clips, --collection and --paths-from"
+        mode.add_argument(
+            "--apply",
+            action="store_true",
+            help=f"save the change. {needed}"
+            + (", and for release, undo and accept-loss" if p is tag else ""),
+        )
     searches.add_command(commands, common)
 
 

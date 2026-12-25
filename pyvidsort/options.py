@@ -1,7 +1,8 @@
-"""Refuse an option that selects clips, or names a folder or file, but has no value.
+"""Describe the options that several commands share, and refuse one without a needed value.
 
 A script passes an empty text if a variable is not set, for example --collection "$NAME". Without
-this check, the command uses every clip or the current folder, and does not say so.
+the check, a command that selects clips, or names a folder or file, uses every clip or the current
+folder, and does not say so.
 """
 
 import argparse
@@ -9,6 +10,34 @@ import os
 from pathlib import Path
 
 from .commands import command
+
+# The help of each option that several commands share. The parsers add what one command does
+# differently. A default stands here if argparse does not know it, because the command sets it later.
+HELP = {
+    "volume": "name of the volume, as in the scan",
+    "only_volume": "only clips of this volume",
+    "search_volume": "With a saved search, this replaces the volume saved in it",
+    "clip": "only this clip, by its path in the scanned folder. Repeatable",
+    "clip_id": "only this clip, by its ID from find. Repeatable",
+    "one_clip_id": "clip ID from find",
+    "search": "only clips that the saved search with this name finds. --volume replaces the volume "
+    "saved in it",
+    "unknown": "Clips without this detail are left out, for example before a light scan",
+    "originals": "read the recordings and not their LRF previews",
+    "force": "measure again and replace the saved measurements",
+    "samples": "pictures per clip, 3 to 5, default 3",
+    "goal": "space that you want to free, in bytes or with KiB, MiB, GiB or TiB, for example 20GiB, "
+    "default no goal",
+    "prefer": "suggest keeping the copies whose path matches this pattern. Repeatable",
+    "backup": "leave out the clips whose path matches this pattern, for example backups. They are "
+    "not compared. Repeatable",
+    "max_seconds": "stop after about this many seconds, default {}",
+    "max_bytes": "stop before the job charges more than this many bytes, default {}. A probe or "
+    "a picture charges the full size of the file",
+    "duty": "percent of the time to work, 1 to 100, default 100. Below 100 the job rests after each "
+    "read",
+    "preview": "show what would happen and change nothing. This is the default",
+}
 
 # A command, and what it does.
 VOLUMES = ("catalog", "stats"), "lists the volumes."

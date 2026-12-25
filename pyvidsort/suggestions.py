@@ -17,6 +17,7 @@ from pathlib import Path
 from . import catalog, flush, library, media, mlx_runtime, needs, previews, routing, visual, wording
 from . import local_model as model
 from .commands import command, work_dir
+from .options import HELP
 from .resources import TIME_REACHED, Budget, BudgetReached
 from .review import Stale, damaged_entry, need
 
@@ -48,37 +49,88 @@ def add_commands(commands, common):
         choices=routing.POLICIES,
         help=f"routing policy for gemma4-auto (default {routing.POLICY})",
     )
-    suggest.add_argument("--mlx-python", type=Path, help="local Python with mlx-vlm installed")
-    suggest.add_argument("--mlx-model-dir", type=Path, help="local Gemma 4 MLX weights directory")
-    suggest.add_argument("--mlx-review-dir", type=Path, help="local 31B weights for gemma4-auto")
-    suggest.add_argument("--limit", type=int, default=10)
-    suggest.add_argument("--frames", type=int, default=2, choices=[1, 2, 3])
-    suggest.add_argument("--max-seconds", type=int, default=120)
+    suggest.add_argument(
+        "--mlx-python",
+        type=Path,
+        help=f"local Python with mlx-vlm installed, default {mlx_runtime.PYTHON}",
+    )
+    weights = mlx_runtime.WEIGHTS
+    suggest.add_argument(
+        "--mlx-model-dir",
+        type=Path,
+        help=f"local Gemma 4 MLX weights directory, default the one of the model in {weights}",
+    )
+    suggest.add_argument(
+        "--mlx-review-dir",
+        type=Path,
+        help="local 31B weights for gemma4-auto, default "
+        f"{weights}/{mlx_runtime.MODELS[routing.SLOW]}",
+    )
+    suggest.add_argument(
+        "--limit", type=int, default=10, help="maximum new clips in this run, 1 to 100, default 10"
+    )
+    suggest.add_argument(
+        "--frames",
+        type=int,
+        default=2,
+        choices=[1, 2, 3],
+        help="pictures per clip for the model, 1 to 3, default 2",
+    )
+    suggest.add_argument(
+        "--max-seconds",
+        type=int,
+        default=120,
+        help=HELP["max_seconds"].format("120, at most 3600"),
+    )
     suggest.add_argument(
         "--max-mib",
         type=int,
         default=6144,
         help="limit estimated model memory and sampled server group RSS (default 6144 MiB)",
     )
-    suggest.add_argument("--max-bytes", type=int)
+    suggest.add_argument("--max-bytes", type=int, help=HELP["max_bytes"].format("no limit"))
     review = commands.add_parser(
         "suggestions",
         parents=[common],
         allow_abbrev=False,
         help="review pending labels independently of manual tags",
     )
-    review.add_argument("action", choices=["list", "accept", "rename", "dismiss", "undo", "clear"])
-    review.add_argument("ids", nargs="*")
     review.add_argument(
-        "--state", choices=["pending", "accepted", "renamed", "dismissed", "all"], default="pending"
+        "action",
+        choices=["list", "accept", "rename", "dismiss", "undo", "clear"],
+        help="list suggestions, accept, rename or dismiss some, undo one saved change, or clear all "
+        "of a volume or clip. Accepted keywords stay",
     )
-    review.add_argument("--as", dest="rename")
+    review.add_argument(
+        "ids", nargs="*", help="suggestion ID from list, or several. For undo the batch ID"
+    )
+    review.add_argument(
+        "--state",
+        choices=["pending", "accepted", "renamed", "dismissed", "all"],
+        default="pending",
+        help="with list: only suggestions in this state, default pending",
+    )
+    review.add_argument(
+        "--as", dest="rename", help="with rename: the corrected keyword, without a comma"
+    )
     for p in (suggest, review):
-        p.add_argument("--volume")
-        p.add_argument("--clip", action="append")
+        kept = ". Only clips with the choice Keep are used" if p is suggest else ""
+        p.add_argument("--volume", help=HELP["only_volume"] + kept)
+        p.add_argument("--clip", action="append", help=HELP["clip_id"] + kept)
         m = p.add_mutually_exclusive_group()
-        m.add_argument("--preview", action="store_true")
-        m.add_argument("--apply", action="store_true")
+        checks = ". It checks the model and the memory, but sends no pictures"
+        m.add_argument(
+            "--preview",
+            action="store_true",
+            help=HELP["preview"] + (checks if p is suggest else ""),
+        )
+        m.add_argument(
+            "--apply",
+            action="store_true",
+            help="ask the model and save its suggestions, which you then review"
+            if p is suggest
+            else "save the change. Not with list",
+        )
 
 
 def candidates(index, db, args, warnings):

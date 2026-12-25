@@ -19,6 +19,7 @@ from . import library as lib
 from .commands import command, option, work_dir
 from .holds import brief
 from .library_cli import collection
+from .options import HELP
 from .review import RECONNECT, Blocked, Stale, damaged_entry, need, overlapping
 
 COMMANDS = ("tags", "decisions", "export")
@@ -51,6 +52,19 @@ RESCAN = (
 CANDIDATES = 5
 
 
+OPERATION_HELP = {
+    "tags": "export or import labels, inspect the keywords in a video, or embed yours in a new copy "
+    "of it",
+    "decisions": "export or import the choices with their reasons, notes and reminders",
+    "export": "selects writes the saved ranges",
+}
+INPUT_HELP = {
+    "tags": "import file, or clip ID for inspect or embed",
+    "decisions": "import file",
+    "export": "not used. Name the new file with --output",
+}
+
+
 def add_commands(commands, common):
     for name in COMMANDS:
         p = commands.add_parser(
@@ -70,25 +84,46 @@ def add_commands(commands, common):
                 "decisions": ("export", "import"),
                 "export": ("selects",),
             }[name],
+            help=OPERATION_HELP[name],
         )
-        p.add_argument("input", nargs="?", help="import file, or clip ID for inspect or embed")
-        p.add_argument("--volume")
-        p.add_argument("--clip", action="append")
-        p.add_argument("--collection")
-        p.add_argument("--output", type=Path)
+        p.add_argument("input", nargs="?", help=INPUT_HELP[name])
+        p.add_argument("--volume", help=f"{HELP['only_volume']}. {HELP['search_volume']}")
+        p.add_argument("--clip", action="append", help=HELP["clip_id"])
+        p.add_argument("--collection", help=HELP["search"])
         p.add_argument(
-            "--format", choices=("csv", "json", "xmp") if name == "tags" else ("csv", "json")
+            "--output",
+            type=Path,
+            help="new file to write, outside your scanned folders. No file is replaced",
+        )
+        about = f"format of the file, default {'csv' if name == 'export' else 'json'}"
+        if name != "export":
+            about += " for an export and the file extension for an import"
+        if name == "tags":
+            about += ". xmp is only for the export of one clip"
+        p.add_argument(
+            "--format",
+            choices=("csv", "json", "xmp") if name == "tags" else ("csv", "json"),
+            help=about,
         )
         if name == "tags":
             p.add_argument(
-                "--private", action="store_true", help="include notes, location and client"
+                "--private",
+                action="store_true",
+                help="include notes, location and client. An export and an import leave them out "
+                "by default",
             )
             p.add_argument(
                 "--portable",
                 action="store_true",
-                help="read the full content for portable identity",
+                help="with export: read each whole clip and save its checksum for "
+                "--match-by-content",
             )
-            p.add_argument("--match-by-content", action="store_true")
+            p.add_argument(
+                "--match-by-content",
+                action="store_true",
+                help="with import: find a clip with another ID by the checksum of its content, for "
+                "example on another drive. This reads whole clips",
+            )
             p.add_argument(
                 "--skip-unclear",
                 action="store_true",
@@ -99,17 +134,38 @@ def add_commands(commands, common):
                 "--row",
                 action="append",
                 metavar="ID",
-                help="with import: use only the row of the file with this clip ID. Repeatable",
+                help="with import and --match-by-content: use only the row of the file with this "
+                "clip ID. Repeatable",
             )
-            p.add_argument("--merge", choices=("keep-local", "prefer-incoming"))
-            p.add_argument("--adjacent", action="store_true")
+            p.add_argument(
+                "--merge",
+                choices=("keep-local", "prefer-incoming"),
+                help="with import or inspect: keep your value or take the new one if both exist and "
+                "differ. By default this stops the command. Keywords and ranges are always added",
+            )
+            p.add_argument(
+                "--adjacent",
+                action="store_true",
+                help="with export and one --clip: allow --output beside the clip on its drive, as "
+                "CLIP.pyvidsort.FORMAT",
+            )
             p.add_argument("--xmp", type=Path, help="inspect this XMP instead of embedded keywords")
         if name == "export":
-            p.add_argument("--handles", type=float, default=0)
+            p.add_argument(
+                "--handles",
+                type=float,
+                default=0,
+                help="seconds to add at both ends of each range, within the clip, default 0",
+            )
         else:
             mode = p.add_mutually_exclusive_group()
-            mode.add_argument("--preview", action="store_true")
-            mode.add_argument("--apply", action="store_true")
+            mode.add_argument(
+                "--preview", action="store_true", help=HELP["preview"] + ". Not with export"
+            )
+            saved = "save the import"
+            if name == "tags":
+                saved += " or the inspected keywords, or write the new copy of embed"
+            mode.add_argument("--apply", action="store_true", help=saved + ". Not with export")
 
 
 def digest(index, item):

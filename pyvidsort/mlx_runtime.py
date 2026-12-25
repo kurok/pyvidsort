@@ -20,6 +20,9 @@ from . import local_model as model
 from .local_model import MIB, Unavailable
 
 MODELS = {"gemma4-fast": "gemma-4-e4b-it-4bit", "gemma4": "gemma-4-31b-it-4bit"}
+# Where these are if no option names another place.
+PYTHON = "~/.venvs/mlx-vlm/bin/python"
+WEIGHTS = "~/models/mlx"
 # Text width and depth from the supported 4-bit Gemma 4 configurations.
 AUTO_SHAPES = {"gemma4-fast": (2560, 42), "gemma4": (5376, 60)}
 AUTO_BUFFER_MIB = 128
@@ -275,8 +278,8 @@ def describe(name, inventory, version, max_mib, metal_buffer_mib=0):
 
 
 def prepare(python_path, name, root_path, *, check_variant=False):
-    python = (python_path or Path("~/.venvs/mlx-vlm/bin/python")).expanduser().absolute()
-    root = (root_path or Path("~/models/mlx") / MODELS[name]).expanduser()
+    python = (python_path or Path(PYTHON)).expanduser().absolute()
+    root = (root_path or Path(WEIGHTS) / MODELS[name]).expanduser()
     if sys.platform != "darwin" or not os.access(SANDBOX, os.X_OK):
         raise Unavailable(
             "MLX tagging needs macOS with network isolation. No image sent. "

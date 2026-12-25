@@ -27,6 +27,7 @@ from .commands import (
     place,
 )
 from .exchange import MAX_FILE
+from .options import HELP
 from .resources import Budget
 from .review import (
     RECONNECT,
@@ -61,14 +62,24 @@ def size(value):
 
 
 def commands(plan, parsers, common):
-    plan.add_argument("operation", choices=["show"], nargs="?")
-    plan.add_argument("file", type=Path, nargs="?")
-    plan.add_argument("--out", type=Path, help="freeze reviewed rejects and segment marks")
-    plan.add_argument("--goal", default="0", help="desired bytes reclaimed after purge")
+    plan.add_argument(
+        "operation", choices=["show"], nargs="?", help="show checks a saved plan again"
+    )
+    plan.add_argument("file", type=Path, nargs="?", help="with show: the plan file")
+    plan.add_argument(
+        "--out",
+        type=Path,
+        help="write a plan with your rejected clips and marked cuts to this new file. It moves "
+        "nothing",
+    )
+    plan.add_argument(
+        "--goal", default="0", help=HELP["goal"] + ". The plan says what is missing. Needs --out"
+    )
     plan.add_argument(
         "--with-lrf",
         action="store_true",
-        help="also quarantine a verified duplicate LRF for each selected whole recording",
+        help="also quarantine a verified duplicate LRF for each selected whole recording. Needs "
+        "--out",
     )
     q = parsers.add_parser(
         "quarantine",
@@ -76,19 +87,40 @@ def commands(plan, parsers, common):
         allow_abbrev=False,
         help="verify or apply a locally frozen plan",
     )
-    q.add_argument("--plan", type=Path, required=True)
-    q.add_argument("--approved-revision", help="apply a previously confirmed local revision once")
+    minutes = TTL // 60
+    q.add_argument("--plan", type=Path, required=True, help="plan file from plan --out")
+    q.add_argument(
+        "--approved-revision",
+        help="with --apply: use the confirmation that --approve saved for this revision, once and "
+        f"within {minutes} minutes",
+    )
     m = q.add_mutually_exclusive_group()
-    for mode in ("preview", "approve", "apply"):
-        m.add_argument("--" + mode, action="store_true")
+    m.add_argument("--preview", action="store_true", help=HELP["preview"])
+    m.add_argument(
+        "--approve",
+        action="store_true",
+        help=f"type the confirmation now and save it for one --apply within {minutes} minutes. That "
+        "run also needs --approved-revision, or it asks again. This moves nothing",
+    )
+    m.add_argument(
+        "--apply",
+        action="store_true",
+        help="move the rejected files to quarantine and make the planned cuts after a typed "
+        "confirmation",
+    )
     r = parsers.add_parser(
         "restore",
         parents=[common],
         allow_abbrev=False,
         help="verify and restore quarantined originals without overwriting",
     )
-    r.add_argument("ids", metavar="RUN_ID", nargs="*")
-    r.add_argument("--volume", required=True)
+    r.add_argument(
+        "ids",
+        metavar="RUN_ID",
+        nargs="*",
+        help="operation ID. Without one and without --batch, list what can be restored",
+    )
+    r.add_argument("--volume", required=True, help=HELP["volume"])
     r.add_argument(
         "--keep-both",
         action="store_true",
@@ -101,13 +133,18 @@ def commands(plan, parsers, common):
         help="recover the same drive at a new mount path or with a new device number",
     )
     m = r.add_mutually_exclusive_group()
-    m.add_argument("--preview", action="store_true")
+    m.add_argument("--preview", action="store_true", help=HELP["preview"])
     m.add_argument(
         "--history",
         action="store_true",
         help="list local operation events, even with the drive offline",
     )
-    m.add_argument("--apply", action="store_true")
+    m.add_argument(
+        "--apply",
+        action="store_true",
+        help="move the originals back after a typed confirmation. For a cut, the edited copy moves "
+        "to quarantine",
+    )
 
 
 def database(home):

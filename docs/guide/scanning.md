@@ -613,7 +613,8 @@ These options work on `scan`, `analyze`, `duplicates`, `compare`, `quality`,
 | `--min-free-mib N` | `0` | Stops when the work disk has less free space than this. |
 | `--cache-mib N` | `128` | Sets the space for [saved pictures](#where-your-data-lives). Saved reference frames are kept above it. |
 
-`compare` has its own defaults of 90 seconds and 128 GiB.
+`compare` has its own defaults of 90 seconds and 128 GiB. In `web`, a list for a storage goal
+stops after 120 seconds unless you set `--max-seconds`.
 
 These limits are checked between steps. They keep a job in bounds, but the
 operating system does not enforce them. The byte limit is deliberately high: it

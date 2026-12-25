@@ -32,8 +32,8 @@ from .commands import EXPLAINED, HIDDEN, default_home, explaining, naming, place
 from .duplicates import REASONS, check_copies, duplicates
 from .edit_windows import SOFTWARE, VIDEOTOOLBOX
 from .holds import brief
+from .options import HELP, place
 from .options import check as check_options
-from .options import place
 from .resources import BYTES_REACHED, TIME_REACHED, Budget, BudgetReached, media_job
 from .scan import check_new_name, describe_unlisted, describe_unmatched, scan
 from .visual import similar
@@ -74,6 +74,36 @@ class Parser(argparse.ArgumentParser):
         self.register("type", Path, place)
 
 
+def limits(common, seconds="no limit", size="no limit"):
+    """Return the options that limit a media job. A command with other defaults names them."""
+    controls = argparse.ArgumentParser(add_help=False, parents=[common])
+    controls.add_argument("--max-bytes", type=number, help=HELP["max_bytes"].format(size))
+    controls.add_argument("--max-seconds", type=number, help=HELP["max_seconds"].format(seconds))
+    controls.add_argument(
+        "--min-free-mib",
+        type=number,
+        default=0,
+        help="stop if the disk with the work directory has less free space than this, in MiB, "
+        "default 0",
+    )
+    controls.add_argument(
+        "--duty",
+        type=int,
+        choices=range(1, 101),
+        metavar="1-100",
+        default=100,
+        help=HELP["duty"],
+    )
+    controls.add_argument(
+        "--cache-mib",
+        type=number,
+        default=128,
+        help="space for saved pictures in MiB, default 128. Temporary samples above it are "
+        "deleted. Saved reference frames are kept",
+    )
+    return controls
+
+
 def parser():
     cli = Parser(prog="pyvidsort", description=__doc__)
     cli.add_argument("--version", action="version", version=f"pyvidsort {__version__}")
@@ -84,6 +114,8 @@ def parser():
         action=WorkDir,
         type=Path,
         default=default_home(),
+        help="private folder for the catalog, your labels and saved pictures, default "
+        "PYVIDSORT_HOME or ~/.pyvidsort",
     )
     common.set_defaults(work_dir_given=False)
     output = common.add_mutually_exclusive_group()
@@ -95,80 +127,105 @@ def parser():
     exchange.add_commands(commands, common)
     batch.add_command(commands, common)
     archive.add_command(commands, common)
-    controls = argparse.ArgumentParser(add_help=False, parents=[common])
-    controls.add_argument("--max-bytes", type=number, help="input byte budget for media reads")
-    controls.add_argument("--max-seconds", type=number)
-    controls.add_argument("--min-free-mib", type=number, default=0)
-    controls.add_argument("--duty", type=int, choices=range(1, 101), metavar="1-100", default=100)
-    controls.add_argument(
-        "--cache-mib",
-        type=number,
-        default=128,
-        help="space for saved pictures in MiB, default 128. Temporary samples above it are "
-        "deleted. Saved reference frames are kept",
-    )
+    controls = limits(common)
     commands.add_parser("doctor", parents=[common], help="check local capabilities")
     inv = commands.add_parser("scan", parents=[controls], help="index a folder without changing it")
-    inv.add_argument("root", type=Path)
+    inv.add_argument("root", type=Path, help="folder to scan, not a symlink")
     inv.add_argument(
         "--recursive",
         "-r",
         action=argparse.BooleanOptionalAction,
-        help="include subfolders. --no-recursive lists only the top folder, "
-        "even if the catalog has clips in its subfolders",
+        help="include subfolders. Without it, the scan lists only the top folder, and stops if "
+        "listed clips in subfolders would leave the list. --no-recursive lets them leave the list",
     )
-    inv.add_argument("--volume", help="catalog name, defaults to the folder name")
+    inv.add_argument("--volume", help="name for later commands, default the folder name")
     inv.add_argument(
-        "--confirm-root", action="store_true", help="replace an existing volume mapping"
+        "--confirm-root",
+        action="store_true",
+        help="accept that a known volume name now has another folder or drive. This clears its "
+        "saved details and measurements, and listed clips that are not in the new folder leave the "
+        "list. For a drive with other clips, use a new --volume name instead",
     )
-    inv.add_argument("--exclude", action="append", default=[], metavar="GLOB")
+    inv.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        metavar="GLOB",
+        help="leave out files and folders whose path in the scanned folder matches this pattern. "
+        "Listed clips there leave the list. Repeatable",
+    )
     inv.add_argument(
         "--include-edits",
         action="store_true",
-        help="include known pyvidsort trim outputs as protected recordings",
+        help="include known pyvidsort trim outputs as protected recordings. By default they are "
+        "left out",
     )
-    inv.add_argument("--profile", choices=["inventory", "light", "deep"], default="inventory")
-    inv.add_argument("--threads", type=int, choices=range(1, 9), default=1)
-    inv.add_argument("--jobs", type=int, choices=[1], default=1, help="one sequential worker")
+    inv.add_argument(
+        "--profile",
+        choices=["inventory", "light", "deep"],
+        default="inventory",
+        help="how much to read. inventory, the default, opens no video. light reads details such "
+        "as the duration with ffprobe. deep lets ffprobe read more of each file",
+    )
+    inv.add_argument(
+        "--threads",
+        type=int,
+        choices=range(1, 9),
+        default=1,
+        help="threads to request from ffprobe, 1 to 8, default 1",
+    )
+    inv.add_argument(
+        "--jobs", type=int, choices=[1], default=1, help="workers. Only 1, the default, is possible"
+    )
     inv.add_argument(
         "--force",
         action="store_true",
-        help="invalidate saved probes, measurements and batch reuse for this volume",
+        help="clear the saved details, measurements and batch results of this volume first",
     )
-    inv.add_argument("--details", action="store_true", help="include per-file records")
+    inv.add_argument(
+        "--details", action="store_true", help="add a record for each file to the report"
+    )
     sample = commands.add_parser(
         "analyze",
         parents=[controls],
         allow_abbrev=False,
         help="sample checked timestamps for visual comparison and review",
     )
-    sample.add_argument("--volume", required=True)
-    sample.add_argument("--profile", choices=["light"], default="light")
-    sample.add_argument("--samples", type=int, choices=[3, 4, 5], default=3)
-    sample.add_argument("--clip", action="append", default=[])
-    sample.add_argument("--originals", action="store_true")
-    sample.add_argument("--force", action="store_true")
+    sample.add_argument("--volume", required=True, help=HELP["volume"])
+    sample.add_argument(
+        "--profile",
+        choices=["light"],
+        default="light",
+        help="kind of analysis. Only light, the default, is possible",
+    )
+    sample.add_argument("--samples", type=int, choices=[3, 4, 5], default=3, help=HELP["samples"])
+    sample.add_argument("--clip", action="append", default=[], help=HELP["clip"])
+    sample.add_argument("--originals", action="store_true", help=HELP["originals"])
+    sample.add_argument("--force", action="store_true", help=HELP["force"])
     sample.add_argument(
         "--cache-samples",
         action="store_true",
-        help="save small color frames in the private preview cache for optional local tagging",
+        help="save small color frames in the private preview cache for optional local tagging, "
+        "within --cache-mib",
     )
     dup = commands.add_parser(
         "duplicates", parents=[controls], help="verify exact copies or flag visually similar clips"
     )
-    dup.add_argument("--volume", required=True)
+    dup.add_argument("--volume", required=True, help=HELP["volume"])
     match = dup.add_mutually_exclusive_group()
-    match.add_argument("--similar", action="store_true", help="review potential visual matches")
+    match.add_argument(
+        "--similar", action="store_true", help="compare pictures, not bytes. Needs a light scan"
+    )
     dup.add_argument(
-        "--originals", action="store_true", help="bypass LRF previews for visual comparison"
+        "--originals", action="store_true", help=HELP["originals"] + ". Requires --similar"
     )
     dup.add_argument(
         "--samples",
         type=int,
         choices=[3, 4, 5],
-        help="samples per visual comparison (default 3)",
+        help=HELP["samples"] + ". Requires --similar",
     )
-    dup.add_argument("--force", action="store_true", help="resample visual features")
+    dup.add_argument("--force", action="store_true", help=HELP["force"] + ". Requires --similar")
     dup.add_argument(
         "--aligned",
         action="store_true",
@@ -188,7 +245,7 @@ def parser():
         "--clip",
         action="append",
         default=[],
-        help="limit --similar to a relative path (repeat for each recording)",
+        help=HELP["clip"] + ". Requires --similar and at least two clips",
     )
     match.add_argument("--exact", action="store_true", help="compare all bytes (default)")
     dup.add_argument(
@@ -196,39 +253,68 @@ def parser():
         action="append",
         default=[],
         metavar="NAME",
-        help="prefer this separately scanned volume for exact reports only, in flag order",
+        help="also compare with this other volume and suggest keeping the copy there. Repeatable, "
+        "in order of preference. Not with --similar",
     )
-    dup.add_argument("--prefer", action="append", default=[], metavar="GLOB")
-    dup.add_argument("--backup", action="append", default=[], metavar="GLOB")
+    dup.add_argument(
+        "--prefer",
+        action="append",
+        default=[],
+        metavar="GLOB",
+        help=HELP["prefer"] + ". Not with --similar",
+    )
+    dup.add_argument(
+        "--backup",
+        action="append",
+        default=[],
+        metavar="GLOB",
+        help=HELP["backup"] + ". Not with --similar",
+    )
     dup.add_argument(
         "--skip-excluded",
         action="store_true",
-        help="do not read excluded clips to find identical copies of them",
+        help="do not read excluded clips to find identical copies of them. Not with --similar",
     )
     pair = commands.add_parser(
         "compare",
-        parents=[controls],
+        parents=[limits(common, "90", "128 GiB")],
         allow_abbrev=False,
         help="inspect two catalog paths for approximate overlap and unchecked passages",
     )
-    pair.add_argument("clip", nargs=2, metavar="CLIP")
-    pair.add_argument("--volume", required=True)
-    pair.add_argument("--overlap", action="store_true", required=True)
-    pair.add_argument("--audio", action="store_true", help="compare two seconds of original sound")
     pair.add_argument(
-        "--audition", action="store_true", help="also play the samples locally in A/B order"
+        "clip", nargs=2, metavar="CLIP", help="path of a clip in the scanned folder, two of them"
     )
-    pair.add_argument("--originals", action="store_true")
-    pair.add_argument("--force", action="store_true")
+    pair.add_argument("--volume", required=True, help=HELP["volume"])
+    pair.add_argument(
+        "--overlap",
+        action="store_true",
+        required=True,
+        help="find the passages that both clips share. Always needed, because it is the only check",
+    )
+    pair.add_argument(
+        "--audio",
+        action="store_true",
+        help="compare two seconds of original sound in the first match",
+    )
+    pair.add_argument(
+        "--audition",
+        action="store_true",
+        help="compare the same sound as --audio, and play it from both clips with ffplay",
+    )
+    pair.add_argument("--originals", action="store_true", help=HELP["originals"])
+    pair.add_argument("--force", action="store_true", help=HELP["force"])
     reference = commands.add_parser(
         "reference",
         parents=[controls],
         allow_abbrev=False,
         help="save a private offline reference JPEG under the shared cache cap",
     )
-    reference.add_argument("id", metavar="CLIP")
+    reference.add_argument("id", metavar="CLIP", help=HELP["one_clip_id"])
     reference.add_argument(
-        "--at", type=float, help="seconds from start, default first saved range or zero"
+        "--at",
+        type=float,
+        help="seconds from the start of the clip, default the start of its earliest saved range, "
+        "or 0",
     )
     detail = commands.add_parser(
         "inspect",
@@ -236,13 +322,28 @@ def parser():
         allow_abbrev=False,
         help="explain sampled concerns on one clip from find",
     )
-    detail.add_argument("id", metavar="CLIP")
-    detail.add_argument("--evidence", action="store_true", required=True)
-    detail.add_argument("--audio", action="store_true")
-    detail.add_argument("--originals", action="store_true")
+    detail.add_argument("id", metavar="CLIP", help=HELP["one_clip_id"])
+    detail.add_argument(
+        "--evidence",
+        action="store_true",
+        required=True,
+        help="show the technical flags with their measurements. Always needed",
+    )
+    detail.add_argument(
+        "--audio",
+        action="store_true",
+        help="also check up to half a second of original sound at each sampled moment",
+    )
+    detail.add_argument("--originals", action="store_true", help=HELP["originals"])
     response = detail.add_mutually_exclusive_group()
-    response.add_argument("--dismiss", metavar="FLAG")
-    response.add_argument("--restore", metavar="FLAG")
+    response.add_argument(
+        "--dismiss",
+        metavar="FLAG",
+        help="hide the flag with this ID in the storage review. The measurement stays",
+    )
+    response.add_argument(
+        "--restore", metavar="FLAG", help="show the dismissed flag with this ID again"
+    )
     quality = commands.add_parser(
         "quality", parents=[controls], help="score sampled technical quality for review"
     )
@@ -261,7 +362,11 @@ def parser():
         help="review successive four-second bins across each recording",
     )
     mode.add_argument(
-        "--samples", type=int, choices=range(1, 6), default=3, help="maximum short windows per clip"
+        "--samples",
+        type=int,
+        choices=range(1, 6),
+        default=3,
+        help="maximum short windows per clip, 1 to 5, default 3",
     )
     rank = commands.add_parser(
         "rank",
@@ -272,7 +377,7 @@ def parser():
         "--limit",
         type=number,
         default=10,
-        help="terminal rows, 0 for all (JSON always includes the full queue)",
+        help="terminal rows, default 10, 0 for all (JSON always includes the full queue)",
     )
     purge = commands.add_parser(
         "purge",
@@ -280,19 +385,31 @@ def parser():
         help="verify quarantined entries and separately confirm permanent removal",
         allow_abbrev=False,
     )
-    purge.add_argument("--volume", required=True)
-    purge.add_argument("ids", metavar="RUN_ID", nargs="*")
-    purge.add_argument("--goal-bytes", type=number, default=0)
+    purge.add_argument("--volume", required=True, help=HELP["volume"])
+    purge.add_argument(
+        "ids",
+        metavar="RUN_ID",
+        nargs="*",
+        help="operation ID, up to 32. Without one, list the quarantine history with the IDs",
+    )
+    purge.add_argument(
+        "--goal-bytes",
+        type=number,
+        default=0,
+        help="space that you want to free, in bytes, default 0. The report after --apply says how "
+        "much is missing",
+    )
     purge.add_argument(
         "--close-missing",
         action="store_true",
-        help="record one interrupted purge whose file is gone, without removing anything",
+        help="check one interrupted purge whose file is gone, and with --apply record its end, "
+        "without removing anything",
     )
     purge.add_argument(
         "--retire",
         action="store_true",
-        help="end one damaged journal entry whose quarantine folder is empty, without removing "
-        "anything",
+        help="check one damaged journal entry whose quarantine folder is empty, and with --apply "
+        "end it, without removing anything",
     )
     purge.add_argument(
         "--at-root",
@@ -302,7 +419,10 @@ def parser():
     mode = purge.add_mutually_exclusive_group()
     mode.add_argument("--preview", action="store_true", help="verify survivors only (default)")
     mode.add_argument(
-        "--apply", action="store_true", help="prompt for fresh interactive confirmation"
+        "--apply",
+        action="store_true",
+        help="delete the quarantined files of the given operations for good after you type a "
+        "confirmation. Needs their IDs. There is no undo",
     )
     plan = commands.add_parser(
         "plan", parents=[controls], help="preview saved cleanup marks without applying them"
@@ -311,12 +431,12 @@ def parser():
     suggestions.add_commands(commands, common)
     web = commands.add_parser(
         "web",
-        parents=[controls],
+        parents=[limits(common, "no limit, but 120 for a list for a storage goal")],
         allow_abbrev=False,
         help="local browser review with saved segment marks",
     )
     web.add_argument(
-        "--port", type=number, default=0, help="loopback port, default selects a free port"
+        "--port", type=number, default=0, help="loopback port, default 0 selects a free port"
     )
     web.add_argument(
         "--workspace",
@@ -326,7 +446,7 @@ def parser():
     web.add_argument(
         "--scan-folder",
         type=Path,
-        help="allow recursive workspace scans of this fixed folder",
+        help="with --workspace: allow recursive scans of this fixed folder",
     )
     web.add_argument(
         "--archive-dest",
@@ -340,31 +460,55 @@ def parser():
         help="search metadata across volumes and tag clips on the named drive",
     )
     access.add_argument(
-        "--allow-cleanup", action="store_true", help="permit individually confirmed edits and Undo"
+        "--allow-cleanup",
+        action="store_true",
+        help="let the page cut clips and move files to quarantine after you confirm, with Undo",
     )
     access.add_argument(
         "--restore-only",
         action="store_true",
-        help="recover quarantined originals without ranking or applying edits",
+        help="let the page move quarantined originals back, without ranking or new edits",
     )
     access.add_argument(
         "--allow-purge",
         action="store_true",
-        help="separate session to verify and permanently purge quarantine entries",
+        help="separate session to verify quarantined files and delete them for good after you "
+        "confirm",
     )
+    only = {web: ". Only for the ranked review", plan: ". Not with --out or show"}
+    names = {
+        web: ". With --workspace and --scan-folder it can be a new name",
+        plan: ". Needed, but not allowed with show",
+    }
+    clips = {web: only[web] + ", and not with --allow-cleanup", plan: ". Not with show"}
     for command in (quality, redundancy, rank, web, plan):
-        command.add_argument("--volume", required=command is not plan)
-        command.add_argument("--originals", action="store_true", help="bypass LRF previews")
         command.add_argument(
-            "--clip", action="append", default=[], help="exact relative path, repeatable"
+            "--volume",
+            required=command is not plan,
+            help=HELP["volume"] + names.get(command, ""),
         )
-        command.add_argument("--force", action="store_true", help="replace saved measurements")
+        command.add_argument(
+            "--originals", action="store_true", help=HELP["originals"] + only.get(command, "")
+        )
+        command.add_argument(
+            "--clip",
+            action="append",
+            default=[],
+            help=HELP["clip"] + clips.get(command, ""),
+        )
+        command.add_argument(
+            "--force", action="store_true", help=HELP["force"] + only.get(command, "")
+        )
     stats = commands.add_parser(
         "catalog",
         parents=[common],
         help="catalog size and drive status, and the end of a volume whose drive is gone",
     )
-    stats.add_argument("operation", choices=["stats", "retire"])
+    stats.add_argument(
+        "operation",
+        choices=["stats", "retire"],
+        help="stats shows the volumes and sizes, retire takes a volume out of the catalog",
+    )
     stats.add_argument("--volume", help="with retire, the volume to take out of the catalog")
     step = stats.add_mutually_exclusive_group()
     step.add_argument(
@@ -381,7 +525,7 @@ def parser():
     cache = commands.add_parser(
         "cache", parents=[common], help="delete saved pictures above a limit"
     )
-    cache.add_argument("operation", choices=["prune"])
+    cache.add_argument("operation", choices=["prune"], help="prune deletes saved pictures")
     which = cache.add_mutually_exclusive_group()
     which.add_argument(
         "--max-mib",
@@ -411,9 +555,17 @@ def parser():
     )
     cache.add_argument("--approved-revision", help="the revision from the preview, for --apply")
     copy = commands.add_parser("organize", help="preview or copy videos into folders")
-    copy.add_argument("source", type=Path)
-    copy.add_argument("destination", type=Path)
-    copy.add_argument("--by", choices=["date", "format"], default="date")
+    copy.add_argument(
+        "source", type=Path, help="folder with the videos. Its subfolders are left out"
+    )
+    copy.add_argument("destination", type=Path, help="folder for the copies")
+    copy.add_argument(
+        "--by",
+        choices=["date", "format"],
+        default="date",
+        help="how to sort into folders, default date. date uses the modification date of the file, "
+        "and format its type",
+    )
     copy.add_argument("--apply", action="store_true", help="copy files instead of previewing")
     return cli
 

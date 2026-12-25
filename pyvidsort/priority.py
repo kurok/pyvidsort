@@ -10,22 +10,45 @@ from . import catalog, evidence, library, media, needs, plans, visual, wording
 from .commands import place
 from .duplicates import duplicates, not_final
 from .exchange import to_cell
+from .options import HELP
 from .resources import Budget
 from .review import Stale, need, overlapping
 
 
 def arguments(parser):
-    parser.add_argument("--list", action="store_true", help="rank candidates for storage review")
-    parser.add_argument("--goal", help="bytes to reclaim, e.g. 20GiB")
     parser.add_argument(
-        "--output", type=Path, help="new private .json or .csv file for the goal queue"
+        "--list",
+        action="store_true",
+        help="rank candidates for storage review. Needs --volume. Each other option for this list "
+        "turns it on too",
     )
-    parser.add_argument("--evidence", choices=("auto", "exact", "visual", "all"))
-    parser.add_argument("--max-bytes", type=int)
-    parser.add_argument("--max-seconds", type=int)
-    parser.add_argument("--duty", type=int, choices=range(1, 101), metavar="1-100")
-    for flag in ("prefer", "backup", "camera-original", "valuable-audio"):
-        parser.add_argument("--" + flag, action="append", default=[], metavar="GLOB")
+    parser.add_argument("--goal", help=HELP["goal"])
+    parser.add_argument(
+        "--output",
+        type=Path,
+        help="new private .json or .csv file for this list, outside your scanned folders",
+    )
+    parser.add_argument(
+        "--evidence",
+        choices=("auto", "exact", "visual", "all"),
+        help="what to check, default auto. exact compares bytes, visual also pictures, and all also "
+        "picture quality. auto is like all, but only exact if this reaches the goal",
+    )
+    parser.add_argument("--max-bytes", type=int, help=HELP["max_bytes"].format("no limit"))
+    parser.add_argument("--max-seconds", type=int, help=HELP["max_seconds"].format("no limit"))
+    parser.add_argument(
+        "--duty", type=int, choices=range(1, 101), metavar="1-100", help=HELP["duty"]
+    )
+    patterns = {
+        "prefer": HELP["prefer"],
+        "backup": HELP["backup"],
+        "camera-original": "suggest keeping the camera originals whose path matches this pattern, "
+        "before those of --prefer. Repeatable",
+        "valuable-audio": "never suggest removing the clips whose path matches this pattern, "
+        "because their sound matters. Repeatable",
+    }
+    for flag, about in patterns.items():
+        parser.add_argument("--" + flag, action="append", default=[], metavar="GLOB", help=about)
 
 
 def requested(args):

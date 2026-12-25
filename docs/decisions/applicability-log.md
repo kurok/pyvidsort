@@ -5,6 +5,26 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 25 December 2026 · Every option and argument has a help text, for
+  [#205](https://github.com/kurok/pyvidsort/issues/205).
+  - Only texts change. A comparison of all parsers before and after showed the same options, defaults,
+    choices and rules on Python 3.9 and 3.14.
+  - [0009](0009-reversible-cleanup.md) and [0010](0010-permanent-purge.md) stay the same. The help of
+    `quarantine`, `restore`, `purge` and `web` now says what moves or deletes a file, and that you
+    confirm it first.
+  - [0012](0012-creator-library.md) stays the same. The help of `decide` and `tag` says which choices,
+    ranges and marks keep cleanup away.
+  - The text of an option that several commands share is in `options.py`.
+  - A test compares each default of the parser with the help, as a whole value. For a default that a
+    command sets later, it runs the command without the option and compares the value that the code
+    uses. For the time limit of a storage goal in `web`, it calls the functions of the page instead,
+    and for the work folder it only reads the arguments. This covers the limits of time, bytes and
+    work, `review --evidence`, `duplicates --samples`, the format of an export, the storage goal and
+    the work folder.
+  - The test does not compare the default of `scan --volume`, `reference --at`, `tags --merge`, the
+    format of an import, or `--auto-policy` and the `--mlx-` options of `suggest-tags`. It lists them,
+    except the format of an import. A new option with such a default must come into the test or its
+    list.
 - 25 December 2026 · Every printed command names the work folder that a person gave, for
   [#255](https://github.com/kurok/pyvidsort/issues/255). No decision record changes.
   - One place decides this. A command keeps what the person typed for as long as it runs, so also for

@@ -12,7 +12,7 @@ from collections import namedtuple
 from . import commands, library
 from .commands import exact, option
 from .holds import brief
-from .options import blank
+from .options import HELP, blank
 from .review import Stale
 
 
@@ -93,9 +93,7 @@ def add_command(commands, common):
             action.add_argument(argument, metavar=argument.upper(), help=about)
         if names:
             mode = action.add_mutually_exclusive_group()
-            mode.add_argument(
-                "--preview", action="store_true", help="show the change only, the default"
-            )
+            mode.add_argument("--preview", action="store_true", help=HELP["preview"])
             mode.add_argument("--apply", action="store_true", help="save the change")
 
     sub("list", "show the saved searches with their filters")

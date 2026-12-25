@@ -39,9 +39,18 @@ def add_command(commands, common):
     p = commands.add_parser(
         "batch", parents=[common], allow_abbrev=False, help="run or inspect a local analysis job"
     )
-    p.add_argument("operation", choices=("run", "status"))
-    p.add_argument("job", type=Path)
-    p.add_argument("--resume", action="store_true")
+    p.add_argument(
+        "operation",
+        choices=("run", "status"),
+        help="run the job, or show the state of its steps",
+    )
+    p.add_argument("job", type=Path, help="job file in JSON, or in TOML with Python 3.11 or newer")
+    p.add_argument(
+        "--resume",
+        action="store_true",
+        help="with run: reuse finished analysis steps of an unchanged volume. Without it, run "
+        "discards the saved steps of this job",
+    )
     p.add_argument("--report", type=Path, help="write a new private JSON report outside all roots")
 
 

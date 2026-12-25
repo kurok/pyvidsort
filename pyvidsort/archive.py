@@ -17,6 +17,7 @@ from . import catalog, flush, library, media, searches, wording
 from . import quarantine as storage
 from .commands import command
 from .holds import brief
+from .options import HELP
 from .review import RECONNECT, Stale, overlapping
 from .scan import COMPANIONS, SIDECARS, VIDEO, describe_unmatched, unmatched
 
@@ -50,9 +51,11 @@ def add_command(commands, common):
         allow_abbrev=False,
         help="copy reviewed keepers and verified companions",
     )
-    p.add_argument("--volume")
+    p.add_argument("--volume", help=f"{HELP['only_volume']}. {HELP['search_volume']}")
     choice = p.add_mutually_exclusive_group(required=True)
-    choice.add_argument("--clip", action="append", help="explicit keeper ID, repeatable")
+    choice.add_argument(
+        "--clip", action="append", help=HELP["clip_id"] + ". It must have the choice Keep"
+    )
     choice.add_argument(
         "--collection",
         metavar="NAME",
@@ -65,11 +68,26 @@ def add_command(commands, common):
     choice.add_argument(
         "--saved-search", metavar="NAME", help="saved search, also one with the name favorites"
     )
-    p.add_argument("--dest", required=True, type=Path)
-    p.add_argument("--resume", action="store_true")
+    p.add_argument(
+        "--dest",
+        required=True,
+        type=Path,
+        help="existing folder for the copies, outside every scanned folder",
+    )
+    p.add_argument(
+        "--resume",
+        action="store_true",
+        help="continue an interrupted archive or add clips to a finished one, and check the copies "
+        "that are there",
+    )
     mode = p.add_mutually_exclusive_group()
-    mode.add_argument("--preview", action="store_true")
-    mode.add_argument("--apply", action="store_true")
+    mode.add_argument("--preview", action="store_true", help=HELP["preview"])
+    mode.add_argument(
+        "--apply",
+        action="store_true",
+        help="write the copies and read each one back. If a selected clip does not have the choice "
+        "Keep, nothing is copied",
+    )
 
 
 def destination(index, home, path):

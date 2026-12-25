@@ -4,7 +4,7 @@ This page lists every pyvidsort command with its purpose, its main options and
 what it can write. Use it to look something up. To learn a task step by step,
 follow the guide linked next to each command.
 
-To see all options of a command in the terminal:
+To see all options of a command in the terminal, each with its effect, unit and default:
 
 ```sh
 pyvidsort duplicates --help
@@ -80,7 +80,7 @@ These options limit the work of `scan`, `analyze`, `duplicates`, `compare`,
 
 | Option | Default | What it does |
 | --- | --- | --- |
-| `--max-seconds N` | no limit, `compare` 90 | Stops after about N seconds. |
+| `--max-seconds N` | no limit, `compare` 90 | Stops after about N seconds. In `web`, a list for a storage goal stops after 120 seconds unless you set a limit. |
 | `--max-bytes N` | no limit, `compare` 128 GiB | Stops when N bytes are charged. A plain number of bytes. |
 | `--min-free-mib N` | `0` | Stops when the work disk has less free space. |
 | `--duty 1-100` | `100` | Adds rest time below 100. |
@@ -175,7 +175,7 @@ Reads a folder and replaces the list for that volume. See [scan a drive](scannin
 | `--profile` | `inventory` | `inventory`, `light` or `deep`. |
 | `--exclude GLOB` | none | Leaves out matching files and folders. Repeatable. |
 | `--include-edits` | off | Lists trims made by pyvidsort as protected recordings. |
-| `--confirm-root` | off | Accepts a new place or identity for a known volume name. |
+| `--confirm-root` | off | Accepts a new place or identity for a known volume name. Listed clips that are not in the new folder leave the list. For a drive with other clips, use a new `--volume` name instead. |
 | `--force` | off | Clears saved details, measurements and batch results of the volume first. |
 | `--threads 1-8` | `1` | Threads requested from ffprobe. |
 | `--jobs 1` | `1` | Only one worker is supported. |
@@ -355,7 +355,8 @@ pyvidsort web --volume SHOOT
 
 Prints a private link for [Chrome or Chromium](getting-started.md#which-browser-to-use).
 Keep the terminal open. Press Ctrl-C to stop.
-The session ends after eight hours. `--volume` is required.
+The session ends after eight hours. `--volume` is required. With `--workspace` and
+`--scan-folder`, it can be a new name.
 
 | Option | What the page can do | Guide |
 | --- | --- | --- |
@@ -371,7 +372,7 @@ The session ends after eight hours. `--volume` is required.
 | `--scan-folder DIR` | off | Lets the workspace scan this folder. Only with `--workspace`. |
 | `--archive-dest DIR` | off | Lets the library or the workspace copy kept clips to this folder. |
 | `--port N` | `0` | Port on this computer. `0` finds a free one. |
-| `--clip`, `--originals`, `--force` | | See [shared options](#options-shared-by-many-commands). `--clip` works only for the ranked review. |
+| `--clip`, `--originals`, `--force` | | See [shared options](#options-shared-by-many-commands). `--clip` works only for the ranked review, and not with `--allow-cleanup`. |
 
 The page is reachable only from your own computer.
 
@@ -399,12 +400,12 @@ Filters for both commands:
 | `--favorite`, `--rating-min 0-5` | Favorites, or a minimum rating |
 | `--choice` | `undecided`, `keep`, `protected`, `later` or `reject` |
 | `--due` | Clips with a reminder that is due |
-| `--min-width`, `--min-height` | Minimum picture size in pixels |
-| `--min-duration`, `--max-duration` | Duration in seconds |
-| `--since`, `--until` | Recording date |
-| `--camera`, `--project`, `--client`, `--subject`, `--location`, `--shot-type` | Text that you saved in this field |
+| `--min-width`, `--min-height` | Minimum picture size in pixels. Leaves out clips without a known size |
+| `--min-duration`, `--max-duration` | Duration in seconds. Leaves out clips without a known duration |
+| `--since`, `--until` | Recording date. Leaves out clips without a known date |
+| `--camera`, `--project`, `--client`, `--subject`, `--location`, `--shot-type` | Text that you saved in this field. Upper and lower case do not matter |
 | `--search TEXT` | Text in paths, keywords, notes and the fields above |
-| `--save-as NAME`, `--collection NAME` | Saves the filters under an unused name, or uses saved ones |
+| `--save-as NAME`, `--collection NAME` | Saves the filters under an unused name, or uses saved ones. With `--collection`, a filter that you also give replaces the same saved one |
 | `--replace` | With `--save-as`: changes the filters that are saved under this name |
 | `--limit N` | Maximum number of results. The default `0` means all. |
 
@@ -421,12 +422,14 @@ Only for `review`:
 | --- | --- | --- |
 | `--interactive` | off | Asks for a decision for each clip. |
 | `--resume` | off | Shows only clips without a decision. |
-| `--list`, `--goal SIZE` | off | Lists clips for a storage goal, such as `20GiB`. |
+| `--list`, `--goal SIZE` | off | Lists clips for a storage goal, such as `20GiB`. Needs `--volume`. The options below turn this list on too. |
 | `--evidence` | `auto` | `auto`, `exact`, `visual` or `all`. |
-| `--prefer`, `--camera-original`, `--valuable-audio` | none | Patterns for files to keep first. Repeatable. |
+| `--prefer GLOB`, `--camera-original GLOB` | none | Patterns for files to keep first. `--camera-original` counts before `--prefer`. Repeatable. |
+| `--valuable-audio GLOB` | none | Never suggests removing these clips. Repeatable. |
 | `--backup GLOB` | none | Leaves these paths out. Repeatable. |
 | `--output FILE` | none | Writes a new `.json` or `.csv` file outside your scanned folders. |
-| `--max-bytes`, `--max-seconds`, `--duty` | no limit | Limits for this list. |
+| `--max-bytes`, `--max-seconds` | no limit | Limits for this list. |
+| `--duty 1-100` | `100` | Adds rest time below 100. |
 
 ### collection
 
@@ -459,8 +462,9 @@ pyvidsort history CLIP_ID
 ```
 
 These commands save notes in the catalog. They do not touch the video. A change to one
-clip is saved at once, unless you add `--preview`. A change to several clips,
-`tag release` and `tag undo` need `--apply`. See the [library guide](library.md).
+given clip is saved at once, unless you add `--preview`. A change to several clips,
+`--collection`, `--paths-from`, `tag release` and `tag undo` need `--apply`. See the
+[library guide](library.md).
 
 `tag accept-loss` is only for a work directory whose `review.sqlite` is missing, empty or
 the wrong one. It shows a preview and the command that goes on without the lost labels. See
@@ -497,7 +501,8 @@ Both commands accept these options:
 
 | Option | What it does |
 | --- | --- |
-| `--volume`, `--paths-from FILE`, `--collection NAME` | Selects several clips: a drive, a list of paths or a saved search. |
+| `--paths-from FILE`, `--collection NAME` | Selects several clips: a list of paths or a saved search. |
+| `--volume NAME` | Only clips of this drive. With `--collection`, it replaces the volume that is saved in the search. `--paths-from` needs it. Alone it selects no clips. |
 | `--project`, `--client`, `--location`, `--camera`, `--subject`, `--shot-type`, `--notes` | Saves text in this field. |
 | `--favorite`, `--no-favorite` | Sets or removes the favorite mark. |
 | `--project-hold`, `--no-project-hold` | Sets or removes a hold that blocks cleanup. |
@@ -523,7 +528,7 @@ pyvidsort reference CLIP_ID --at 12.5
 ```
 
 Saves one small picture for searches while the drive is away. `--at` is the time in
-seconds. Without it, the first saved range is used, or the start of the clip. See
+seconds. Without it, the start of the earliest saved range is used, or the start of the clip. See
 [save a reference frame](library.md#save-a-private-reference-frame).
 
 ## Exchange, batch and archive
@@ -552,14 +557,14 @@ changes the catalog only with `--apply`. See
 
 | Option | What it does |
 | --- | --- |
-| `--volume`, `--clip CLIP_ID`, `--collection` | Selects the clips. Here `--clip` takes an ID, not a path. |
+| `--volume`, `--clip CLIP_ID`, `--collection` | Selects the clips. Here `--clip` takes an ID, not a path. With `--collection`, `--volume` replaces the volume that is saved in the search. |
 | `--output FILE` | The new file. It must be outside your scanned folders. |
 | `--format` | File format. |
 | `--private` | For `tags`: includes notes, location and client. |
 | `--portable`, `--match-by-content` | For `tags`: writes, or uses, a checksum of the whole file to find the same clip on another drive. |
 | `--skip-unclear` | For `tags import` with `--match-by-content`: imports the rows that match exactly one clip, and lists the others. Without it, one such row stops the import. See [a drive with identical copies](library.md#import-labels-for-a-drive-with-identical-copies). |
 | `--row ID` | For `tags import` with `--match-by-content`: uses only this row of the file, named by its clip ID in the file. Repeatable. |
-| `--merge keep-local` or `prefer-incoming` | For `tags import`: decides which value wins. |
+| `--merge keep-local` or `prefer-incoming` | For `tags import` and `tags inspect`: decides which value wins. Without it, a conflict stops the command. |
 | `--adjacent` | For `tags export`: allows one new sidecar file next to the recording. |
 
 ### batch
@@ -587,9 +592,9 @@ It never removes the originals. See
 | --- | --- |
 | `--clip CLIP_ID`, `--favorite`, `--collection NAME` or `--saved-search NAME` | Required. Chooses the clips: single clips, all clips that you marked as favorites, or a saved search. `--clip` is repeatable. |
 | `--dest DIR` | Required. An existing folder outside your scanned folders. [Do not scan it](batch-and-exchange.md#if-you-scanned-the-archive-folder). |
-| `--volume NAME` | Limits the choice to one drive. |
+| `--volume NAME` | Only clips of this drive. With a saved search, it replaces the volume that is saved in it. |
 | `--preview` | Shows what would be copied. This is the default. |
-| `--apply` | Makes the copies. |
+| `--apply` | Makes the copies. If a selected clip does not have the choice Keep, nothing is copied. |
 | `--resume` | Continues an interrupted archive, or adds clips to a finished one. Checks the copies that are already there. |
 
 `--collection favorites` means the same as `--favorite`. If you also have a saved search with
@@ -659,11 +664,11 @@ With `--json`, the entry in `errors` can also have a `cause` (`protected`, `chan
 
 | Option | Default | What it does |
 | --- | --- | --- |
-| `--volume NAME` | required | Drive to plan for. |
+| `--volume NAME` | required, but refused with `show` | Drive to plan for. |
 | `--out FILE` | none | Writes the plan to a new file. |
 | `--goal SIZE` | `0` | Compares the plan with the space you want. Needs `--out`. |
 | `--with-lrf` | off | Also includes a verified duplicate LRF of each whole recording. Needs `--out`. |
-| `--clip PATH` | all | Limits the plan. Repeatable. |
+| `--clip PATH` | all | Limits the plan. Repeatable. Refused with `show`. |
 | `--originals`, `--force` | off | Only for the preview without `--out`. See [shared options](#options-shared-by-many-commands). |
 
 ### quarantine
@@ -677,7 +682,7 @@ pyvidsort quarantine --plan ~/cleanup-1.json --preview
 | `--plan FILE` | Required. |
 | `--preview` | Checks everything and changes nothing. This is the default. |
 | `--apply` | **Moves rejected files into quarantine and makes the planned cuts.** Asks you to type a confirmation. |
-| `--approve` | Saves your typed confirmation for one later run. |
+| `--approve` | Saves your typed confirmation for one later run. That run needs `--apply` and `--approved-revision`, or it asks again. |
 | `--approved-revision REVISION` | Uses this confirmation together with `--apply`. |
 
 ### restore
@@ -692,7 +697,7 @@ Without an ID or `--batch` it lists what is in quarantine.
 | --- | --- |
 | `--volume NAME` | Required. |
 | `--preview` | Checks the files and changes nothing. |
-| `--apply` | **Moves the originals back** after you confirm. |
+| `--apply` | **Moves the originals back** after you confirm. For a cut, the edited copy moves to quarantine. |
 | `--batch REVISION` | Restores everything from one plan. |
 | `--keep-both` | Restores one file under a new name if the old name is in use. |
 | `--at-root DIR` | Restores when the same drive has a new path or device number. |
@@ -711,8 +716,8 @@ quarantine history.
 | --- | --- | --- |
 | `--volume NAME` | required | Drive with the quarantine. |
 | `--preview` | on | Checks that a verified copy or edit survives. Changes nothing. |
-| `--apply` | off | Deletes after you type a confirmation. Works only in a terminal, not in a script. |
-| `--goal-bytes N` | `0` | Compares the result with the space you want. A plain number of bytes. |
+| `--apply` | off | Deletes the files of the given operations after you type a confirmation. Needs their IDs. Works only in a terminal, not in a script. |
+| `--goal-bytes N` | `0` | The space you want. After `--apply`, the report says how much is missing. A plain number of bytes. |
 | `--close-missing` | off | Closes the record of an interrupted purge whose file is already gone. Removes nothing. |
 | `--retire` | off | Ends the block of [a damaged journal entry](cleanup.md#retire-the-entry) whose quarantine folder is empty. Removes nothing. |
 | `--at-root DIR` | none | With `--retire`: the same drive at a new path or with a new device number. |

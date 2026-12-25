@@ -207,7 +207,7 @@ pyvidsort reference CLIP_ID --at 12.5 --cache-mib 32
 pyvidsort find --include-offline --tag sunset --references
 ```
 
-Without `--at`, it uses the start of the first saved range, or 0. In the library,
+Without `--at`, it uses the start of the earliest saved range, or 0. In the library,
 pause the player and choose **Save offline frame**. **View saved frame** works with
 the drive unplugged. The button appears only for a clip with a saved frame. The second
 command adds the picture paths to the result.
