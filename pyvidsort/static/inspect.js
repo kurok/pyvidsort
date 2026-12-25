@@ -477,7 +477,7 @@ window.inspectPair = function (cards, request, onClose, volume, chunk = 12) {
             later: "Cleanup leaves it alone until you decide.",
             protected: "Cleanup leaves it alone. After you close this window, only the terminal can end the protection.",
             reject: "No file moved. Cleanup is a separate step.",
-          }[choice] + (solo ? "" : " " + otherLetter + " is unchanged.");
+          }[choice] + reasonNote(result) + (solo ? "" : " " + otherLetter + " is unchanged.");
       } catch (e) {
         showMessage(feedback, e.message);
       } finally {

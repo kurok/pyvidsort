@@ -22,9 +22,9 @@ pyvidsort duplicates --volume SHOOT --similar \
 ```
 
 ```text
-94.6% fingerprint agreement: ['Interview/take-1.mp4', 'Interview/take-3.mp4']
+94.6% fingerprint agreement: 'Interview/take-1.mp4' and 'Interview/take-3.mp4'
 …
-85.7% fingerprint agreement: ['Interview/take-1.mp4', 'Interview/take-2.mp4']
+85.7% fingerprint agreement: 'Interview/take-1.mp4' and 'Interview/take-2.mp4'
 …
 3 candidate pairs. No storage savings inferred.
 ```
@@ -100,7 +100,7 @@ pyvidsort find --volume SHOOT --tag interview --rating-min 4
 ```
 
 ```text
-1 matches
+1 match
 1fa68ae82e7eee89df2687094267111c 'SHOOT' 'Interview/take-1.mp4'  revision 2 seek 0 s
   keep 5 stars 'Harbour' ['interview'] 'best delivery'
 ```

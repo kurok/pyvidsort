@@ -13,7 +13,7 @@ from fractions import Fraction
 from functools import partial
 from pathlib import Path
 
-from . import catalog, incomplete, media, previews
+from . import catalog, incomplete, media, previews, wording
 from .resources import BudgetReached
 
 
@@ -319,6 +319,8 @@ def features(
                 if mode == "lrf":
                     raise
                 fallback = str(exc)
+                if getattr(exc, "errno", None) is not None:
+                    fallback = "The LRF preview cannot be used. " + wording.clip(exc, step=False)
         source = "lrf"
         if frames is None:
             source = "original"
@@ -640,7 +642,7 @@ def collect_features(
                     sample_cache=sample_cache,
                 )
             except (OSError, ValueError) as exc:
-                result["errors"].append({"path": path, "error": str(exc)})
+                result["errors"].append({"path": path, "error": wording.clip(exc)})
                 continue
             result["sources"][data["source"]] += 1
             result["reused"] += reused

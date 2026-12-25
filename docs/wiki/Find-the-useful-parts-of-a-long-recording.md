@@ -92,7 +92,7 @@ pyvidsort find --tag market
 ```
 
 ```text
-1 matches
+1 match
 5e98fd8c1e1a52c1de10a1ceea1ac4a9 'SHOOT' 'Long/clip.mp4'  revision 2 seek 158.0 s
 ```
 

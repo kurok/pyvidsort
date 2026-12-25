@@ -1,5 +1,6 @@
 """Local catalog. A scan generation is usable only after successful traversal."""
 
+import errno
 import json
 import math
 import os
@@ -12,7 +13,7 @@ from collections import OrderedDict, defaultdict
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-from . import flush
+from . import flush, wording
 
 SCHEMA = """
 CREATE TABLE roots (
@@ -89,7 +90,7 @@ def resolve_paths(db, volume, paths):
 
 
 def connect(home):
-    home.mkdir(parents=True, mode=0o700, exist_ok=True)
+    wording.work_folder(home)
     db = flush.connect(home / "catalog.sqlite")
     try:
         return upgrade(db)
@@ -135,7 +136,7 @@ def upgrade(db):
 def identity(path):
     info = path.stat()
     if not path.is_dir():
-        raise NotADirectoryError(str(path))
+        raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), str(path))
     return info.st_dev, info.st_ino
 
 

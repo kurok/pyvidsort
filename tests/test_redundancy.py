@@ -188,7 +188,7 @@ class RedundancyTests(unittest.TestCase):
         first = self.cli("redundancy")
         self.assertEqual(first["sources"], {"lrf": 1, "original": 1})
         self.assertEqual(first["matches"][0]["reference"]["interval"], [3, 12])
-        self.assertIn("repeated sequences", self.cli("redundancy", output=None))
+        self.assertIn("1 repeated sequence · ", self.cli("redundancy", output=None))
         warm = self.cli("redundancy", "--max-bytes", "0", output="--redact")
         self.assertEqual(warm["matches_count"], 1)
         self.assertEqual(warm["reused"], 2)

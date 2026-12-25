@@ -29,7 +29,7 @@ of generated clips:
 ```text
 Keep Backup/clip.mp4 (first path alphabetically)
   Identical: Camera/clip.mp4
-1 verified groups, 2 excluded, 793,839 potential bytes
+1 verified group, 2 excluded, 793,839 potential bytes
   2 excluded: camera structure or possible span
 Logical estimate only. Shared or compressed storage may free less.
 Excluded clips never count as potential bytes, also if they have copies.
@@ -125,7 +125,7 @@ Keep [VAULT] clip.mp4 (preferred volume, first path alphabetically)
   Identical: [SHOOT] Camera/clip.mp4
 Read-only estimate for [SHOOT] only. External keepers cannot authorize cleanup.
 [VAULT] 0 excluded
-1 verified groups, 2 excluded, 1,587,678 potential bytes
+1 verified group, 2 excluded, 1,587,678 potential bytes
   2 excluded: camera structure or possible span
 ...
 ```
@@ -265,13 +265,17 @@ One pair from the example folder looks like this. The lines with the technical
 details are left out.
 
 ```text
-99.6% fingerprint agreement: ['Camera/clip.mp4', 'Exports/clip-small.mp4']
-  Matched timestamps (seconds) and agreement: [[4.0, 4.0, 1.0], [12.0, 12.0, 0.988], [20.0, 20.0, 1.0]]
-  Differing fields ['width', 'height'] Only sampled pictures matched. Audio, edits between frames and unique endings are unverified.
+99.6% fingerprint agreement: 'Camera/clip.mp4' and 'Exports/clip-small.mp4'
+  Pictures that match, at seconds in the first and in the second clip:
+    4.00 and 4.00 · 100.0%
+    12.00 and 12.00 · 98.8%
+    20.00 and 20.00 · 100.0%
+  Different: width, height
+  Only sampled pictures matched. Audio, edits between frames and unique endings are unverified.
 ```
 
-Each group of three numbers is the time in the first clip, the time in the second
-clip and how well the pictures agree. The last line names what differs, here the
+Each line with a percentage has the time in the first clip, the time in the second
+clip and how well the pictures agree. The line `Different` names what differs, here the
 picture size.
 
 **A match is a reason to look, not proof.** The percentage describes a few

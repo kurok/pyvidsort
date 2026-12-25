@@ -13,7 +13,18 @@ from collections import Counter, defaultdict
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-from . import catalog, failures, incomplete, label_file, library, marks, media, needs, versions
+from . import (
+    catalog,
+    failures,
+    incomplete,
+    label_file,
+    library,
+    marks,
+    media,
+    needs,
+    versions,
+    wording,
+)
 from .organize import FORMATS, is_helper
 from .resources import BudgetReached
 from .review import Blocked
@@ -427,7 +438,7 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
                 return
             denied.add(path)
         shown = path.relative_to(root).as_posix() if path != root else str(root)
-        errors.append({"path": shown, "error": str(exc), "errno": exc.errno})
+        errors.append({"path": shown, "error": wording.plain(exc), "errno": exc.errno})
 
     def closed(exc):
         """Name a folder that did not open. The error has only the last part of its path."""
@@ -451,7 +462,8 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
                     if not is_helper(name, fd):
                         helpers.remove(name)
                 except OSError as exc:
-                    text = f"Cannot tell a video from a helper file of macOS. {exc}"
+                    text = "Cannot tell a video from a helper file of macOS. "
+                    text += wording.plain(exc)
                     path = (local / name).as_posix()
                     errors.append({"path": path, "error": text, "errno": exc.errno})
             if len(helpers) == before:
@@ -864,7 +876,7 @@ def scan(
             folders[str(Path(path).parent)] += info.st_size
             if result["files"] % 200 == 0:
                 db.commit()
-                progress(f"Inventoried {result['files']} videos")
+                progress(f"Inventoried {wording.count(result['files'], 'video')}")
         inventory_complete = not traversal_errors
         stamps = {path: stamp for path, (stamp, _) in listed.items()}
         result["same_files"] = catalog.same_files(stamps.items())
@@ -880,7 +892,9 @@ def scan(
         result["planned_probe_bytes"] = sum(x[2] for x in pending)
         db.commit()
         if pending:
-            progress(f"{len(pending)} probes planned ({result['planned_probe_bytes']} input bytes)")
+            progress(
+                f"{wording.count(len(pending), 'probe')} planned ({result['planned_probe_bytes']} input bytes)"
+            )
         for done, (path, stamp, _, table) in enumerate(pending, 1):
             reasons = protected.get(path, [])
             key = metadata = failure = None
@@ -934,7 +948,7 @@ def scan(
             if problem or done % 25 == 0:
                 db.commit()
             if done % 25 == 0:
-                progress(f"Probed {done} videos")
+                progress(f"Probed {wording.count(done, 'video')}")
         if catalog.identity(root) != (device, inode):
             raise OSError("Drive identity changed during scan")
         if inventory_complete:
@@ -991,9 +1005,11 @@ def scan(
                 raise reached
     except (BudgetReached, OSError) as exc:
         if isinstance(exc, PermissionError) and str(exc.filename) == str(root):
-            traversal_errors.append({"path": str(root), "error": str(exc), "errno": exc.errno})
+            traversal_errors.append(
+                {"path": str(root), "error": wording.plain(exc), "errno": exc.errno}
+            )
         else:
-            stopped = str(exc)
+            stopped = wording.plain(exc)
             errors.append({"path": str(root), "error": stopped})
     finally:
         errors.extend({k: e[k] for k in ("path", "error")} for e in traversal_errors)

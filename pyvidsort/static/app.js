@@ -557,7 +557,8 @@ async function whole(choice, clip, same) {
       $("saved").textContent =
         "Undone. " + shortname(undoing.clip) + " is " + choiceName(undoing.choice) + " again.";
     else if (result.batch)
-      $("saved").textContent = shortname(clip) + " is saved as " + choiceName(choice) + ".";
+      $("saved").textContent =
+        shortname(clip) + " is saved as " + choiceName(choice) + "." + reasonNote(result);
   } catch (e) {
     message("notice", e.message);
   } finally {

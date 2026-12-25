@@ -67,7 +67,7 @@ These work for every command except `organize`.
 | Option | Default | What it does |
 | --- | --- | --- |
 | `--work-dir DIR` | `PYVIDSORT_HOME`, or `~/.pyvidsort` | Chooses the private work directory. Commands on a page or in a comparison report do not name it, and a note says so. |
-| `--json` | off | Prints a full report for scripts. It can contain private paths and names. |
+| `--json` | off | Prints a full report for scripts. It can contain private paths and names. A script always needs this option, because the text for the terminal can change. |
 | `--redact` | off | Prints totals only, without paths or names. |
 
 You cannot use `--json` and `--redact` together. `web` accepts neither of them.
@@ -128,7 +128,8 @@ the folder. The name of a new volume needs more than spaces.
 | 130 | You stopped it with Ctrl-C. If you do this while `compare --audition` plays a sample, only the playback ends. The report follows, with status 0 or 1. |
 
 If you cancel a cleanup command at its prompt, you see `Cancelled.` and nothing has
-changed.
+changed. If the phrase that you type does not match, the message says so, and nothing has
+changed either.
 
 `duplicates --similar`, `redundancy` and `rank` also end with status 1 if they reach a
 [limit of the search](troubleshooting.md#the-search-reached-its-limit). The matches in the
@@ -206,7 +207,7 @@ with `--max-mib`.
 | `--apply` | Deletes the frames from the preview. Needs `--approved-revision`. |
 | `--approved-revision REVISION` | The value from the preview. If the frames are not the same any more, nothing is deleted. |
 
-In `catalog stats`, `unused_frames` and `unused_frame_bytes` count these frames.
+In `catalog stats --json`, `unused_frames` and `unused_frame_bytes` count these frames.
 `unnamed_frames` and `unnamed_frame_bytes` count frames from an earlier version that do
 not say which clip they show. They stay. `unclear_frames` counts the other files that stay
 because pyvidsort cannot tell. If you press Ctrl-C during `--apply`, the report still
@@ -456,7 +457,9 @@ the wrong one. It shows a preview and the command that goes on without the lost 
 [if your labels are missing](library.md#if-your-labels-are-missing).
 
 `decide` needs one of `--keep`, `--protect` (or `--protected`), `--later`, `--reject` or
-`--undecided`. None of them moves or deletes a file.
+`--undecided`. None of them moves or deletes a file. A new choice clears the reason of
+the earlier one, unless you give a new `--reason`. `history` keeps the old reason, and
+`tag undo` brings it back.
 
 | Option of `decide` | What it does |
 | --- | --- |

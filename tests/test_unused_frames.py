@@ -108,7 +108,8 @@ class UnusedFrameTests(unittest.TestCase):
         stats = self.cli("catalog", "stats")
         self.assertEqual([stats[key] for key in unused_frames.FIELDS], [2, size, 0, 0, 0])
         self.assertEqual(stats["saved_frames"], 3)
-        self.assertIn('"unused_frames": 2', self.terminal("catalog", "stats"))
+        text = self.terminal("catalog", "stats")
+        self.assertIn(f"Of these, frames that no listed clip uses: 2, {size:,} bytes", text)
         redacted = self.terminal("catalog", "stats", "--redact")
         self.assertEqual(json.loads(redacted)["unused_frame_bytes"], size)
 
@@ -609,7 +610,7 @@ class UnusedFrameTests(unittest.TestCase):
         with patch.object(unused_frames, "delete", press):
             args = ["--unused-frames", "--apply", "--approved-revision", self.preview()["revision"]]
             text = self.terminal("cache", "prune", *args, code=130)
-        self.assertIn("Deleted 1 saved reference frames", text)
+        self.assertIn("Deleted 1 saved reference frame that", text)
         self.assertIn("Interrupted. 0 unused", text)
         self.assertNotIn("probe", text)
 

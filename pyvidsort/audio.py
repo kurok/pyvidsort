@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from silero_vad_lite import SileroVAD
 
-from . import catalog, media
+from . import catalog, media, wording
 from .resources import BudgetReached
 
 RATE = 48000
@@ -333,7 +333,7 @@ def review(db, name, result, budget, force=False, extra=()):
             result["errors"].append({"error": str(exc)})
             break
         except (OSError, ValueError, RuntimeError) as exc:
-            result["errors"].append({"path": path, "error": str(exc)})
+            result["errors"].append({"path": path, "error": wording.clip(exc)})
     if not catalog.online(root):
         raise ValueError("Drive disconnected during audio review. Reconnect and rescan.")
     if result["errors"]:

@@ -10,7 +10,7 @@ import zlib
 from contextlib import closing
 from pathlib import Path
 
-from . import catalog, duplicates, edit_windows, flush, label_file, visual
+from . import catalog, duplicates, edit_windows, flush, label_file, visual, wording
 from .exchange import read_file
 from .library import damaged_paths, held_paths
 from .resources import BudgetReached, usage
@@ -315,8 +315,11 @@ def execute(args, home, parser, run):
         if args.report and catalog.inside(args.report.resolve(), root):
             raise ValueError("Keep reports outside the media tree.")
     if args.report and (args.report.exists() or args.report.is_symlink()):
-        raise ValueError("Choose a new report path.")
-    home.mkdir(parents=True, exist_ok=True, mode=0o700)
+        raise ValueError(
+            f"{str(args.report)!r} already exists, and pyvidsort does not replace it. Choose a new "
+            "report path."
+        )
+    wording.work_folder(home)
     # Increment the key when checkpoint semantics or report structure changes.
     job = hashlib.sha256(json.dumps(["batch-v1", spec], sort_keys=True).encode()).hexdigest()
     start = time.monotonic()
@@ -346,9 +349,7 @@ def execute(args, home, parser, run):
         ]
         report["errors"] = [{"stage": r["stage"], "error": r["state"]} for r in failed]
     if args.report:
-        with os.fdopen(
-            os.open(args.report, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w"
-        ) as out:
+        with os.fdopen(wording.new_file(args.report), "w") as out:
             json.dump(report, out)
             out.flush()
             os.fsync(out.fileno())

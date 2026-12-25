@@ -739,7 +739,8 @@ class ImportCopies(unittest.TestCase):
         self.file.write_text(json.dumps(document))
         for options in ((), ("--match-by-content",), ("--match-by-content", "--skip-unclear")):
             data = self.cli("tags", "import", self.file, *options, "--apply", code=2)
-            self.assertEqual(data["errors"][0]["error"], "Portable content check failed.")
+            error = data["errors"][0]["error"]
+            self.assertIn("'b.mp4': Portable content check failed.", error)
         self.assertEqual(self.labels("SHOOT"), {"b.mp4": ["boat"]})
 
     def test_import_that_adds_a_label_says_that_the_hold_stays_released(self):
@@ -879,7 +880,7 @@ class ImportCopies(unittest.TestCase):
         clip = self.moved / path
         if how == "missing":
             clip.unlink()
-            return "No such file or directory"
+            return "The file was moved, renamed, replaced or deleted since the last scan."
         clip.write_bytes(b"change")
         os.utime(clip, (1, 1))
         return "File changed since inventory"
@@ -1088,7 +1089,10 @@ class ImportCopies(unittest.TestCase):
 
         with patch.object(exchange, "digest", side_effect=broken):
             self.main(*self.command("--apply"), code=2)
-            self.assertIn("'MOVED' 'b.mp4' · 'Input/output error'", self.errors)
+            self.assertIn(
+                "'MOVED' 'b.mp4' · 'The system reported a problem. (Input/output error)'",
+                self.errors,
+            )
             data = self.load("--skip-unclear", "--apply", code=1)
         # All three have the same size, so none of these rows is clear.
         self.assertEqual([r["reason"] for r in data["unclear"]], ["not compared"] * 2)

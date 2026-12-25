@@ -360,7 +360,9 @@ class AccessTests(Fixture):
         with patch.object(os, "stat", broken):
             text = self.scan(code=1, text=True)
         self.assertIn("The scan could not read 'z', 'day/locked'.", text)
-        self.assertNotIn("This account has no access", text)
+        # Only the line of this folder says so. The advice for the whole scan does not.
+        self.assertEqual(text.count("This account has no access to "), 1)
+        self.assertIn("day/locked This account has no access to ", text)
 
     def test_helper_file_without_access(self):
         self.write("day/._b.mp4")

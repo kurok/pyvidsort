@@ -136,6 +136,11 @@ class HeldFolder:
                 # For an existing folder, a drive can also report another error than EEXIST.
                 if not os.path.isdir(self.base / part):
                     exc.filename = str(self.base / part)
+                    if exc.errno == errno.EEXIST:
+                        raise OSError(
+                            f"The copies need the folder {exc.filename!r}, but a file has this name. "
+                            f"Rename the file, or choose another destination. ({exc.strerror})"
+                        ) from exc
                     raise
 
     def reported(self, folder, synced=True):

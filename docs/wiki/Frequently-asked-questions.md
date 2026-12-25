@@ -44,7 +44,7 @@ The tool never overwrites it.
 
 - `organize` compares files of the same size byte by byte when you use `--apply`. It skips an exact copy with the words `(same content)`. Anything else gives the message `Not copied`. A preview does not compare the content.
 - `restore` stops until you choose [Keep both files](Undo-a-cleanup-or-get-files-back.md#keep-both-files).
-- An export or a plan stops with `File exists`. Choose a new name.
+- An export or a plan stops with `… already exists, and pyvidsort does not replace it`. Choose a new name.
 
 ### When can I erase my camera card?
 

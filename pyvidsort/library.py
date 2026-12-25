@@ -916,6 +916,9 @@ def edit(
         raise ValueError("Unknown field.")
     tags = [typed(tag) for tag in tags]
     d = copy.deepcopy(item["data"])
+    if fields.get("choice", d["choice"]) != d["choice"] and "reason" not in fields:
+        # The reason belongs to the choice that this ends. The history keeps it.
+        fields = {**fields, "reason": ""}
     if release:
         d["range_hold"] = False
     if start is not None or end is not None:
@@ -1046,6 +1049,16 @@ def write(db, uid, volume, path, revision, before, data, batch, origin):
     db.executemany("INSERT INTO labels VALUES(?,?)", [(tag, uid) for tag in tagset(data)])
 
 
+def cleared_reasons(changes):
+    """Name each reason that goes away together with its choice."""
+    cleared = [
+        {"id": i["id"], "path": i["path"], "reason": i["data"]["reason"]}
+        for i, d in changes
+        if i["data"]["choice"] != d["choice"] and i["data"]["reason"] and not d["reason"]
+    ]
+    return {"cleared_reasons": cleared} if cleared else {}
+
+
 def outcome(changes, batch, same=()):
     """Report a change, and by name each choice that it replaces.
 
@@ -1117,6 +1130,8 @@ def save(
     }
     batch = secrets.token_hex(12) if apply and len(same) < len(changes) else None
     result = outcome(changes, batch, same)
+    if origin not in ("undo", UNDO_EARLIER):
+        result.update(cleared_reasons(changes))
     if apply:
         with db:
             for item, d in changes:

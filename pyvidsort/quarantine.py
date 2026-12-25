@@ -1128,8 +1128,31 @@ def check_restore_target(session, record, parent, path, original, keep_both):
         raise Blocked(text, cause="occupied", path=record["path"], file=str(path))
 
 
+def check_original_folder(session, record, path):
+    """Say how to go on if the folder that a clip came from is gone."""
+    try:
+        with directory(session, path.parent):
+            pass
+    except (FileNotFoundError, NotADirectoryError) as exc:
+        # On a lost drive, no folder must be created.
+        session.check_volume()
+        folder = repr(str(session.directory / path.parent))
+        if isinstance(exc, FileNotFoundError):
+            step = (
+                f"The original folder of {record['path']!r} is missing. Create the folder {folder}"
+            )
+        else:
+            step = (
+                f"The original folder of {record['path']!r} is not a folder any more. Move away what "
+                f"has its name now, and create the folder {folder}"
+            )
+        text = step + " again, then restore the clip again."
+        raise Blocked(text, cause="restore", path=record["path"], file=str(path.parent)) from exc
+
+
 def reconcile(session, record, journal, progress, preview, keep_both):
     path = restore_path(record, keep_both)
+    check_original_folder(session, record, path)
     with directory(session, path.parent) as parent, directory(session, record["archive"]) as vault:
         progress("Verifying original and edited content")
         expected = session.live(record["original"])

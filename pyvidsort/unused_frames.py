@@ -16,7 +16,7 @@ import threading
 from collections import Counter, namedtuple
 from contextlib import contextmanager, suppress
 
-from . import catalog, label_file, library, previews, versions
+from . import catalog, label_file, library, previews, versions, wording
 from .commands import command, work_dir
 from .review import Stale
 
@@ -300,7 +300,7 @@ def prune(db, home, args):
                     gone.append(frame)
                     continue
                 except OSError as exc:
-                    errors.append({"path": row["file"], "error": str(exc)})
+                    errors.append({"path": row["file"], "error": wording.plain(exc)})
             if approved:
                 row["deleted"] = False
             left.append(frame)
@@ -318,7 +318,9 @@ def prune(db, home, args):
         try:
             result.update(catalog.cache(home))
         except OSError as exc:
-            errors.append({"error": f"Could not count the saved pictures that are left. {exc}"})
+            errors.append(
+                {"error": "Could not count the saved pictures that are left. " + wording.plain(exc)}
+            )
         result["pruned_frames"] = len(gone)
         result["pruned_bytes"] = sum(frame.info.st_size for frame in gone)
         if unused and not approved:
@@ -326,7 +328,9 @@ def prune(db, home, args):
             result["apply_command"] = command(*preview, "--apply", "--approved-revision", code)
         if pressed:
             result["interrupted"] = True
-            errors.append({"error": f"Interrupted. {len(left)} unused frames are left."})
+            verb = "is" if len(left) == 1 else "are"
+            text = f"Interrupted. {wording.count(len(left), 'unused frame')} {verb} left."
+            errors.append({"error": text})
         if errors:
             result["errors"] = errors
         return result
@@ -337,9 +341,8 @@ def describe(data):
     frames = [frame for frame in data["frames"] if frame.get("deleted", True)]
     size = sum(frame["bytes"] for frame in frames)
     verb = "Deleted" if data["applied"] else "Found"
-    lines = [
-        f"{verb} {len(frames)} saved reference frames that no listed clip uses, {size:,} bytes"
-    ]
+    found = wording.count(len(frames), "saved reference frame")
+    lines = [f"{verb} {found} that no listed clip uses, {size:,} bytes"]
     for frame in frames:
         state = "not in the list"
         if frame["current_id"]:
@@ -356,14 +359,20 @@ def describe(data):
             lines.append(f"    For a new frame: {frame['save_command']}")
     if data["not_shown"]:
         lines.append(
-            f"Not shown because of --same-recording: {data['not_shown']} other unused frames"
+            "Not shown because of --same-recording: "
+            + wording.count(data["not_shown"], "other unused frame")
         )
     reasons = Counter(entry["reason"] for entry in data["kept"])
     unnamed = reasons.pop(UNNAMED, 0)
     for reason, number in reasons.items():
-        lines.append(f"Kept {number} frames, because it is not clear if they are unused. {reason}")
+        lines.append(
+            f"Kept {wording.count(number, 'frame')}, because it is not clear if "
+            f"{'it is' if number == 1 else 'they are'} unused. {reason}"
+        )
     if unnamed:
-        lines.append(f"Kept {unnamed} frames, {data['unnamed_frame_bytes']:,} bytes. {UNNAMED}")
+        lines.append(
+            f"Kept {wording.count(unnamed, 'frame')}, {data['unnamed_frame_bytes']:,} bytes. {UNNAMED}"
+        )
         lines.append(
             "  To remove them, you can only delete all saved pictures, also the frames of listed "
             f"clips: {data['clear_command']}"

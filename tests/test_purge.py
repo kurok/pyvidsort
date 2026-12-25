@@ -605,6 +605,10 @@ class PurgeTests(ReviewFixture):
         before, events = snapshot(self.root), self.purge.journal.events()[run]
         self.assertEqual(self.close_missing("--preview", run=run).splitlines(), lines)
         self.assertEqual((self.entry(run), self.purge.journal.events()[run]), (record, events))
+        for reply, said in (("MISSING", "The phrase did not match"), ("", "Cancelled.")):
+            text = self.close_missing("--apply", run=run, answer=[reply], code=1)
+            self.assertIn(said, text.splitlines()[-1])
+            self.assertEqual(self.entry(run), record)
         asked = []
 
         def answer(text):

@@ -11,6 +11,7 @@ from . import library as lib
 from .commands import work_dir
 from .review import RECONNECT
 from .searches import FILTERS, collection
+from .wording import count
 
 COMMANDS = ("find", "review", "decide", "tag", "history", "collection")
 OTHERS = (
@@ -369,6 +370,20 @@ def counted(choices):
     return ", ".join(f"{count} {choice}" for choice, count in sorted(choices.items()))
 
 
+def display_cleared(data):
+    """Name the reasons that a change of the choice clears."""
+    cleared = data.get("cleared_reasons", [])
+    if cleared:
+        verb = "cleared" if data["applied"] else "will be cleared"
+        it, choice = ("it", "choice") if len(cleared) == 1 else ("them", "choices")
+        reasons = count(len(cleared), "reason")
+        print(f"{reasons} of the earlier {choice} {verb}. history keeps {it}:")
+        for clip in cleared[: lib.LISTED]:
+            print(" ", clip["id"], holds.brief(clip["path"]), holds.brief(clip["reason"]))
+        if len(cleared) > lib.LISTED:
+            print(f"  {len(cleared) - lib.LISTED} more. --json lists all of them.")
+
+
 def display_choices(data):
     """Say after the list which choices a change replaces, and how to undo it."""
     total, shown = sum(data["replaced_choices"].values()), data["replaced"]
@@ -384,6 +399,7 @@ def display_choices(data):
                 print(" ", clip["id"], name, clip["from"], "→", clip["to"])
             if total > len(shown):
                 print(f"  {total - len(shown)} more")
+    display_cleared(data)
     skipped = data.get("skipped_choices")
     if skipped:
         print(f"Left as they are, because they have a choice: {counted(skipped)}")
@@ -417,13 +433,13 @@ def display(data):
             if data.get("changed") == 0
             else "Preview only · no changes saved"
         )
-    print(data.get("files", 0), "matches")
+    print(count(data.get("files", 0), "match", "matches"))
     for i in data.get("earlier", []):
         now = f"now {i['current_id']}" if i["current_id"] else "not in the list"
         held = "holds this path" if i["held"] else ""
         print(i["id"], repr(i["volume"]), repr(i["path"]), i["changed_utc"], now, held)
         d = i["data"]
-        print(" ", d["choice"], d["rating"], "stars", repr(d["keywords"]), repr(d["reason"]))
+        print(" ", d["choice"], count(d["rating"], "star"), repr(d["keywords"]), repr(d["reason"]))
         for field in ("favorite", "project_hold", "range_hold", "remind", *lib.FIELDS):
             if d[field] and field != "reason":
                 print(" ", field, "" if d[field] is True else repr(d[field]))
@@ -460,8 +476,7 @@ def display(data):
         print(
             " ",
             d["choice"],
-            d["rating"],
-            "stars",
+            count(d["rating"], "star"),
             repr(d["project"]),
             repr(d["keywords"]),
             repr(d["reason"]),
@@ -485,6 +500,18 @@ def display(data):
         searches.display_saved(data["collection"])
 
 
+def reject_question(item, rejected):
+    """Ask before a Reject. Say that the clip may be unique only if no exact copy is known."""
+    row = item.get("priority") or {}
+    survivor = row.get("survivor")
+    if row.get("kind") != "exact" or not survivor or survivor["id"] in rejected:
+        return "This may be unique. Type REJECT to record the choice > "
+    return (
+        f"The full byte comparison found an exact copy, {survivor['path']!r}. Check that you keep "
+        "that one. Type REJECT to record the choice > "
+    )
+
+
 def interactive(args, parser, run):
     if (
         args.json
@@ -506,6 +533,7 @@ def interactive(args, parser, run):
     for warning in result.get("warnings", []):
         print(warning, file=sys.stderr)
     status = int(bool(result.get("errors") or result.get("warnings")))
+    rejected = set()
     for i in result["items"]:
         if not i["online"] or not i["complete"] or lib.DAMAGED in i["protections"]:
             continue
@@ -541,10 +569,14 @@ def interactive(args, parser, run):
                 str(i["revision"]),
             ]
             if cmd == "r":
-                if input("This may be unique. Type REJECT to record the choice > ") != "REJECT":
+                if input(reject_question(i, rejected)) != "REJECT":
                     continue
                 options.append("--acknowledge-unique")
-            options.extend(["--reason", input("Reason (optional) > ")])
-            run(parser().parse_args(options))
+            # Without an answer the reason stays if the choice does.
+            if reason := input("Reason (optional) > "):
+                options.extend(["--reason", reason])
+            display_cleared(run(parser().parse_args(options)))
+            if cmd == "r":
+                rejected.add(i["id"])
             break
     return status

@@ -474,6 +474,7 @@ def recover_pending(session, record, journal, *, keep_both=False):
         # A collision after confirmation must not move a staged original or
         # change the pending operation to applied. Restore checks again.
         path = storage.restore_path(record, keep_both)
+        storage.check_original_folder(session, record, path)
         with storage.directory(session, path.parent) as parent:
             storage.check_restore_target(session, record, parent, path, True, keep_both)
         session.check_volume()
@@ -858,7 +859,8 @@ def close_missing(session, args):
     except (EOFError, KeyboardInterrupt):
         answer = ""
     if answer != phrase:
-        print("Cancelled.")
+        wrong = "The phrase did not match, so nothing was closed. Run the command again."
+        print(wrong if answer else "Cancelled.")
         return 1
     if time.monotonic() - started >= TTL:
         raise Stale("Confirmation expired. Preview again.")
@@ -966,8 +968,14 @@ class Purge:
     def commit(self, body):
         with self.lock:
             pending, self.pending = self.pending, None
-            if not pending or pending[0] <= time.monotonic() or body != pending[1]:
+            late = not pending or pending[0] <= time.monotonic()
+            if late or not isinstance(body, dict) or body.get("ticket") != pending[1]["ticket"]:
                 raise Stale("Purge approval missing, expired or already consumed. Preview again.")
+            if body != pending[1]:
+                raise Stale(
+                    "The phrase did not match, so nothing was removed. Each phrase works only once. "
+                    "Preview again to get a new one."
+                )
             with exclusive(self.session), storage.directory(self.session) as root:
                 return self._commit(pending[2], pending[3], root)
 
@@ -1059,7 +1067,10 @@ def terminal(session, args):
             if item["ack"]:
                 answers.append(input(f"Loss of {item['path']!r} · type {item['ack']} > "))
                 if answers[-1] != item["ack"]:
-                    print("Cancelled.")
+                    wrong = (
+                        "The phrase did not match, so nothing was removed. Run the command again."
+                    )
+                    print(wrong if answers[-1] else "Cancelled.")
                     return 1
         phrase = input(f"Confirm this batch · type {preview['phrase']} > ")
         if not phrase:

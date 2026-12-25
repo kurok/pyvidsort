@@ -813,6 +813,8 @@ $("editor").onsubmit = async (e) => {
         ...Object.entries(payload.fields).map(([k, v]) => (fields[k] || k) + " · " + v),
       ];
       if (payload.keep) lines.push("Mark the whole clip Keep");
+      const cleared = plan.cleared_reasons?.find((x) => x.id === i.id);
+      if (cleared) lines.push("Clear the reason of the earlier choice · " + visibleText(cleared.reason));
       if (payload.tags.length) lines.push(["Keywords", ...payload.tags].join(" · "));
       if (payload.start !== undefined)
         lines.push(

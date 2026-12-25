@@ -48,7 +48,7 @@ pyvidsort duplicates --volume PRACTICE --exact --prefer 'a/*'
 Keep a/001.mp4 (preferred path)
   Identical: -renamed copy.MP4
   Identical: b/001.mp4
-1 verified groups, 2 excluded, 217,180 potential bytes
+1 verified group, 2 excluded, 217,180 potential bytes
   1 excluded: probe failed or changed
   1 excluded: empty
 …
@@ -65,10 +65,11 @@ pyvidsort duplicates --volume PRACTICE --similar --clip scene/main.mp4 --clip sc
 ```
 
 ```text
-98.9% fingerprint agreement: ['scene/main.mp4', 'scene/small.mp4']
+98.9% fingerprint agreement: 'scene/main.mp4' and 'scene/small.mp4'
 …
-  Differing fields ['codec_name', 'width', 'height'] Only sampled pictures matched. Audio, edits between frames and unique endings are unverified.
-1 candidate pairs. No storage savings inferred.
+  Different: video codec, width, height
+  Only sampled pictures matched. Audio, edits between frames and unique endings are unverified.
+1 candidate pair. No storage savings inferred.
 ```
 
 The small file is a reduced version of the main one. The pictures look alike, but the files are not the same. A similar clip is a reason to look, never a reason to delete.
@@ -85,7 +86,7 @@ The tool shows one copy at a time. For the first one, type `r` and Enter, then `
 Review bbf444fbe5076a906948f07357923315 '-renamed copy.MP4' 108590 B …
 Reference e4d5f173c3783f99f2b1200c8dadc52b 'a/001.mp4' 108590 B …
 Keep [k], protect [p], later [l], reject [r], skip [Enter], quit [q] > r
-This may be unique. Type REJECT to record the choice > REJECT
+The full byte comparison found an exact copy, 'a/001.mp4'. Check that you keep that one. Type REJECT to record the choice > REJECT
 Reason (optional) > copy of a/001.mp4
 ```
 
@@ -122,12 +123,12 @@ pyvidsort restore --volume PRACTICE
 ```
 
 ```text
-"id": "43eadfaf2a589926c7c0c484c1fafe40",
-"state": "applied",
-"path": "-renamed copy.MP4",
+1 entry that you can restore
+43eadfaf2a589926c7c0c484c1fafe40 applied '-renamed copy.MP4'
+…
 ```
 
-Copy the `id` and use it in place of `OPERATION_ID`:
+Copy the ID at the start of the line and use it in place of `OPERATION_ID`:
 
 ```sh
 pyvidsort restore --volume PRACTICE OPERATION_ID --preview

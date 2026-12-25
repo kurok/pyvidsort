@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import catalog, flush, library, media, searches
+from . import catalog, flush, library, media, searches, wording
 from . import quarantine as storage
 from .holds import brief
 from .review import RECONNECT, Stale, overlapping
@@ -74,7 +74,7 @@ def add_command(commands, common):
 def destination(index, home, path):
     if path.is_symlink():
         raise Stale("Choose a real archive directory.")
-    path = path.expanduser().resolve(strict=True)
+    path = wording.real_folder(path.expanduser())
     if catalog.inside(path, home) or catalog.inside(home, path):
         raise Stale("Archive and source or work folders must be separate.")
     scanned = [
@@ -316,7 +316,7 @@ def prepare(index, home, items, dest, resume, *, layout="source", live=False):
                     files.append({**entry, "action": state, "copied_bytes": done})
                     required += entry["size"] - done
             except (OSError, Stale) as exc:
-                errors.append({"path": item["path"], "error": str(exc)})
+                errors.append({"path": item["path"], "error": wording.plain(exc)})
     if required and free < required + storage.RESERVE:
         errors.append({"error": "Insufficient destination space including the safety reserve."})
     loose = sorted(
@@ -460,7 +460,7 @@ def problem(dest, exc):
         with storage.directory(dest):
             pass
     except PermissionError:
-        return str(exc)
+        return wording.plain(exc)
     except (OSError, Stale):
         return (
             f"The destination drive at {str(dest.directory)!r} was disconnected or replaced. "
@@ -471,7 +471,7 @@ def problem(dest, exc):
             f"The source drive or the destination drive at {str(dest.directory)!r} was "
             f"disconnected. Connect both {advice}"
         )
-    return str(exc)
+    return wording.plain(exc)
 
 
 def apply(index, home, items, dest, resume, plan):

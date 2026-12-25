@@ -24,29 +24,28 @@ If one of these commands says that the drive changed its device number, location
    ```
 
    ```text
-   "id": "ac42925fbd1075bec9ef954f208a306b",
-   "batch": "9ff5615137a4a62d1681358053a235b3",
-   "state": "applied",
-   "path": "Copies/clip.mp4",
+   1 entry that you can restore
+   ac42925fbd1075bec9ef954f208a306b applied 'Copies/clip.mp4'
+     Plan revision 9ff5615137a4a62d1681358053a235b3
    ```
 
-   `id` is one file. `batch` is everything you moved together.
+   The code at the start of a line is the ID of one file. The plan revision stands for everything you moved together.
 
-2. Preview, then restore **one file**. Use its `id` in place of `OPERATION_ID`:
+2. Preview, then restore **one file**. Use its ID in place of `OPERATION_ID`:
 
    ```sh
    pyvidsort restore --volume SHOOT OPERATION_ID --preview
    pyvidsort restore --volume SHOOT OPERATION_ID --apply
    ```
 
-   To restore **everything from one plan**, use the value of `batch` in place of `REVISION`:
+   To restore **everything from one plan**, use the plan revision in place of `REVISION`:
 
    ```sh
    pyvidsort restore --volume SHOOT --batch REVISION --preview
    pyvidsort restore --volume SHOOT --batch REVISION --apply
    ```
 
-3. Type the phrase that you see, for example `RESTORE 2`. The answer must show `"state": "restored"` and `"errors": []`.
+3. Type the phrase that you see, for example `RESTORE 2`. The answer must show `Restored`, and the word `restored` for each file.
 
 4. Scan again, with the same options as your first scan:
 
@@ -125,6 +124,7 @@ The labels do not move to the copy that stays on the drive. To give it the same 
 ## If it looks different
 
 - **The list is empty**: nothing is in quarantine for this name. Check the volume name with `pyvidsort catalog stats`. Look at earlier events with `pyvidsort restore --volume SHOOT --history`, which also works without the drive.
+- **`The original folder of … is missing`**: the folder of the clip was deleted after the cleanup. Create the folder that the message names, then restore the clip again.
 - **`Choose outstanding recovery IDs or a pending plan revision`**: the file was already restored or purged, or the ID has a typing error.
 - **`The device number at this path changed.`** or, from a scan, **`changed location or identity`**, although the right drive is connected: macOS can give a drive a new number when you connect it again. Your files are safe. Follow [restore after the device number changed](../guide/cleanup.md#restore-after-the-device-number-changed). Do not use `scan --confirm-root` before that.
 - **`Journal entry … is damaged`**: you can still restore all other files. Do not delete anything in the folder `.pyvidsort-quarantine`. [A damaged journal entry](../guide/cleanup.md#a-damaged-journal-entry) says where the file of this entry can be, how to get it out, and how to end the block of new cleanups.

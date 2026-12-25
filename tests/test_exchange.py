@@ -212,7 +212,9 @@ class ExchangeTests(ReviewFixture):
         target = self.private_tags("incoming")
         failed = self.invoke("tags", "import", target, "--private", "--apply", code=2)
         error = failed["errors"][0]["error"]
-        self.assertEqual(error, "Metadata conflict. Choose --merge keep-local or prefer-incoming.")
+        self.assertTrue(error.startswith(f"Nothing was imported. Clip {self.uid} "), error)
+        text = "Metadata conflict. Choose --merge keep-local or prefer-incoming."
+        self.assertTrue(error.endswith(text), error)
         self.assertEqual(self.range_notes(), ["hidden"])
         merge = ("tags", "import", target, "--private", "--apply", "--merge")
         self.invoke(*merge, "keep-local")

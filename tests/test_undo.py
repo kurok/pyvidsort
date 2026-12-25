@@ -101,7 +101,7 @@ class RepeatTests(Commands, unittest.TestCase):
                 for _ in range(2):
                     self.unchanged(self.run_on(command, path))
                 text = self.run_on(command, path, call=self.terminal)
-                self.assertTrue(text.startswith("Nothing to change\n1 matches\n"), text)
+                self.assertTrue(text.startswith("Nothing to change\n1 match\n"), text)
                 self.assertIn(f"unchanged revision {after['revision']} seek", text)
                 self.assertIn("1 of 1 stays as it is, without a new revision\n", text)
                 self.assertNotIn("tag undo", text)

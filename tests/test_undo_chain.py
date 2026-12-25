@@ -117,6 +117,21 @@ class ChainTests(Steps, unittest.TestCase):
         self.assertEqual(self.reach(reject), "")
         self.assertEqual(self.state("b.mp4"), [library.EMPTY])
 
+    def test_way_that_brings_back_the_reason_of_an_earlier_choice(self):
+        self.ready()
+        self.save(("decide", "--keep", "--reason", "best sound"), "b.mp4")
+        first = self.save(("tag", "add", "--tag", "one"), "a.mp4")
+        self.save(("decide", "--later"), "a.mp4", "b.mp4")
+        kept = {**library.EMPTY, "choice": "keep", "reason": "best sound"}
+        self.assertEqual(self.state("b.mp4"), [{**library.EMPTY, "choice": "later"}])
+        error, words = self.step(first)
+        self.assertIn(
+            "1 other clip changes: 'b.mp4' loses Later; 'b.mp4' gets Keep, reason again.", error
+        )
+        self.assertIsNotNone(words)
+        self.assertEqual(self.reach(first), "")
+        self.assertEqual(self.state("a.mp4", "b.mp4"), [library.EMPTY, kept])
+
     def test_the_way_leaves_no_trace(self):
         self.ready()
         first = self.save(("tag", "add", "--tag", "one"), *NAMES)

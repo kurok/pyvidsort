@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import catalog, incomplete, media
+from . import catalog, incomplete, media, wording
 from .library import DAMAGED, clip_id, damaged_paths, held_paths
 from .resources import BudgetReached
 
@@ -116,7 +116,7 @@ def candidates(clips, budget, errors, full=False, *, cross=False, relevant=bool)
         try:
             buckets[signature(clip, budget, full)].append(clip)
         except OSError as exc:
-            errors.append({"path": clip.label(cross), "error": str(exc)})
+            errors.append({"path": clip.label(cross), "error": wording.clip(exc)})
     for group in buckets.values():
         if not relevant(group):
             continue
@@ -146,7 +146,7 @@ def partition(group, budget, errors, *, cross=False, relevant=bool, compared=lam
             try:
                 same = identical(first, clip, budget)
             except OSError as exc:
-                errors.append({"path": exc.clip.label(cross), "error": str(exc)})
+                errors.append({"path": exc.clip.label(cross), "error": wording.clip(exc)})
                 failed.add(exc.clip)
                 # A lost drive fails on open. A pause or a time limit must still work.
                 budget.check()
@@ -288,7 +288,7 @@ def still_there(group, errors, *, cross):
             with clip.open():
                 pass
     except OSError as exc:
-        errors.append({"path": clip.label(cross), "error": str(exc)})
+        errors.append({"path": clip.label(cross), "error": wording.clip(exc)})
         return False
     return True
 
@@ -356,7 +356,7 @@ def duplicates(
             if len(clips) < 2:
                 budget.skipped += 1
                 continue
-            progress(f"Checking {len(clips)} candidates of {size} bytes")
+            progress(f"Checking {wording.count(len(clips), 'candidate')} of {size} bytes")
             for group in candidates(clips, budget, errors, **options):
                 matched.extend(partition(group, budget, errors, **options))
     except BudgetReached as exc:

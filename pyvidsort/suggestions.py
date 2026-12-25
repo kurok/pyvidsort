@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 
-from . import catalog, flush, library, media, mlx_runtime, needs, previews, routing, visual
+from . import catalog, flush, library, media, mlx_runtime, needs, previews, routing, visual, wording
 from . import local_model as model
 from .commands import command, work_dir
 from .resources import TIME_REACHED, Budget, BudgetReached
@@ -456,7 +456,7 @@ def reused(report, uid):
 
 
 def failed(report, budget, uid, exc):
-    report["errors"].append({"clip": uid, "error": str(exc)})
+    report["errors"].append({"clip": uid, "error": wording.clip(exc)})
     # The deadline can cut a read short. Stop here, so that the report names the limit too.
     budget.check()
 
@@ -726,15 +726,15 @@ def infer(index, db, home, args, review_before):
         else:
             single_infer(index, db, home, args, items, budget, report, mlx)
     except (model.Unavailable, OSError, sqlite3.Error, BudgetReached) as exc:
-        report["skipped"] = str(exc)
+        report["skipped"] = wording.plain(exc)
         if isinstance(exc, (BudgetReached, flush.Unstored)):
-            report["errors"].append({"error": str(exc)})
+            report["errors"].append({"error": wording.plain(exc)})
         elif time.monotonic() - budget.start >= args.max_seconds:
             # The deadline also ends a running request, which then reports a failed runtime.
             report["errors"].append({"error": TIME_REACHED})
         elif args.apply and report.get("fits") and unfinished(items, args.limit, report):
             # The model was admitted, so the job began. It must not look complete.
-            report["errors"].append({"error": str(exc)})
+            report["errors"].append({"error": wording.plain(exc)})
     if args.apply:
         report["unfinished_clips"] = unfinished(items, args.limit, report)
     if (

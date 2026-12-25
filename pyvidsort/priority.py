@@ -6,7 +6,7 @@ import os
 import shutil
 from pathlib import Path
 
-from . import catalog, evidence, library, media, needs, plans, visual
+from . import catalog, evidence, library, media, needs, plans, visual, wording
 from .duplicates import duplicates, not_final
 from .exchange import to_cell
 from .resources import Budget
@@ -377,14 +377,14 @@ def run(index, db, home, args, filters):
 
 def export(index, target, result):
     target = target.expanduser()
-    parent = target.parent.resolve(strict=True)
+    parent = wording.real_folder(target.parent)
     if overlapping(index, parent, "Volume {} can contain the folder of the report."):
         raise Stale("Save review reports outside source roots.")
     extension = target.suffix.lower()
     if extension not in {".json", ".csv"}:
         raise ValueError("Choose a .csv or .json report.")
     with os.fdopen(
-        os.open(parent / target.name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600),
+        wording.new_file(parent / target.name),
         "w",
         encoding="utf-8",
         newline="",
@@ -413,35 +413,49 @@ def export(index, target, result):
                 writer.writerow({k: to_cell(v) for k, v in r.items()})
 
 
+def sound(clip):
+    """Describe the sound of a clip. Without a light scan, nothing is known."""
+    if clip["audio_tracks"] is None:
+        return "sound unknown"
+    tracks = [
+        " ".join(
+            [
+                wording.count(channels, "channel") if channels else "channels unknown",
+                *([wording.safe(language)] if language not in (None, "", "und") else []),
+            ]
+        )
+        for channels, language in zip(clip["audio_channels"], clip["audio_languages"])
+    ]
+    return wording.count(clip["audio_tracks"], "audio track") + (
+        f" ({', '.join(tracks)})" if tracks else ""
+    )
+
+
 def display_row(r):
     print(
-        f"#{r['rank']} {r['kind']} · verified {r['verified_bytes']:,} B · inspect {r['review_bytes']:,} B · gap {r['remaining_bytes']:,} B"
+        f"#{r['rank']} {wording.safe(r['kind'])} · verified {r['verified_bytes']:,} B · inspect {r['review_bytes']:,} B · gap {r['remaining_bytes']:,} B"
     )
     for label, i in (("Review", r["clip"]), ("Reference", r["survivor"])):
         if i:
             print(
                 label,
-                i["id"],
+                wording.safe(i["id"]),
                 repr(i["path"]),
                 i["bytes"],
                 "B",
                 i["width"],
                 "×",
                 i["height"],
-                i["fps"],
+                wording.safe(i["fps"]),
                 "fps",
                 i["duration"],
                 "s",
-                i["audio_tracks"],
-                "audio tracks",
-                i["audio_channels"],
-                i["audio_languages"],
+                sound(i),
                 repr(i["created"]),
                 repr(i["camera"]),
-                i["rating"],
-                "stars",
+                wording.count(i["rating"], "star"),
             )
-    print("  Seek", r["seek"], "s", *r["reasons"])
+    print("  Seek", r["seek"], "s", *map(wording.safe, r["reasons"]))
 
 
 def display(data):

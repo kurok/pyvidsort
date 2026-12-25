@@ -65,7 +65,7 @@ pyvidsort find --tag boat --include-offline
 ```
 
 ```text
-1 matches
+1 match
 af40dbc5b627fdfd8b6f657f3a25a818 'SHOOT' 'Camera/boat.mp4' offline revision 2 seek 0 s
   undecided 0 stars 'Harbour' ['boat', 'harbour', 'sunset'] ''
   4.0 – 9.5 'Boat turns' ['wide']

@@ -203,6 +203,8 @@ pyvidsort decisions import choices.csv --apply
 1. Export to a new file. It contains your private notes and reasons.
 2. Change only the columns `choice`, `reason`, `notes` and `remind`. Use an editor that
    keeps IDs as text and saves UTF-8.
+   If you change `choice`, write a new `reason` too. An unchanged reason belongs to the
+   earlier choice, so the import clears it and says so.
 3. Preview, then apply. To take an import back, use
    `pyvidsort tag undo BATCH_ID --apply` with the batch ID that the import printed.
 
@@ -234,7 +236,8 @@ pyvidsort export selects --volume SHOOT --handles 1.5 --output ranges.csv
 - An export always makes a new file. It never replaces one, and it never changes an
   editor's own sidecar file.
 - Location, client, notes and technical metadata are left out. Add `--private` to
-  include private fields. Keywords and paths can still show private details.
+  include private fields. The export and the import say how many private fields they left
+  out. Keywords and paths can still show private details.
 - To write the file next to the clip, use `--adjacent` with one `--clip`. The name must
   be the original file name plus `.pyvidsort.json`, `.pyvidsort.csv` or
   `.pyvidsort.xmp`. An [archive](#verified-keeper-archives) does not copy or report this
@@ -269,6 +272,10 @@ If both sides have a value, choose who wins:
 | --- | --- | --- |
 | `--merge keep-local` | Your value stays | Both are kept |
 | `--merge prefer-incoming` | The value from the file wins, unless it is empty | Both are kept |
+
+The report names the clip and both values for each value that `--merge` does not take. In
+JSON the list is called `not_taken`. `--redact` shows only their number. If a row is refused,
+the message names its clip and nothing is imported.
 
 Notes on ranges are compared only with `--private`:
 
@@ -468,7 +475,7 @@ with --resume to check or complete this copy and to add new clips.`
   and `C0001.MOV` with one `C0001M01.XML`. Archive each of these clips to its own folder.
 
 Connect both drives first. If the destination was lost during the copy, the message names it.
-If the source was lost, the message can also be `[Errno 5] Input/output error`. A resume works
+If the source was lost, the message can also be `The system reported a problem … (Input/output error)`. A resume works
 in both cases. It checks the finished copies again and completes the rest.
 
 You can change tags, ratings and notes before you resume. The clip must still be marked Keep,

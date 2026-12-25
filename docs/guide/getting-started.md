@@ -172,7 +172,7 @@ FFmpeg. Stay in the `pyvidsort` folder.
    Keep -renamed copy.MP4 (first path alphabetically)
      Identical: a/001.mp4
      Identical: b/001.mp4
-   1 verified groups, 2 excluded, 217,180 potential bytes
+   1 verified group, 2 excluded, 217,180 potential bytes
      1 excluded: probe failed or changed
      1 excluded: empty
    ...
@@ -189,9 +189,9 @@ FFmpeg. Stay in the `pyvidsort` folder.
    ```
 
    ```text
-   98.9% fingerprint agreement: ['scene/main.mp4', 'scene/small.mp4']
+   98.9% fingerprint agreement: 'scene/main.mp4' and 'scene/small.mp4'
    ...
-   1 candidate pairs. No storage savings inferred.
+   1 candidate pair. No storage savings inferred.
    ```
 
    The pictures look alike, but the files are not identical. That is why pyvidsort

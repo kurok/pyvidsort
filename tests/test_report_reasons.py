@@ -112,7 +112,7 @@ class ExcludedClips(Reports, unittest.TestCase):
             "  Identical: 'x/a.mp4' (kept, first path alphabetically)\n"
             "  Identical: 'y/a.mp4'\n"
             "  Potential bytes count 1 of these files.\n"
-            "1 verified groups, 1 excluded, 4 potential bytes\n"
+            "1 verified group, 1 excluded, 4 potential bytes\n"
             "  1 excluded: creator hold\n",
             text,
         )
@@ -1019,7 +1019,7 @@ class SimilarLimits(Reports, unittest.TestCase):
         self.assertIn("  'export.mp4' · 1 usable", text)
         self.assertIn("0 candidate pairs", text)
         (command,) = SUGGESTED.findall(text)
-        self.assertIn("1 candidate pairs", self.follow(command, preview=False, named=False))
+        self.assertIn("1 candidate pair.", self.follow(command, preview=False, named=False))
 
 
 @unittest.skipUnless(redundancy, "Install the quality extra to test redundancy")

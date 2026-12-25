@@ -12,7 +12,7 @@ from collections import Counter
 from contextlib import closing
 from pathlib import Path
 
-from . import catalog, cleanup, failures, flush, library, marks, purge, retire
+from . import catalog, cleanup, failures, flush, library, marks, purge, retire, wording
 from . import quarantine as storage
 from .commands import (
     ALL_IN_JSON,
@@ -120,16 +120,14 @@ def database(home):
 
 def write(index, db, output, plan):
     target = output.expanduser()
-    parent = target.parent.resolve(strict=True)
+    parent = wording.real_folder(target.parent)
     reason = "Volume {} can contain the folder of the plan file."
     if overlapping(index, parent, reason, tell=waiting, step=RECONNECT + WAY_OUT):
         raise Stale("Save the private plan outside source folders.")
     data = (json.dumps(plan, sort_keys=True, allow_nan=False, indent=2) + "\n").encode()
     if len(data) > MAX_FILE:
         raise Stale("Plan exceeds 16 MiB. Reduce the reviewed set.")
-    with os.fdopen(
-        os.open(parent / target.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb"
-    ) as f:
+    with os.fdopen(wording.new_file(parent / target.name), "wb") as f:
         f.write(data)
         f.flush()
         os.fsync(f.fileno())
@@ -142,6 +140,7 @@ def write(index, db, output, plan):
 
 def load(db, path):
     if not path.is_file() or path.is_symlink():
+        wording.input_file(path)
         raise Stale("Choose a local regular plan file.")
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
         raw = f.read(MAX_FILE + 1)
@@ -759,16 +758,17 @@ def interactive(args):
 
 def confirm(phrase):
     try:
-        if input(f"Type {phrase} to confirm or press Enter to cancel > ") == phrase:
-            return
+        answer = input(f"Type {phrase} to confirm or press Enter to cancel > ")
     except EOFError:
-        pass
-    raise Stale("Cancelled.")
+        answer = ""
+    if answer != phrase:
+        wrong = "The phrase did not match, so nothing was moved. Run the command again."
+        raise Stale(wrong if answer else "Cancelled.")
 
 
 def stopped_at(item, exc):
     """Name the clip in an error. The checks of one file do not know its clip."""
-    name, text = repr(item["path"]), str(exc)
+    name, text = repr(item["path"]), wording.plain(exc)
     text = text if name in text else f"Stopped at {name}. " + text
     return {"id": item["id"], "path": item["path"], "error": text}
 

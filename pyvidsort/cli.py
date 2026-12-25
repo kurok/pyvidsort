@@ -23,8 +23,10 @@ from . import (
     organize,
     plans,
     suggestions,
+    summaries,
     unused_frames,
     visual,
+    wording,
 )
 from .commands import default_home, left_out, work_dir
 from .duplicates import REASONS, check_copies, duplicates
@@ -32,7 +34,7 @@ from .edit_windows import SOFTWARE, VIDEOTOOLBOX
 from .holds import brief
 from .options import check as check_options
 from .options import place
-from .resources import Budget, BudgetReached, media_job
+from .resources import BYTES_REACHED, TIME_REACHED, Budget, BudgetReached, media_job
 from .scan import check_new_name, describe_unlisted, describe_unmatched, scan
 from .visual import similar
 
@@ -485,7 +487,7 @@ def run(args):
         check_options(args, lambda name: False)
         if args.command == "scan":
             check_new_name(args.volume or root.name or "/")
-    home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    wording.work_folder(home)
     with media_job(enabled=needs_media(args)), (home / "worker.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -831,7 +833,7 @@ def display_exact(args, data):
             print(f"[{peer}] {len(excluded)} excluded")
             show_reasons(data["keeper_exclusions"][peer])
     print(
-        f"{len(data['groups'])} verified groups, {len(data['excluded'])} excluded, "
+        f"{wording.count(len(data['groups']), 'verified group')}, {len(data['excluded'])} excluded, "
         f"{data['logical_potential_bytes']:,} potential bytes"
     )
     show_reasons(data["exclusions"])
@@ -933,11 +935,12 @@ def display_redundancy(data):
     metrics = data["metrics"]
     print(
         f"{data['analyzed']} analyzed, {data['reused']} cached, "
-        f"{len(data.get('insufficient', []))} with too few observations. Sources: {dict(data['sources'])}"
+        f"{len(data.get('insufficient', []))} with too few observations. "
+        f"{summaries.sources(data['sources'])}"
     )
     print(
         f"{metrics['cpu_seconds']:.3f} CPU seconds in {metrics['elapsed_seconds']:.3f} s, "
-        f"{metrics['sampled_frames']} frames decoded."
+        f"{wording.count(metrics['sampled_frames'], 'frame')} decoded."
     )
     if "audio_summary" in data:
         print(
@@ -953,9 +956,15 @@ def display_redundancy(data):
         print(f"Skipped: {path} — {reason}")
     for path, reason in data["fallbacks"].items():
         print(f"Using original: {path} — {reason}")
-    print(f"{len(data['matches'])} repeated sequences · {data['matches_bytes']:,} potential bytes")
+    print(
+        f"{wording.count(len(data['matches']), 'repeated sequence')} · "
+        f"{data['matches_bytes']:,} potential bytes"
+    )
     for item in data["matches"]:
-        print(f"  {item['agreement']:.1%} fingerprint agreement across {item['hits']} samples")
+        print(
+            f"  {item['agreement']:.1%} fingerprint agreement across "
+            + wording.count(item["hits"], "sample")
+        )
         print(f"    Reference {describe(item['reference'])}")
         print(f"    Compare   {describe(item['review'])}")
         estimate(item)
@@ -966,16 +975,17 @@ def display_redundancy(data):
     if "audio_summary" in data:
         details = data["audio_summary"]
         print(
-            f"{len(data['holds'])} low-change shots · {data['visual_holds_bytes']:,} visual-only bytes · "
+            f"{wording.count(len(data['holds']), 'low-change shot')} · {data['visual_holds_bytes']:,} visual-only bytes · "
             f"{data['holds_bytes']:,} potential bytes in sustained near-silence."
         )
+        states = ", ".join(f"{state} {n}" for state, n in details["states"].items())
         print(
-            f"Audio states {details['states']} · {details['reused']} cached · {details['cpu_seconds']:.3f} CPU seconds"
+            f"Audio states: {states or 'none'} · {details['reused']} cached · {details['cpu_seconds']:.3f} CPU seconds"
         )
         print("Speech and sound labels are estimates. Check the original recording with audio.")
     else:
         print(
-            f"{len(data['holds'])} low-change shots · {data['holds_bytes']:,} potential bytes "
+            f"{wording.count(len(data['holds']), 'low-change shot')} · {data['holds_bytes']:,} potential bytes "
             "if shortened. These may contain unique events."
         )
     for item in data["holds"]:
@@ -1007,7 +1017,7 @@ def display_rank(data, limit):
     print("Check the originals. Neither figure is verified free space.")
     m = data["metrics"]
     print(
-        f"{m['cpu_seconds']:.3f} CPU seconds in {m['elapsed_seconds']:.3f}s · {data['reused']} cached visuals"
+        f"{m['cpu_seconds']:.3f} CPU seconds in {m['elapsed_seconds']:.3f}s · {wording.count(data['reused'], 'cached visual')}"
     )
     for item in data["queue"][: limit or None]:
         a, b = item["interval"]
@@ -1047,7 +1057,9 @@ def display_edit_windows(check, *, adaptive=False):
         label = "Refinement windows" if adaptive else "Edit-check windows"
         print(f"  {label} {windows}")
     if adaptive and check.get("omitted_windows"):
-        print(f"  {check['omitted_windows']} additional refinement windows omitted.")
+        print(
+            f"  {wording.count(check['omitted_windows'], 'additional refinement window')} omitted."
+        )
 
 
 def display(args, data, status):
@@ -1190,6 +1202,8 @@ def display(args, data, status):
             "warnings",
             "unmatched",
             "collections",
+            "not_taken",
+            "cleared_reasons",
         ):
             if key in data:
                 summary[key + "_count"] = len(data[key])
@@ -1224,7 +1238,9 @@ def display(args, data, status):
         print("Required free bytes", data["required_bytes"], "Streams", ", ".join(data["streams"]))
         print("Keywords", repr(data["keywords"]), "Omitted ranges", data["ranges_omitted"])
     elif args.command in exchange.COMMANDS and "output" in data:
-        print(data["files"], "rows saved to", repr(data["output"]))
+        print(wording.count(data["files"], "row"), "saved to", repr(data["output"]))
+        if "private_left_out" in data:
+            print(exchange.private_note(data["private_left_out"]))
         if data["limitations"]:
             print(data["limitations"])
     elif args.command == "tags":
@@ -1238,7 +1254,7 @@ def display(args, data, status):
         library_cli.display(data)
     elif args.command == "plan":
         print(
-            f"Dry run · {data['files']} pending recordings · {data['removed_seconds']:.3f}s of cuts"
+            f"Dry run · {wording.count(data['files'], 'pending recording')} · {data['removed_seconds']:.3f}s of cuts"
         )
         print(
             f"Potential savings {data['potential_bytes']:,} bytes · estimated extra space {data['extra_bytes']:,} bytes · 0 freed now"
@@ -1264,14 +1280,14 @@ def display(args, data, status):
     elif args.command == "scan":
         found = " found in an incomplete scan" if data["incomplete"] else ""
         print(
-            f"{data['volume']}: {data['files']} videos{found}, {data['logical_bytes']:,} bytes, "
-            f"{len(data['protected'])} protected, {data['reused_probes']} reused probes"
+            f"{wording.safe(data['volume'])}: {wording.count(data['files'], 'video')}{found}, {data['logical_bytes']:,} bytes, "
+            f"{len(data['protected'])} protected, {wording.count(data['reused_probes'], 'reused probe')}"
         )
         if "free_bytes" in data:
             print(f"Free space: {data['free_bytes']:,} bytes")
         if data["excluded_edits"]:
             print(
-                f"Skipped {data['excluded_edits']} generated edits "
+                f"Skipped {wording.count(data['excluded_edits'], 'generated edit')} "
                 f"({data['excluded_edit_bytes']:,} bytes). Use --include-edits to see them."
             )
         lrf = data["lrf"]
@@ -1300,11 +1316,11 @@ def display(args, data, status):
         print("\n".join(unused_frames.describe(data)))
     elif args.command == "cache":
         print(
-            f"Deleted {data['pruned_frames']} saved reference frames and "
-            f"{data['pruned_samples']} temporary samples, {data['pruned_bytes']:,} bytes"
+            f"Deleted {wording.count(data['pruned_frames'], 'saved reference frame')} and "
+            f"{wording.count(data['pruned_samples'], 'temporary sample')}, {data['pruned_bytes']:,} bytes"
         )
         print(
-            f"Kept {data['saved_frames']} saved reference frames, "
+            f"Kept {wording.count(data['saved_frames'], 'saved reference frame')}, "
             f"{data['saved_frame_bytes']:,} of {data['cache_bytes']:,} bytes in the preview cache"
         )
     elif args.command == "inspect":
@@ -1318,12 +1334,14 @@ def display(args, data, status):
     elif args.command == "redundancy":
         display_redundancy(data)
     elif args.command == "quality":
-        print(f"{data['scored']} scored, {data['reused']} cached. Sources: {dict(data['sources'])}")
+        found = summaries.sources(data["sources"])
+        print(f"{data['scored']} scored, {data['reused']} cached. {found}")
         print("Sampled technical quality only. Review original video and audio before decisions.")
         metrics = data["metrics"]
         print(
             f"{metrics['cpu_seconds']:.3f} CPU seconds in {metrics['elapsed_seconds']:.3f} s, "
-            f"{metrics['sampled_frames']} frames decoded. {data['flagged']} clips with flags."
+            f"{wording.count(metrics['sampled_frames'], 'frame')} decoded. "
+            f"{wording.count(data['flagged'], 'clip')} with flags."
         )
         for path, reason in data["skipped"].items():
             print(f"Skipped: {path} — {reason}")
@@ -1369,8 +1387,7 @@ def display(args, data, status):
             print(
                 repr(path),
                 info["source"],
-                info["usable"],
-                "distinct samples",
+                wording.count(info["usable"], "distinct sample"),
                 "rotation",
                 info["rotation"],
             )
@@ -1384,27 +1401,32 @@ def display(args, data, status):
                     sample["state"],
                     sample.get("retry_error", ""),
                 )
-        print(data["reused"], "cached clips")
+        print(wording.count(data["reused"], "cached clip"))
         if "cached_samples" in data:
-            print(data["cached_samples"], "cached pictures,", data["cache_bytes"], "cache bytes")
+            print(
+                wording.count(data["cached_samples"], "cached picture") + ",",
+                data["cache_bytes"],
+                "cache bytes",
+            )
         if "samples_advice" in data:
             print(data["samples_advice"])
     elif args.command == "duplicates" and args.similar:
         print(
-            f"{data['eligible']} comparable clips, {len(data['insufficient'])} with insufficient frames, "
+            f"{wording.count(data['eligible'], 'comparable clip')}, {len(data['insufficient'])} with insufficient frames, "
             f"{len(data['skipped'])} skipped, {data['reused']} cached"
         )
         if data.get("aligned"):
             print("Aligned timestamps · decoded forward from each seek")
         told = display_insufficient(args, data.get("insufficient_reasons", {}))
-        print(f"Sources: {dict(data['sources'])}. Visual candidates only. Audio is unverified.")
+        found = summaries.sources(data["sources"])
+        print(f"{found}. Visual candidates only. Audio is unverified.")
         adaptive = data.get("edit_checks", {}).get("adaptive", False)
         if "edit_checks" in data:
             checks = data["edit_checks"]
             print(
                 f"Edit checks covered {checks['checked_clips']} of {checks['candidate_clips']} "
                 f"candidate clips, totaling {checks['sampled_seconds']:.2f} seconds "
-                f"with {checks['reused_clips']} cached results reused."
+                f"with {wording.count(checks['reused_clips'], 'cached result')} reused."
             )
             if adaptive:
                 if checks.get("decoder_request") == VIDEOTOOLBOX:
@@ -1430,19 +1452,22 @@ def display(args, data, status):
         for path, why in data["fallbacks"].items():
             print(f"  Used original for {path}: {why}")
         for pair in data["weak_pairs"]:
+            names = summaries.pair_names(pair["paths"])
             if pair.get("weak_reason") in ("visual_edit", "edit_check_incomplete"):
                 check = pair["edit_check"]
                 if check["status"] == "changed":
-                    print("Possible visual edit", pair["paths"])
+                    print("Possible visual edit", names)
                 else:
-                    print("Edit check inconclusive", pair["paths"], check.get("reason", ""))
+                    print("Edit check inconclusive", names, wording.safe(check.get("reason", "")))
                 display_edit_windows(check, adaptive=adaptive)
                 for span in check["ranges"]:
                     print(f"  Changed range {span['start']:.2f}–{span['end']:.2f}s")
                 if check.get("omitted_ranges"):
-                    print(f"  {check['omitted_ranges']} additional ranges omitted.")
+                    print(
+                        f"  {wording.count(check['omitted_ranges'], 'additional range')} omitted."
+                    )
                 continue
-            print("Weak resemblance", pair["paths"], pair["uncertainty"])
+            print("Weak resemblance", names + ".", pair["uncertainty"])
             for change in pair["change_evidence"]:
                 a, b = change["changed"]
                 index = change["from_match"]
@@ -1452,18 +1477,27 @@ def display(args, data, status):
                     f"Changed edges {a} and {b} · shared {change['shared']}"
                 )
         for pair in data["pairs"]:
-            print(f"{pair['mean_similarity']:.1%} fingerprint agreement: {pair['paths']}")
-            print(f"  Matched timestamps (seconds) and agreement: {pair['evidence']}")
+            summaries.similar_match(pair)
             check = pair.get("edit_check", {})
             if check.get("status") == "no_change_detected":
                 print("  No visual change detected in checked samples.")
                 display_edit_windows(check, adaptive=adaptive)
-            for side in pair["media"]:
-                print("  ", side["duration"], "s", side["video"], "audio", side["audio"])
-            print("  Differing fields", pair["differences"], pair["uncertainty"])
-        print(f"{len(data['pairs'])} candidate pairs. No storage savings inferred.")
+            summaries.similar_details(pair)
+        print(
+            f"{wording.count(len(data['pairs']), 'candidate pair')}. No storage savings inferred."
+        )
     elif args.command == "duplicates":
         told = display_exact(args, data)
+    elif args.command == "doctor":
+        summaries.doctor(data)
+    elif args.command == "catalog":
+        summaries.catalog(data)
+    elif args.command == "quarantine":
+        summaries.quarantine(data)
+    elif args.command == "restore":
+        summaries.restore(data, args, work_dir(args))
+    elif args.command == "suggestions":
+        summaries.suggestions(data, args, work_dir(args))
     else:
         print(json.dumps(data, indent=2, ensure_ascii=False))
     reason = data.get("skipped") if args.command == "suggest-tags" else None
@@ -1475,9 +1509,24 @@ def display(args, data, status):
     if told and (note := left_out(args.work_dir.expanduser())):
         print(note, file=sys.stderr if args.command == "redundancy" else sys.stdout)
     for error in data.get("errors", []):
-        name = str(error.get("path", error.get("clip", "")))
+        name = error.get("path") or error.get("clip") or error.get("id")
         # A terminal could act on a control character in a name.
-        print(name if name.isprintable() else repr(name), error["error"], file=sys.stderr)
+        print(*([wording.safe(name)] if name else []), limit(error["error"]), file=sys.stderr)
+
+
+def limit(text):
+    """Name the option behind a limit. Only a terminal has options, so a report leaves it out."""
+    for reached, option in ((BYTES_REACHED, "--max-bytes"), (TIME_REACHED, "--max-seconds")):
+        if text.startswith(reached):
+            rest = text[len(reached) :].lstrip(". ")
+            return " ".join(
+                [
+                    f"The limit of {option} is reached, so the result is not complete.",
+                    *([rest] if rest else []),
+                    f"Repeat the command with a higher {option}. ({reached})",
+                ]
+            )
+    return text
 
 
 def main(argv=None, legacy=False):
@@ -1564,5 +1613,5 @@ def main(argv=None, legacy=False):
             details = getattr(exc, "details", {})
             display(args, {"errors": [{"error": text, **details}]}, "error")
         else:
-            print(f"Error: {text}", file=sys.stderr)
+            print(f"Error: {limit(text)}", file=sys.stderr)
         return 2

@@ -5,7 +5,7 @@ from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import adaptive_cache, catalog, edit_windows, edits, media, native
+from . import adaptive_cache, catalog, edit_windows, edits, media, native, wording
 from .edit_windows import FRAME_BYTES, RATE, SLICE_SECONDS
 from .resources import BudgetReached
 
@@ -136,7 +136,7 @@ def screen(directory, records, pairs, budget, progress, errors, *, decoder_reque
                 duration = edits.picture_duration(f, row["duration"], budget)
             lengths[path] = duration
         except (OSError, ValueError) as exc:
-            errors.append({"path": path, "error": str(exc)})
+            errors.append({"path": path, "error": wording.clip(exc)})
     comparisons = {}
     for pair in pairs:
         a, b = pair["paths"]
@@ -161,7 +161,7 @@ def screen(directory, records, pairs, budget, progress, errors, *, decoder_reque
                         )
                     slices[path] = Slice(data, end - start)
                 except (OSError, ValueError) as exc:
-                    errors.append({"path": path, "error": str(exc)})
+                    errors.append({"path": path, "error": wording.clip(exc)})
         for (a, b), comparison in list(pending.items()):
             budget.check()
             if a not in slices or b not in slices:
@@ -253,7 +253,7 @@ def check(db, name, budget, result, observations, *, force, progress):
             adaptive_cache.write(db, name, records, fingerprint, evidence)
     except (OSError, ValueError, BudgetReached) as exc:
         result["complete"] = False
-        result["errors"].append({"error": str(exc)})
+        result["errors"].append({"error": wording.plain(exc)})
         edits.publish(result, budget, lambda _: missing("Incomplete adaptive evidence"))
         return
     summary.update(

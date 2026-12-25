@@ -308,7 +308,7 @@ class DamagedStateTests(unittest.TestCase):
                     self.assertNotIn("b.mp4", out.read_text())
             out.unlink()
             text = self.terminal(*command, code=1)
-            self.assertIn("1 rows saved", text)
+            self.assertIn("1 row saved", text)
             self.assertIn("damaged catalog entry: 'b.mp4'", text)
             out.unlink()
             uid = self.report("find", code=1)["items"][1]["id"]

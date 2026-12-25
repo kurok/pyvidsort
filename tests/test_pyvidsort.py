@@ -14,7 +14,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from pyvidsort import organize
+from pyvidsort import organize, wording
 from pyvidsort.cli import main
 
 
@@ -567,7 +567,7 @@ class HelperFileTests(CopyCase):
         self.assertIn(f"Would copy {locked} ", out)
         status, _, err = self.run_main("card1", "--apply")
         self.assertEqual(status, 2)
-        self.assertIn(f"Permission denied: '{locked}'", err)
+        self.assertIn(f"This account has no access to '{locked}'.", err)
 
     def test_video_that_macos_could_replace_with_a_helper_file(self):
         # On an exFAT image, macOS replaced ._clip.mov when clip.mov got its final name.
@@ -753,7 +753,7 @@ class FileDateTests(CopyCase):
                     status, out, err = self.run_main("card1", "--apply")
                 self.assertEqual((status, out), (2, ""))
                 self.assertIn("It stopped at clip 1 of 2", err)
-                self.assertTrue(err.endswith(f"Error: {error}\n"))
+                self.assertTrue(err.endswith(f"Error: {wording.plain(error)}\n"))
                 shutil.rmtree(self.dest)
 
     def test_every_refusal_of_attributes_lets_the_copy_go_on(self):
@@ -1201,7 +1201,9 @@ class LostFolderTests(CopyCase):
         self.assertIn(f"Error: The source folder {self.card} was disconnected", err)
         self.away.rename(self.card)
         with patch.object(module, "find_clips", side_effect=error):
-            self.assertEqual(self.run_main("card1", "--apply"), (2, "", f"Error: {error}\n"))
+            self.assertEqual(
+                self.run_main("card1", "--apply"), (2, "", f"Error: {wording.plain(error)}\n")
+            )
 
     @unittest.skipIf(os.geteuid() == 0, "Root can read every folder")
     def test_destination_that_can_be_written_but_not_read(self):
@@ -1236,7 +1238,7 @@ class LostFolderTests(CopyCase):
         (self.dest / "mov").write_bytes(b"file")
         status, out, err = self.run_main("card1", "--apply")
         self.assertEqual((status, out), (2, ""))
-        self.assertIn(f"File exists: '{self.dest / 'mov'}'", err)
+        self.assertIn(f"The copies need the folder '{self.dest / 'mov'}', but a file has", err)
 
     @unittest.skipIf(os.geteuid() == 0, "Root can write to every folder")
     def test_folder_that_cannot_be_created_is_named(self):
@@ -1247,7 +1249,7 @@ class LostFolderTests(CopyCase):
         finally:
             self.dest.chmod(0o700)
         self.assertEqual((status, out), (2, ""))
-        self.assertIn(f"Permission denied: '{self.dest / 'mov'}'", err)
+        self.assertIn(f"This account has no access to '{self.dest / 'mov'}'.", err)
 
     def test_no_folder_stays_open(self):
         def opened():
@@ -1338,7 +1340,8 @@ class LostFolderTests(CopyCase):
         self.assertEqual(status, 2)
         state, error = err.splitlines()
         self.assertIn(f"It stopped at clip 2 of 3, {self.clips[1]}.", state)
-        self.assertEqual(error, "Error: [Errno 28] No space left on device")
+        self.assertTrue(error.startswith("Error: The drive is full. Free some space on it"), error)
+        self.assertTrue(error.endswith("(No space left on device)"), error)
         self.assertEqual(self.copied(), ["a.mov"])
 
     def test_folder_without_clips_says_so(self):

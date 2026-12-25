@@ -226,9 +226,9 @@ or delete it. It proves nothing about the source file and allows no cleanup.
 - If the saved frames alone fill the limit, a new frame is refused. The message names
   a `--cache-mib` that is high enough. In a library session, `--cache-mib 0` turns off
   saving frames.
-- `pyvidsort catalog stats` shows how many frames you saved (`saved_frames`) and
-  their size (`saved_frame_bytes`). `unused_frames` and `unused_frame_bytes` count the
-  frames that [no listed clip uses](#delete-frames-that-no-clip-uses).
+- `pyvidsort catalog stats` shows how many frames you saved and their size. With `--json`
+  these are `saved_frames` and `saved_frame_bytes`. `unused_frames` and
+  `unused_frame_bytes` count the frames that [no listed clip uses](#delete-frames-that-no-clip-uses).
 - `pyvidsort cache prune` is the only command that deletes saved frames. It keeps 128
   MiB, or the space you set with `--max-mib`. Samples go first, then the frames you
   viewed least recently. It says how many of each it deleted. `--max-mib 0` deletes
@@ -629,7 +629,7 @@ The terminal shows the path and the time to look at. Type one letter and press E
 
 | Key | What it does |
 | --- | --- |
-| K, P, L | Saves Keep, Protect or Later. You can add a reason. |
+| K, P, L | Saves Keep, Protect or Later. You can add a reason. Without one, the same choice keeps its reason, and a new choice clears the old one. |
 | R | Asks you to type `REJECT`, then for an optional reason. **It also rejects a clip that has no copy.** |
 | Enter | Skips the clip |
 | Q | Stops the review |

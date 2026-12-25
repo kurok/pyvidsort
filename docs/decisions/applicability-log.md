@@ -5,6 +5,23 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 25 December 2026 · Terminal messages say what was wrong and what to do next, for
+  [#192](https://github.com/kurok/pyvidsort/issues/192).
+  - [0010](0010-permanent-purge.md) stays the same. A purge approval still ends after one attempt,
+    five minutes or a new preview, and nothing else is accepted. Only a wrong phrase for an
+    approval that is still valid has its own message.
+  - A restore into a missing folder is refused as before, and pyvidsort does not create the
+    folder. It checks the drive first, so a lost drive is not reported as a missing folder.
+  - The interactive review still asks for `REJECT` for every clip. It names the exact copy if the
+    full comparison of this session found one, and if that copy was not rejected in this session.
+    The checks before a cleanup do not change.
+  - An output file is still created only if nothing has its name. A new choice clears the
+    reason of the earlier one in the same new revision, so the history and the undo keep it. The
+    rule is in the one function that edits labels, so the terminal and the pages do not differ. A
+    `decisions` file always has a reason. An unchanged one counts as the earlier reason.
+  - No refusal and no exit status changes, except that `tools.fixtures` ends without a traceback.
+    JSON reports keep their fields and get `not_taken`, `private_left_out` and `cleared_reasons`.
+    Error texts in them change.
 - 25 December 2026 · A refused undo says at once whether the way through the later changes ends
   well, for [#263](https://github.com/kurok/pyvidsort/issues/263). No decision record changes.
   - The refusal takes the same steps as a person: it undoes the later batches one after the

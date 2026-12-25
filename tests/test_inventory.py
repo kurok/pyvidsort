@@ -1675,13 +1675,13 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual((redacted["saved_frames"], redacted["pruned_frames"]), (1, 0))
         out, err = terminal("cache", "prune", "--max-mib", 200)
         self.assertIn("Deleted 0 saved reference frames and 0 temporary samples, 0 bytes", out)
-        self.assertIn("Kept 1 saved reference frames, 135,266,304 of 135,266,310 bytes", out)
+        self.assertIn("Kept 1 saved reference frame, 135,266,304 of 135,266,310 bytes", out)
         # Samples go first, although this one is newer than the frame.
         out, err = terminal("cache", "prune", "--max-mib", 129)
-        self.assertIn("Deleted 0 saved reference frames and 1 temporary samples, 6 bytes", out)
+        self.assertIn("Deleted 0 saved reference frames and 1 temporary sample, 6 bytes", out)
         # Only this command deletes saved frames, also with its default limit.
         out, err = terminal("cache", "prune")
-        self.assertIn("Deleted 1 saved reference frames and 1 temporary samples, 135,266,310", out)
+        self.assertIn("Deleted 1 saved reference frame and 1 temporary sample, 135,266,310", out)
         self.assertIn("Kept 0 saved reference frames, 0 of 0 bytes", out)
         self.assertFalse(frame.exists())
 

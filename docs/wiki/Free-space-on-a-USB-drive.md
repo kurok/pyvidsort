@@ -77,7 +77,7 @@ Keep [k], protect [p], later [l], reject [r], skip [Enter], quit [q] >
 
 Open both files in a video player if you are not sure. Then type `r`, `REJECT` and a reason, or press Enter to skip. This records your decision. No file moves.
 
-After `r`, the tool always asks `This may be unique. Type REJECT to record the choice`, even for an exact copy. Look at the line above the question. `Full byte comparison matched` means that the two files are the same.
+After `r`, the tool names the exact copy that it found and asks for `REJECT`. Check that you keep that copy. If the tool knows no exact copy, or if you rejected it a moment ago, it says `This may be unique` instead.
 
 ## 5. Make a plan and read it
 
@@ -137,7 +137,7 @@ pyvidsort quarantine --plan ~/cleanup.json --apply
 
 Type the phrase that the tool shows, for example `QUARANTINE 9ff56151`. Enter alone cancels. Do not unplug the drive until the command ends.
 
-The answer has `"state": "applied"` for each file and `"errors": []`. The copies are now in the hidden folder `.pyvidsort-quarantine` on the same drive. **The drive has no more free space than before.** That is intended: you can still bring everything back.
+The answer shows each file with the word `applied` and no error below. It also reminds you to scan the volume again. The copies are now in the hidden folder `.pyvidsort-quarantine` on the same drive. **The drive has no more free space than before.** That is intended: you can still bring everything back.
 
 Is this your first cleanup? Then bring one file back as a test before you ever delete one. [Undo a cleanup or get files back](Undo-a-cleanup-or-get-files-back.md) shows how. Afterwards, repeat steps 2 to 6 for this file, with a new plan name.
 
@@ -226,9 +226,10 @@ You can still use the drive for searching, tagging and comparing. For more room,
 
 ## If it looks different
 
-- **`File changed since inventory`** or **`No such file or directory`**: the drive changed after the last scan. Scan again, then review the clip again.
-- **`Error: … File exists`** for the plan: choose a new plan name. The tool does not overwrite plans.
-- **`Purge approval missing, expired or already consumed`**: the phrase was mistyped or five minutes passed. Nothing was deleted. Run the command again and type the new phrase.
+- **`File changed since inventory`** or **`The file was moved, renamed, replaced or deleted since the last scan`**: the drive changed after the last scan. Scan again, then review the clip again.
+- **`… already exists, and pyvidsort does not replace it`** for the plan: choose a new plan name. The tool does not overwrite plans.
+- **`The phrase did not match, so nothing was removed`**: the phrase was mistyped. Each phrase works only once. Run the command again and type the new phrase.
+- **`Purge approval missing, expired or already consumed`**: five minutes passed. Nothing was deleted. Run the command again and type the new phrase.
 - **Another message**: look it up under [Cleanup in troubleshooting](../guide/troubleshooting.md#cleanup). A refusal means that the tool could not prove that a step is safe. Do not do the step by hand instead.
 - **Less space than expected**: the figures count file sizes. macOS may free the space later.
 

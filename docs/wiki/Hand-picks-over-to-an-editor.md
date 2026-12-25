@@ -59,7 +59,7 @@ pyvidsort tags export --clip CLIP_ID --format xmp --output ~/boat.xmp
 ```
 
 ```text
-1 rows saved to '~/boat.xmp'
+1 row saved to '~/boat.xmp'
 Clip keywords and rating only. Ranges and private fields omitted.
 ```
 
@@ -96,7 +96,7 @@ If one line does not match a clip, you see for example `nothere.mp4 unmatched`, 
 
 ## If it looks different
 
-- **`Error: … File exists`**: the tool does not overwrite a list. Choose a new name.
+- **`… already exists, and pyvidsort does not replace it`**: the tool does not overwrite a list. Choose a new name.
 - **`Error: Nothing matched the selection.`**: the drive is not connected, or no clip has a saved passage.
 - **`Error: XMP export needs one clip.`**: use `--clip` with one ID, not `--volume`.
 - **`Error: Use a separate output directory …`**: the output is on the source drive. Save it in your home folder.

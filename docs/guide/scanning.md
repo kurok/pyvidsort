@@ -32,7 +32,8 @@ If FFmpeg or ffprobe is missing or does not fit, `status` is `partial` and the e
 You can list files and find exact copies without FFmpeg. For everything else,
 install it. On macOS run `brew install ffmpeg`.
 
-If a program is available but its `fd_input` field is `false`, your build cannot
+If a program is available but its `fd_input` field is `false`, or `doctor` says
+`Reads a file that is already open: no`, your build cannot
 read a file that is already open. pyvidsort needs this to be sure that it reads
 the same file it listed. Install a different or newer FFmpeg build.
 
@@ -664,7 +665,7 @@ A scan saves no pictures. Only [saved reference frames](library.md#save-a-privat
 temporary previews. When the saved pictures exceed `--cache-mib`, the temporary
 samples you used least recently are deleted. Reference frames are kept, and a
 message tells you if they alone need more space than the limit. `catalog stats`
-shows their number and size as `saved_frames` and `saved_frame_bytes`. To delete
+shows their number and size. To delete
 all saved pictures:
 
 ```sh

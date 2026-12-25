@@ -10,10 +10,11 @@ import os
 import re
 import subprocess
 from collections import Counter
+from contextlib import contextmanager
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from . import catalog, library_cli, media, needs
+from . import catalog, library_cli, media, needs, wording
 from . import library as lib
 from .commands import command, option, work_dir
 from .holds import brief
@@ -217,6 +218,7 @@ def dump(kind, rows, fmt):
 
 def read_file(path):
     if not path.is_file() or path.is_symlink() or path.stat().st_size > MAX_FILE:
+        wording.input_file(path)
         raise ValueError("Use a regular local file up to 16 MiB.")
     with path.open("rb") as f:
         b = f.read(MAX_FILE + 1)
@@ -239,16 +241,29 @@ def read_json(path):
     return json.loads(read_file(path), object_pairs_hook=unique_object)
 
 
+@contextmanager
+def numbered(n):
+    """Name a row of the file that has no usable clip ID or path yet."""
+    try:
+        yield
+    except (ValueError, TypeError, OverflowError, RecursionError) as exc:
+        known = isinstance(exc, ValueError) and not isinstance(exc, json.JSONDecodeError)
+        text = exc if known else "Invalid exchange data."
+        raise ValueError(f"Nothing was imported. Row {n} of the file: {text}") from exc
+
+
 def load(path, kind, fmt):
     if fmt == "csv":
         reader = csv.DictReader(io.StringIO(read_file(path), newline=""), strict=True)
         if not reader.fieldnames or len(set(reader.fieldnames)) != len(reader.fieldnames):
             raise ValueError("Missing or duplicate CSV headings.")
         rows = []
-        for item in reader:
-            if item.pop("schema", None) != "1" or item.pop("kind", None) != kind or None in item:
-                raise ValueError("Unexpected CSV columns or schema.")
-            rows.append({k: from_cell(k, v) for k, v in item.items()})
+        for n, item in enumerate(reader, 1):
+            with numbered(n):
+                schema, name = item.pop("schema", None), item.pop("kind", None)
+                if schema != "1" or name != kind or None in item:
+                    raise ValueError("Unexpected CSV columns or schema.")
+                rows.append({k: from_cell(k, v) for k, v in item.items()})
     else:
         raw = read_json(path)
         if (
@@ -262,25 +277,28 @@ def load(path, kind, fmt):
     if not isinstance(rows, list) or not rows or len(rows) > 10000:
         raise ValueError("Supply 1–10000 rows.")
     seen = set()
-    for row in rows:
-        if not isinstance(row, dict):
-            raise TypeError("Expected a row object.")
-        required = set(
-            IDENTITY + (DECISIONS if kind == "decisions" else (*TAG_FIELDS, "bytes", "sha256"))
-        )
-        if set(row) != required and not (kind == "tags" and set(row) == required.union(PRIVATE)):
-            raise ValueError("Missing or unexpected columns.")
-        uid = lib.text(row["id"], 32)
-        if (
-            not re.fullmatch("[0-9a-f]{32}", uid)
-            or uid in seen
-            or type(row["revision"]) is not int
-            or row["revision"] < 0
-        ):
-            raise ValueError("Invalid ID, duplicate row or invalid revision.")
-        if not all(isinstance(row[k], str) for k in ("path", "volume")):
-            raise ValueError("Invalid source identity.")
-        seen.add(uid)
+    for n, row in enumerate(rows, 1):
+        with numbered(n):
+            if not isinstance(row, dict):
+                raise TypeError("Expected a row object.")
+            required = set(
+                IDENTITY + (DECISIONS if kind == "decisions" else (*TAG_FIELDS, "bytes", "sha256"))
+            )
+            if set(row) != required and not (
+                kind == "tags" and set(row) == required.union(PRIVATE)
+            ):
+                raise ValueError("Missing or unexpected columns.")
+            uid = lib.text(row["id"], 32)
+            if (
+                not re.fullmatch("[0-9a-f]{32}", uid)
+                or uid in seen
+                or type(row["revision"]) is not int
+                or row["revision"] < 0
+            ):
+                raise ValueError("Invalid ID, duplicate row or invalid revision.")
+            if not all(isinstance(row[k], str) for k in ("path", "volume")):
+                raise ValueError("Invalid source identity.")
+            seen.add(uid)
     return rows
 
 
@@ -377,7 +395,7 @@ def merge(item, source, policy, private):
     current = copy.deepcopy(item["data"])
     incoming = {
         **copy.deepcopy(lib.EMPTY),
-        **{k: source[k] for k in TAG_FIELDS + PRIVATE if k in source},
+        **{k: copy.deepcopy(source[k]) for k in TAG_FIELDS + PRIVATE if k in source},
     }
     lib.validate(incoming, item["duration"])
     current["keywords"] = lib.keywords(current["keywords"] + incoming["keywords"])
@@ -396,6 +414,49 @@ def merge(item, source, policy, private):
     if merge_ranges(current["ranges"], incoming["ranges"], policy):
         current["range_hold"] = True
     return current
+
+
+def not_taken(item, source, policy, private):
+    """List each value that a merge leaves out, with the one that wins."""
+    if not policy:
+        return []
+    found, entry = [], {k: item[k] for k in SOURCE}
+    keep = policy == "keep-local"
+    for field in TAG_FIELDS[1:2] + TAG_FIELDS[3:] + (PRIVATE if private else ()):
+        ours, theirs = item["data"][field], source.get(field)
+        if ours and theirs and ours != theirs:
+            left, taken = (theirs, ours) if keep else (ours, theirs)
+            found.append({**entry, "field": field, "not_taken": left, "taken": taken})
+    if not private:
+        return found
+    saved = item["data"]["ranges"]
+    incoming = {**copy.deepcopy(lib.EMPTY), "ranges": copy.deepcopy(source["ranges"])}
+    lib.validate(incoming, item["duration"])
+
+    def notes(ranges, like):
+        same = ("start", "end", "keywords", "name")
+        return [s["notes"] for s in ranges if all(s[k] == like[k] for k in same)]
+
+    after = merge(item, source, policy, private)["ranges"]
+    for s in [*incoming["ranges"], *saved]:
+        if s["notes"] and s["notes"] not in notes(after, s):
+            taken = next(filter(None, notes(after, s)), "")
+            field = f"notes of the range {s['start']}–{s['end']} s"
+            found.append({**entry, "field": field, "not_taken": s["notes"], "taken": taken})
+    return found
+
+
+def private_values(rows):
+    """Count the private values in checked rows of labels, also the notes of ranges."""
+    return sum(
+        sum(bool(row.get(field)) for field in PRIVATE)
+        + sum(bool(s.get("notes")) for s in row["ranges"])
+        for row in rows
+    )
+
+
+def private_note(hidden):
+    return f"{wording.count(hidden, 'private field')} left out. Use --private to include them."
 
 
 def labels_of(row, private):
@@ -484,7 +545,7 @@ def compare(index, items, rows, args, filled):
             except (OSError, ValueError) as exc:
                 stop_if_away(index, item["volume"])
                 damaged = catalog.DAMAGED in item["protections"]
-                error = catalog.DAMAGED if damaged else getattr(exc, "strerror", None) or str(exc)
+                error = catalog.DAMAGED if damaged else wording.clip(exc, step=False)
                 unread[item["id"]] = {**{k: item[k] for k in SOURCE}, "error": error}
         lost = [
             unread[i["id"]] for i in opened if i["id"] in unread and needed & {i["id"], i["bytes"]}
@@ -538,10 +599,13 @@ def match(index, home, items, rows, args, volume):
     Return the clear pairs, a report about the other rows, and whether this is a partial import.
     """
     # Check every row before the first clip is read.
+    filled = set()
     for row in rows:
-        if type(row["bytes"]) is not int or not isinstance(row["sha256"], str):
-            raise ValueError("Invalid recording size or digest.")
-    filled = {row["id"] for row in rows if labels_of(row, args.private) != lib.EMPTY}
+        with naming(row):
+            if type(row["bytes"]) is not int or not isinstance(row["sha256"], str):
+                raise ValueError("Invalid recording size or digest.")
+            if labels_of(row, args.private) != lib.EMPTY:
+                filled.add(row["id"])
     if volume:
         need(index, home, [volume], "This import needs volume {}.")
         stop_if_away(index, volume)
@@ -555,7 +619,10 @@ def match(index, home, items, rows, args, volume):
         peers = [own] if own else by_size.get(row["bytes"], []) if row["sha256"] else []
         clips = [i for i in peers if i["id"] in sums and (own or sums[i["id"]] == row["sha256"])]
         if own and clips and row["sha256"] and sums[own["id"]] != row["sha256"]:
-            raise Stale("Portable content check failed.")
+            with naming(row, own):
+                raise Stale(
+                    "Portable content check failed. The clip has other content than the file says."
+                )
         found.append((row, clips, [unread[i["id"]] for i in peers if i["id"] in unread]))
     if not (volume or args.clip):
         # Look only at volumes that can have a clip for a row without one.
@@ -703,7 +770,7 @@ def carried(labels):
         if field == "keywords":
             parts.append(brief(", ".join(value), 80))
         elif field == "rating":
-            parts.append(f"{value} stars")
+            parts.append(wording.count(value, "star"))
         elif field == "ranges":
             parts.append("1 saved range" if value == 1 else f"{value} saved ranges")
         else:
@@ -860,6 +927,8 @@ def summary(report, end):
 def display(data, args):
     """Show an import: first the clips that match, then the rows that need a person."""
     undo = command("tag", "undo", "BATCH_ID", *work_dir(args), "--apply")
+    if hidden := data.get("private_left_out"):
+        print(private_note(hidden))
     counts = data.get("file_rows")
     if counts and not data["files"]:
         print("Nothing to import")
@@ -872,6 +941,7 @@ def display(data, args):
         lines.append(f"{item['id']} {brief(item['volume'])} {brief(item['path'])}")
         lines += ["  " + line for line in hold_lines(item, args)]
     lines += more
+    lines += merge_lines(data.get("not_taken"), args.merge)
     if counts:
         if counts["selected"] < counts["total"]:
             lines.append(f"Rows used from the file: {counts['selected']} of {counts['total']}")
@@ -891,6 +961,48 @@ def display(data, args):
         print(line)
 
 
+def merge_lines(entries, policy):
+    """Name the values that a merge did not take."""
+    if not entries:
+        return []
+    side = "file" if policy == "keep-local" else "clip"
+    lines = [f"Values of the {side} that --merge {policy} does not take:"]
+    verb = "stays" if policy == "keep-local" else "replaced by"
+    shown, more = cut(entries, lib.LISTED, "values. --json lists all of them")
+
+    def text(value):
+        return brief(value, 80) if isinstance(value, str) else str(value)
+
+    for e in shown:
+        name = f"{e['id']} {brief(e['volume'])} {brief(e['path'])}"
+        values = f"{text(e['not_taken'])}, {verb} {text(e['taken'])}"
+        lines.append(f"  {name} · {e['field']}: {values}")
+    return lines + ["  " + line for line in more]
+
+
+@contextmanager
+def naming(row, item=None):
+    """Name the clip in a refusal of one row, or the row if no clip matches."""
+    try:
+        yield
+    except (ValueError, OSError, TypeError, OverflowError, RecursionError) as exc:
+        path = (item or row)["path"]
+        text = "Invalid exchange data."
+        if isinstance(exc, OSError):
+            text = wording.clip(exc, step="Scan the volume again, then repeat the import.")
+        elif isinstance(exc, ValueError):
+            text = str(exc)
+        if repr(path) in text or brief(path) in text:
+            raise
+        uid, volume = (item or row)["id"], brief((item or row)["volume"])
+        what = "Clip" if item else "Row"
+        # The text can have real lines, and + keeps them.
+        text = f"Nothing was imported. {what} {uid} {volume} {brief(path)}: " + text
+        if isinstance(exc, Blocked):
+            raise type(exc)(text, **exc.details) from exc
+        raise (Stale if isinstance(exc, (Stale, OSError)) else ValueError)(text) from exc
+
+
 def unknown_row(index, row):
     """Say why no listed clip has the ID of a row. A damaged entry hides the ID."""
     volume, path = row["volume"], row["path"]
@@ -899,6 +1011,58 @@ def unknown_row(index, row):
     if clip and catalog.DAMAGED in catalog.saved_clip(clip)[0]:
         return damaged_entry([path], volume)
     return f"Unknown, offline or changed recording {brief(path)} on volume {brief(volume)}."
+
+
+def incoming_row(index, args, row, item, by_id, partial):
+    """Check one row against its clip. Return the change, or None if a partial import needs none."""
+    relink = bool(item) and item["id"] != row["id"]
+    if not item or not relink and any(row[k] != item[k] for k in ("volume", "path")):
+        raise Stale(unknown_row(index, row))
+    lib.check_entry(item)
+    lib.check_readable(item)
+    if args.command == "decisions":
+        if row["revision"] != item["revision"] or row["evidence"] != decision_row(item)["evidence"]:
+            raise Stale("Revision or evidence changed. Export again.")
+        d = copy.deepcopy(item["data"])
+        if d["choice"] != row["choice"] and (
+            d["choice"] in ("keep", "protected", "later") or row["choice"] == "reject"
+        ):
+            raise Stale("Release holds or reject a clip only through direct review.")
+        d.update({k: row[k] for k in DECISIONS[:-1]})
+        if d["choice"] != item["data"]["choice"] and d["reason"] == item["data"]["reason"]:
+            # The file still has the reason of the earlier choice.
+            d["reason"] = ""
+    else:
+        if (
+            type(row["bytes"]) is not int
+            or item["bytes"] != row["bytes"]
+            or not isinstance(row["sha256"], str)
+        ):
+            raise ValueError("Invalid recording size or digest.")
+        if by_id and row["sha256"] and row["sha256"] != digest(index, item):
+            raise Stale(
+                "Portable content check failed. The clip has other content than the file says."
+            )
+        if partial and merge(item, row, args.merge, args.private) == item["data"]:
+            # A person can repeat a partial import. A new revision would block the undo of
+            # the first one.
+            return None
+        if item["revision"] and row["revision"] != item["revision"] and not args.merge:
+            raise Stale(
+                "Divergent versions. The labels changed after the export. Choose --merge keep-local "
+                "or prefer-incoming."
+            )
+        d = merge(item, row, args.merge, args.private)
+        if barred(item, row, args):
+            name = f"{item['id']} {brief(item['volume'])} {brief(item['path'])}"
+            raise Stale(f"Nothing was imported. {name}\n{hold_lines(item, args)[0]}")
+    # The step that saves checks this again, but it does not name the clip.
+    lib.checked(index, item)
+    lib.validate(d, item["duration"])
+    extra = {"source": {k: row[k] for k in SOURCE}} if relink else {}
+    if args.command == "tags":
+        extra["hold_released"] = describe_clip(item, row, args)["hold_released"]
+    return (item, d), extra
 
 
 def incoming(index, db, home, args, items, volume=None):
@@ -939,54 +1103,29 @@ def incoming(index, db, home, args, items, volume=None):
     else:
         pairs = [(row, by_id.get(row["id"])) for row in rows]
     batch, extra, same = [], [], []
+    losing = []
     for row, item in pairs:
-        relink = bool(item) and item["id"] != row["id"]
-        if not item or not relink and any(row[k] != item[k] for k in ("volume", "path")):
-            raise Stale(unknown_row(index, row))
-        lib.check_entry(item)
-        lib.check_readable(item)
-        if args.command == "decisions":
-            if (
-                row["revision"] != item["revision"]
-                or row["evidence"] != decision_row(item)["evidence"]
-            ):
-                raise Stale("Revision or evidence changed. Export again.")
-            d = copy.deepcopy(item["data"])
-            if d["choice"] != row["choice"] and (
-                d["choice"] in ("keep", "protected", "later") or row["choice"] == "reject"
-            ):
-                raise Stale("Release holds or reject a clip only through direct review.")
-            d.update({k: row[k] for k in DECISIONS[:-1]})
-        else:
-            if (
-                type(row["bytes"]) is not int
-                or item["bytes"] != row["bytes"]
-                or not isinstance(row["sha256"], str)
-            ):
-                raise ValueError("Invalid recording size or digest.")
-            if report is None and row["sha256"] and row["sha256"] != digest(index, item):
-                raise Stale("Portable content check failed.")
-            if partial and merge(item, row, args.merge, args.private) == item["data"]:
-                # A person can repeat a partial import. A new revision would block the undo of
-                # the first one.
-                same.append((row, item))
-                continue
-            if item["revision"] and row["revision"] != item["revision"] and not args.merge:
-                raise Stale("Divergent versions. Choose an explicit merge policy.")
-            d = merge(item, row, args.merge, args.private)
-            if barred(item, row, args):
-                name = f"{item['id']} {brief(item['volume'])} {brief(item['path'])}"
-                raise Stale(f"Nothing was imported. {name}\n{hold_lines(item, args)[0]}")
-        batch.append((item, d))
-        extra.append({"source": {k: row[k] for k in SOURCE}} if relink else {})
+        with naming(row, item):
+            change = incoming_row(index, args, row, item, report is None, partial)
         if args.command == "tags":
-            extra[-1]["hold_released"] = describe_clip(item, row, args)["hold_released"]
+            losing += not_taken(item, row, args.merge, args.private)
+        if change is None:
+            same.append((row, item))
+            continue
+        batch.append(change[0])
+        extra.append(change[1])
+    # Each row is checked now.
+    hidden = args.command == "tags" and not args.private and private_values(r for r, _ in pairs)
     if report is None or batch:
         result = lib.save(index, home, db, batch, args.command + " import", apply=args.apply)
     else:
         result = lib.outcome([], None)
     for entry, fields in zip(result["items"], extra):
         entry.update(fields)
+    if args.command == "tags" and args.merge:
+        result["not_taken"] = losing
+    if hidden:
+        result["private_left_out"] = hidden
     if report is None:
         return result
     if not partial:
@@ -1101,7 +1240,7 @@ def execute(index, home, args):
                 raise ValueError("Choose a single --clip for an adjacent sidecar.")
             lib.checked(index, items[0])
         with os.fdopen(
-            os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
+            wording.new_file(target),
             "w",
             encoding="utf-8",
             newline="",
@@ -1109,6 +1248,9 @@ def execute(index, home, args):
             out.write(content)
             out.flush()
             os.fsync(out.fileno())
+        hidden = 0
+        if kind == "tags" and fmt != "xmp" and not args.private:
+            hidden = private_values(item["data"] for item in items)
         return {
             "files": count,
             "format": fmt,
@@ -1116,5 +1258,6 @@ def execute(index, home, args):
             "limitations": "Clip keywords and rating only. Ranges and private fields omitted."
             if fmt == "xmp"
             else "",
+            **({"private_left_out": hidden} if hidden else {}),
             **({"warnings": warnings} if warnings else {}),
         }

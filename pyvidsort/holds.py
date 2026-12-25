@@ -434,7 +434,8 @@ def release(index, home, db, uid, *, revision=None, apply=False, drives=None):
     entries_there, damaged = quarantined(index, home, root, path)
     after = {**copy.deepcopy(before), "favorite": False, "project_hold": False, "range_hold": False}
     if any(name[:2] == ("hold", "choice") for name in labels):
-        after["choice"] = "undecided"
+        # The reason belongs to the choice that this ends. The history keeps it.
+        after.update(choice="undecided", reason="")
     described = {
         "action": "end",
         "holds": own,
@@ -464,6 +465,8 @@ def change(db, row, before, after, origin, apply):
     batch = secrets.token_hex(12) if apply else None
     item = {key: row[key] for key in ("id", "volume", "path", "revision")}
     result = library.outcome([({**item, "data": before}, after)], batch)
+    if origin == RELEASED:
+        result.update(library.cleared_reasons([({**item, "data": before}, after)]))
     if apply:
         with db:
             place = row["id"], row["volume"], row["path"], row["revision"] + 1

@@ -448,6 +448,9 @@ Restore checks the content of the original again after the move. If the clip was
 trimmed, the edit moves into the operation folder as `edit.mp4`. It still uses
 space there.
 
+If you deleted the folder of the clip after the quarantine, the restore stops and names
+the folder. Create it again, then repeat the restore.
+
 Restore never overwrites a file. If another file has the old name, see
 [Resolve a name conflict](#resolve-a-name-conflict). To read the history without
 the drive, use:

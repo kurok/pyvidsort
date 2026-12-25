@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import catalog, incomplete, media, visual
+from . import catalog, incomplete, media, visual, wording
 from .resources import BudgetReached
 
 WIDTH, HEIGHT = 320, 180
@@ -261,7 +261,7 @@ def quality(
                     namespace="segments:" if timeline else "quality:",
                 )
             except (OSError, ValueError) as exc:
-                result["errors"].append({"path": path, "error": str(exc)})
+                result["errors"].append({"path": path, "error": wording.clip(exc)})
                 continue
             result["sources"][data["source"]] += 1
             result["reused"] += reused
@@ -289,7 +289,7 @@ def quality(
             )
             if len(result["clips"]) % 10 == 0:
                 db.commit()
-                progress(f"Scored {len(result['clips'])} clips")
+                progress(f"Scored {wording.count(len(result['clips']), 'clip')}")
         if wanted:
             raise ValueError("Unknown catalog path. Use --clip with an exact relative path.")
         result["complete"] = not result["errors"]

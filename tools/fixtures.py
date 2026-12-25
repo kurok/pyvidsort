@@ -234,7 +234,19 @@ if __name__ == "__main__":
     kind.add_argument("--labeled", action="store_true", help="include short review examples")
     kind.add_argument("--usb", action="store_true", help="16 MP4s and paired LRFs for scan trials")
     args = parser.parse_args()
-    if args.usb:
-        usb_sample(args.dest)
-    else:
-        (labeled if args.labeled else generate)(args.dest)
+    try:
+        if args.usb:
+            usb_sample(args.dest)
+        else:
+            (labeled if args.labeled else generate)(args.dest)
+    except FileExistsError:
+        # This script also runs without an installed pyvidsort, so it has its own texts.
+        name = repr(str(args.dest))
+        raise SystemExit(
+            f"Error: {name} already exists. Nothing changed. Choose a new folder."
+        ) from None
+    except FileNotFoundError as error:
+        name = repr(str(error.filename))
+        raise SystemExit(
+            f"Error: {name} is missing. Install FFmpeg, or check the folder."
+        ) from None

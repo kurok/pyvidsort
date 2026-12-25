@@ -7,6 +7,8 @@ import re
 import sqlite3
 from contextlib import closing, contextmanager, suppress
 
+from . import wording
+
 # What a drive or system reports that has no such call, or a drive that is read-only. Any
 # other error can be a lost drive. macOS then reports EBADF for F_FULLFSYNC, but no error
 # for os.fsync.
@@ -194,7 +196,7 @@ def interrupted(path):
 
 def explain(exc, home):
     """Return the text of an error. If a database is damaged, add which one."""
-    return f"{exc}{damaged(exc, home)}"
+    return f"{wording.plain(exc)}{damaged(exc, home)}"
 
 
 def damaged(exc, home):

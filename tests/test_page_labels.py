@@ -197,6 +197,22 @@ class ClipLabels(Labels, unittest.TestCase):
         self.assertTrue(self.button("Later", a).is_disabled())
 
     @browser_only
+    def test_preview_of_a_keep_names_the_reason_that_it_clears(self):
+        self.clips("a.mp4")
+        uid = self.report("find", "--search", "a.mp4")["items"][0]["id"]
+        self.report("decide", uid, "--later", "--reason", "loud wind")
+        page = self.open(path="/library")
+        page.get_by_role("button", name="a.mp4", exact=False).first.click()
+        page.wait_for_function("() => active?.data.reason === 'loud wind'")
+        page.evaluate("() => { document.querySelector('#keeper').checked = true; }")
+        page.evaluate("() => document.querySelector('#editor').requestSubmit()")
+        page.locator("#confirm").wait_for(state="visible")
+        self.assertIn(
+            "Clear the reason of the earlier choice · loud wind",
+            page.locator("#summary").inner_text(),
+        )
+
+    @browser_only
     def test_verified_pair_has_no_unchecked_part_and_no_only_copy(self):
         self.clips("a.mp4")
         self.measured()
@@ -1223,6 +1239,25 @@ class SegmentLabels(Labels, refusals.ReviewFixture):
     def without_list(self, page):
         """The server answers, but the page cannot load its list again."""
         page.route("**/api/queue", lambda route: route.fulfill(status=409, json={"error": "Busy."}))
+
+    @browser_only
+    def test_answer_says_that_the_earlier_reason_is_gone(self):
+        uid = self.report("find", "--search", "edit.mp4")["items"][0]["id"]
+        self.report("decide", uid, "--later", "--reason", "loud wind")
+        page = self.review()
+        gone = "The reason of the earlier choice was removed. Undo brings it back."
+        self.ask(page, "keep")
+        page.click("#clipConfirm")
+        page.locator("#saved").filter(has_text="edit.mp4 is saved as Keep. " + gone).wait_for()
+        page.click("#undoClip")
+        page.locator("#saved").filter(has_text="edit.mp4 is Later again.").wait_for()
+        page.click("#inspect")
+        letter = (
+            "A" if page.locator(".pairPane h3").first.inner_text().endswith("edit.mp4") else "B"
+        )
+        self.button("Keep " + letter, page).click()
+        self.assertIn(gone, self.says(page, letter + " is saved as Keep."))
+        self.assertNotIn("--", self.visible(page, ".pairFeedback"))
 
     @browser_only
     def test_saved_choice_shows_even_if_the_list_does_not_load(self):

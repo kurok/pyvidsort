@@ -150,7 +150,7 @@ class SilentVolumeTests(ShareCase):
                 with self.subTest(words):
                     self.assertEqual(self.paths(*words, code=1), expected)
             out, err = self.text("find", "--tag", "sea", code=1)
-            self.assertIn("\n1 matches\n", "\n" + out)
+            self.assertIn("\n1 match\n", "\n" + out)
             self.assertTrue(err.startswith(WAITING), err)
             self.assertIn(" did not answer: ", self.named(err))
             self.assertIn("leaves out its clips", err)

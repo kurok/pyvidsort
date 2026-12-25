@@ -52,3 +52,9 @@ window.choiceName = (choice) =>
     reject: "Reject",
     unknown: "Unknown",
   })[choice] ?? choice;
+
+// A new choice does not take over the reason of the earlier one.
+window.reasonNote = (result) =>
+  result.cleared_reasons?.length
+    ? " The reason of the earlier choice was removed. Undo brings it back."
+    : "";

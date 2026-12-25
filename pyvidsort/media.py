@@ -11,7 +11,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import needs
+from . import needs, wording
 from .catalog import stamp
 
 
@@ -48,7 +48,7 @@ def _advertises_fd_input(name):
 def doctor(home):
     from . import native
 
-    home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    wording.work_folder(home)
     with tempfile.TemporaryFile(dir=home):
         pass
     versions = {
@@ -128,6 +128,12 @@ def open_checked(root, relative, expected):
                 or stamp(os.stat(parts[-1], dir_fd=fd, follow_symlinks=False)) != expected
             ):
                 raise OSError("File changed during read")
+    except OSError as exc:
+        # The error has only one part of the path. Keep the whole path for the message.
+        gone = exc.errno in wording.GONE and exc.filename in parts
+        if gone and not hasattr(exc, "clip_path"):
+            exc.clip_path = str(relative)
+        raise
     finally:
         close_all(opened)
 

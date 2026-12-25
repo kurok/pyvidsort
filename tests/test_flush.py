@@ -15,7 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from pyvidsort import archive, flush, purge, quarantine
+from pyvidsort import archive, flush, purge, quarantine, wording
 from pyvidsort.cleanup import Cleanup
 from pyvidsort.cli import main
 from pyvidsort.purge import Purge
@@ -343,7 +343,7 @@ class OrganizeTests(CopyCase):
                     status, _, err = self.run_main("card1", "--apply")
                 self.assertEqual((status, len(self.calls)), (2, 1))
                 self.assertIn("The destination drive did not store all clips", err)
-                self.assertTrue(err.endswith(f"Error: {error}\n"), err)
+                self.assertTrue(err.endswith(f"Error: {wording.plain(error)}\n"), err)
                 self.assertNotIn("Clips:", err)
                 shutil.rmtree(self.dest)
 
@@ -593,7 +593,7 @@ class ArchiveTests(ReviewFixture):
         denied = PermissionError(errno.EACCES, "Permission denied")
         with patch.object(quarantine, "directory", side_effect=denied):
             text = archive.problem(SimpleNamespace(directory=self.dest), denied)
-        self.assertEqual(text, str(denied))
+        self.assertEqual(text, wording.plain(denied))
 
     def test_lost_drive_is_named(self):
         away = self.dest.with_name("away")

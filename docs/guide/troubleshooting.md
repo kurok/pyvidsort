@@ -25,8 +25,8 @@ files in the `.pyvidsort-quarantine` folder, and do not delete the work director
 | 2 | The command did not run, or it stopped with an error. The text after `Error:` says why. |
 | 130 | You stopped it with Ctrl-C. If you do this while `compare --audition` plays a sample, only the playback ends. The report follows, with status 0 or 1. |
 
-`Cancelled.` at a cleanup prompt means that nothing was changed. `purge` then ends with
-status 1, and `quarantine` and `restore` with status 2.
+`Cancelled.` or `The phrase did not match` at a cleanup prompt means that nothing was changed.
+After `Cancelled.`, `purge` ends with status 1, and `quarantine` and `restore` with status 2.
 
 To see the status of the last command, run `echo $?`.
 
@@ -57,7 +57,7 @@ To see the status of the last command, run `echo $?`.
 | `The change was saved, but the drive with the work directory did not confirm that it stored it.` | pyvidsort saved the change, but the drive reported an error directly after it. The drive can be disconnected or failing. | Do not put back an older file. Check the drive. Then look whether the change is there, for example with `pyvidsort find`. |
 | `1 clip has a damaged catalog entry: 'clip.mp4'.` | pyvidsort cannot read what it saved about this clip. `find` lists the clip without its labels, or not at all. Exports, archives, tag suggestions and changes to a collection leave it out. The command ends with status 1. In the browser, a number that depends on this clip can be `Unknown`. Your files and your saved labels are not affected. | Scan the named volume again with the same options as before. The scan reads the clip again and repairs the entry. If the file has not changed, its labels are back. Then do what the message says. You can repeat the command, and a saved passage is not added twice. Add `--resume` to an archive. Give an export another file name, because it never replaces a file. |
 | `1 clip has damaged labels: 'clip.mp4'.` | pyvidsort cannot read the tags, the choice and the holds that you saved for this clip. The scan is complete, and it leaves these labels as they are. | See [Decisions and tags](#decisions-and-tags). A new scan does not repair labels. |
-| `Error: [Errno 2] No such file or directory` | The drive is not connected, or the path is different. | Check the path. On macOS run `ls /Volumes`. |
+| `… does not exist. Check the path.` | The drive is not connected, or the path is different. | Check the path. On macOS run `ls /Volumes`. |
 | `Choose a real folder, not a symlink` | The path is a link to another folder. | Use the path of the real folder. |
 | `Choose separate, non-overlapping work and source folders` | The [work directory](glossary.md#files-and-drives) is inside the folder you scan, or the other way round. | Scan a more specific folder, or choose another work directory with `--work-dir`. |
 | `'SHOOT' changed location or identity.` | The name `SHOOT` belongs to another folder or drive in your catalog. | Check that it is the right drive. Then follow [when a drive moves or looks different](scanning.md#when-a-drive-moves-or-looks-different). |
@@ -67,7 +67,7 @@ To see the status of the last command, run `echo $?`.
 | `Probe timed out` | ffprobe took longer than 5 seconds with `light` or 20 seconds with `deep`. | Scan again. For a slow drive, use `--profile deep`. |
 | `Permission denied. Check the file's access rights and rescan.` | Your account cannot read this file. | Change its access rights and scan again with `--profile light`. The other clips are not affected. |
 | `Not checked since a scan could not read it. Scan with --profile light` | An earlier scan could not read this clip. The file has changed since, but no scan has read it. | Repeat your scan command with `--profile light`. If the message names ffprobe, install FFmpeg first. If it names a `.lock`, `.tmp` or `.part` file, wait until the recording is finished and this file is gone. See [a clip that could not be read](scanning.md#a-clip-that-could-not-be-read). |
-| `[Errno 13] Permission denied` with a folder name | Your account cannot open a folder, so the scan is incomplete. | Change the access rights, or leave the folder out with `--exclude 'folder'`. The scan prints both commands. |
+| `This account has no access to …` with a folder name | Your account cannot open a folder, so the scan is incomplete. | Change the access rights, or leave the folder out with `--exclude 'folder'`. The scan prints both commands. |
 | `File changed since inventory` or `File changed during read` | Something wrote to the file during the scan. | Wait until the recording or copy is finished. Then scan again. |
 | `Drive identity changed during scan`, `Directory identity changed during inventory.` or `Inventory ended before all selected folders were visited.` | The drive was disconnected, or folders changed. | Reconnect the drive and repeat the same scan. Your earlier list is still there, see [when a scan stops early](scanning.md#when-a-scan-stops-early). |
 
@@ -136,7 +136,7 @@ limits keep the time and the memory small, and no option raises them.
 | `Another media job is running. Wait and retry.` | Only one pyvidsort command can read media at a time. | Wait for the other command, or stop it with Ctrl-C in its window. |
 | `This catalog is busy. Wait for the current job.` | Another command uses the same work directory. | The same. |
 | `Paused. Remove the work directory's pause file and rerun.` | There is a file named `pause` in the work directory. | Run `rm ~/.pyvidsort/pause`, then repeat the command. |
-| `Time budget reached` or `Media byte budget reached` | The job hit your `--max-seconds` or `--max-bytes`. The result is incomplete. | Repeat the command with a higher limit. |
+| `The limit of --max-seconds is reached` or `The limit of --max-bytes is reached` | The job hit this limit. The result is incomplete. In JSON the text is `Time budget reached` or `Media byte budget reached`. | Repeat the command with a higher limit. |
 | `Work disk free-space floor reached` | The disk with the work directory has less free space than `--min-free-mib`. | Free up space on that disk, or use a lower value. |
 | `Saved reference frames leave no room for another one.` | The frames you saved fill the limit. No saved frame was deleted. | Use the higher `--cache-mib` from the message. If you no longer need some frames, you can [delete frames](library.md#save-a-private-reference-frame) instead. |
 | `Saved reference frames use 135,266,304 bytes, more than the limit for saved pictures.` | Only a note. The job runs and the frames are kept. | Nothing to do. To free the space, [delete frames](library.md#save-a-private-reference-frame). |
@@ -246,6 +246,8 @@ is untested, and you need a separate backup.
 | `The journal entry of 'clip.mp4' has a damaged file state, so its protections cannot be checked.` | An entry in the cleanup journal has lost the state of the clip, or names that of another file. A purge could miss a protection of the clip. The message names each one that pyvidsort still finds, but there can be more. | [Restore the clip](cleanup.md#step-4-restore) and scan the volume. **Before you reject the clip again, decide whether you want to keep it,** because a protection can be lost without another warning. To keep it, find its ID with `pyvidsort find --volume SHOOT --path clip.mp4` and run `pyvidsort decide CLIP_ID --protect`. |
 | `A damaged journal entry was retired after the last scan, or review.sqlite is older than that.` or `Their decisions are too old for a cleanup.` | You [retired a damaged entry](cleanup.md#retire-the-entry). It could have protected any clip on this volume, so older decisions do not count. | Scan the volume. Then clear each named decision with the printed command, look at the clip and decide again. |
 | `The device number at this path changed.` | The system gave the drive a new number, or it is another drive. | Follow [restore after the device number changed](cleanup.md#restore-after-the-device-number-changed). |
+| `The original folder of 'day/clip.mp4' is missing.` | The folder of the clip was deleted after the quarantine. | Create the folder that the message names, then repeat the restore. |
+| `The phrase did not match, so nothing was removed.` | You typed another phrase than the one that the purge showed. Each phrase works only once. | Start the purge again and type the new phrase. |
 | `Original path occupied or missing. Resolve the conflict before Undo.` | Another file has the old name. | Follow [resolve a name conflict](cleanup.md#resolve-a-name-conflict). Never overwrite a file that you do not know. |
 | `'v/clip.mp4' is not in its quarantine folder` | Someone moved the clip out of quarantine by hand. | Move the file back to its old path and [restore it](cleanup.md#if-a-file-is-not-in-its-quarantine-folder-any-more). |
 | `The file is missing after an interrupted purge.` | A purge stopped after it removed the file, or someone moved the file. | Follow [close a purge whose file is missing](cleanup.md#close-a-purge-whose-file-is-missing). |

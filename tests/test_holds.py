@@ -101,6 +101,16 @@ class HoldTests(Helpers, unittest.TestCase):
                 self.assertEqual(self.held(), set())
                 (self.root / "a.mp4").write_bytes(b"a.mp4" * 100_000)
 
+    def test_end_of_an_earlier_choice_clears_its_reason(self):
+        old = self.replaced("decide", "--keep", "--reason", "best take")
+        report = self.end(old, "--apply")
+        self.assertEqual([c["reason"] for c in report["cleared_reasons"]], ["best take"])
+        self.assertEqual(report["items"][0]["data"]["reason"], "")
+        undone = self.report("tag", "undo", report["batch"], "--apply")
+        self.assertEqual(undone["items"][0]["data"]["reason"], "best take")
+        self.assertEqual(undone["items"][0]["data"]["choice"], "keep")
+        self.assertNotIn("cleared_reasons", undone)
+
     def test_plan_quarantine_and_purge_name_the_hold(self):
         old = self.replaced()
         plan = self.base / "plan.json"

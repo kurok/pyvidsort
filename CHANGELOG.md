@@ -80,10 +80,40 @@ separate backup.
   known, the text says so and the fields hold `null`
   ([#163](https://github.com/kurok/pyvidsort/issues/163)).
 
+- **Scripts need `--json` for more commands.** `doctor`, `catalog stats`, `quarantine`,
+  `restore` and `suggestions` print readable text in the terminal. Before, they printed JSON
+  also without `--json`. With `--json` they give the same data as before
+  ([#192](https://github.com/kurok/pyvidsort/issues/192)).
+- `duplicates --similar` prints the matching moments, the details of both clips and their
+  differences as text. The JSON report does not change
+  ([#192](https://github.com/kurok/pyvidsort/issues/192)).
+- A new choice clears the reason of the earlier one and says so, so a cleanup plan does not give
+  the reason of a Keep for a Reject. This applies to `decide`, the terminal review, the pages,
+  `tag release --earlier` and `decisions import`. `history` keeps the reason, and `tag undo`
+  brings it back. A new reason is saved, and the same choice again keeps its reason. JSON has
+  the new field `cleared_reasons` ([#192](https://github.com/kurok/pyvidsort/issues/192)).
+- `tags export` and `tags import` say how many private fields they left out without
+  `--private`. `tags import --merge` names each value that it did not take. JSON has the new
+  fields `private_left_out` and `not_taken`
+  ([#192](https://github.com/kurok/pyvidsort/issues/192)).
+- Messages about missing or full drives, folders, files, access rights and output files that
+  exist say in plain words what is wrong and what to do next. The text of the system comes last.
+  This changes the `error` texts in JSON too
+  ([#192](https://github.com/kurok/pyvidsort/issues/192)).
+
 ### Fixed
 
 Cleanup and protection:
 
+- A wrong purge phrase says that it did not match and that nothing was removed. Before, the
+  message was the one for an expired approval. Each phrase still works only once
+  ([#192](https://github.com/kurok/pyvidsort/issues/192)).
+- A wrong phrase for `quarantine`, `restore` or `purge --close-missing` says that it did not
+  match and that nothing was changed. Before, the message was only `Cancelled.`
+  ([#192](https://github.com/kurok/pyvidsort/issues/192)).
+- `quarantine` says that the volume needs a new scan. If the original folder of a clip is gone,
+  `restore` names the folder and says how to go on
+  ([#192](https://github.com/kurok/pyvidsort/issues/192)).
 - `quarantine` and `purge` stop when the same folder is also registered through
   another volume, so protections there are not missed. This now includes a path
   that is spelled differently and most drives that return with a new device number

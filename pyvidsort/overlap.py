@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import catalog, media, quality, redundancy, visual
+from . import catalog, media, quality, redundancy, visual, wording
 from .resources import BudgetReached
 
 MAX_RUNS = 8
@@ -98,7 +98,8 @@ def refine(pair, sources, budget, errors):
                 errors.append(
                     {
                         "path": c["path"],
-                        "error": f"Could not refine the {name} of the match at {t:.3f} s. {exc}",
+                        "error": f"Could not refine the {name} of the match at {t:.3f} s. "
+                        + wording.clip(exc),
                     }
                 )
         if len(samples) < 2:
@@ -247,7 +248,7 @@ def soundtrack(pair, records, sources, budget, playback, errors):
         except OSError as exc:
             # A short or damaged soundtrack leaves the picture evidence intact.
             # The caller still checks the budget, both files and the drive.
-            errors.append({"path": record["path"], "error": str(exc)})
+            errors.append({"path": record["path"], "error": wording.clip(exc)})
             missing.append(f"{key.upper()} at {start:.3f}–{start + 2:.3f} s")
         budget.throttle(tick)
     if missing:
@@ -371,7 +372,7 @@ def compare(
         ):
             result["conclusion"] = "approximate visual overlap"
     except (BudgetReached, OSError) as exc:
-        result["errors"].append({"error": str(exc)})
+        result["errors"].append({"error": wording.plain(exc)})
     result["complete"] = not (result["errors"] or result["warnings"])
     return result
 
