@@ -3,7 +3,9 @@
 import array
 import http.client
 import json
+import select
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -14,7 +16,53 @@ from pathlib import Path
 from pyvidsort import catalog, visual
 from pyvidsort.resources import Budget
 from pyvidsort.review import Session, Stale
-from pyvidsort.web import Server, byte_range
+from pyvidsort.web import Handler, Server, byte_range
+
+
+class WatchedHandler(Handler):
+    def handle_one_request(self):
+        try:
+            # Only look. Chrome also opens connections that it may never use.
+            self.connection.recv(1, socket.MSG_PEEK)
+        except OSError:
+            return
+        self.server.move(self.connection, self.server.working)
+        super().handle_one_request()
+
+    def stream(self, *args):
+        # The work is done, and a paused player can leave the rest of its file unread.
+        self.server.move(self.connection)
+        super().stream(*args)
+
+
+class WatchedServer(Server):
+    """Know the requests at work. One goes on, and keeps its locks, after its page is closed."""
+
+    def __init__(self, *args, **options):
+        self.changed = threading.Condition()
+        self.silent, self.working = set(), set()
+        super().__init__(*args, **options)
+        self.RequestHandlerClass = WatchedHandler
+
+    def move(self, connection, place=None):
+        with self.changed:
+            self.silent.discard(connection)
+            self.working.discard(connection)
+            if place is not None:
+                place.add(connection)
+            self.changed.notify_all()
+
+    def process_request(self, request, client_address):
+        self.move(request, self.silent)
+        super().process_request(request, client_address)
+
+    def shutdown_request(self, request):
+        self.move(request)
+        super().shutdown_request(request)
+
+    def idle(self):
+        # A silent connection with something to read is a request that is about to start.
+        return not self.working and not select.select(self.silent, [], [], 0)[0]
 
 
 class ReviewFixture(unittest.TestCase):
@@ -85,13 +133,28 @@ class ReviewFixture(unittest.TestCase):
                 )
 
     def launch(self, **options):
-        self.server = Server(self.session, **options)
+        self.server = WatchedServer(self.session, **options)
         self.addCleanup(self.server.server_close)
         t = threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True)
         t.start()
         self.addCleanup(t.join, 3)
         self.addCleanup(self.server.shutdown)
         self.auth = {"X-Review-Token": self.server.token}
+        self.servers = [*getattr(self, "servers", ()), self.server]
+        self.addCleanup(self.servers.clear)
+
+    def settle(self):
+        """Wait until no request is at work. A command does not wait for the catalog.
+
+        An open page can still send a request, so first wait for what it shows at the end.
+        """
+        for server in getattr(self, "servers", ()):
+            # The server accepts in order, so after this answer it knows each earlier request.
+            with socket.create_connection(server.server_address, 30) as last:
+                last.sendall(f"GET /favicon.ico HTTP/1.0\r\nHost: {server.host}\r\n\r\n".encode())
+                self.assertTrue(last.makefile("rb").read())
+            with server.changed:
+                self.assertTrue(server.changed.wait_for(server.idle, 60), "A request hangs.")
 
     def request(self, path, headers=None, body=None, method="GET"):
         conn = http.client.HTTPConnection(*self.server.server_address, timeout=30)
@@ -104,6 +167,35 @@ class ReviewFixture(unittest.TestCase):
 
 
 class ReviewTests(ReviewFixture):
+    def test_settle_waits_for_a_request_whose_page_is_closed(self):
+        self.launch(library_only=True)
+        began, finish, done = threading.Event(), threading.Event(), []
+
+        def slow(body):
+            began.set()
+            finish.wait(10)
+            done.append(body)
+            return {}
+
+        self.server.library.request = slow
+        # A connection without a request does not count.
+        silent = socket.create_connection(self.server.server_address)
+        self.addCleanup(silent.close)
+        self.settle()
+        page = http.client.HTTPConnection(*self.server.server_address)
+        headers = {"Origin": self.server.origin, "Content-Type": "application/json"}
+        page.request("POST", "/api/library", "{}", {**self.auth, **headers})
+        page.close()
+        command = threading.Thread(target=self.settle, daemon=True)
+        command.start()
+        self.assertTrue(began.wait(10))
+        command.join(0.1)
+        self.assertTrue(command.is_alive())
+        finish.set()
+        command.join(10)
+        self.assertFalse(command.is_alive())
+        self.assertEqual(done, [{}])
+
     @unittest.skipUnless(shutil.which("ffmpeg"), "Requires FFmpeg")
     def test_missing_duration_hint(self):
         def hint(metadata):

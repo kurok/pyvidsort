@@ -8,8 +8,6 @@ if (location.hash) {
 }
 
 const numbers = new Intl.NumberFormat();
-const sizes = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
-const units = ["B", "KB", "MB", "GB", "TB", "PB"];
 const states = {
   new: "Online · new",
   online: "Online",
@@ -23,22 +21,13 @@ let failed = false;
 let requested = "";
 let poll;
 
-function size(bytes) {
-  let unit = 0;
-  while (bytes >= 1000 && unit < units.length - 1) {
-    bytes /= 1000;
-    unit += 1;
-  }
-  return `${sizes.format(bytes)} ${units[unit]}`;
-}
-
 function setText(id, text) {
   const node = $(id);
   if (node.textContent !== text) node.textContent = text;
 }
 
 function message(id, text) {
-  setText(id, text || "");
+  showMessage($(id), text);
   $(id).hidden = !text;
 }
 
@@ -66,7 +55,7 @@ function nextStep(data) {
     return ["Browse the library or review storage", data.rank_needs];
   }
   if (data.files) {
-    return ["Analyze segments", "Prepare a segment review using the cataloged footage."];
+    return ["Analyze segments", "Look for segments to review in the scanned clips."];
   }
   return ["Build your inventory", "Scan this drive and its subfolders to add clips to the library."];
 }
@@ -86,17 +75,17 @@ function render() {
   $("driveState").dataset.state = failed ? "loading" : data.state;
   setText("driveState", failed ? "Status unavailable" : states[data.state]);
   message("driveHint", online ? "" : "Showing the last saved catalog for this drive.");
-  setText("free", hasCapacity ? `${size(data.free)} free` : "—");
+  setText("free", hasCapacity ? `${formatSize(data.free)} free` : "—");
   $("usage").hidden = !hasCapacity;
   if (hasCapacity) {
     const used = Math.max(0, data.total - data.free);
     $("usage").value = (used / data.total) * 100;
-    setText("total", `${size(used)} used of ${size(data.total)}`);
+    setText("total", `${formatSize(used)} used of ${formatSize(data.total)}`);
   } else {
     setText("total", "Space information unavailable");
   }
-  setText("footage", size(data.bytes));
-  setText("files", `${numbers.format(data.files)} ${data.files === 1 ? "clip" : "clips"}`);
+  setText("footage", formatSize(data.bytes));
+  setText("files", amount(data.files, "clip"));
   for (const id of ["keep", "reject", "undecided", "held", "later", "rejected", "cuts", "quarantined"]) {
     setText(id, data[id] === null ? "Unknown" : numbers.format(data[id]));
   }
@@ -119,8 +108,8 @@ function render() {
   $("scanHelp").hidden = data.state === "offline" || data.can_scan;
 
   setText("libraryHint", data.archive && online
-    ? "Browse and tag footage, and copy reviewed keepers to the archive."
-    : "Browse clips, sort footage, and organize it with tags.");
+    ? "Browse and tag clips, and copy the clips that you keep to the archive."
+    : "Browse and sort clips, and organize them with tags.");
   $("archiveHelp").hidden = !online || data.archive;
   $("cleanupHelp").hidden = !online || data.allow_cleanup;
   setText("cleanupLabel", data.allow_cleanup ? "Open cleanup" : "Preview cleanup");

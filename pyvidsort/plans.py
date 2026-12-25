@@ -14,7 +14,7 @@ from pathlib import Path
 
 from . import catalog, cleanup, failures, flush, library, marks, purge, retire
 from . import quarantine as storage
-from .commands import command, option, place
+from .commands import Lines, command, option, place
 from .exchange import MAX_FILE
 from .resources import Budget
 from .review import (
@@ -282,7 +282,7 @@ def refusal(session, cause, title, rows, advice):
     named = any("--volume" in row.get("command", "") for row in rows)
     if named and not session.root["name"].isprintable():
         lines.append("NAME stands for the volume name. It has characters that cannot be shown.")
-    return Blocked("\n".join([*lines, *advice]), cause=cause, blocked=rows)
+    return Blocked(Lines(*lines, *advice), cause=cause, blocked=rows)
 
 
 def interrupted(session, records):

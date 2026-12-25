@@ -75,6 +75,7 @@ class SearchFixture(ReviewFixture):
         self.invoke("find")  # Creates the tables.
 
     def terminal(self, *args, code=0):
+        self.settle()
         out, err = io.StringIO(), io.StringIO()
         # The folder comes from the environment, because a name after two dashes ends the options.
         home = {"PYVIDSORT_HOME": str(self.home)}

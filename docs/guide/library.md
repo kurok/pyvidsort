@@ -135,7 +135,7 @@ scan.
 ### Play a clip and save a range
 
 1. Choose a clip. If the player cannot show its format, choose **Inspect
-   recording**, then **Compatible**. You can also select another audio track there.
+   clip**, then **Compatible**. You can also select another audio track there.
 2. Return to the main player. Press I at the start and O at the end of the good
    part.
 3. Add a name and keywords, choose **Preview changes**, then **Save changes**.
@@ -182,8 +182,8 @@ you save a search.
 
 ## Reconnect a selected clip
 
-1. While the drive is away, choose a clip from that drive. **View saved frame**
-   shows a picture if you [saved one](#save-a-private-reference-frame).
+1. While the drive is away, choose a clip from that drive. If you
+   [saved a frame](#save-a-private-reference-frame) of it, **View saved frame** shows it.
 2. Connect the drive at its original path. Clear checked rows and choose
    **Reconnect selected clip**. The library repeats the last search without
    **Offline only** and finds the clip, even on another page. Filters that you
@@ -209,7 +209,8 @@ pyvidsort find --include-offline --tag sunset --references
 
 Without `--at`, it uses the start of the first saved range, or 0. In the library,
 pause the player and choose **Save offline frame**. **View saved frame** works with
-the drive unplugged. The second command adds the picture paths to the result.
+the drive unplugged. The button appears only for a clip with a saved frame. The second
+command adds the picture paths to the result.
 
 The frame belongs to the clip ID. If a later scan gives the clip
 [a new ID](scanning.md#when-a-clip-gets-a-new-id), the labels move but the frame does
@@ -727,7 +728,7 @@ The report permits no cleanup. After your review, make a [cleanup plan](cleanup.
 ## Inspect two recordings
 
 Check two clips in the library and choose **Compare two**. In the storage review,
-choose **Compare recordings**. In the ranked review, press I. The ranked review starts
+choose **Compare clips**. In the ranked review, press I. The ranked review starts
 with both timelines linked at the detected time shift. The library starts with
 independent timelines.
 
@@ -750,8 +751,11 @@ independent timelines.
 - **Decide.** Each clip has its own decision. Keeping A never rejects B, and you can
   keep both. From the ranked review you see **Keep A** and **Keep B** only. In the
   library and the storage review you can also choose Later, Protect and Reject.
-  Protect and Reject ask for a confirmation. Rebuild the storage queue after a change
-  to update its numbers.
+  Protect and Reject ask for a confirmation. The question before Reject says `It may be
+  the only copy.` If a full byte comparison in this tab found the other clip to be an
+  exact copy, the question names that clip instead. After any error, the page forgets the
+  comparison and shows the warning again. The answer names the clip and the
+  saved choice. Rebuild the storage queue after a change to update its numbers.
 - **Change your mind.** In the library and the storage review, **Undo clip choice**
   takes back the last choice until you close the comparison. Otherwise, the browser
   cannot reject a clip that is on Keep, Later or Protect, and it cannot change Protect

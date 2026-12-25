@@ -38,6 +38,14 @@ can pause on slow drives. Native browser support and the average frame
 rate limit time precision. A frame step is a viewing aid. The queue
 lists one ranked interval per row. Other passages may still match.
 
+## Amendment · Verified copies
+
+Since [#191](https://github.com/kurok/pyvidsort/issues/191), the last-copy warning is left
+out for one case: a full byte comparison in the same tab matched the clip with another file.
+The dialog names that file, and the server still refuses the Reject if no verified copy
+would stay. The page forgets the match when a new check starts and after any error. A
+result that is missing, visual or partial keeps the warning.
+
 ## Verification
 
 See [browser checks](../results/test-history.md#whole-clip-browser-checks),

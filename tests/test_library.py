@@ -20,6 +20,7 @@ except ImportError:
 
 class LibraryTests(ReviewFixture):
     def invoke(self, *args, code=0):
+        self.settle()
         out = io.StringIO()
         with redirect_stdout(out):
             status = main([*map(str, args), "--work-dir", str(self.home), "--json"])
@@ -782,7 +783,7 @@ class LibraryTests(ReviewFixture):
         page.select_option("#rating", "")
 
         self.assertTrue(edit(keywords="harbor"))
-        self.assertEqual(save(), ["Saved changes to 1 clips."])
+        self.assertEqual(save(), ["Saved changes to 1 clip."])
         first = page.evaluate("() => lastBatch")
         for button, fields in (
             ("#preview", {"keywords": "harbor"}),
@@ -817,7 +818,7 @@ class LibraryTests(ReviewFixture):
             ["Clips that have these values already and stay as they are: 1 of 2."],
         )
         self.assertEqual(page.locator("#summary div").count(), 2)
-        self.assertEqual(save(), ["Saved changes to 1 clips."])
+        self.assertEqual(save(), ["Saved changes to 1 clip."])
         self.assertEqual(saved(), [(1, ["harbor"]), (1, ["harbor"])])
         page.locator("#undo").evaluate("button => button.onclick()")
         self.assertEqual(saved(), [(1, ["harbor"]), (2, [])])
@@ -938,6 +939,9 @@ class LibraryTests(ReviewFixture):
         page.locator("#confirm").wait_for()
         page.click("#apply")
         page.locator("#selects").filter(has_text="3–6.7067 s").wait_for()
+        # The page shows the clip before it asks for its player, and a running request keeps the
+        # catalog busy for a terminal command. This text comes after the last request.
+        status.filter(has_text="Saved changes to 1 clip").wait_for()
         saved = self.invoke("find", "--search", name)["items"][0]["data"]["ranges"]
         self.assertEqual([(s["start"], s["end"]) for s in saved], [(3, 6.7067)])
 

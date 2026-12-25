@@ -20,6 +20,7 @@ from pathlib import Path
 
 from . import commands, flush, inspection, needs
 from .cleanup import Cleanup
+from .commands import Lines
 from .library_web import Library
 from .purge import Purge
 from .resources import MediaBusy, media_job, usage
@@ -33,6 +34,7 @@ WORK_FOLDER = (
     "Add <code>--work-dir</code> and its folder to each command that you copy.</p>"
 )
 ASSETS = {
+    "/text.js": ("text.js", "text/javascript"),
     "/workspace.js": ("workspace.js", "text/javascript"),
     "/workspace-nav.js": ("workspace-nav.js", "text/javascript"),
     "/workspace.css": ("workspace.css", "text/css"),
@@ -64,6 +66,23 @@ def byte_range(header, size):
     if not 0 <= start <= end < size:
         raise ValueError("Unsatisfiable byte range")
     return start, end
+
+
+def for_page(value):
+    """Mark the real lines of messages with a zero character, which no file name can hold.
+
+    Any other text can contain a line break of a file name. The page writes that one out.
+    """
+    if isinstance(value, Lines):
+        # A page with this hint has its own one at the top.
+        return "\0".join(for_page(line) for line in value.lines if line != commands.ADD_PLACE)
+    if isinstance(value, str):
+        return value.replace("\0", r"\u0000")
+    if isinstance(value, dict):
+        return {key: for_page(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [for_page(item) for item in value]
+    return value
 
 
 class Server(ThreadingHTTPServer):
@@ -316,9 +335,10 @@ class Handler(BaseHTTPRequestHandler):
     def respond(self, status, body, kind="application/json", extra=None):
         payload = body
         if not isinstance(body, bytes):
-            payload = json.dumps(body)
+            payload = json.dumps(for_page(body))
             # A page does not show where the work folder is, so no command on it names that folder.
-            for home in {str(self.home), str(self.home.resolve())}:
+            # The path of a link can be the start of the real one, so begin with the longer path.
+            for home in sorted({str(self.home), str(self.home.resolve())}, key=len, reverse=True):
                 if place := commands.shell(["--work-dir", home]):
                     payload = payload.replace(json.dumps(" " + place)[1:-1], "")
                 payload = payload.replace(json.dumps(repr(home))[1:-1], "the work directory")

@@ -52,10 +52,9 @@ function el(tag, cls, text) {
   return n;
 }
 function blockedNote(cls, path, reason) {
-  // A refusal has a line for each command. A line break inside a name is already escaped.
-  const [first, ...rest] = reason.split("\n");
+  const [first, ...rest] = messageLines(reason);
   const note = el("p", cls, path + " · " + first);
-  for (const line of rest) note.append(el("br"), visibleText(line));
+  for (const line of rest) note.append(el("br"), line);
   return note;
 }
 function time(t, fraction = false) {
@@ -69,17 +68,9 @@ function time(t, fraction = false) {
     (fraction ? "." + String(ms % 1000).padStart(3, "0") : "")
   );
 }
-const bytes = (n) =>
-  n >= 1e9
-    ? (n / 1e9).toFixed(2) + " GB"
-    : n >= 5e4
-      ? (n / 1e6).toFixed(1) + " MB"
-      : n
-        ? "< 0.1 MB"
-        : "0 B";
-const about = (n) => (n < 5e4 ? "" : "About ") + bytes(n);
-const amount = (n, one, many = one + "s") => n.toLocaleString() + " " + (n === 1 ? one : many);
-const filename = (c) => c.path.split("/").pop();
+const bytes = formatSize;
+const about = (n) => (n ? "About " : "") + bytes(n);
+const filename = (c) => visibleText(c.path.split("/").pop());
 const shortname = (c) => filename(c).replace(/^DJI_\d{14}_/, "");
 const labels = {
   repeat: "Visual match",
@@ -111,18 +102,25 @@ let sideBySide = true,
   undo = [];
 const url = (card, mode) => "/media/" + card.id + "/" + mode;
 function message(id, text) {
-  $(id).textContent = text || "";
+  showMessage($(id), text);
   $(id).hidden = !text;
 }
 async function api(action, body) {
-  const response = await fetch("/api/" + action, {
-    method: body ? "POST" : "GET",
-    headers: { "X-Review-Token": token || "", "Content-Type": "application/json" },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const result = await response.json();
-  if (!response.ok) throw Error(result.error || "Could not open the review session.");
-  return result;
+  // Cleanup moves files, and its lists can name files that changed.
+  let trusted = false;
+  try {
+    const response = await fetch("/api/" + action, {
+      method: body ? "POST" : "GET",
+      headers: { "X-Review-Token": token || "", "Content-Type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error || "Could not open the review session.");
+    trusted = ["inspect", "queue", "mark", "progress"].includes(action);
+    return result;
+  } finally {
+    if (!trusted) fullMatches.clear();
+  }
 }
 const thumbs = new IntersectionObserver(
   (entries) => {
@@ -282,9 +280,10 @@ function load(p, mode) {
   };
   v.onerror = () => {
     if (version !== generation) return;
+    fullMatches.check(p.card);
     stop();
     if (mode === "lrf") {
-      message("problem", "Preview unavailable. Trying the original recording.");
+      message("problem", "Preview unavailable. Trying the original file.");
       load(p, "original");
     } else if (mode === "original") {
       message(
@@ -491,37 +490,74 @@ async function refreshClip() {
   list();
   choose(visible.find((i) => i.key === current) || visible[0]);
 }
+// A saved choice stays true if the list does not load again. Show it on every segment of the clip.
+async function showSaved(clips) {
+  try {
+    await refreshClip();
+    return "";
+  } catch (e) {
+    for (const { path, choice, held, revision } of clips)
+      for (const { cards } of data.items)
+        for (const card of cards)
+          if (card.path === path) Object.assign(card, { choice, held, revision });
+    list();
+    if (active) decision();
+    return "The list on this page is not up to date. Reload the page. " + e.message;
+  }
+}
 $("inspect").onclick = () => {
   if (!active || active.cards.length !== 2) return;
   stop();
+  const cards = [...active.cards].reverse();
   window.inspectPair(
-    [...active.cards].reverse(),
+    cards,
     inspectRequest,
-    () => refreshClip().catch((e) => message("notice", e.message)),
+    async () => {
+      const problem = await showSaved(cards);
+      if (problem) message("notice", problem);
+    },
     data.volume,
     data.chunk,
   );
 };
-async function whole(choice, clip) {
+// "same" is what the question said about a verified copy.
+async function whole(choice, clip, same) {
   if (pending || recordingBusy) return;
   recordingBusy = true;
   $("clipConfirm").disabled = true;
   stop();
   try {
+    const undoing = lastClip;
     const result =
       choice === "undo"
-        ? await inspectRequest("undo-choice", { batch: lastClip })
+        ? await inspectRequest("undo-choice", { batch: undoing.batch })
         : await inspectRequest("choice", {
             tokens: [clip.id],
             revision: clip.revision,
             choice,
-            unique: choice === "reject",
+            unique: choice === "reject" && !same,
           });
     // Without a batch the clip had this choice before, and the last undo still works.
-    lastClip = choice === "undo" ? null : result.batch || lastClip;
+    if (choice === "undo") lastClip = null;
+    else if (result.batch) lastClip = { batch: result.batch, clip, choice: clip.choice, held: clip.held };
     $("undoClip").disabled = !lastClip;
-    await refreshClip();
-    message("notice", result.batch ? "" : "Nothing to change. The clip already has this choice.");
+    const saved =
+      choice === "undo"
+        ? { path: undoing.clip.path, choice: undoing.choice, held: undoing.held }
+        : { path: clip.path, choice, held: choice !== "reject" };
+    const problem = await showSaved(
+      result.batch ? [{ ...saved, revision: result.items[0].revision }] : [],
+    );
+    message(
+      "notice",
+      problem || (result.batch ? "" : "Nothing to change. The clip already has this choice."),
+    );
+    // A filter can put another clip on the screen now, so name the one that changed.
+    if (choice === "undo")
+      $("saved").textContent =
+        "Undone. " + shortname(undoing.clip) + " is " + choiceName(undoing.choice) + " again.";
+    else if (result.batch)
+      $("saved").textContent = shortname(clip) + " is saved as " + choiceName(choice) + ".";
   } catch (e) {
     message("notice", e.message);
   } finally {
@@ -542,22 +578,47 @@ for (const [key, choice] of [
     if (!active || pending || recordingBusy) return;
     stop();
     const c = active.cards[0];
-    $("clipHeading").textContent = $(key + "Clip").textContent + " · whole recording";
+    const same = fullMatches.has(active.cards);
+    $("clipHeading").textContent = {
+      protected: "Protect this clip?",
+      keep: "Keep this clip?",
+      later: "Decide about this clip later?",
+      reject: "Reject this clip?",
+    }[choice];
     $("clipPrompt").textContent =
-      c.path +
+      visibleText(c.path) +
       "\n\n" +
-      (choice === "reject"
-        ? "This may be the only copy. Reject flags this entire recording for planning. No media will be removed. A separate review is required before cleanup."
-        : "This choice holds the entire recording against cleanup. Existing segment marks remain saved.");
-    $("clipConfirm").textContent = choice === "reject" ? "Reject even if unique" : "Save clip choice";
-    $("clipConfirm").onclick = () => whole(choice, c);
+      {
+        protected:
+          "Cleanup leaves the whole clip alone. You can undo this until you leave this page. After that, only the terminal can end the protection.",
+        keep: "Cleanup leaves the whole clip alone.",
+        later: "Cleanup leaves the whole clip alone until you decide.",
+        reject:
+          copyNote(c, active.cards[1]) +
+          "\n\nThis is about the whole clip, not only this segment. No file moves now. Cleanup is a separate step.",
+      }[choice] +
+      (choice === "reject" ? "" : " Your segment marks stay saved.");
+    $("clipConfirm").textContent =
+      choice === "reject" ? (same ? "Reject clip" : "Reject even if unique") : "Save as " + choiceName(choice);
+    $("clipConfirm").onclick = () => whole(choice, c, same);
+    // The page can learn of a missing copy while this question is open.
+    fullMatches.changed = () => {
+      if (choice !== "reject" || !same || !$("clipChoice").open) return;
+      $("clipChoice").close();
+      // During a save, only the answer of the server says if the choice was saved.
+      message(
+        "notice",
+        "The verified copy can be gone or changed. " +
+          (recordingBusy ? "Wait for the answer of the server." : "Nothing was saved. Choose again."),
+      );
+    };
     $("clipChoice").showModal();
     $("clipCancel").focus();
   };
 }
 function decision() {
   const card = active.cards[0];
-  $("wholeState").textContent = "Whole clip · " + card.choice + (card.held ? " · held" : "");
+  $("wholeState").textContent = "Whole clip · " + choiceName(card.choice) + (card.held ? " · held" : "");
   $("rejectClip").disabled = card.held;
   $("laterClip").disabled = $("keepClip").disabled = card.choice === "protected";
   const d = active.decision;
@@ -784,7 +845,7 @@ const shortcuts = {
   "← / →": "Seek five seconds",
   "↑ / ↓": "Previous or next segment",
   C: "Toggle comparison",
-  I: "Inspect full recordings",
+  I: "Compare full clips",
   "P / H / R": "Protect, hold for later or reject whole clip",
   M: "Mute or unmute",
   L: "Loop",
@@ -847,19 +908,24 @@ async function init() {
   document.title = data.volume + " · pyvidsort";
   if (data.purge_only) return initPurge();
   $("scope").textContent =
-    data.analyzed + " videos · " + data.excluded + " excluded ranges · " + data.skipped + " skipped";
+    amount(data.analyzed, "clip") +
+    " · " +
+    amount(data.excluded, "excluded range") +
+    " · " +
+    data.skipped.toLocaleString() +
+    " skipped";
   if (!data.complete)
     message(
       "notice",
       "Partial ranking. " +
-        data.errors +
-        " errors and " +
-        data.warnings +
-        " warnings. " + (data.review_hint || "Check the source and rerun analysis."),
+        amount(data.errors, "error") +
+        " and " +
+        amount(data.warnings, "warning") +
+        ". " + (data.review_hint || "Check the source and rerun analysis."),
     );
   $("cleanup").disabled = false;
   if (data.restore_only) {
-    $("empty").textContent = "Recovery session. Open Cleanup to restore a recording.";
+    $("empty").textContent = "Recovery session. Open Cleanup to restore a clip.";
     $("scope").textContent = "Restore only";
     $("cleanup").click();
     return;
@@ -867,7 +933,7 @@ async function init() {
   $("export").disabled = false;
   list();
   if (location.pathname === "/cleanup") {
-    $("empty").textContent = "Review saved decisions or restore a quarantined recording.";
+    $("empty").textContent = "Review saved decisions or restore a clip from quarantine.";
     $("cleanup").click();
     return;
   }
@@ -875,7 +941,7 @@ async function init() {
   choose(visible.find((x) => x.key === key) || visible.find((x) => !x.decision.choice) || visible[0]);
 }
 init().catch((e) => {
-  $("empty").textContent = e.message;
+  showMessage($("empty"), e.message);
   message("notice", "Review unavailable. Open the current link from the terminal.");
 });
 
@@ -949,14 +1015,17 @@ function planButton(label, row, action) {
     const applyingEdit = action === "APPLY";
     proposed = { ticket: row.ticket, confirm: action };
     $("authorizeTitle").textContent = applyingEdit
-      ? "Apply to this recording?"
-      : "Restore this recording?";
-    $("authorizePath").textContent = row.restore_target || row.path;
+      ? "Apply to this clip?"
+      : "Restore this clip?";
+    $("authorizePath").textContent = visibleText(row.restore_target || row.path);
     $("authorizeInfo").textContent = applyingEdit
       ? (row.output
           ? "Create an edited MP4 and move the original into quarantine. "
-          : "Move this entire recording into quarantine. ") +
-        "The original may be your only copy. This frees no space. Keep the drive connected until the operation finishes."
+          : "Move this whole clip into quarantine. ") +
+        (row.survivor
+          ? "An exact copy stays in place: " + visibleText(row.survivor) + "."
+          : "The original may be your only copy.") +
+        " This frees no space. Keep the drive connected until the operation finishes."
       : "Return the original to the displayed destination without overwriting other files. Any generated edit moves to quarantine and still uses space.";
     $("confirmLabel").textContent = "Type " + action + " to confirm";
     $("confirmation").value = "";
@@ -1015,7 +1084,7 @@ function filePanel(row) {
       "retained",
       row.retain.length
         ? "Keep · " + row.retain.map(spanLabel).join("  /  ")
-        : "Entire recording goes to quarantine",
+        : "The whole clip goes to quarantine",
     ),
   );
   if (row.lrf) card.append(el("div", "muted", "LRF stays in place · " + row.lrf));
@@ -1035,7 +1104,7 @@ function filePanel(row) {
     card.append(play);
   }
   if (row.ticket)
-    card.append(planButton(row.output ? "Apply cuts" : "Quarantine recording", row, "APPLY"));
+    card.append(planButton(row.output ? "Apply cuts" : "Quarantine clip", row, "APPLY"));
   return card;
 }
 function planTile(label, value, detail) {
@@ -1093,7 +1162,7 @@ function planTiles(plan) {
 }
 function planSteps(plan) {
   const steps = [];
-  const note = (text, cls = "modeNote") => steps.push(el("p", cls, text));
+  const note = (text, cls = "modeNote") => steps.push(showMessage(el("p", cls), text));
   const { rejected, cuts, trouble = [], quarantine: q } = plan;
   for (const text of trouble) note(text);
   if (q.interrupted)
@@ -1109,7 +1178,8 @@ function planSteps(plan) {
   if (rejected?.blocked_files) {
     note(amount(rejected.blocked_files, "rejected clip") + " cannot move to quarantine now:");
     const list = el("ul", "planList");
-    for (const row of rejected.blocked) list.append(el("li", null, row.path + " · " + row.blocked));
+    for (const row of rejected.blocked)
+      list.append(showMessage(el("li"), row.path + " · " + row.blocked));
     const more = rejected.blocked_files - rejected.blocked.length;
     if (more) list.append(el("li", null, "And " + more.toLocaleString() + " more"));
     steps.push(list);
@@ -1170,6 +1240,19 @@ function planSteps(plan) {
     );
   return steps;
 }
+// The terminal prints the words of the journal. The cleanup guide lists both.
+const states = {
+  prepared: ["Move not finished", "Move started"],
+  applied: ["In quarantine", "Moved to quarantine"],
+  restoring: ["Restore not finished", "Restore started"],
+  restored: ["Restored", "Restored"],
+  purging: ["Purge not finished", "Purge started"],
+  purged: ["Permanently removed", "Permanently removed"],
+  missing: ["Missing", "Found missing"],
+};
+const stateName = (state) => states[state]?.[0] ?? (state || "Unknown state");
+const eventName = (state) =>
+  states[state]?.[1] ?? String(state || "Unknown event").replace(/^./, (c) => c.toUpperCase());
 function displayPlan(plan) {
   const area = $("basketBody");
   area.replaceChildren();
@@ -1220,7 +1303,7 @@ function displayPlan(plan) {
       area.append(blockedNote("modeNote", blocked.path, blocked.reason));
     const left = [
       plan.excluded ? amount(plan.excluded, "range") + " excluded by ranking" : "",
-      plan.skipped ? amount(plan.skipped, "skipped recording") : "",
+      plan.skipped ? amount(plan.skipped, "skipped clip") : "",
       bytes(plan.free_bytes) + " free on this drive now",
     ];
     area.append(el("p", "muted", left.filter(Boolean).join(" · ")));
@@ -1239,11 +1322,11 @@ function displayPlan(plan) {
     for (const entry of plan.history) {
       const card = el("article", "planCard");
       card.append(
-        el("span", "eyebrow", entry.state || "unknown state"),
+        el("span", "eyebrow", stateName(entry.state)),
         el("h3", null, entry.path || "Unknown file"),
         el("div", "muted", entry.archive),
       );
-      if (entry.damaged) card.append(el("p", "modeNote", entry.damaged));
+      if (entry.damaged) card.append(showMessage(el("p", "modeNote"), entry.damaged));
       if (entry.restore_target)
         card.append(el("p", null, "Recovery destination · " + entry.restore_target));
       if (entry.paired_path) {
@@ -1282,7 +1365,7 @@ function displayPlan(plan) {
         const details = el("details");
         details.append(el("summary", null, "Operation history · UTC"));
         for (const event of entry.events) {
-          details.append(el("p", "muted", event.created_utc + " · " + event.state));
+          details.append(el("p", "muted", event.created_utc + " · " + eventName(event.state)));
         }
         card.append(details);
       }
@@ -1361,7 +1444,7 @@ $("authorizeForm").onsubmit = async (e) => {
   try {
     const result = await api("cleanup", proposed);
     notice =
-      (result.state === "applied" ? "Applied. Original in quarantine." : "Original restored.") +
+      (result.state === "applied" ? "Applied. The original is in quarantine." : "Original restored.") +
       " " +
       bytes(result.free_bytes) +
       " free. Rescan and restart review before using changed files.";
@@ -1369,7 +1452,7 @@ $("authorizeForm").onsubmit = async (e) => {
     undo = [];
     if (active) decision();
   } catch (error) {
-    notice = error.message + " Refresh recovery history before retrying.";
+    notice = joinMessages([error.message, "Refresh recovery history before retrying."]);
   } finally {
     clearInterval(timer);
     applying = false;

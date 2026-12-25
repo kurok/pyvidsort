@@ -11,6 +11,7 @@ from contextlib import closing
 from . import catalog, commands, flush, library, purge, versions
 from . import quarantine as storage
 from .cleanup import exclusive
+from .commands import Lines
 from .review import CleanupGuards, Stale
 
 TTL = 300
@@ -521,7 +522,9 @@ def check_purge(session, record, prior):
         ).fetchone()
     if any(number <= row["last"] for row in ended):
         raise Stale(
-            f"{record['path']!r} was quarantined before a damaged journal entry was retired. "
-            "Restore it, scan the volume and review the clip again:\n  "
-            + told(session, "restore", record["id"], "--apply")
+            Lines(
+                f"{record['path']!r} was quarantined before a damaged journal entry was retired. "
+                "Restore it, scan the volume and review the clip again:",
+                "  " + told(session, "restore", record["id"], "--apply"),
+            )
         )

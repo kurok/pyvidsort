@@ -168,8 +168,50 @@ Read the part that matches your change.
 - Keep the loopback boundary, check stale marks and verify that neither the
   comparison reference nor the review file changes.
 - Keep static assets local and runnable without a build step.
+- Use the [words of the browser pages](#words-of-the-browser-pages). A page never says that
+  something happened before the server confirmed it.
 - Never post session links, exported decisions, browser logs or private
   screenshots.
+
+#### Words of the browser pages
+
+One word stands for one thing on all pages. `tests.test_page_labels` looks for the words in
+the last column.
+
+| Word | Meaning | Do not write |
+| --- | --- | --- |
+| Clip | One video in the catalog. | recording, footage |
+| File | What is on the drive. Use it for bytes and paths, an LRF file or an edited copy. | |
+| Segment | A part of a clip that the ranking proposes. | passage |
+| Saved range | A part of a clip that a person saved in the library. | selects |
+| Undecided, Keep, Later, Protected, Reject | The decision about a whole clip, always with a capital letter. A list of clips with Reject is called Rejected clips. | flagged |
+| Pending | Only for a keyword that a model suggested and nobody has checked. | |
+| Held | Cleanup leaves the clip alone because of a decision, a favorite, a project or a saved range. | |
+| Verified copy | Another file whose bytes were all compared and are the same. | |
+| Survivor | The file that stays on the drive when its copy goes. | keeper |
+| Quarantine | The folder where cleanup puts a file. The file still uses space. | |
+
+These rules go with the words:
+
+- `text.js` has the shared functions. `formatSize` writes every file size, in B, KiB, MiB,
+  GiB or TiB with four digits. `amount` writes a number with its noun, so that it says 1 clip
+  and 2 clips. `choiceName` writes a decision.
+- The answer to a choice names the clip and the saved choice.
+- `It may be the only copy.` stays unless a full byte comparison in this tab found the other
+  file, or the server names a verified survivor. Missing data never removes it. The page
+  forgets all verified pairs (`fullMatches.clear`) after any error and before a new queue.
+- A text with a file name goes through `visibleText`, because a name can hold marks that
+  reverse the text after it. A message of the server goes through `showMessage`. The page
+  writes out a line break in it, because it can come from a file name. If a message needs real
+  lines, for example for a command to copy, build it with `Lines` from `commands.py` and join
+  its parts with `+`, not in an f-string. `joinMessages` puts nothing after a command on its
+  line.
+- The main action of a page or a dialog has the class `primary`. It needs a visible focus
+  and a visible disabled state.
+- The terminal and the JSON output keep their own words, such as `applied`. The
+  [cleanup guide](docs/guide/cleanup.md#cut-or-quarantine-one-recording) shows both.
+- Some server messages also appear in the terminal and still say recording. The test does not
+  cover them. Use the list for new messages.
 
 ### Cleanup and recovery
 

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from . import catalog, failures, flush, label_file, media
-from .commands import command
+from .commands import Lines, command
 from .mounts import Drives
 from .resources import Budget, BudgetReached
 from .review import RECONNECT, Stale, damaged_entry, need, no_answer, still_waiting
@@ -1266,9 +1266,9 @@ def undo(catalog_db, home, db, batch, apply, *, restore=None, place=()):
             reason = str(exc) or type(exc).__name__
         else:
             line = command("tag", "undo", later, *place, "--apply")
-            raise Stale(f"{text} First undo this later change:\n  {line}")
+            raise Stale(text + Lines(" First undo this later change:", f"  {line}"))
     advice = "" if BY_HAND in reason else " " + BY_HAND
-    raise Stale(f"{text}{advice} The later batch {later} cannot be undone. {reason}")
+    raise Stale(text + f"{advice} The later batch {later} cannot be undone. " + reason)
 
 
 def take_back(catalog_db, home, db, batch, apply, restore, place):
@@ -1280,8 +1280,10 @@ def take_back(catalog_db, home, db, batch, apply, restore, place):
     accepted = suggested(db, batch)
     if not rows:
         raise Stale(
-            "This batch only dismissed suggestions. To undo it:\n  "
-            + command("suggestions", "undo", batch, *place, "--apply")
+            Lines(
+                "This batch only dismissed suggestions. To undo it:",
+                "  " + command("suggestions", "undo", batch, *place, "--apply"),
+            )
             if accepted
             else f"No change has the batch ID {brief(batch)}. pyvidsort history CLIP_ID lists them."
         )

@@ -713,7 +713,7 @@ class InventoryTests(unittest.TestCase):
                 )
                 (row,) = review["queue"]
                 self.assertEqual(row["survivor"]["path"], stored)
-                self.assertIn("Retain the recording flagged for valuable sound.", row["reasons"])
+                self.assertIn("Keep the clip that you marked for valuable sound.", row["reasons"])
                 for pattern in (typed, typed + "/*.mp4"):
                     clips = self.scan("--details", "--exclude", pattern)["clips"]
                     self.assertEqual([c["path"] for c in clips], ["a.mp4"])

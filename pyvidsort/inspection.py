@@ -11,6 +11,8 @@ from .review import Stale
 def details(item):
     data = item["data"]
     return {
+        # The ID belongs to this version of the file. The page remembers a full comparison by it.
+        "clip": item["id"],
         "revision": item["revision"],
         "choice": data["choice"],
         "project": data["project"],
@@ -47,7 +49,7 @@ def selection(session, index, db, tokens):
         or not 1 <= len(tokens) <= 2
         or not all(isinstance(t, str) for t in tokens)
     ):
-        raise ValueError("Choose one or two recordings.")
+        raise ValueError("Choose one or two clips.")
     ids = []
     for token in tokens:
         src = session.sources[token]
@@ -55,7 +57,7 @@ def selection(session, index, db, tokens):
     volume = session.root["name"]
     records = {r["id"]: r for r in library.records(index, db, {"volume": volume}, ids)}
     if len(records) != len(set(ids)):
-        raise Stale("Recording changed. Restart review.")
+        raise Stale("Clip changed. Restart review.")
     for item in records.values():
         library.checked(index, item)
     return [records[uid] for uid in ids]
@@ -64,7 +66,7 @@ def selection(session, index, db, tokens):
 def verify(session, index, db, tokens):
     a, b = selection(session, index, db, tokens)
     if a["id"] == b["id"]:
-        raise Stale("Choose different recordings for byte comparison.")
+        raise Stale("Choose two different clips to compare.")
     if not a["bytes"] or a["bytes"] != b["bytes"]:
         return {"identical": False, "read": 0}
     pair = [Clip(session.directory, r["path"], r["stamp"], r["bytes"]) for r in (a, b)]
@@ -75,7 +77,11 @@ def verify(session, index, db, tokens):
     except BudgetReached as exc:
         raise Stale("Byte comparison incomplete. Use the CLI with a larger budget.") from exc
     session.check_volume()
-    return {"identical": match, "read": budget.read_bytes}
+    result = {"identical": match, "read": budget.read_bytes}
+    if pair[0].place == pair[1].place:
+        # Two names of one file are no copies. Without this file, both are gone.
+        result["same_file"] = True
+    return result
 
 
 def decide(session, index, db, body):
@@ -89,11 +95,17 @@ def decide(session, index, db, body):
     if item["revision"] != body["revision"]:
         raise Stale("This choice changed. Reload before deciding.")
     if item["data"]["choice"] == "protected" and choice != "protected":
-        raise Stale("Release protected footage explicitly in the terminal.")
+        raise Stale("This clip is protected. Only the terminal can end the protection.")
     changes = [(item, library.edit(item, {"choice": choice}))]
-    return library.save(
-        index, session.home, db, changes, library.BROWSER, acknowledge=body.get("unique") is True
-    )
+    unique = body.get("unique") is True
+    try:
+        return library.save(index, session.home, db, changes, library.BROWSER, acknowledge=unique)
+    except library.Unacknowledged as exc:
+        raise Stale(
+            "Not saved. All other copies of this clip are rejected, so this one must stay."
+            if unique
+            else "Not saved. No other copy of this clip is left that is not rejected."
+        ) from exc
 
 
 def card(index, item, token):

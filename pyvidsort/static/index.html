@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>pyvidsort · Review</title>
     <link rel="stylesheet" href="/style.css" />
+    <script defer src="/text.js"></script>
     <script defer src="/purge.js"></script>
     <link rel="stylesheet" href="/inspect.css" />
     <script defer src="/inspect.js"></script>
@@ -55,7 +56,7 @@
               type="search"
               id="search"
               aria-label="Find a segment"
-              placeholder="Search recordings"
+              placeholder="Search clips"
           /></label>
           <div class="filters">
             <select id="kind" aria-label="Filter by evidence">
@@ -106,7 +107,7 @@
               <option value="keep">Keep</option>
               <option value="protected">Protected</option>
               <option value="later">Later</option>
-              <option value="reject">Rejected</option>
+              <option value="reject">Reject</option>
             </select>
           </details>
         </div>
@@ -143,7 +144,7 @@
               <button id="compare" title="Toggle side-by-side comparison (C)">
                 <i data-icon="compare"></i><span>Side by side</span>
               </button>
-              <button id="inspect" title="Compare full recordings (I)">Inspect pair</button>
+              <button id="inspect" title="Compare full clips (I)">Inspect pair</button>
               <span id="match" class="muted"></span>
               <span class="spacer"></span>
               <select id="source" aria-label="Playback source" title="Choose playback source">
@@ -231,14 +232,14 @@
             </div>
             <div class="line wholeChoice">
               <span id="wholeState"></span>
-              <button id="protectClip">Protect</button>
-              <button id="keepClip">Keep clip</button>
-              <button id="laterClip">Later</button>
-              <button id="rejectClip">Reject clip</button>
-              <button id="undoClip" disabled>Undo clip choice</button>
+              <button id="protectClip" class="outline">Protect</button>
+              <button id="keepClip" class="outline">Keep clip</button>
+              <button id="laterClip" class="outline">Later</button>
+              <button id="rejectClip" class="outline">Reject clip</button>
+              <button id="undoClip" class="outline" disabled>Undo clip choice</button>
             </div>
             <div class="line hint">
-              <i data-icon="lock"></i>Marks only. Your recordings stay unchanged.<span
+              <i data-icon="lock"></i>Marks only. Your files stay unchanged.<span
                 id="saved"
                 role="status"
               ></span>
@@ -248,10 +249,11 @@
       </main>
     </div>
     <dialog id="clipChoice" aria-labelledby="clipHeading">
-      <h2 id="clipHeading">Whole recording</h2>
+      <h2 id="clipHeading">Whole clip</h2>
       <p id="clipPrompt"></p>
       <div class="line">
-        <button id="clipCancel">Cancel</button><button id="clipConfirm">Save clip choice</button>
+        <button id="clipCancel" class="outline">Cancel</button
+        ><button id="clipConfirm" class="primary">Save clip choice</button>
       </div>
     </dialog>
     <dialog id="basket" aria-labelledby="basketTitle">

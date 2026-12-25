@@ -298,6 +298,23 @@ Cleanup and storage pages:
   that lists all of them ([#158](https://github.com/kurok/pyvidsort/issues/158)).
 - Both pages show control characters and marks that reverse text in a file name as
   codes, such as `\u000a`.
+- The browser pages say what really happened. The answer to Keep, Later, Protect and
+  Reject names the clip and the saved choice. Before, Keep and Later both said "Whole
+  recording protected". If a full byte comparison in the same tab found an exact copy,
+  the question before Reject names that copy, and the comparison no longer says "Whole
+  timeline unchecked". In all other cases, and after any error, the warning "It may be the
+  only copy." stays. The review shows a saved choice even if its list does not load again.
+  The purge page gives the exact bytes of each size as a tooltip and to a
+  screen reader. A refusal with a command to copy keeps its lines on every page, and a line
+  break in a file name never adds one. A clip with
+  damaged labels shows Unknown. **View saved frame** appears only for a clip with a saved frame.
+  **Verify selected** and **Quarantine selected** look like the other main buttons. The
+  recovery history says "In quarantine" instead of `applied`. A list in the
+  [cleanup guide](docs/guide/cleanup.md#cut-or-quarantine-one-recording) shows the words
+  of the page and of the terminal. All pages show file sizes in KiB, MiB, GiB or TiB with
+  the same precision, and say "1 clip" instead of "1 clips". On a narrow screen, the
+  messages of the library and of the review stay in view. A playback problem in the
+  library appears below the player and no longer replaces another message ([#191](https://github.com/kurok/pyvidsort/issues/191)).
 
 Saved pictures:
 

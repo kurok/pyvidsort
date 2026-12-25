@@ -260,8 +260,16 @@ video {
   text-align: center;
   padding: 22px;
 }
+#playback {
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: 8px;
+}
 #status {
   padding: 10px 24px;
+}
+#status,
+#playback {
   background: #313025;
   color: #fee3ab;
   overflow-wrap: anywhere;
@@ -339,6 +347,10 @@ dialog::backdrop {
   border-radius: 8px;
 }
 @media (max-width: 760px) {
+  /* Keep the focus out from behind a message at the top. */
+  html {
+    scroll-padding-top: 110px;
+  }
   body {
     height: auto;
     min-height: 100dvh;
@@ -353,6 +365,14 @@ dialog::backdrop {
   }
   aside {
     min-width: 0;
+  }
+  /* The page scrolls here. The message must stay in view. */
+  #status {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    max-height: 40dvh;
+    overflow: auto;
   }
   #clips {
     max-height: 40vh;

@@ -17,6 +17,7 @@ from contextlib import closing
 from pathlib import Path
 
 from . import catalog, commands, library
+from .commands import Lines
 from .resources import Budget
 from .review import CleanupGuards, Session, Stale, need
 from .versions import (
@@ -188,15 +189,13 @@ def blockers(home, volume, *paths):
     if not earlier:
         return ""
     both = len(found) > len(earlier)
-    return "\n".join(
-        [
-            " The clip in the list has a hold, and so does another version:"
-            if both
-            else " This is not a decision on the clip that is in the list now:",
-            *entries(earlier),
-            "The command shows the hold and changes nothing. With --apply, it ends the hold.",
-            f"To list all such holds: {overview_command(volume)}",
-        ]
+    return Lines(
+        " The clip in the list has a hold, and so does another version:"
+        if both
+        else " This is not a decision on the clip that is in the list now:",
+        *entries(earlier),
+        "The command shows the hold and changes nothing. With --apply, it ends the hold.",
+        f"To list all such holds: {overview_command(volume)}",
     )
 
 

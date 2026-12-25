@@ -6,6 +6,7 @@ import os
 import re
 import secrets
 import stat
+from contextlib import suppress
 from pathlib import Path
 
 from . import catalog, library, media, previews, unused_frames
@@ -24,6 +25,17 @@ def filename(uid):
 def read(home, uid):
     data = previews.read(home, filename(uid))
     return base64.b64encode(data).decode("ascii") if data else None
+
+
+def saved(home, items):
+    """Return the IDs of the clips that have a saved frame. No picture is read."""
+    found = []
+    for item in items:
+        name = filename(item["id"])
+        with suppress(OSError):
+            if catalog.managed_preview(name, os.lstat(home / "previews" / name)):
+                found.append(item["id"])
+    return found
 
 
 def refuse(others, new):
@@ -46,7 +58,7 @@ def save(index, item, home, at, budget, cap):
         or not 0 <= at < item["duration"]
         or not math.isfinite(at)
     ):
-        raise Stale("Select a timestamp inside a recording with a known duration.")
+        raise Stale("Select a time inside a clip with a known duration.")
     # A full limit needs no decoding to refuse. The exact size is checked again below.
     saved = catalog.cache(home)["saved_frame_bytes"]
     if saved >= cap and not (home / "previews" / name).exists():

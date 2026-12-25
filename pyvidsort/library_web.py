@@ -23,6 +23,7 @@ from . import (
     searches,
     suggestions,
 )
+from .commands import Lines
 from .mounts import Drives
 from .resources import Budget, media_job
 from .review import RECONNECT, Stale, no_answer, still_waiting
@@ -410,6 +411,7 @@ class Library:
             "items": page,
             "offset": offset,
             "pending_clips": len(waiting),
+            "saved_frames": references.saved(self.session.home, page),
             "archive": bool(self.dest),
             "files": len(items),
             "warnings": library.describe_silent(silent, include=True)
@@ -455,6 +457,8 @@ class Library:
 
         def public(text):
             # A system error can contain a full path. The page needs only the part in the folder.
+            if isinstance(text, Lines):
+                return Lines(*map(public, text.lines))
             for folder in (self.session.directory, self.home):
                 text = text.replace(f"{folder}/", "").replace(str(folder), "the folder")
             return text

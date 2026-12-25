@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Workspace · pyvidsort</title>
     <link rel="stylesheet" href="/workspace.css" />
+    <script defer src="/text.js"></script>
     <script defer src="/workspace.js"></script>
   </head>
   <body>
@@ -45,7 +46,7 @@
             <p class="detail" id="total">Space information unavailable</p>
           </div>
           <div>
-            <p class="label">Cataloged footage</p>
+            <p class="label">Clips in the library</p>
             <p class="key-number" id="footage">—</p>
             <p class="detail" id="files">—</p>
           </div>
@@ -96,15 +97,15 @@
       <nav class="destinations" aria-label="Workspace tools">
         <section class="destination" aria-labelledby="libraryTitle">
           <h2 id="libraryTitle">Library</h2>
-          <p id="libraryHint">Browse clips, sort footage, and organize it with tags.</p>
+          <p id="libraryHint">Browse and sort clips, and organize them with tags.</p>
           <p class="permission" id="archiveHelp" hidden>
-            Start web with <code>--archive-dest</code> to enable keeper copies in Library.
+            Start web with <code>--archive-dest</code> to copy the clips that you keep from Library.
           </p>
           <a class="button" id="library" data-href="/library" aria-disabled="true" tabindex="-1">Open library <span aria-hidden="true">→</span></a>
         </section>
         <section class="destination" aria-labelledby="storageTitle">
           <h2 id="storageTitle">Storage comparison</h2>
-          <p>Find verified duplicates and potential versions while reviewing options for a free-space goal.</p>
+          <p>Find verified copies and possible versions, and see how much space they use.</p>
           <a class="button" id="storage" data-href="/storage" aria-disabled="true" tabindex="-1">Review storage <span aria-hidden="true">→</span></a>
         </section>
         <section class="destination" aria-labelledby="cleanupTitle">

@@ -22,7 +22,7 @@ Short explanations of the words on these pages. The [glossary in the guide](../g
 | LRF | The small preview video that some DJI cameras save next to a clip. |
 | Offline | The drive is not connected. Its clips can still be searched. |
 | Operation ID | The code of one cleanup step for one file. You need it to restore or purge the file. |
-| Passage, select | A part of a clip with a start and an end time. A select is a passage that you saved. |
+| Passage, saved range, select | A part of a clip with a start and an end time. A saved range is a passage that you saved. The terminal calls it a select. |
 | Plan | A file with the exact list of what a cleanup would move. Making a plan moves nothing. Each plan works once. |
 | Preview | A run that shows what would happen and changes nothing. |
 | Protected recording | A clip that the scan keeps out of cleanup, for example because it is in a camera folder such as `DCIM`. |

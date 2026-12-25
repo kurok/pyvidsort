@@ -9,6 +9,7 @@ from collections import Counter, defaultdict
 import numpy as np
 
 from . import catalog, media, visual
+from .commands import Lines
 from .resources import BudgetReached
 from .segments import CHUNK, MAX_GAP, decode_chunk
 
@@ -245,7 +246,7 @@ def describe_cap(records, timelines, capped, result, budget):
         better = {i: fewer_clips(timelines, i, *capped[i], budget) for i in shown}
     except BudgetReached:
         # The matches are complete. Only the advice is missing.
-        return "\n".join(lines)
+        return Lines(*lines)
     words = ["--originals"] if result.get("mode") == "original" else []
     commands = [
         visual.command(
@@ -267,7 +268,7 @@ def describe_cap(records, timelines, capped, result, budget):
         )
     if len(records) > 2:
         lines.append("Not every pair of clips was tried here, so another pair can test more.")
-    return "\n".join(lines)
+    return Lines(*lines)
 
 
 def shortage(record, usable):

@@ -113,7 +113,7 @@ def recording(session, items, keep, operation, *, guards=None):
     except Overlap as exc:
         cuts = [m["range"] for m in marks]
         raise Stale(
-            f"{exc}{blockers(session.home, session.root['name'], kept(session, path, cuts))}"
+            str(exc) + blockers(session.home, session.root["name"], kept(session, path, cuts))
         ) from exc
     source = session.sources[card["id"]]
     (guards or CleanupGuards(session)).check(

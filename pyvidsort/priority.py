@@ -86,14 +86,14 @@ def preference(item):
 
 def why(item):
     if item["valuable_audio"]:
-        return "Retain the recording flagged for valuable sound."
+        return "Keep the clip that you marked for valuable sound."
     if item["camera_original"]:
         return "Prefer the camera original you identified."
     if item["preferred"]:
         return "Prefer your selected folder or filename."
     if item["rating"]:
         return "The reference has a saved rating."
-    return "Path order breaks a tie. Check which recording you want to keep."
+    return "Path order breaks a tie. Check which clip you want to keep."
 
 
 def row(

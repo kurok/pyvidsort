@@ -110,7 +110,7 @@ changes only what you hear, not the score or an edit. See
 [decision record 0027](../decisions/0027-original-soundtracks.md).
 
 The sound analysis needs one mono or stereo track. Clips with other sound can be
-missing from the queue. Open them in the library with **Inspect recording**.
+missing from the queue. Open them in the library with **Inspect clip**.
 
 ## Mark a passage
 
@@ -131,11 +131,15 @@ a filter hides. It contains file names.
 ## Decide about the whole recording
 
 The row below the marks is about the complete file. Each choice asks for
-confirmation.
+confirmation. Then the page names the clip and the choice that it saved, for example
+`clip.mp4 is saved as Later.`
 
 - **Protect**, **Keep clip** and **Later** hold the recording. Cleanup cannot touch
   it.
-- **Reject clip** allows the recording in a cleanup plan. It moves nothing.
+- **Reject clip** allows the recording in a cleanup plan. It moves nothing. The question
+  says `It may be the only copy.` The page leaves this warning out only if **Verify
+  bytes** found a copy with the same bytes since you opened the page. It then names
+  that copy. After any error, the warning is back until you choose **Verify bytes** again.
 - **Undo clip choice** takes back the last choice. Use it before you reload or leave
   the page.
 

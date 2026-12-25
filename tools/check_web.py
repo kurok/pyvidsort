@@ -116,7 +116,7 @@ def check(page, server):
     page.wait_for_function(
         "() => [...document.querySelectorAll('.pairPane video')].every(v=>v.readyState>=2)"
     )
-    page.locator(".pairPane").first.get_by_text("Unchecked head", exact=False).first.click()
+    page.locator(".pairPane").first.get_by_text("Unchecked start", exact=False).first.click()
     expect(page.get_by_label("Playback link")).to_have_value("separate")
     page.locator(".pairPane").first.get_by_text("Next frame").click()
     page.wait_for_function(
@@ -146,7 +146,7 @@ def check(page, server):
     expect(page.locator(".pairReview")).to_have_count(0)
     page.click("#laterClip")
     page.click("#clipConfirm")
-    expect(page.locator("#wholeState")).to_contain_text("later")
+    expect(page.locator("#wholeState")).to_contain_text("Later")
     output = server.session.home / "after-choice.json"
     run(
         parser().parse_args(
@@ -173,7 +173,7 @@ def check(page, server):
     expect(page.locator(".entry")).to_have_count(1)
     page.select_option("#wholeFilter", "")
     page.click("#undoClip")
-    expect(page.locator("#wholeState")).to_contain_text("undecided")
+    expect(page.locator("#wholeState")).to_contain_text("Undecided")
     page.click("#moreFilters summary")
     page.select_option("#source", "clip")
     page.wait_for_function("""() => [...document.querySelectorAll('video')]
@@ -250,7 +250,7 @@ def reload_between_moves(page, prompt, media):
             cleanup_button = page.get_by_role("button", name="Cleanup", exact=True)
             expect(cleanup_button).to_be_enabled()
             cleanup_button.press("Enter")
-            expect(page.get_by_role("button", name="Pause after current recording")).to_be_visible()
+            expect(page.get_by_role("button", name="Pause after current clip")).to_be_visible()
             expect(page.get_by_role("button", name="Undo cleanup", exact=True)).to_have_count(0)
         finally:
             release.set()
@@ -398,7 +398,7 @@ def check_batch(browser, source, *, refresh=False):
                 history = page.get_by_text("Operation history · UTC", exact=True)
                 expect(history).to_have_count(4)
                 history.first.press("Enter")
-                expect(page.locator("details[open]")).to_contain_text("prepared")
+                expect(page.locator("details[open]")).to_contain_text("Move started")
                 for remaining in (4, 3, 2, 1):
                     expect(restore).to_have_count(remaining)
                     restore.first.press("Enter")
@@ -586,7 +586,7 @@ def check_library(browser, args):
             page.locator("#openPlayer").press("Enter")
             expect(page.locator(".pairPane video")).to_have_count(1)
             expect(page.get_by_role("button", name="Verify bytes")).to_have_count(0)
-            page.get_by_label("Recording soundtrack").select_option("2")
+            page.get_by_label("Clip soundtrack").select_option("2")
             page.wait_for_function(
                 "() => document.querySelector('.pairPane video').src.endsWith('/context/0/track/2') && document.querySelector('.pairPane video').readyState>=2"
             )
@@ -648,7 +648,7 @@ def check_library(browser, args):
             page.click("#archive")
             page.fill("#archiveText", "COPY")
             page.click("#doCopy")
-            expect(page.locator("#status")).to_contain_text("1 of 1 files verified")
+            expect(page.locator("#status")).to_contain_text("1 of 1 file verified")
             assert (dest / "Demo" / "edit.mp4").read_bytes() == (
                 dest.parent / "media" / "edit.mp4"
             ).read_bytes()
@@ -727,11 +727,11 @@ def check_workspace(browser, original):
                 page.click("#storage")
                 page.get_by_role("button", name="Build queue").click()
                 expect(page.locator(".storageRow")).to_have_count(1)
-                page.get_by_role("button", name="Compare recordings").click()
+                page.get_by_role("button", name="Compare clips").click()
                 candidate = page.locator(".pairPane").last
                 page.once("dialog", lambda prompt: prompt.accept())
                 candidate.get_by_role("button", name="Reject").click()
-                expect(page.locator(".pairFeedback")).to_contain_text("Flagged for cleanup")
+                expect(page.locator(".pairFeedback")).to_contain_text("B is saved as Reject")
                 page.locator(".pairReview").get_by_role("button", name="Close").click()
                 expect(page.locator(".storageRow")).to_contain_text("Reject")
                 page.locator(".storageReview").get_by_role("button", name="Close").click()
@@ -996,7 +996,7 @@ def check_takes(browser, original):
                 expect(page.locator("#pair")).to_be_disabled()
                 select("crop").uncheck()
                 page.locator("#pair").press("Enter")
-                expect(page.locator(".pairPane").first).to_contain_text("protected")
+                expect(page.locator(".pairPane").first).to_contain_text("Protected")
                 expect(page.get_by_label("Playback link")).to_have_value("separate")
                 expect(page.locator(".pairGaps").first).to_contain_text("unchecked")
                 page.get_by_label("Position A").press("End")
@@ -1010,11 +1010,11 @@ def check_takes(browser, original):
                 page.locator("#pair").press("Enter")
                 expect(page.locator(".pairPane").last).to_contain_text("256×144")
                 page.get_by_role("button", name="Keep B").press("Enter")
-                expect(page.locator(".pairFeedback")).to_contain_text("protected")
+                expect(page.locator(".pairFeedback")).to_contain_text("B is saved as Keep")
                 page.keyboard.press("Escape")
                 page.reload()
                 expect(page.locator(".clip button").filter(has_text="crop.mp4")).to_contain_text(
-                    "keep"
+                    "Keep"
                 )
                 page.fill("#search", "final line")
                 page.locator("#searchForm .primary").click()

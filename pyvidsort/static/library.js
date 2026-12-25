@@ -25,7 +25,7 @@ const fields = {
 };
 function node(tag, text) {
   const e = document.createElement(tag);
-  e.textContent = text;
+  e.textContent = messageLines(text).join("\n");
   return e;
 }
 for (const [name, label] of Object.entries(fields)) {
@@ -40,32 +40,28 @@ const durationHelp =
   "Run a light scan. If the file records no duration, scan a remuxed copy.";
 function notice(text = "") {
   $("status").hidden = !text;
-  $("status").textContent = text;
+  showMessage($("status"), text);
 }
 async function request(action, body = {}) {
-  const r = await fetch("/api/library", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Review-Token": token },
-    body: JSON.stringify({ action, ...body }),
-  });
-  const data = await r.json();
-  if (!r.ok) throw new Error(data.error);
-  return data;
-}
-function formatLibraryBytes(bytes) {
-  const units = [
-    [2 ** 50, "PiB"],
-    [2 ** 40, "TiB"],
-    [2 ** 30, "GiB"],
-    [2 ** 20, "MiB"],
-    [2 ** 10, "KiB"],
-  ];
-  for (const [base, unit] of units) {
-    if (bytes >= base) {
-      return (bytes / base).toLocaleString(undefined, { maximumFractionDigits: 2 }) + " " + unit;
-    }
+  try {
+    const r = await fetch("/api/library", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Review-Token": token },
+      body: JSON.stringify({ action, ...body }),
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error);
+    return data;
+  } catch (e) {
+    // A file can be gone or changed, or the server can be a new one.
+    fullMatches.clear();
+    throw e;
   }
-  return bytes.toLocaleString() + " B";
+}
+// The status line reports what was saved. A problem of the player gets its own line below it.
+function playbackNote(text = "") {
+  $("playback").hidden = !text;
+  showMessage($("playback"), text);
 }
 // Split at commas. Quotation marks around a keyword keep its comma, as in a CSV file. Curly ones
 // count too, because macOS can insert them. At any other place they are a part of the keyword.
@@ -93,7 +89,7 @@ function updateSelection() {
   $("reconnect").disabled = !!selected.size;
   $("pair").disabled = selected.size !== 2;
   $("editHeading").textContent = selected.size
-    ? "Edit " + selected.size + " checked clips"
+    ? "Edit " + amount(selected.size, "checked clip")
     : "Edit this clip";
   $("editor").hidden = !selected.size && !active?.editable;
   $("handoff").hidden = $("editor").hidden;
@@ -103,7 +99,7 @@ function updateSelection() {
   $("checkPage").indeterminate = !!selected.size && !$("checkPage").checked;
   $("clearChecked").disabled = !selected.size;
   const bytes = items.reduce((sum, i) => sum + (selected.has(i.id) ? (i.bytes || 0) : 0), 0);
-  $("checkedCount").textContent = selected.size + " checked · " + formatLibraryBytes(bytes);
+  $("checkedCount").textContent = selected.size + " checked · " + formatSize(bytes);
   $("checkedCount").title = bytes.toLocaleString() + " bytes checked";
   $("range").hidden = !!selected.size;
   if (selected.size) for (const k of ["start", "end", "name"]) $(k).value = "";
@@ -123,13 +119,13 @@ function list() {
   for (const item of items) {
     const card = node("div", ""),
       check = document.createElement("input"),
-      b = node("button", item.path);
+      b = node("button", visibleText(item.path));
     card.className = "clip";
     card.dataset.active = item.id === active?.id;
     check.type = "checkbox";
     check.disabled = !item.editable;
     check.checked = selected.has(item.id);
-    check.setAttribute("aria-label", "Select " + item.path);
+    check.setAttribute("aria-label", "Select " + visibleText(item.path));
     check.onchange = () => {
       if (check.checked) selected.add(item.id);
       else selected.delete(item.id);
@@ -138,7 +134,7 @@ function list() {
     const sort = lastQuery?.sort;
     let sortFact = "";
     if (["largest", "smallest"].includes(sort) && item.bytes != null) {
-      sortFact = formatLibraryBytes(item.bytes);
+      sortFact = formatSize(item.bytes);
     } else if (["longest", "shortest"].includes(sort) && item.duration) {
       sortFact = item.duration.toLocaleString(undefined, { maximumFractionDigits: 2 }) + " s";
     } else if (["newest", "oldest"].includes(sort) && item.created) {
@@ -150,12 +146,12 @@ function list() {
         [
           item.volume,
           !item.complete ? "Scan incomplete" : item.online === null ? "Did not answer" : item.online ? "Online" : "Offline",
-          item.data.choice,
+          choiceName(item.data.choice),
           sortFact,
           item.protections.length ? "Protected" : "",
           item.data.rating ? "★ " + item.data.rating : "",
-          item.data.ranges.length ? item.data.ranges.length + " selects" : "",
-          item.pending ? item.pending.length + " pending" : "",
+          item.data.ranges.length ? amount(item.data.ranges.length, "saved range") : "",
+          item.pending ? amount(item.pending.length, "pending suggestion") : "",
         ]
           .filter(Boolean)
           .join(" · "),
@@ -226,8 +222,8 @@ function groupReview() {
   if (groups.has(previous)) menu.value = previous;
   const scope = () => {
     $("groupScope").textContent =
-      "Suggested on " + groups.get(menu.value).length + " of " + selected.size +
-      " checked clips. Review the file list before saving.";
+      "Suggested on " + groups.get(menu.value).length + " of " + amount(selected.size, "checked clip") +
+      ". Review the file list before saving.";
   };
   menu.onchange = scope;
   scope();
@@ -247,8 +243,7 @@ function groupReview() {
         summary.replaceChildren(
           node(
             "strong",
-            verb + "“" + (rename || label) + "” on " + targets.length +
-              (targets.length === 1 ? " clip" : " clips") +
+            verb + "“" + (rename || label) + "” on " + amount(targets.length, "clip") +
               (rename ? " in place of “" + label + "”" : ""),
           ),
         );
@@ -257,13 +252,13 @@ function groupReview() {
         }
         for (const row of plan.proposals) {
           if (!row.evidence) {
-            summary.append(node("div", row.path + "\nDamaged suggestion"));
+            summary.append(node("div", row.path + LINE_END + "Damaged suggestion"));
             continue;
           }
           const { model, prompt, digest, moments } = row.evidence;
           const times = moments.map((moment) => momentLabel(moment, " "));
           summary.append(
-            node("div", [row.path, times.join(" · "), [model, prompt, digest.slice(0, 12)].join(" · ")].join("\n")),
+            node("div", [row.path, times.join(" · "), [model, prompt, digest.slice(0, 12)].join(" · ")].join(LINE_END)),
           );
         }
         $("confirm").showModal();
@@ -313,7 +308,7 @@ function showProposals(item, proposals) {
             node(
               "div",
               item.path +
-                "\\n" +
+                LINE_END +
                 (decision === "dismiss"
                   ? "Dismiss " + suggestion.label
                   : "Add keyword " + suggestion.resolution),
@@ -351,7 +346,7 @@ function promptLabel(word, text = word, refusal = "") {
   const ask = "Keyword to add instead";
   // Ask again with the typed text until it is one keyword, or stop after a cancel.
   for (;;) {
-    text = window.prompt(refusal ? refusal + "\n" + ask : ask, text)?.trim();
+    text = window.prompt(refusal ? messageLines(refusal).join("\n") + "\n" + ask : ask, text)?.trim();
     // Count like the server. The length of a string counts most emoji twice.
     const size = Array.from(text || "").length;
     // The main field splits on commas.
@@ -365,9 +360,9 @@ async function showReference(save = false) {
     version = opening;
   if (!item) return;
   const label = $("referenceState");
-  label.textContent = save ? "Decoding one original frame…" : "Checking local cache…";
+  label.textContent = save ? "Decoding one original frame…" : "Opening the saved frame…";
   try {
-    let message = "Cached frame · may differ from current footage";
+    let message = "Saved frame · the clip can have changed since";
     if (save) {
       const at = video.currentTime;
       const result = await request("save-reference", { id: item.id, at });
@@ -375,16 +370,20 @@ async function showReference(save = false) {
       message =
         "Saved at " +
         result.at.toFixed(3) +
-        " s · " +
-        (result.cache_bytes / 1024).toFixed(1) +
-        " KiB cached";
+        " s · the picture cache uses " +
+        formatSize(result.cache_bytes);
+      item.frame = true;
+      if (active === item) $("readStill").hidden = false;
     }
     const r = await request("reference", { id: item.id });
     if (version !== opening) return;
     const canvas = $("still");
     canvas.hidden = true;
     if (!r.image) {
-      label.textContent = "No cached frame for this clip version.";
+      // Somebody can remove it while this page is open.
+      item.frame = false;
+      $("readStill").hidden = true;
+      label.textContent = "The saved frame is gone or damaged. Save it again.";
       return;
     }
     const raw = Uint8Array.from(atob(r.image), (c) => c.charCodeAt(0));
@@ -400,7 +399,7 @@ async function showReference(save = false) {
       image.close();
     }
   } catch (e) {
-    if (version === opening) label.textContent = e.message;
+    if (version === opening) showMessage(label, e.message);
   }
 }
 $("storeStill").onclick = () => showReference(true);
@@ -416,7 +415,7 @@ async function inspectClip(options) {
     const report = await request("evidence", { id: item.id, ...options });
     if (version !== evidenceRequest || active?.id !== item.id) return;
     if (report.score === null) {
-      target.textContent = "Unscored · " + report.reason;
+      showMessage(target, "Unscored · " + report.reason);
       return;
     }
     const sample = report.coverage;
@@ -430,10 +429,10 @@ async function inspectClip(options) {
           "/100 · " +
           Object.keys(report.sources).join(", ") +
           " · " +
-          sample.frames +
-          " frames in " +
-          sample.windows +
-          " windows · " +
+          amount(sample.frames, "frame") +
+          " in " +
+          amount(sample.windows, "window") +
+          " · " +
           report.sampled_seconds +
           " s sampled · other moments unchecked.",
       ),
@@ -444,7 +443,7 @@ async function inspectClip(options) {
       const b = node("button", text + " · " + time.toFixed(3) + " s");
       b.onclick = () => {
         video.currentTime = time;
-        video.play().catch(() => notice("Playback unavailable. Check the original in a local player."));
+        video.play().catch(() => playbackNote("Playback failed. Check the original in another player."));
       };
       return b;
     };
@@ -461,8 +460,7 @@ async function inspectClip(options) {
             " · " +
             f.observations.length +
             " of " +
-            sample.windows +
-            " windows" +
+            amount(sample.windows, "window") +
             (f.dismissed ? " · dismissed" : ""),
         ),
         node("p", f.advice),
@@ -474,7 +472,7 @@ async function inspectClip(options) {
       target.append(row);
     }
   } catch (e) {
-    if (version === evidenceRequest) target.textContent = e.message;
+    if (version === evidenceRequest) showMessage(target, e.message);
   }
 }
 $("checkPicture").onclick = () => inspectClip({});
@@ -502,7 +500,7 @@ $("keywordSources").ontoggle = async () => {
       target.append(node("li", entry.keyword + " · " + names[entry.origin] + revision));
     }
   } catch (error) {
-    if (id === opening) target.replaceChildren(node("li", error.message));
+    if (id === opening) target.replaceChildren(showMessage(node("li"), error.message));
   }
 };
 async function choose(item, reconnecting = false) {
@@ -510,11 +508,12 @@ async function choose(item, reconnecting = false) {
   $("findings").replaceChildren();
   $("technical").hidden = !item?.editable;
   $("technical").open = false;
+  playbackNote();
   $("openPlayer").hidden = true;
   $("openPlayer").onclick = null;
   $("storeStill").hidden = !item?.editable;
   $("storeStill").disabled = true;
-  $("readStill").hidden = !item;
+  $("readStill").hidden = !item?.frame;
   $("referenceState").textContent = "";
   $("still").hidden = true;
   $("still").width = 0;
@@ -534,9 +533,9 @@ async function choose(item, reconnecting = false) {
   $("suggestions").hidden = true;
   $("proposals").replaceChildren();
   $("facts").textContent = "";
-  $("title").textContent = item?.path || "No matching clips";
+  $("title").textContent = item ? visibleText(item.path) : "No matching clips";
   $("drive").textContent = item?.volume || "";
-  $("state").textContent = item?.data.choice || "";
+  $("state").textContent = item ? choiceName(item.data.choice) : "";
   $("offline").hidden = !!item?.editable;
   const canReconnect = item?.complete && !item.online && item.volume === $("volume").textContent;
   $("reconnect").hidden = !canReconnect;
@@ -551,14 +550,14 @@ async function choose(item, reconnecting = false) {
           (canReconnect ? "use Reconnect selected clip." : "search again.")
       : canReconnect
         ? "Connect " + item.volume + ", then use Reconnect selected clip to return to this shot."
-        : "Connect " + item.volume + " and start its library session to play or edit this recording.";
+        : "Connect " + item.volume + " and start its library session to play or edit this clip.";
   if (!item) return true;
   const d = item.data;
   $("facts").textContent = [
     item.duration ? item.duration.toFixed(2) + " s" : "",
     item.created ? item.created + " · " + (item.creation_source || "recorded date") : "",
     item.width ? item.width + " × " + item.height : "",
-    (item.bytes / 1e6).toFixed(2) + " MB",
+    item.bytes == null ? "" : formatSize(item.bytes),
     item.protections.includes("probe failed or changed")
       ? "Video unavailable · damaged, unsupported, not readable or changed since scan"
       : "",
@@ -566,7 +565,7 @@ async function choose(item, reconnecting = false) {
     d.favorite ? "Favorite" : "",
     d.rating ? "★ " + d.rating : "",
     d.project_hold ? "Project hold" : "",
-    d.range_hold ? "Select protected" : "",
+    d.range_hold ? "Protected by a saved range" : "",
     ...Object.keys(fields).map((k) => d[k]),
     d.notes,
   ]
@@ -581,7 +580,7 @@ async function choose(item, reconnecting = false) {
     b.disabled = !item.editable;
     b.onclick = () => {
       video.currentTime = s.start;
-      video.play().catch((e) => notice(e.message));
+      video.play().catch((e) => playbackNote(e.message));
     };
     $("selects").append(b);
   }
@@ -609,16 +608,16 @@ async function choose(item, reconnecting = false) {
       }
     };
     video.onerror = () =>
-      notice(
+      playbackNote(
         r.card.duration
-          ? "Direct playback unavailable. Try Inspect recording for a compatible preview."
+          ? "This browser cannot play the original. Choose Inspect clip for a compatible preview."
           : "Unable to play. Check the source. " + durationHelp,
       );
     video.src = "/media/" + r.media + "/original";
     showProposals(item, r.proposals);
     return true;
   } catch (e) {
-    if (id === opening) notice(e.message);
+    if (id === opening) playbackNote(e.message);
     return false;
   }
 }
@@ -633,7 +632,7 @@ async function reconnectSelected() {
   }
 }
 $("reconnect").onclick = reconnectSelected;
-async function search(save, resume, page) {
+async function search(save, resume, page, done) {
   const id = ++seq;
   notice();
   try {
@@ -670,7 +669,7 @@ async function search(save, resume, page) {
     const match = r.items.find((i) => i.id === active?.id);
     if (resume) {
       if (!match?.editable || match.revision !== resume.revision || match.seek !== resume.seek) {
-        notice("This recording or range changed. Search again.");
+        notice("This clip or range changed. Search again.");
         return false;
       }
       $("offlineOnly").checked = false;
@@ -688,20 +687,23 @@ async function search(save, resume, page) {
     offset = r.offset;
     $("pendingFilter").hidden = !r.pending_clips && !$("pendingOnly").checked;
     $("groupHint").hidden = $("pendingOnly").checked || !r.pending_clips;
-    $("pendingCount").textContent = r.pending_clips + (r.pending_clips === 1 ? " clip" : " clips");
+    $("pendingCount").textContent = amount(r.pending_clips, "clip");
     $("count").textContent = r.files;
     $("matchingBytes").textContent =
-      (r.files === 1 ? " clip" : " clips") + " · " + formatLibraryBytes(r.bytes);
+      (r.files === 1 ? " clip" : " clips") + " · " + formatSize(r.bytes);
     $("matchSummary").title = r.bytes.toLocaleString() + " matching bytes";
     $("prev").disabled = offset === 0;
     $("next").disabled = offset + 100 >= r.files;
     selected.clear();
     items = r.items;
+    for (const item of items) item.frame = r.saved_frames.includes(item.id);
     const opened = await choose(match || items[0], !!resume);
-    if (!opened || seq !== id) return false;
+    if (seq !== id) return false;
+    // The list is fresh even if the clip that it shows first does not open.
     if (save) notice("Collection filters saved. Sort applies to the current library view.");
+    else if (done) notice(done);
     else if (r.warnings.length) notice(r.warnings.join(" "));
-    return true;
+    return opened;
   } catch (e) {
     if (seq === id && (!resume || active === resume)) notice(e.message);
     return false;
@@ -759,7 +761,7 @@ $("merge").onclick = async () => {
       ),
     );
     for (const item of result.items)
-      if (item.changed) $("summary").append(node("div", item.path));
+      if (item.changed) $("summary").append(node("div", visibleText(item.path)));
     $("confirm").showModal();
   } catch (e) {
     notice(e.message);
@@ -810,11 +812,15 @@ $("editor").onsubmit = async (e) => {
         i.path,
         ...Object.entries(payload.fields).map(([k, v]) => (fields[k] || k) + " · " + v),
       ];
-      if (payload.keep) lines.push("Mark the entire recording Keep");
+      if (payload.keep) lines.push("Mark the whole clip Keep");
       if (payload.tags.length) lines.push(["Keywords", ...payload.tags].join(" · "));
       if (payload.start !== undefined)
-        lines.push("Protected select · " + payload.start + "–" + payload.end + " s · " + payload.name);
-      $("summary").append(node("div", lines.join("\n")));
+        lines.push(
+          "Saved range · " +
+            [payload.start + "–" + payload.end + " s", payload.name].filter(Boolean).join(" · ") +
+            " · protects the clip from cleanup",
+        );
+      $("summary").append(node("div", lines.join(LINE_END)));
     }
     $("confirm").showModal();
   } catch (e) {
@@ -832,9 +838,8 @@ $("apply").onclick = async () => {
       $("undo").disabled = false;
     }
     const saved = data.changed ?? data.files;
-    const refreshed = await search();
-    if (refreshed) notice(data.batch ? "Saved changes to " + saved + " clips." : nothingToChange);
-    return refreshed;
+    const done = data.batch ? "Saved changes to " + amount(saved, "clip") + "." : nothingToChange;
+    return await search(undefined, undefined, undefined, done);
   } catch (e) {
     notice(e.message);
   }
@@ -843,9 +848,7 @@ $("undo").onclick = async () => {
   try {
     await request("undo", { batch: lastBatch });
     $("undo").disabled = true;
-    const refreshed = await search();
-    if (refreshed) notice("Last change undone.");
-    return refreshed;
+    return await search(undefined, undefined, undefined, "Last change undone.");
   } catch (e) {
     notice(e.message);
   }
@@ -873,15 +876,16 @@ $("archive").onclick = async () => {
     const plan = await request("archive", {
       ...handoffSelection(), layout: $("archiveLayout").value,
     });
-    if (plan.errors.length) return notice(plan.errors.map((e) => e.error).join(" · "));
+    if (plan.errors.length) return notice(joinMessages(plan.errors.map((e) => e.error), " · "));
     copyTicket = plan.ticket;
     $("archiveStats").textContent = [
       plan.destination,
-      plan.required_bytes.toLocaleString() + " bytes to copy",
-      plan.free_bytes.toLocaleString() + " bytes free",
+      formatSize(plan.required_bytes) + " to copy",
+      formatSize(plan.free_bytes) + " free",
     ].join(" · ");
+    $("archiveStats").title = plan.required_bytes.toLocaleString() + " bytes to copy";
     $("archiveList").replaceChildren(
-      ...plan.warnings.map((text) => node("p", text)),
+      ...plan.warnings.map((text) => showMessage(node("p"), text)),
       ...plan.members.map((m) => node("div", m.action + " · " + m.output)),
     );
     $("doCopy").disabled = true;
@@ -898,19 +902,20 @@ $("dismissArchive").onclick = () => $("archiveDialog").close();
 $("doCopy").onclick = async () => {
   $("doCopy").disabled = true;
   $("archiveDialog").close();
-  notice("Copying and verifying keepers. Keep both drives connected.");
+  notice("Copying and verifying the clips. Keep both drives connected.");
   try {
     const r = await request("copy", { ticket: copyTicket, confirm: $("archiveText").value });
     notice(
-      r.verified +
-        " of " +
-        r.files +
-        " files verified · " +
-        (r.errors.length ? r.errors[0].error + " · " : "") +
-        r.warnings.map((text) => text + " · ").join("") +
-        (r.unconfirmed ? r.unconfirmed + " · " : "") +
-        "Manifest " +
-        r.manifest,
+      joinMessages(
+        [
+          r.verified + " of " + amount(r.files, "file") + " verified",
+          r.errors[0]?.error,
+          ...r.warnings,
+          r.unconfirmed,
+          "Manifest " + r.manifest,
+        ].filter(Boolean),
+        " · ",
+      ),
     );
   } catch (e) {
     notice(e.message);

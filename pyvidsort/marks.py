@@ -14,8 +14,8 @@ from collections import defaultdict
 from contextlib import closing
 from pathlib import Path
 
-from . import catalog
-from .commands import command, history
+from . import catalog, commands
+from .commands import Lines, command, history
 from .holds import brief, readonly
 from .mounts import Drives
 from .review import CleanupGuards, Decisions, Session, Stale, saved_evidence, still_waiting
@@ -148,8 +148,8 @@ def blockers(home, volume, keys, place=()):
     lines.append(f"To list all marks: {listing(volume, place)}")
     if not place and not is_usual(home):
         # A refusal shows no path of this computer.
-        lines.append("Add the --work-dir option that you use now to these commands.")
-    return "\n".join(lines)
+        lines.append(commands.ADD_PLACE)
+    return Lines(*lines)
 
 
 def on_page(home, blocked):
@@ -158,19 +158,17 @@ def on_page(home, blocked):
     The page can have many clips, so take the keys of all of them and read the marks once.
     """
     found = found_marks(home, [keys[0] for keys in blocked.values()])
-    place = "" if is_usual(home) else "use the --work-dir option of this session and "
+    # The page has a hint about --work-dir at its top.
     lines = {}
     for clip, keys in blocked.items():
         mark, count = found.get(keys[0]), len(set(keys))
         if not mark:
-            lines[clip] = (
-                f"Blocked by an earlier mark. To list all marks, {place}run: {listing(None)}"
-            )
+            lines[clip] = f"Blocked by an earlier mark. To list all marks, run: {listing(None)}"
             continue
         more = f" This is 1 of {count:,} such marks." if count > 1 else ""
         lines[clip] = (
             f"Blocked by an earlier mark: {told(mark)}.{more} To look at this mark and end it, "
-            f"{place}run: {command('tag', 'release', mark['id'])}"
+            f"run: {command('tag', 'release', mark['id'])}"
         )
     return lines
 

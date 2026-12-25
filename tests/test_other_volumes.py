@@ -994,7 +994,8 @@ class MessageTests(Commands, unittest.TestCase):
         # A page does not name the work folder, and a note on it says so.
         shown = text.replace(f" --work-dir {self.home.resolve()}", "")
         self.assertNotEqual(shown, text)
-        self.assertEqual(answer["error"], shown)
+        # Its lines have a mark that no file name can hold.
+        self.assertEqual(answer["error"], shown.replace("\n", "\0"))
 
     def test_guide_quotes_the_texts(self):
         guide = GUIDE.read_text(encoding="utf-8")

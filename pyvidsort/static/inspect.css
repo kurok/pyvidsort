@@ -3,6 +3,8 @@ dialog.pairReview {
   max-width: 96vw;
   max-height: 94dvh;
   overflow: auto;
+  /* The answer to a choice stays at the lower edge. Keep the focus out from behind it. */
+  scroll-padding-bottom: 110px;
   padding: clamp(12px, 2vw, 25px);
   color: #f1f3f6;
   background: #171b21;
@@ -94,11 +96,21 @@ dialog.pairReview {
   margin-top: 12px;
 }
 .pairReview button.observed,
+.pairReview small.observed,
 .pairReview .pairFeedback {
   color: #7fe5c1;
 }
 .pairReview button.unchecked {
   color: #f5c77d;
+}
+/* The window scrolls on a small screen. The answer to a choice must stay in view. */
+.pairReview .pairFeedback:not(:empty) {
+  position: sticky;
+  /* Cover the padding of the window too, so that nothing shows below the answer. */
+  bottom: calc(-1 * clamp(12px, 2vw, 25px));
+  margin: 10px 0 calc(-1 * clamp(12px, 2vw, 25px));
+  padding: 10px 0 clamp(12px, 2vw, 25px);
+  background: #171b21;
 }
 #driveSpace {
   margin: 0 0 8px;

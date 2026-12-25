@@ -5,6 +5,29 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · The texts of the browser pages say what happened, for
+  [#191](https://github.com/kurok/pyvidsort/issues/191). [0020](0020-browser-inspection.md)
+  asks for a last-copy warning before each whole-clip Reject. One case now has another
+  text: a full byte comparison in this tab found the other clip to be an exact copy. The
+  dialog then names that clip, and the page sends the Reject without the acknowledgment for
+  a unique clip. The server decides as before: it refuses if no other verified copy without
+  a Reject is left. The page forgets the pair before a new check starts, and after each
+  error, difference, rebuilt queue or cleanup action. It also asks the server for the file
+  if a player fails. Then the warning is back, and only a new full comparison takes it away.
+  Two names of one file are never a verified pair. A message keeps on every page the
+  lines that pyvidsort marked in it (`Lines`). The page writes out any other line break or
+  mark, because it can come from a file name. The terminal prints the same text as before. A ranked, visual or missing comparison
+  keeps the warning. The page keeps verified pairs only in memory, so a reload brings the
+  warning back too. The purge, quarantine and restore rules, the confirmation phrases and
+  the fields of the JSON output do not change. Two reasons of the storage review and one
+  hint of the quality check say "clip" instead of "recording", also in the terminal. The
+  library now sends which clips of a page have a saved
+  frame under [0023](0023-offline-reference.md). It looks for the files by name and opens
+  none. The list of words is in the
+  [contributor guide](../../CONTRIBUTING.md#words-of-the-browser-pages).
+  `tests.test_page_labels` checks the texts in a windowless Chrome. The pages have only a
+  dark theme, so there was no light mode to check. `python -m tools.make_tour` made the
+  pictures of the tour again.
 - 25 December 2026 · Commands other than cleanup do not wait without end for a volume that does not
   answer, for [#274](https://github.com/kurok/pyvidsort/issues/274), and a test of saved holds no
   longer fails by chance, for [#273](https://github.com/kurok/pyvidsort/issues/273).

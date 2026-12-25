@@ -17,8 +17,21 @@ async function initPurge() {
   note.setAttribute("role", "status");
   note.hidden = true;
   panel.append(steps, heading, intro, note, entries);
-  const countBytes = (n) => Math.abs(n).toLocaleString() + " B";
-  const delta = (n) => (n < 0 ? "−" : n > 0 ? "+" : "") + countBytes(n);
+  // A rounded size is easy to read. The title and a screen reader give the exact number.
+  const size = (n, text = bytes(n)) => {
+    const node = el("span", null, text);
+    if (Number.isFinite(n)) {
+      node.title = n.toLocaleString() + " bytes";
+      node.append(el("span", "spoken", " (" + node.title + ")"));
+    }
+    return node;
+  };
+  const delta = (n) => size(n, (n < 0 ? "−" : n > 0 ? "+" : "") + bytes(Math.abs(n)));
+  const line = (tag, cls, ...parts) => {
+    const node = el(tag, cls);
+    node.append(...parts.map((part) => (part instanceof Node ? part : visibleText(part))));
+    return node;
+  };
   const button = (text, action, cls = "outline") => {
     const b = el("button", cls, text);
     b.type = "button";
@@ -33,7 +46,7 @@ async function initPurge() {
     shell.scrollTop = 0;
   };
   function warn(text) {
-    note.textContent = text;
+    showMessage(note, text);
     note.hidden = false;
   }
   async function request(action, body, wait) {
@@ -44,7 +57,7 @@ async function initPurge() {
       note.hidden = true;
       return result;
     } catch (error) {
-      warn(error.message + " Check history before retrying.");
+      warn(joinMessages([error.message, "Check history before retrying."]));
       entries.append(button("Reload history", showList));
       return null;
     }
@@ -100,14 +113,15 @@ async function initPurge() {
       const isEdit = row.state === "restored" || row.purge?.prior === "restored";
       text.append(el("b", null, isEdit && row.output ? row.output : row.path || "Unknown file"));
       const label = row.damaged
-        ? row.damaged
+        ? showMessage(el("span"), row.damaged)
         : row.state === "purging"
           ? "Interrupted · verify before retrying"
           : row.state === "purged"
-            ? "Purged · measured change " +
-              delta(row.purge.delta_bytes) +
-              " · survivor " +
-              row.purge.survivor
+            ? [
+                "Purged · measured change ",
+                delta(row.purge.delta_bytes),
+                " · survivor " + row.purge.survivor,
+              ]
             : row.state === "missing"
               ? "Missing after an interrupted purge · survivor " + row.purge.survivor
               : row.waiting_for_master
@@ -117,7 +131,7 @@ async function initPurge() {
                   : isEdit
                     ? "Archived edit · original restored"
                     : "Quarantined original";
-      text.append(el("div", "muted", label), el("div", "mono muted", row.id));
+      text.append(line("div", "muted", ...[label].flat()), el("div", "mono muted", row.id));
       card.append(check, text);
       entries.append(card);
     }
@@ -134,17 +148,17 @@ async function initPurge() {
     const totals = el("div", "planMetrics");
     for (const [title, value] of [
       ["Selected", plan.items.length],
-      ["Logical size", bytes(plan.logical_bytes)],
-      ["Allocated", bytes(plan.allocated_bytes)],
+      ["Logical size", size(plan.logical_bytes)],
+      ["Allocated", size(plan.allocated_bytes)],
     ]) {
       const cell = el("div");
-      cell.append(el("span", "muted", title), el("strong", null, value));
+      cell.append(el("span", "muted", title), line("strong", null, value));
       totals.append(cell);
     }
     entries.append(totals);
     if (plan.goal_bytes) {
       entries.append(
-        el("p", "muted", "Space goal · " + countBytes(plan.goal_bytes) + " · selection stays fixed"),
+        line("p", "muted", "Space goal · ", size(plan.goal_bytes), " · selection stays fixed"),
       );
     }
     const acks = [];
@@ -152,11 +166,12 @@ async function initPurge() {
       const card = el("article", "planCard");
       card.append(
         el("h3", null, row.path),
-        el("div", "removePath", "Remove · " + row.target + " · " + countBytes(row.logical_bytes)),
-        el(
+        line("div", "removePath", "Remove · " + row.target + " · ", size(row.logical_bytes)),
+        line(
           "div",
           "keepPath",
-          "Verified " + row.kind + " · " + row.survivor + " · " + countBytes(row.survivor_bytes),
+          "Verified " + row.kind + " · " + row.survivor + " · ",
+          size(row.survivor_bytes),
         ),
       );
       if (row.exact_original)
@@ -238,24 +253,16 @@ async function initPurge() {
       result.removed.length + " permanently removed · " + result.not_attempted + " not attempted",
     );
     if (result.errors.length)
-      warn("Stopped · " + result.errors.map((e) => e.id + " · " + e.error).join(" "));
+      warn("Stopped · " + joinMessages(result.errors.map((e) => e.id + " · " + e.error)));
     const card = el("article", "planCard");
     card.append(
-      el("h2", null, "Measured free space change · " + delta(result.delta_bytes)),
-      el(
-        "p",
-        null,
-        "Before " + countBytes(result.before_bytes) + " · After " + countBytes(result.after_bytes),
-      ),
-      el("p", "muted", "Logical bytes removed · " + countBytes(result.logical_bytes)),
+      line("h2", null, "Measured free space change · ", delta(result.delta_bytes)),
+      line("p", null, "Before ", size(result.before_bytes), " · After ", size(result.after_bytes)),
+      line("p", "muted", "Logical bytes removed · ", size(result.logical_bytes)),
     );
     if (goal) {
       card.append(
-        el(
-          "p",
-          null,
-          "Remaining goal · " + countBytes(result.remaining_bytes) + " of " + countBytes(goal),
-        ),
+        line("p", null, "Remaining goal · ", size(result.remaining_bytes), " of ", size(goal)),
       );
     }
     for (const row of result.removed) card.append(el("p", "keepPath", "Survivor · " + row.survivor));

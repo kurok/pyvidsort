@@ -123,6 +123,7 @@ jobs:
             tests.test_observe_review \
             tests.test_observe_tags \
             tests.test_overlap \
+            tests.test_page_labels \
             tests.test_ranking \
             tests.test_references \
             tests.test_rehearse_review \

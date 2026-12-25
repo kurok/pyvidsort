@@ -5,7 +5,7 @@ import os
 import time
 from unittest.mock import patch
 
-from pyvidsort import library, quarantine
+from pyvidsort import library, quarantine, web
 from pyvidsort.cli import parser, run
 from tests.test_web import ReviewFixture
 
@@ -115,6 +115,7 @@ class WorkspaceTests(ReviewFixture):
         self.session.work(self.server, {"action": "scan", "profile": "inventory"})
         self.assertIn("1 file looks like part of a clip", self.session.message)
         self.assertIn("editM01 2.XML", self.session.message)
+        self.assertIn("\0" + "1 file looks", web.for_page(self.session.message))
 
     def test_failed_scan_cannot_adopt_another_volume_mapping(self):
         self.start("--scan-folder", str(self.root), "--allow-cleanup")

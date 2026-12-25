@@ -16,7 +16,7 @@ ADVICE = {
     "low contrast or detail": "Fog or a flat camera profile can hide useful detail.",
     "possible shake": "Check the action and whether stabilization could help.",
     "static or frozen": "A locked-off interview or tripod shot can be valuable.",
-    "near blank": "Listen for speech and inspect the rest of the recording.",
+    "near blank": "Listen for speech and inspect the rest of the clip.",
 }
 
 

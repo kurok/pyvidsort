@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="/library.css" />
     <link rel="stylesheet" href="/inspect.css" />
     <link rel="stylesheet" href="/storage.css" />
+    <script defer src="/text.js"></script>
     <script defer src="/inspect.js"></script>
     <script src="/library.js" defer></script>
     <script src="/storage.js" defer></script>
@@ -145,7 +146,7 @@
                 <option value="keep">Keep</option>
                 <option value="protected">Protected</option>
                 <option value="later">Later</option>
-                <option value="reject">Rejected</option>
+                <option value="reject">Reject</option>
               </select>
               <label><input type="checkbox" id="offlineOnly" /> Offline only</label>
             </div>
@@ -168,14 +169,15 @@
         <div class="line">
           <span class="kicker" id="drive"></span><span class="spacer"></span><span id="state"></span>
         </div>
-        <h2 id="title">Select a recording</h2>
+        <h2 id="title">Select a clip</h2>
         <div id="player">
           <video controls preload="metadata" playsinline></video>
           <div id="offline" hidden></div>
         </div>
+        <p id="playback" role="status" hidden></p>
         <div class="line" id="referenceControls">
           <button id="reconnect" hidden>Reconnect selected clip</button>
-          <button id="openPlayer" hidden>Inspect recording</button>
+          <button id="openPlayer" hidden>Inspect clip</button>
           <button id="storeStill" hidden>Save offline frame</button>
           <button id="readStill" hidden>View saved frame</button>
           <span id="referenceState" role="status"></span>
@@ -247,7 +249,7 @@
             </div>
           </details>
           <details id="range">
-            <summary>Mark a select <kbd>I</kbd> <kbd>O</kbd></summary>
+            <summary>Save a range <kbd>I</kbd> <kbd>O</kbd></summary>
             <div class="line">
               <button type="button" id="markIn">Set in</button
               ><input
@@ -267,9 +269,9 @@
                 aria-label="End seconds"
               />
             </div>
-            <input id="name" placeholder="Select name" aria-label="Select name" />
+            <input id="name" placeholder="Range name" aria-label="Range name" />
             <p>
-              In and out points attach keywords and notes to this range and protect the recording from
+              In and out points attach keywords and notes to this range and protect the clip from
               cleanup.
             </p>
           </details>
@@ -281,8 +283,8 @@
           <button class="primary" id="preview">Preview changes</button>
         </form>
         <div class="line" id="handoff">
-          <button id="exportSelects">Export selects CSV</button>
-          <label id="archiveOrder" hidden>Group keeper copies by
+          <button id="exportSelects">Export saved ranges</button>
+          <label id="archiveOrder" hidden>Group the copies by
             <select id="archiveLayout">
               <option value="source">Source folders</option>
               <option value="date">Recording date</option>
@@ -294,7 +296,7 @@
       </section>
     </main>
     <dialog id="archiveDialog">
-      <h2>Copy reviewed keepers</h2>
+      <h2>Copy clips to the archive</h2>
       <p id="archiveStats"></p>
       <div id="archiveList"></div>
       <label>Type COPY to confirm<input id="archiveText" autocomplete="off" /></label>

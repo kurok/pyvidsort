@@ -252,7 +252,7 @@ pyvidsort web --workspace --volume SHOOT
    link private and leave the terminal open. It stays busy until you press Ctrl-C there.
 2. Choose **Review storage**. Enter a goal, leave **Exact copies** selected and
    choose **Build queue**.
-3. Choose **Compare recordings** on a row and play both sides. If a video does not
+3. Choose **Compare clips** on a row and play both sides. If a video does not
    play, choose **Compatible**.
 4. If you are sure, choose **Keep A**, **Keep B**, **Later**, **Protect** or
    **Reject** below a clip. **Undo clip choice** takes back the last choice, but

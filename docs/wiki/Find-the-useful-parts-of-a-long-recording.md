@@ -60,7 +60,7 @@ You may also see `Candidate cap reached.` The list is still valid, but a repeat 
 pyvidsort web --volume SHOOT --library
 ```
 
-Open the whole private link in [Chrome or Chromium](../guide/getting-started.md#which-browser-to-use) on the same computer. Search for `Long`, choose **Find**, select the clip and then **Inspect recording**. Seek to the times from steps 2 and 3, and watch and listen.
+Open the whole private link in [Chrome or Chromium](../guide/getting-started.md#which-browser-to-use) on the same computer. Search for `Long`, choose **Find**, select the clip and then **Inspect clip**. Seek to the times from steps 2 and 3, and watch and listen.
 
 Press Ctrl-C in the terminal when you are done. Until then, the terminal is busy. For other commands, open a second window and activate the environment there too.
 
@@ -83,7 +83,7 @@ Saved batch 97ecdc7b2b36d50284ba9187
   158.0 – 175.0 'Market walk' ['market']
 ```
 
-Or do it in the library page: select the clip, open **Mark a select**, fill in start, end and name, choose **Preview changes** and then **Save changes**.
+Or do it in the library page: select the clip, open **Save a range**, fill in start, end and name, choose **Preview changes** and then **Save changes**.
 
 ## 6. Find a passage again
 

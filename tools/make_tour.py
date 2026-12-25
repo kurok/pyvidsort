@@ -284,7 +284,7 @@ def screens(page, base, root):
 
     def compare(match):
         """Open two clips and show the same moment of both."""
-        button("Compare recordings", match).click()
+        button("Compare clips", match).click()
         seen = """() => { const all = [...document.querySelectorAll('.pairPane video')];
             return all.length === 2 && all.every(v => v.readyState >= 2 && !v.seeking); }"""
         page.wait_for_function(seen)
@@ -331,12 +331,12 @@ def screens(page, base, root):
             compare(match)
             page.once("dialog", lambda dialog: dialog.accept())
             button("Reject", panes.last).click()
-            expect(page.locator(".pairFeedback")).to_contain_text("No files moved")
+            expect(page.locator(".pairFeedback")).to_contain_text("No file moved")
             button("Keep A").click()
             expect(button("Keep A")).to_be_disabled()
             for side, pane, choice in (
-                ("A", panes.first, "keep · held"),
-                ("B", panes.last, "reject"),
+                ("A", panes.first, "Keep · held"),
+                ("B", panes.last, "Reject"),
             ):
                 name, video = pane.locator("h3"), pane.locator("video")
                 pictures["clip " + side] = photograph(page, name, video, pad=10)

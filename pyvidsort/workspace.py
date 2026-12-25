@@ -9,7 +9,7 @@ from collections import Counter
 from contextlib import closing, contextmanager
 
 from . import archive, catalog, cleanup, flush, incomplete, label_file, library, needs, plans
-from .commands import work_dir
+from .commands import Lines, work_dir
 from .quarantine import Journal
 from .resources import BudgetReached
 from .review import Session, Stale
@@ -259,7 +259,7 @@ class Workspace:
                 )
                 unlisted = describe_unlisted(result, work_dir(self.args))
                 for line in describe_unmatched(result["unmatched"]) + unlisted:
-                    self.message += "\n" + line
+                    self.message += Lines("", line)
                 if any(e["error"] == flush.UNSTORED for e in result["errors"]):
                     self.error = flush.UNSTORED
                 if not result["complete"]:

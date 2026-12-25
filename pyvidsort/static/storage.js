@@ -5,17 +5,16 @@
   // A longer list of problems starts closed, so that the queue stays in view.
   const openRows = 10;
   const modes = {
-    exact: ["Exact copies", "Compare bytes to verify identical files."],
+    exact: ["Exact copies", "Compare files byte for byte to verify copies."],
     auto: ["Automatic", "Check exact copies first. If they fall short, sample picture matches and technical concerns."],
     visual: ["Exact + visual", "Check exact copies and sample picture matches between versions."],
-    all: ["All evidence", "Check exact copies, sample picture matches, and look for technical concerns in the remaining recordings."],
+    all: ["All evidence", "Check exact copies, sample picture matches, and look for technical concerns in the remaining clips."],
   };
   const kinds = {
     exact: "Exact copy",
     version: "Possible version",
     technical: "Technical concern",
   };
-  const sizeFormat = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 4 });
   let report, page = 0, building = false, openingRow = false;
 
   function element(tag, text, className) {
@@ -30,16 +29,6 @@
     control.type = "button";
     control.addEventListener("click", onClick);
     return control;
-  }
-
-  function bytes(value) {
-    const units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
-    let unit = 0;
-    while (value >= 1024 && unit < units.length - 1) {
-      value /= 1024;
-      unit++;
-    }
-    return sizeFormat.format(value) + " " + units[unit];
   }
 
   const modal = element("dialog", undefined, "storageReview");
@@ -130,7 +119,7 @@
   document.body.append(modal);
 
   function status(message = "", error = false) {
-    feedback.textContent = message;
+    window.showMessage(feedback, message);
     feedback.hidden = !message;
     feedback.classList.toggle("storageError", error);
   }
@@ -158,10 +147,15 @@
     updated.hidden = true;
     results.hidden = true;
     start.textContent = "Building queue…";
-    status("Checking recordings on the active volume. Sampling may take longer.");
+    status("Checking clips on the active volume. Sampling may take longer.");
     lockForm();
+    fullMatches.clear();
     try {
       report = await request("storage", { goal, evidence: evidence.value });
+      // This queue compared these pairs in full. The IDs belong to the versions it read. A
+      // pair that the page forgets later must not come back when its row opens again.
+      for (const { kind, survivor, clip } of report.queue)
+        if (kind === "exact" && survivor) fullMatches.add([survivor.id, clip.id]);
       page = 0;
       renderReport();
       status();
@@ -179,31 +173,31 @@
     results.hidden = false;
     volume.textContent = "Active volume · " + report.volume;
     [report.verified_bytes, report.review_bytes, report.remaining_bytes].forEach((value, index) => {
-      totals[index].textContent = bytes(value);
+      totals[index].textContent = formatSize(value);
       totals[index].title = value.toLocaleString() + " bytes";
     });
     meter.max = report.goal_bytes;
     meter.value = Math.min(report.verified_bytes, report.goal_bytes);
     progressCopy.textContent =
-      "Goal " + bytes(report.goal_bytes) + " · Only verified copies count toward the goal. Actual disk savings may differ.";
+      "Goal " + formatSize(report.goal_bytes) + " · Only verified copies count toward the goal. Actual disk savings may differ.";
     limits.hidden = report.available_rows <= report.files;
     limits.textContent = report.files + " of " + report.available_rows + " candidates shown";
     leftOut.replaceChildren(
       ...[
         [report.errors, "problem during the check", "problems during the check", openRows],
         [report.warnings, "warning", "warnings", openRows],
-        [report.excluded, "recording left out", "recordings left out", 0],
+        [report.excluded, "clip left out", "clips left out", 0],
       ].filter(([list]) => list.total).map((group) => listNotes(...group)),
     );
     if (report.excluded_not_compared) leftOut.append(compareNote(report.excluded_not_compared));
     renderPage();
   }
 
-  // The queue does not read a recording that it leaves out. Name the command that does.
+  // The queue does not read a clip that it leaves out. Name the command that does.
   function compareNote(count) {
-    const [recordings, them] =
-      count === 1 ? ["1 recording left out was", "it"] : [count.toLocaleString() + " recordings left out were", "them"];
-    const note = element("p", recordings + " not compared with other files.", "storageCompare");
+    const [clips, them] =
+      count === 1 ? ["1 clip left out was", "it"] : [count.toLocaleString() + " clips left out were", "them"];
+    const note = element("p", clips + " not compared with other files.", "storageCompare");
     if (report.compare_command) {
       note.append(" This command looks for identical copies of " + them + ": ", element("code", report.compare_command));
     }
@@ -214,14 +208,14 @@
   function listNotes({ total, rows }, singular, plural, limit) {
     const notes = element("details", undefined, "storageNotes");
     notes.open = total <= limit;
-    notes.append(element("summary", total.toLocaleString() + " " + (total === 1 ? singular : plural)));
+    notes.append(element("summary", window.amount(total, singular, plural)));
     const list = element("ul");
     for (const row of rows) {
       const entry = element("li");
-      if (typeof row === "string") entry.textContent = window.visibleText(row);
+      if (typeof row === "string") window.showMessage(entry, row);
       else {
         // An error without a clip ended the check of all others.
-        entry.append(element("strong", row.path ?? "Checks incomplete"), " · " + window.visibleText(row.reason));
+        entry.append(element("strong", row.path ?? "Checks incomplete"), window.showMessage(element("span"), " · " + row.reason));
       }
       list.append(entry);
     }
@@ -245,8 +239,7 @@
   }
 
   function choiceText(item) {
-    const choice = item.choice || "undecided";
-    return choice[0].toUpperCase() + choice.slice(1);
+    return choiceName(item.choice || "undecided");
   }
 
   function renderPage() {
@@ -263,7 +256,7 @@
       const top = element("div", undefined, "storageRowHeading");
       const label = element("h4", kinds[row.kind]);
       const choices = new Map();
-      const inspect = button(row.survivor ? "Compare recordings" : "Inspect recording", () =>
+      const inspect = button(row.survivor ? "Compare clips" : "Inspect clip", () =>
         openRow(row, choices, inspect),
       );
       const unavailable = !hasDuration(row.clip) || (row.survivor && !hasDuration(row.survivor));
@@ -279,7 +272,7 @@
         const recording = element("div", undefined, "storageRecording");
         const choice = element("span", choiceText(item));
         choices.set(item, choice);
-        const fileSize = element("span", bytes(item.bytes));
+        const fileSize = element("span", formatSize(item.bytes));
         fileSize.title = item.bytes.toLocaleString() + " bytes";
         recording.append(element("span", role), element("strong", item.path), fileSize, choice);
         entry.append(recording);
@@ -288,7 +281,7 @@
       for (const reason of row.reasons) reasons.append(element("li", reason));
       entry.append(reasons);
       if (unavailable) {
-        entry.append(element("p", "Playback needs a recording duration. Run a light scan. If the file records no duration, scan a remuxed copy.", "storageUnavailable"));
+        entry.append(element("p", "Playback needs a clip duration. Run a light scan. If the file records no duration, scan a remuxed copy.", "storageUnavailable"));
       }
       rows.append(entry);
     }
@@ -321,7 +314,7 @@
     if (openingRow) return;
     openingRow = true;
     lockForm();
-    status("Opening " + (row.survivor ? "recordings…" : "recording…"));
+    status("Opening " + (row.survivor ? "clips…" : "clip…"));
     try {
       let cards;
       if (row.survivor) {
@@ -336,14 +329,14 @@
       }
       if (!modal.open) return;
       if (!cards.every(hasDuration)) {
-        throw new Error("Playback needs a recording duration. Run a light scan. If the file records no duration, scan a remuxed copy.");
+        throw new Error("Playback needs a clip duration. Run a light scan. If the file records no duration, scan a remuxed copy.");
       }
       const refresh = () => refreshAfterInspection(choices, inspect).catch((error) => status(error.message, true));
       video.pause();
       window.inspectPair(cards, request, refresh, report.volume);
       status();
     } catch (error) {
-      status(error.message || "Unable to open the recordings. Try again.", true);
+      status(error.message || "Unable to open the clips. Try again.", true);
     } finally {
       openingRow = false;
       lockForm();

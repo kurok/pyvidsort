@@ -254,16 +254,15 @@ def unknown_states(guards, record, identity):
         # An LRF has no clip ID. Its clip protects both.
         clip = record["master_path"]
         pair = f"It belongs to {clip!r}. If that clip is in quarantine too, restore it as well. "
-    return (
+    return commands.Lines(
         f"The journal entry of {record['path']!r} has a damaged file state, so its "
-        f"protections cannot be checked. {known} Restore it first:\n  "
-        + commands.command("restore", record["id"], *volume_option, "--apply", *place)
-        + f"\n{pair}Then scan volume {volume!r} again. If you reject the clip after that, a "
+        f"protections cannot be checked. {known} Restore it first:",
+        "  " + commands.command("restore", record["id"], *volume_option, "--apply", *place),
+        f"{pair}Then scan volume {volume!r} again. If you reject the clip after that, a "
         "protection can be lost without another warning. So decide first whether you want to keep "
-        "it. To protect it, find its clip ID and use it in place of CLIP_ID:\n  "
-        + commands.command("find", *volume_option, f"--path={clip}", *place)
-        + "\n  "
-        + commands.command("decide", "CLIP_ID", "--protect", *place)
+        "it. To protect it, find its clip ID and use it in place of CLIP_ID:",
+        "  " + commands.command("find", *volume_option, f"--path={clip}", *place),
+        "  " + commands.command("decide", "CLIP_ID", "--protect", *place),
     )
 
 

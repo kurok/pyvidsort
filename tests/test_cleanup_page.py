@@ -399,7 +399,8 @@ class RejectedClips(Pages, unittest.TestCase):
 
     def reason_of(self, path):
         report = self.check(rejected=[path], stored=[], blocked=[path])
-        return report["rejected"]["blocked"][0]["blocked"]
+        # The server marks its own lines with a character that no file name can hold.
+        return report["rejected"]["blocked"][0]["blocked"].replace("\0", "\n")
 
     def test_hold_of_an_earlier_file_blocks_with_the_command_that_ends_it(self):
         (uid,) = self.held_before("a.mp4", "--later")
@@ -681,7 +682,7 @@ class RejectedClips(Pages, unittest.TestCase):
         self.reject("a.mp4", "b.mp4")
         page = self.open("--allow-cleanup")
         tiles = self.tiles(page)
-        self.assertEqual(tiles["Rejected clips"], ("2 clips", "< 0.1 MB · not in quarantine yet"))
+        self.assertEqual(tiles["Rejected clips"], ("2 clips", "22 B · not in quarantine yet"))
         self.assertEqual(tiles["In quarantine"][0], "0 clips")
         text = self.text(page)
         self.assertNotIn(EMPTY, text)
@@ -697,9 +698,7 @@ class RejectedClips(Pages, unittest.TestCase):
         page = self.open("--allow-cleanup")
         tiles = self.tiles(page)
         self.assertEqual(tiles["Rejected clips"], ("0 clips", "None waiting"))
-        self.assertEqual(
-            tiles["In quarantine"], ("2 clips", "< 0.1 MB · this space is not free yet")
-        )
+        self.assertEqual(tiles["In quarantine"], ("2 clips", "22 B · this space is not free yet"))
         text = self.text(page)
         self.assertIn("Files in quarantine still use the drive.", text)
         self.assertIn("choose Undo cleanup", text)
@@ -882,7 +881,7 @@ class RejectedClips(Pages, unittest.TestCase):
         with closing(sqlite3.connect(self.home / "cleanup.sqlite")) as db, db:
             db.execute("UPDATE operations SET data='{' WHERE id=?", (runs["x/a.mp4"],))
         text = self.text_of_plan()
-        self.assertIn("< 0.1 MB without 1 damaged entry · this space is not free yet", text)
+        self.assertIn("11 B without 1 damaged entry · this space is not free yet", text)
         self.assertIn("1 entry under Recovery history cannot be read in full.", text)
         # A damaged entry stops every batch too.
         self.assertNotIn("for your check", text)

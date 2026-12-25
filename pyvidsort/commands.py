@@ -5,6 +5,34 @@ import re
 import shlex
 from pathlib import Path
 
+ADD_PLACE = "Add the --work-dir option that you use now to these commands."
+
+
+class Lines(str):
+    """A message with real lines, for example one for each command.
+
+    It prints as usual. A page shows only these lines as lines, and writes out each line break in
+    a normal text, because that one can come from a file name. Join parts with +. An f-string
+    returns a normal text, which is safe, but it is one line on the page.
+    """
+
+    def __new__(cls, *parts):
+        lines = [line for part in parts for line in getattr(part, "lines", [part])]
+        text = super().__new__(cls, "\n".join(lines))
+        text.lines = lines
+        return text
+
+    def __str__(self):
+        # str() of an exception keeps the lines too.
+        return self
+
+    def __add__(self, other):
+        first, *rest = getattr(other, "lines", [other])
+        return Lines(*self.lines[:-1], self.lines[-1] + first, *rest)
+
+    def __radd__(self, other):
+        return Lines(other + self.lines[0], *self.lines[1:])
+
 
 def option(name, value):
     # Without the equals sign, a value such as -b looks like another option.

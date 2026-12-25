@@ -51,7 +51,7 @@ pyvidsort duplicates --volume SHOOT --exact
 ![Slide 4. Two players next to each other. The left one shows take 1 of the mountains, the right one take 2 with the balloon in another place. The Play button below them is outlined.](assets/tour-4.png)
 
 Under **Evidence**, choose **Exact + visual** and build the queue again. Similar clips
-appear as **Possible version**. Click **Compare recordings**, then watch and listen to
+appear as **Possible version**. Click **Compare clips**, then watch and listen to
 both. The tool compares only a few pictures of each clip, so the decision is yours.
 
 This search misses many similar takes: it only compares clips of almost the same length,
@@ -63,7 +63,7 @@ pyvidsort duplicates --volume SHOOT --similar
 
 ## 5. Mark what to keep. No file moves
 
-![Slide 5. The two beach clips with their buttons Keep, Later, Protect and Reject. The left clip has the status keep, held. The right clip has the status reject.](assets/tour-5.png)
+![Slide 5. The two beach clips with their buttons Keep, Later, Protect and Reject. The left clip has the status Keep, held. The right clip has the status Reject.](assets/tour-5.png)
 
 Click **Keep**, **Later**, **Protect** or **Reject** below a clip. A mark is only a note
 in the catalog on your computer. You can also answer in a terminal, clip by clip:

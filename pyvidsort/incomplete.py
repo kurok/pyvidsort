@@ -232,11 +232,11 @@ def usable(db, volume, home, profile=None):
                 f"Its folder {root['path']!r} cannot be reached, and its last scan is incomplete. "
                 "Connect the drive, then finish the scan."
             )
-            text = "\n".join([f"{text} {cause(report)}" if report else text, *lines])
+            text = commands.Lines(f"{text} {cause(report)}" if report else text, *lines)
         raise Unusable(text, cause="offline", scan_complete=bool(root["complete"]), **details)
     text = f"The last scan of volume {volume!r} is incomplete. "
     if not report:
         text += f"Scan {root['path']!r} again with the same options."
     else:
-        text = "\n".join([text + cause(report), *lines])
+        text = commands.Lines(text + cause(report), *lines)
     raise Unusable(text, cause="incomplete", **details)

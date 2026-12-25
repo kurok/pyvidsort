@@ -652,11 +652,24 @@ This needs the audio extra, a session for the whole volume and a complete rankin
    its segment, and use **Play retained ranges** to hear the result without
    making a file. The boundaries of this preview are approximate. Check sound,
    color and timing in the original.
-3. Choose **Apply cuts** or **Quarantine recording** and type `APPLY`. Refresh a
+3. Choose **Apply cuts** or **Quarantine clip** and type `APPLY`. Refresh a
    plan that is older than ten minutes. FFmpeg writes and checks the whole edit,
    which takes time for long clips. Leave the drive connected until the job ends.
 4. To go back, find the entry under **Recovery history**, choose **Undo cleanup**
    and type `RESTORE`. The ordinary **Undo** button changes marks only.
+
+The cards under **Recovery history** and the output of `restore --history` use different
+words for the same state:
+
+| On the page | In the terminal |
+| --- | --- |
+| Move not finished | `prepared` |
+| In quarantine | `applied` |
+| Restore not finished | `restoring` |
+| Restored | `restored` |
+| Purge not finished | `purging` |
+| Permanently removed | `purged` |
+| Missing | `missing` |
 
 ### Review a batch in the browser
 
@@ -684,7 +697,7 @@ in quarantine. That space becomes free only after a purge.
 3. Type the `QUARANTINE` phrase within five minutes, or choose **Cancel batch**.
    The approval is used up before the drive is checked again. A failed or
    repeated attempt needs a new preview.
-4. **Pause after current recording** finishes the current move and leaves the next
+4. **Pause after current clip** finishes the current move and leaves the next
    recording alone. A reload does not stop the batch. Open **Cleanup** again to
    see the progress. A failure stops the rest of the batch.
 5. Use **Undo cleanup** for each recording that you want back. Scan again after
@@ -721,7 +734,7 @@ pyvidsort plan --volume SHOOT --clip Copies/clip.mp4 --with-lrf --out ~/pair-1.j
 pyvidsort quarantine --plan ~/pair-1.json --apply
 ```
 
-In a browser batch, select **Also move paired LRFs** before you verify. Check both
+In a browser batch, select **Also move the LRF files** before you verify. Check both
 surviving files and both destinations.
 
 The recording and the LRF get separate IDs under one plan revision. Use

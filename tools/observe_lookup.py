@@ -180,7 +180,7 @@ def read_saved_match(page, index):
     page.click("#readStill")
     page.wait_for_function("""() => {
         const status = document.querySelector('#referenceState').textContent;
-        return status && status !== 'Checking local cache…';
+        return status && status !== 'Opening the saved frame…';
     }""")
     return page.locator("#still").evaluate("""saved => {
         const target = document.querySelector('#targetFrame');

@@ -25,11 +25,14 @@ class Commands:
 
     volume = "Test"
     RESTORE = "restore --volume Test {run} --preview"
-    launch, request = ReviewFixture.launch, ReviewFixture.request
+    launch, request, settle = (
+        getattr(ReviewFixture, name) for name in ("launch", "request", "settle")
+    )
     usual = None
 
     def terminal(self, *args, code=0, printed=False):
         """Run a command in the work folder of this test. A printed one must name it itself."""
+        self.settle()
         out, err = io.StringIO(), io.StringIO()
         with (
             redirect_stdout(out),
@@ -78,6 +81,7 @@ class Commands:
 
     def browse(self, *words):
         """Start the browser session that a web command opens."""
+        self.settle()
         self.session = run(parser().parse_args([*words, "--work-dir", str(self.home)]))
         self.launch(allow_cleanup="--allow-cleanup" in words)
 
@@ -478,10 +482,11 @@ class RejectedClips(Commands, unittest.TestCase):
         (row,) = self.post("/api/batch", {"action": "list"})[1]["rows"]
         self.assertEqual((row["path"], row["blocked"]), ("x/b.mp4", ""))
         reply = self.post("/api/batch", {"action": "preview", "ids": [row["id"]]})
-        # A page names no work folder, and says that once at its top.
+        # A page names no work folder, and says that once at its top. Only the lines of pyvidsort
+        # have a mark that no file name can hold.
         shown = error["error"].replace(f" --work-dir {self.home.resolve()}", "")
         self.assertNotEqual(shown, error["error"])
-        self.assertEqual(reply, (409, {"error": shown}))
+        self.assertEqual(reply, (409, {"error": shown.replace("\n", "\0")}))
         command = error["blocked"][0]["command"].partition(" --work-dir ")[0]
         self.assertIn(command, reply[1]["error"])
 

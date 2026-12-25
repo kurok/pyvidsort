@@ -52,7 +52,7 @@ to the page that uses it most.
 | Score | A number that sets the order of a review. A quality score is out of 100, and low means that there is more to check. A ranking score works the other way: high means check first. |
 | Flag | A possible problem in a clip, such as blur or a dark picture. |
 | Mark | Your note on a passage: Keep, Trim or Delete. It does not change the file. See [mark a passage](browser-review.md#mark-a-passage). |
-| Decision, whole-clip choice | Your note on a complete clip: Keep, Protected, Later, Reject or undecided. It does not change the file. |
+| Decision, whole-clip choice | Your note on a complete clip: Keep, Protected, Later, Reject or Undecided. It does not change the file. |
 | Hold (on a clip) | A Keep, Protected or Later decision, a favorite, a project hold or a saved range. It belongs to the path of the file. It blocks cleanup and leaves the clip out of duplicate reports. See [what blocks cleanup](library.md#what-blocks-cleanup). |
 | Potential bytes | An estimate of the space that you could save. It frees nothing. |
 

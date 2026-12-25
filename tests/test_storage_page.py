@@ -199,7 +199,7 @@ class StoragePage(refusals.Commands, unittest.TestCase):
         note = page.locator(".storageCompare")
         self.assertEqual(
             note.inner_text(),
-            "2 recordings left out were not compared with other files. "
+            "2 clips left out were not compared with other files. "
             "This command looks for identical copies of them: pyvidsort duplicates --volume Test",
         )
         self.assertEqual(note.locator("code").inner_text(), "pyvidsort duplicates --volume Test")
@@ -262,7 +262,7 @@ class StoragePage(refusals.Commands, unittest.TestCase):
         self.assertIn("Showing 50 of 60.", text)
         command = "pyvidsort review --volume Test --list --goal 1GiB --evidence all"
         self.assertIn(command, text)
-        self.assertEqual(notes.last.locator("summary").inner_text(), "1 recording left out")
+        self.assertEqual(notes.last.locator("summary").inner_text(), "1 clip left out")
 
     @browser_only
     def test_nothing_to_name(self):

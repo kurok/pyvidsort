@@ -1,7 +1,7 @@
 "use strict";
 
 function pauseBatch(revision) {
-  const pause = el("button", "outline", "Pause after current recording");
+  const pause = el("button", "outline", "Pause after current clip");
   pause.onclick = async () => {
     pause.disabled = true;
     try {
@@ -26,7 +26,7 @@ async function browseBatch(payload) {
   message(
     "planNotice",
     payload.action === "preview"
-      ? "Verifying recordings, holds and survivors…"
+      ? "Verifying clips, holds and survivors…"
       : "Loading reviewed decisions…",
   );
   try {
@@ -46,20 +46,23 @@ async function browseBatch(payload) {
     if (payload.action === "list") {
       const boxes = [];
       area.append(
-        el("h3", null, "Reviewed recordings · " + data.volume),
+        el("h3", null, "Reviewed clips · " + data.volume),
         el(
           "p",
           "planCopy",
           data.rows.length
-            ? "Choose up to 32 recordings. Verification reads selected originals, references and possible survivors."
-            : "No pending rejects or cuts.",
+            ? "Choose up to 32 clips. Verification reads the selected originals, references and possible survivors."
+            : "No rejected clips or cuts are waiting.",
         ),
       );
-      const check = el("button", null, "Verify selected");
+      const check = el("button", "primary", "Verify selected");
       check.disabled = true;
-      for (const action of ["Whole recording", "Segment edits"]) {
+      for (const [action, title] of [
+        ["Whole recording", "Rejected clips"],
+        ["Segment edits", "Cuts inside clips"],
+      ]) {
         const rows = data.rows.filter((row) => row.action === action);
-        if (rows.length) area.append(el("h3", null, action));
+        if (rows.length) area.append(el("h3", null, title));
         for (const row of rows) {
           const box = el("input"),
             label = el("label", "batchEntry");
@@ -74,10 +77,12 @@ async function browseBatch(payload) {
           boxes.push(box);
           label.append(
             box,
-            el(
-              "span",
-              null,
-              row.path + " · " + bytes(row.bytes) + (row.blocked ? " · " + row.blocked : ""),
+            showMessage(
+              el("span"),
+              row.path +
+                " · " +
+                bytes(row.bytes) +
+                (row.blocked ? " · " + row.blocked : ""),
             ),
           );
           area.append(label);
@@ -92,7 +97,7 @@ async function browseBatch(payload) {
           el(
             "span",
             null,
-            "Also move paired LRFs. Select only whole duplicates whose keepers have identical previews.",
+            "Also move the LRF files. Select only exact copies whose survivor has an identical LRF file.",
           ),
         );
         area.append(option);
@@ -107,7 +112,7 @@ async function browseBatch(payload) {
       (boxes.find((b) => !b.disabled) || cancel).focus();
     } else {
       area.append(
-        el("h3", null, "Quarantine · " + data.volume + " · " + data.recordings.length + " recordings"),
+        el("h3", null, "Quarantine · " + data.volume + " · " + amount(data.recordings.length, "clip")),
         el(
           "p",
           "planCopy",
@@ -122,7 +127,7 @@ async function browseBatch(payload) {
       );
       const form = el("form", "batchApproval"),
         fields = new Map();
-      const submit = el("button", null, "Quarantine selected");
+      const submit = el("button", "primary", "Quarantine selected");
       submit.type = "submit";
       submit.disabled = true;
       function requirePhrase(target, id, phrase) {
@@ -174,7 +179,9 @@ async function browseBatch(payload) {
             ),
           );
           if (row.unread_copies)
-            card.append(el("p", "modeNote", "A copy does not count. " + row.unread_copies));
+            card.append(
+              showMessage(el("p", "modeNote"), "A copy does not count. " + row.unread_copies),
+            );
           if (!data.preview_only) requirePhrase(card, row.id, "ISOLATE " + row.id.slice(0, 8));
         }
         form.append(card);
@@ -198,7 +205,7 @@ async function browseBatch(payload) {
         el(
           "p",
           "planCopy",
-          "Confirmation expires in five minutes. Pause takes effect between recordings.",
+          "Confirmation expires in five minutes. Pause takes effect between clips.",
         ),
       );
       requirePhrase(form, "job", "QUARANTINE " + data.revision.slice(0, 8));
@@ -240,18 +247,21 @@ async function commitBatch(payload) {
   let note;
   try {
     const result = await api("batch", payload);
-    note =
-      (result.paused ? "Paused. Review remaining recordings again. " : "") +
+    const moved =
+      (result.paused ? "Paused. Review the remaining clips again. " : "") +
       result.entries.length +
       " quarantined. " +
       bytes(result.free_bytes) +
-      " free. " +
-      result.errors.map((x) => x.path + " · " + x.error).join(" ");
+      " free.";
+    note = joinMessages([
+      moved,
+      ...result.errors.map((x) => x.path + " · " + x.error),
+    ]);
     undo = [];
     if (active) decision();
-    message("notice", note + " Check recovery history. Rescan before using changed files.");
+    message("notice", joinMessages([note, "Check recovery history. Rescan before using changed files."]));
   } catch (e) {
-    note = e.message + " Check recovery history before retrying.";
+    note = joinMessages([e.message, "Check recovery history before retrying."]);
   } finally {
     clearInterval(timer);
     applying = false;

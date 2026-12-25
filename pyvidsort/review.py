@@ -14,7 +14,7 @@ from functools import cached_property
 from pathlib import Path
 
 from . import catalog, commands, flush, media
-from .commands import option, shell
+from .commands import Lines, option, shell
 from .mounts import Drives, Unanswered
 
 
@@ -917,8 +917,8 @@ class CleanupGuards:
         keys = [key for _, state in files for key in found.get(tuple(state[1:4]), ())]
         # The commands above these name the work folder too.
         found = blockers(self.session.home, volume, keys, commands.place(self.session.home))
-        lead = "\nThat volume also has a mark on this file. It stays until you end it:"
-        return lead + found if found else ""
+        lead = "That volume also has a mark on this file. It stays until you end it:"
+        return Lines("", lead) + found if found else ""
 
     def ambiguous(self, root, files, purge):
         """Name the volume that can hold or protect the target too, and how to look there."""
@@ -964,7 +964,7 @@ class CleanupGuards:
             )
         elif scan:
             lines += ["To scan it again:", f"  {scan}"]
-        text = "\n".join(lines) + self.marks_there(root["name"], files)
+        text = Lines(*lines) + self.marks_there(root["name"], files)
         return Blocked(text, cause="overlap", volume=root["name"], folder=root["path"])
 
     def marks_left_behind(self, path, identity):
@@ -1131,7 +1131,7 @@ class Session:
         ):
             self.summary["review_hint"] = (
                 "Automatic audio review needs one mono or stereo track. "
-                "Use Inspect recording in the library to listen to other soundtracks."
+                "Use Inspect clip in the library to listen to other soundtracks."
             )
         elif any(text.endswith(media.NOT_PROBED) for text in result["warnings"]):
             self.summary["review_hint"] = "Use a light scan to collect missing clip durations."

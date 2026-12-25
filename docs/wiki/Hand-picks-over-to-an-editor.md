@@ -35,7 +35,7 @@ Open the file in Numbers, Excel or LibreOffice. These are the main columns:
 
 All times are **seconds from the start of the file**. They are not the timecode of the camera. `--handles 1.5` adds 1.5 seconds before and after each passage, so that the editor has room for a transition. `path` is relative to the drive.
 
-In the browser library, **Export selects CSV** gives you the same kind of list.
+In the browser library, **Export saved ranges** gives you the same kind of list.
 
 ## A list of keywords
 
