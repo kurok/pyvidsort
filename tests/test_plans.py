@@ -49,6 +49,7 @@ class PlanTests(ReviewFixture):
         ):
             rc = main([*map(str, args), "--work-dir", str(self.home)])
         self.assertEqual(rc, code, out.getvalue())
+        return out.getvalue()
 
     def reject(self, unique=False):
         if not unique:
@@ -519,7 +520,17 @@ class PlanTests(ReviewFixture):
             service = Purge(Session.recovery(self.db, self.home, "Test"))
             answer = ["MISSING " + run[:8]]
             close = ["purge", "--volume", "Test", run, "--close-missing", "--apply"]
-            self.approve(*close, answers=answer)
+            missing, survivor = (
+                (("paired LRF", self.proxy), self.paired_keeper)
+                if run == uid
+                else (("whole recording", self.target), self.reference)
+            )
+            item = self.invoke(*close[:-1])
+            names = [item["missing_role"], item["missing_name"], *item["survivor_roles"]]
+            self.assertEqual(names, [missing[0], missing[1].name, "exact copy"])
+            text = self.approve(*close, answers=answer)
+            self.assertIn(f"The missing file is the {missing[0]} {missing[1].name!r}.", text)
+            self.assertIn(f"Verified survivor {survivor.name!r} · exact copy", text)
         states = {r["id"]: r["state"] for r in service.journal.records()}
         self.assertEqual(set(states.values()), {"missing"})
         self.assertEqual(self.paired_keeper.read_bytes(), b"preview")

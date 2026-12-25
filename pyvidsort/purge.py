@@ -733,6 +733,32 @@ def remaining(session, record, prior, db):
     return kept
 
 
+def roles(record, prior, survivors):
+    """Name the missing file and each survivor for a person. This is a text, never evidence.
+
+    The words for survivors are those of the purge preview. None stands for a role that is not
+    known, because the entry contradicts itself.
+    """
+    path = record["path"]
+    if prior == "restored":
+        missing, path, kind = "archived edit", record["output"], "restored original"
+    elif record["output"]:
+        missing, kind = "original after a cut", "retained edit"
+    else:
+        missing, kind = "paired LRF" if record.get("master_id") else "whole recording", "exact copy"
+    is_lrf = Path(record["path"]).suffix.casefold() == ".lrf"
+    # The purge saved the kind of its survivor. An entry without it is still clear.
+    if record["purge"].get("kind", kind) != kind or is_lrf != bool(record.get("master_id")):
+        return {
+            "missing_role": None,
+            "missing_name": None,
+            "survivor_roles": [None] * len(survivors),
+        }
+    # Only a retained edit has a second survivor.
+    kinds = [kind, "exact original"][: len(survivors)]
+    return {"missing_role": missing, "missing_name": path, "survivor_roles": kinds}
+
+
 def inspect_missing(session, record):
     """Collect evidence for a purge that lost its file. Never move or remove anything."""
     if record.get("damaged"):
@@ -775,6 +801,7 @@ def inspect_missing(session, record):
         "missing": f"{record['archive']}/{staged}",
         "logical_bytes": target[2],
         "survivors": survivors,
+        **roles(record, prior, survivors),
         "searched": searched,
         "unreadable_folders": unread,
     }
@@ -800,9 +827,15 @@ def close_missing(session, args):
         return 0
     print(f"Volume {session.root['name']!r} · interrupted purge · nothing will be removed")
     print(item["id"], repr(item["path"]))
+    if item["missing_role"]:
+        origin = " A cleanup generated it." if item["missing_role"] == "archived edit" else ""
+        name = repr(item["missing_name"])
+        print(f"  The missing file is the {item['missing_role']} {name}.{origin}")
+    else:
+        print("  The role of the missing file is not known.")
     print(f"  Missing {item['missing']!r} · {item['logical_bytes']:,} bytes")
-    for path in item["survivors"]:
-        print("  Verified survivor", repr(path))
+    for path, role in zip(item["survivors"], item["survivor_roles"]):
+        print("  Verified survivor", repr(path), "·", role or "role not known")
     if item["searched"] == "filesystem":
         print("  No file with this ID is left on the drive")
     else:

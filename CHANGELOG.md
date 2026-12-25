@@ -74,6 +74,11 @@ separate backup.
 - The guides are in `docs/guide/`, the contributor pages in `docs/development/`
   and the measurements in `docs/results/`. Old links to documents on `main` no
   longer work ([#145](https://github.com/kurok/pyvidsort/pull/145)).
+- `purge --close-missing` says what the missing file is, for example the archived edit with
+  its name, and what each survivor is, for example the restored original. `--json` has the
+  same in the new fields `missing_role`, `missing_name` and `survivor_roles`. If a role is not
+  known, the text says so and the fields hold `null`
+  ([#163](https://github.com/kurok/pyvidsort/issues/163)).
 
 ### Fixed
 

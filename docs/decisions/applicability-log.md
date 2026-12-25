@@ -5,6 +5,15 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 25 December 2026 · The preview of `purge --close-missing` names the role of the missing file and
+  of each survivor, for [#163](https://github.com/kurok/pyvidsort/issues/163).
+  - [0010](0010-permanent-purge.md) stays the same. The evidence, the typed phrase, the second
+    check and the state `missing` do not change. A role is only a text. It comes from the journal
+    entry and decides nothing.
+  - The words for survivors are those of the purge preview. If the entry contradicts the kind of
+    survivor that its purge saved, the preview says that the roles are not known. An entry without
+    a saved kind still gets its roles from the other fields. A damaged entry stays refused.
+  - The JSON preview keeps its fields and gets three new ones.
 - 24 December 2026 · The texts of the browser pages say what happened, for
   [#191](https://github.com/kurok/pyvidsort/issues/191). [0020](0020-browser-inspection.md)
   asks for a last-copy warning before each whole-clip Reject. One case now has another

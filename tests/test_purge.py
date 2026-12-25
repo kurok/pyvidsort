@@ -553,6 +553,192 @@ class PurgeTests(ReviewFixture):
         self.assertIn(edit.name, self.close_missing("--apply", run=second))
         self.assertEqual(self.entry(second)["purge"]["survivor"], edit.name)
 
+    def trim(self):
+        """Restore the clip of the fixture and quarantine it again with a generated edit."""
+
+        def render(src, dest, *args):
+            dest.write(b"edited")
+            dest.flush()
+
+        if self.entry()["state"] == "applied":
+            self.undo(self.run_id)
+        self.row["interval"] = [1, 3]
+        self.inventory()
+        with patch.object(quarantine, "render", render):
+            return self.quarantine()
+
+    def undo(self, run):
+        ticket = next(h for h in self.cleanup.preview()["history"] if h["id"] == run)["ticket"]
+        self.cleanup.commit({"ticket": ticket, "confirm": "RESTORE"})
+
+    def check_roles(self, record, missing, survivors, kind):
+        """Compare all output and the journal with those from before the roles were named."""
+        run = record["id"]
+        role, name = missing
+        place = f"{quarantine.VAULT}/{run}/{record['purge']['staged']}"
+        size = (record["edited"] if role == "archived edit" else record["original"])[2]
+        item = json.loads(self.close_missing("--json", run=run))
+        self.assertEqual(
+            [item.pop("missing_role"), item.pop("missing_name"), item.pop("survivor_roles")],
+            [role, name, [r for r, _ in survivors]],
+        )
+        searched, unread = item.pop("searched"), item.pop("unreadable_folders")
+        old = {"id": run, "path": record["path"], "missing": place, "logical_bytes": size}
+        self.assertEqual(item, {**old, "survivors": [path for _, path in survivors]})
+        end = "." if role != "archived edit" else ". A cleanup generated it."
+        first = f"  The missing file is the {role} {name!r}{end}"
+        found = (
+            "  No file with this ID is left on the drive"
+            if searched == "filesystem"
+            else "  Not found in the scanned folder. Locations outside it were not checked · "
+            f"{unread} unreadable folders"
+        )
+        lines = [
+            "Volume 'Test' · interrupted purge · nothing will be removed",
+            f"{run} {record['path']!r}",
+            first if role else "  The role of the missing file is not known.",
+            f"  Missing {place!r} · {size} bytes",
+            *(f"  Verified survivor {p!r} · {r or 'role not known'}" for r, p in survivors),
+            found,
+            "  This cannot prove that purge removed the file. No space is credited.",
+        ]
+        before, events = snapshot(self.root), self.purge.journal.events()[run]
+        self.assertEqual(self.close_missing("--preview", run=run).splitlines(), lines)
+        self.assertEqual((self.entry(run), self.purge.journal.events()[run]), (record, events))
+        asked = []
+
+        def answer(text):
+            asked.append(text)
+            return "MISSING " + run[:8]
+
+        text = self.close_missing("--apply", run=run, answer=answer)
+        lines.append("Recorded as missing. Rescan before planning more cleanup.")
+        self.assertEqual(text.splitlines(), lines)
+        self.assertEqual(asked, [f"End recovery for this file · type MISSING {run[:8]} > "])
+        self.assertEqual(snapshot(self.root), before)
+        closed = {**record["purge"], "survivor": survivors[0][1]}
+        self.assertEqual(closed.get("kind"), kind)
+        self.assertEqual(self.entry(run), {**record, "state": "missing", "purge": closed})
+        states = [e["state"] for e in self.purge.journal.events()[run]]
+        self.assertEqual(states, [*(e["state"] for e in events), "missing"])
+
+    def test_close_missing_says_that_the_archived_edit_is_missing(self):
+        run = self.trim()
+        self.undo(run)
+        record = self.lose_file(run)
+        edit = f"edit.review-{run[:8]}.mp4"
+        kept = [("restored original", self.target.name)]
+        self.check_roles(record, ("archived edit", edit), kept, "restored original")
+
+    def test_close_missing_names_a_restored_original_with_a_new_name(self):
+        run = self.trim()
+        self.target.write_bytes(b"other take")
+        self.cleanup = Cleanup(Session.recovery(self.db, self.home, "Test"), restore_only=True)
+        (record,) = [r for r in self.purge.journal.records() if r["id"] == run]
+        quarantine.restore(
+            self.session, record, self.purge.journal, lambda text: None, keep_both=True
+        )
+        self.target.unlink()
+        record = self.lose_file(run)
+        kept = [("restored original", f"edit.recovered-{run}.mp4")]
+        self.check_roles(record, ("archived edit", record["output"]), kept, "restored original")
+
+    def test_close_missing_names_the_whole_recording(self):
+        kept = [("exact copy", self.reference.name)]
+        missing = "whole recording", self.target.name
+        self.check_roles(self.lose_file(), missing, kept, "exact copy")
+
+    def test_close_missing_names_a_retained_edit_and_an_exact_original(self):
+        for frozen in (False, True):
+            with self.subTest(frozen=frozen):
+                run = self.trim()
+                record = self.entry(run)
+                kept = [("retained edit", record["output"])]
+                if frozen:
+                    # A plan records an exact copy like this, also in recovery.json.
+                    stamp = catalog.stamp(self.reference.stat())
+                    record["survivor"] = {
+                        "path": self.reference.name,
+                        "stamp": stamp,
+                        "sha256": record["original"][-1],
+                        "bytes": len(self.original),
+                        "allocated_bytes": 0,
+                    }
+                    self.save_entry(record)
+                    kept.append(("exact original", self.reference.name))
+                record = self.lose_file(run)
+                missing = "original after a cut", self.target.name
+                self.check_roles(record, missing, kept, "retained edit")
+                # Start again with the same clip.
+                (self.root / record["output"]).unlink()
+                self.target.write_bytes(self.original)
+
+    def save_entry(self, record):
+        """Change an entry and its copy in the quarantine folder in the same way."""
+        added = ("state", "purge", "restore_target", "stored_stamp")
+        saved = {k: v for k, v in record.items() if k not in added}
+        path = self.root / record["archive"] / "recovery.json"
+        path.write_text(json.dumps(saved))
+        self.purge.journal.save(record, record["state"])
+
+    def test_close_missing_with_a_role_that_is_not_known(self):
+        record = self.lose_file()
+        for kind in ("retained edit", "new kind", None, [], {"a": 1}, 5):
+            with self.subTest(kind=kind):
+                record["purge"]["kind"] = kind
+                self.save_entry(record)
+                item = json.loads(self.close_missing("--json"))
+                self.assertEqual(
+                    [item["missing_role"], item["missing_name"], item["survivor_roles"]],
+                    [None, None, [None]],
+                )
+        kept = [(None, self.reference.name)]
+        self.check_roles(record, (None, None), kept, 5)
+
+    def test_close_missing_of_an_lrf_without_its_recording(self):
+        record = {"path": "a.LRF", "output": None, "purge": {"kind": "exact copy"}}
+        found = purge.roles(record, "applied", ["b.LRF"])
+        self.assertEqual((found["missing_role"], found["survivor_roles"]), (None, [None]))
+
+    def test_close_missing_for_an_entry_of_an_earlier_version(self):
+        record = self.lose_file()
+        for name in ("whole", "last_copy", "companion", "survivor", "batch", "stamp"):
+            record.pop(name, None)
+        for name in ("kind", "folder", "stamp"):
+            record["purge"].pop(name)
+        self.save_entry(record)
+        kept = [("exact copy", self.reference.name)]
+        self.check_roles(record, ("whole recording", self.target.name), kept, None)
+
+    def test_close_missing_of_a_damaged_entry_is_still_refused(self):
+        record = self.lose_file()
+        record["purge"]["prior"] = "unknown"
+        self.purge.journal.save(record, "purging")
+        for words in (["--preview"], ["--json"], ["--apply"]):
+            text = self.close_missing(*words, code=2)
+            self.assertIn("is damaged", text)
+            self.assertNotIn("Traceback", text)
+
+    def test_close_missing_escapes_names(self):
+        record = self.lose_file()
+        names = [f"{letter}\x1b[2J\u202e\nb.mp4" for letter in "ab"]
+        record["path"] = names[0]
+        self.save_entry(record)
+        self.reference = self.reference.rename(self.root / names[1])
+        with self.db:
+            self.db.execute(
+                "UPDATE clips SET path=?, stamp=? WHERE path='master.mp4'",
+                (names[1], catalog.stamp(self.reference.stat())),
+            )
+        for words in (["--preview"], ["--json"]):
+            text = self.close_missing(*words)
+            self.assertTrue(text.replace("\n", "").isprintable(), text)
+        item = json.loads(text)
+        self.assertEqual([item["missing_name"], *item["survivors"]], names)
+        text = self.close_missing()
+        self.assertIn(f"The missing file is the whole recording {names[0]!r}.", text)
+        self.assertIn(f"Verified survivor {names[1]!r} · exact copy", text)
+
     def test_hold_in_another_case_blocks_purge_of_both_files_of_a_trim(self):
         def render(src, dest, *args):
             dest.write(b"edited")
