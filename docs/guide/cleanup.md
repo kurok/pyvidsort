@@ -184,7 +184,8 @@ list was made, stops a batch with the same message.
     **Preview cleanup**, close that window, select the segment and press **Clear**.
   - To leave these clips as they are, plan only the others with `--clip` and their path.
   - A new scan helps only after the cause is gone, for example a `.keep` file that you no
-    longer need. Do not remove a file that belongs to the clip.
+    longer need. Do not remove a file that belongs to the clip. For `probe failed or changed`,
+    [scan with `--profile light`](scanning.md#a-clip-that-could-not-be-read).
 - **Changed on disk since the scan.** The message says `changed`, or `missing or no access`.
   Scan again, then review the clip again. A decision is only valid for the version that you
   reviewed.

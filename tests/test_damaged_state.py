@@ -13,6 +13,7 @@ from unittest.mock import patch
 from pyvidsort import (
     batch,
     catalog,
+    failures,
     inspection,
     library,
     library_web,
@@ -609,11 +610,13 @@ class DamagedStateTests(unittest.TestCase):
                         sql = "UPDATE clips SET stamp=? WHERE path='broken.mp4'"
                         self.sql(sql, value, name="catalog.sqlite")
                     report = self.scan()
+                    # Nobody has checked the new recording, and the earlier one was not readable.
                     self.assertEqual(
-                        report["protected"].get("broken.mp4"), None if content else ["empty"]
+                        report["protected"]["broken.mp4"], [PROBE_FAILED] if content else ["empty"]
                     )
                     self.assertEqual(
-                        report["recording_issues"].get("broken.mp4"), None if content else "Empty"
+                        report["recording_issues"]["broken.mp4"],
+                        failures.NOT_CHECKED if content else "Empty",
                     )
 
     def test_unreadable_clip_stays_out_of_a_plan_after_the_repair(self):
@@ -639,6 +642,10 @@ class DamagedStateTests(unittest.TestCase):
                     self.assertIn(f"'a.mp4' · protected: {PROBE_FAILED}", error)
                     self.assertFalse(plan.exists())
             self.decide("a.mp4", "--undecided")
+            # Only a scan that reads the clip ends its protection for the next round.
+            tool, probe = self.probes()
+            with tool, probe:
+                self.assertEqual(self.scan("--profile", "light", "--force")["protected"], {})
 
     def test_entry_of_a_new_scan_is_never_damaged(self):
         """File systems with 64-bit times can go far beyond the year 2554."""

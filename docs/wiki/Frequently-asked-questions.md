@@ -52,7 +52,7 @@ Only when every video on it is in two copies on two different drives, and you co
 
 ### Why does the scan end with a warning?
 
-One unreadable file is enough. The tool names the file, protects it from cleanup and scans the rest. Open the file in a player to see if it is damaged.
+One unreadable file is enough. The tool names the file, protects it from cleanup and scans the rest. Open the file in a player to see if it is damaged. The protection ends when a scan with `--profile light` or `--profile deep` can read the file.
 
 ### What does `Another media job is running` mean?
 

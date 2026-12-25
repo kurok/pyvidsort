@@ -12,7 +12,7 @@ from collections import Counter
 from contextlib import closing
 from pathlib import Path
 
-from . import catalog, cleanup, flush, library, marks, purge, retire
+from . import catalog, cleanup, failures, flush, library, marks, purge, retire
 from . import quarantine as storage
 from .commands import command, option, place
 from .exchange import MAX_FILE
@@ -400,6 +400,7 @@ def check_recordings(index, session, targets, pending, by_path, whole):
         if any(not protected[path] for path in pending):
             advice.append("Or plan only other recordings with --clip PATH.")
         advice.append("A rescan helps only after the cause of the protection is gone.")
+        advice += sorted({failures.advice(protected[path]) for path in targets} - {""})
         raise refusal(
             session,
             "protected",

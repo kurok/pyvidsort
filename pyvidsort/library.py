@@ -13,7 +13,7 @@ from collections import Counter
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-from . import catalog, flush, label_file, media
+from . import catalog, failures, flush, label_file, media
 from .commands import command
 from .resources import Budget, BudgetReached
 from .review import Stale, damaged_entry
@@ -845,7 +845,8 @@ def guard_rejections(catalog_db, home, db, changes, acknowledge):
             continue
         check_hold(home, item["volume"], item["path"])
         if item["protections"] or held(item["data"]):
-            raise Stale("A protected or retained recording cannot be rejected.")
+            advice = failures.advice(item["protections"])
+            raise Stale(f"A protected or retained recording cannot be rejected. {advice}".strip())
         root = checked(catalog_db, item)
         directory = Path(root["path"])
         source = Clip(directory, item["path"], item["stamp"], item["bytes"])

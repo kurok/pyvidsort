@@ -533,6 +533,15 @@ class RejectedClips(Pages, unittest.TestCase):
         self.assertEqual(report["rejected"]["blocked_files"], 1)
         self.assertIn("in quarantine needs", report["rejected"]["blocked"][0]["blocked"])
 
+    def test_clip_that_no_scan_could_read_names_the_option(self):
+        self.clips("a.mp4", "b.mp4")
+        self.reject("a.mp4", "b.mp4")
+        self.hold("b.mp4")
+        self.damage("protections", json.dumps(["probe failed or changed"]), "x/a.mp4")
+        first, second = [r["blocked"] for r in self.cleanup()["rejected"]["blocked"]]
+        self.assertIn("scan again with --profile light. To keep it, run: ", first)
+        self.assertIn("scan again. To keep it, run: ", second)
+
     def test_blocked_clips_are_counted_with_a_reason(self):
         self.clips("a.mp4", "b.mp4", "c.mp4", "d.mp4")
         self.reject("a.mp4", "b.mp4", "c.mp4", "d.mp4")

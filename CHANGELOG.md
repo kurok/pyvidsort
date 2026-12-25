@@ -145,6 +145,14 @@ Cleanup and protection:
   commands that a scan prints now include `--work-dir` if you used it. Marks still do not
   move to a changed clip ([#239](https://github.com/kurok/pyvidsort/issues/239)). See
   [End a mark of an earlier version](docs/guide/browser-review.md#end-a-mark-of-an-earlier-version).
+- A clip that a scan could not read stays protected until a scan with `--profile light` or
+  `--profile deep` reads it. Before, a change of its access rights, its time, its name or
+  its content ended the protection at the next scan without a profile, and the clip could
+  be moved to quarantine as a possible last copy. The same happened after an interrupted
+  scan, or if the clip left the list and came back. The scan and the refusal now name the
+  option to use. Clips that no scan has tried to read are not affected
+  ([#241](https://github.com/kurok/pyvidsort/issues/241)). See
+  [A clip that could not be read](docs/guide/scanning.md#a-clip-that-could-not-be-read).
 - If a damaged journal entry no longer names the copy that must stay, plans and
   purges on other volumes stop for each clip that can be that copy. Before, a second
   mount or a second volume name of the same folder could remove it. See

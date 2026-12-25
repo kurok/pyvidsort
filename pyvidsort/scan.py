@@ -13,7 +13,7 @@ from collections import Counter, defaultdict
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-from . import catalog, incomplete, label_file, library, marks, media, needs, versions
+from . import catalog, failures, incomplete, label_file, library, marks, media, needs, versions
 from .organize import FORMATS, is_helper
 from .resources import BudgetReached
 from .review import Blocked
@@ -406,15 +406,6 @@ def describe_unmatched(paths):
     return [f"{start} Only reported, not moved or copied: {names}{more}."]
 
 
-def failed_before(clip):
-    """Tell if the last probe of a listed clip failed. Other columns show it after damage."""
-    names = catalog.saved_names(clip["protections"])
-    if names is None:
-        finished = clip["probe_key"] and clip["metadata"] is None
-        return bool(clip["size"] and (clip["failure"] or finished))
-    return "probe failed or changed" in names
-
-
 def inventory(root, device, inode, recursive, exclusions, errors, budget, previews, loose):
     excluded = exclusion_rule(exclusions)
 
@@ -555,7 +546,7 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
             if suffixes & HOLD_MARKERS:
                 reasons.append("hold marker")
             if suffixes & {".lock", ".tmp", ".part"}:
-                reasons.append("possible active recording")
+                reasons.append(failures.ACTIVE)
             if card or ext in {".mts", ".m2ts", ".m2t", ".ts", ".vob", ".lrv", ".insv"}:
                 reasons.append("camera structure or possible span")
             if ext in RAW:
@@ -677,6 +668,7 @@ def scan(
         "confirm_root": bool(remap),
     }
     incomplete.save(db, name, generation, options)
+    known = failures.Failures(db, name)
     unstored, lost = [], []
     try:
         versions.note(budget.home, db, old, unstored)
@@ -802,16 +794,19 @@ def scan(
             if unchanged and not (force or coarse):
                 key, metadata = prev["probe_key"], prev["metadata"]
                 probe = catalog.saved_metadata(metadata)
-                # A finished probe has a video stream or an error. Repeat it after any other damage.
-                unfinished = (
-                    key and key == probe_key and not (prev["failure"] or catalog.is_finished(probe))
-                )
+                failed = failures.failed_before(prev)
+                # A finished probe has a video stream or an error, never both. Repeat it after any
+                # other damage.
+                repeat = metadata is not None or not prev["failure"]
+                if catalog.is_whole(probe):
+                    repeat = failed or not catalog.is_finished(probe)
+                unfinished = key and key == probe_key and repeat
                 if unfinished or (probe is None and metadata is not None):
                     key = metadata = None
                 if not probe_key or key == probe_key:
                     failure = prev["failure"] or failure
                 if key == probe_key and key and not metadata:
-                    reasons.append("probe failed or changed")
+                    reasons.append(failures.REASON)
                     errors.append(
                         {
                             "path": path,
@@ -819,20 +814,23 @@ def scan(
                             "cached": True,
                         }
                     )
-            if (
-                (unchanged or unknown)
-                and (not probe_key or key != probe_key)
-                and failed_before(prev)
-            ):
-                failure = prev["failure"] or failure
-                reasons.append("probe failed or changed")
+            # A damaged result without a video stream is no proof of a read.
+            if key and metadata and not failed and catalog.is_finished(probe):
+                known.clear(path, stamp)
+            elif info.st_size and not (key and key == probe_key) and known.holds(path, stamp):
+                # The error of the earlier file says nothing about a file that has changed.
+                same = (unchanged or unknown) and failures.failed_before(prev)
+                failure = prev["failure"] if same else None
+                if not same or failure in failures.ISSUES:
+                    failure = failures.issue(reasons, probe_key, profile != "inventory")
+                reasons.append(failures.REASON)
             if failure:
                 result["recording_issues"][path] = failure
             if reasons:
                 protected[path] = reasons
-            if "possible active recording" not in reasons and lacks_duration(metadata):
+            if failures.ACTIVE not in reasons and lacks_duration(metadata):
                 untimed.add(path)
-            if probe_key and info.st_size and "possible active recording" not in reasons:
+            if probe_key and info.st_size and failures.ACTIVE not in reasons:
                 if key == probe_key:
                     result["reused_probes"] += 1
                 else:
@@ -890,24 +888,34 @@ def scan(
                         problem = exc
             except media.Unreadable:
                 problem = "Permission denied. Check the file's access rights and rescan."
+            except OSError as exc:
+                # An error of the drive has a number. It says nothing about this clip.
+                if exc.errno is None:
+                    # A failed probe read the listed file, also if its details changed meanwhile.
+                    # If the path is gone, the drive can be the cause of the failure.
+                    gone = not os.path.lexists(root / path)
+                    known.add(path, stamp, replaced=problem is None or gone)
+                raise
             # The saved result can be from a light scan or from an earlier state of the clip.
             untimed.discard(path)
             if problem is None:
+                known.clear(path, stamp)
                 key = probe_key
                 if lacks_duration(metadata):
                     untimed.add(path)
-                if "probe failed or changed" in reasons:
-                    reasons.remove("probe failed or changed")
+                if failures.REASON in reasons:
+                    reasons.remove(failures.REASON)
                     result["recording_issues"].pop(path, None)
                     if not reasons:
                         protected.pop(path, None)
             else:
+                known.add(path, stamp)
                 if isinstance(problem, media.UnsupportedMedia):
                     key = probe_key
                 failure = str(problem)
                 result["recording_issues"][path] = failure
-                if "probe failed or changed" not in reasons:
-                    reasons.append("probe failed or changed")
+                if failures.REASON not in reasons:
+                    reasons.append(failures.REASON)
                 protected[path] = reasons
                 errors.append({"path": path, "error": failure})
             db.execute(
@@ -915,8 +923,10 @@ def scan(
                 "WHERE root=? AND path=?",
                 (key, metadata, failure, json.dumps(reasons), name, path),
             )
-            if done % 25 == 0:
+            # A failure protects the clip, so it must survive even a killed process.
+            if problem or done % 25 == 0:
                 db.commit()
+            if done % 25 == 0:
                 progress(f"Probed {done} videos")
         if catalog.identity(root) != (device, inode):
             raise OSError("Drive identity changed during scan")

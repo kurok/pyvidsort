@@ -5,6 +5,19 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 25 December 2026 · A clip that no scan could read stays protected until a light or deep scan
+  reads it, for [#241](https://github.com/kurok/pyvidsort/issues/241). Record
+  [0060](0060-unreadable-clips.md) is new.
+  - [0001](0001-local-catalog.md) stays the same. A scan without a profile still opens no video,
+    and an interrupted scan still does not replace the list. The new table `failures` in
+    `catalog.sqlite` needs no new schema version, because an earlier pyvidsort ignores it.
+  - [0009](0009-reversible-cleanup.md) and [0012](0012-creator-library.md) stay the same. A plan
+    and a Reject refuse a protected clip as before. The refusal now names the option that helps.
+  - Labels still move by the rules of [0055](0055-labels-and-versions.md). The protection does not
+    need evidence of the same recording, because in doubt it only refuses more.
+  - An older test expected that another recording at the path of an unreadable clip has no
+    protection after a scan without a profile. This was the defect, so the test now expects the
+    protection. Another one used the same defect between its two rounds. It now reads the clip there.
 - 24 December 2026 · A person can [retire a damaged journal entry](0057-retire-damaged-entry.md),
   for [#216](https://github.com/kurok/pyvidsort/issues/216). The next steps in messages about
   damaged entries are safe to follow and to repeat, for

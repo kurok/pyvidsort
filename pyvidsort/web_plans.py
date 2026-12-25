@@ -10,7 +10,7 @@ from collections import defaultdict
 from contextlib import closing
 from functools import cache
 
-from . import catalog, cleanup, library, marks, plans
+from . import catalog, cleanup, failures, library, marks, plans
 from .holds import held_versions, holders, release_command, told
 from .quarantine import FINISHED
 from .review import CleanupGuards, Session, Stale, is_unchanged
@@ -118,7 +118,8 @@ def reviewed(index, review, session, records):
             blocked = library.damaged_labels([path])
         elif item["protections"]:
             reasons = ", ".join(item["protections"])
-            blocked = f"Protected: {reasons}. If the cause is gone, scan again. {undo}"
+            how = " with --profile light" if failures.REASON in item["protections"] else ""
+            blocked = f"Protected: {reasons}. If the cause is gone, scan again{how}. {undo}"
         elif library.held(item["data"]):
             blocked = f"Held by {own_holds(item['data'])}. To clean it up, end the hold. {undo}"
         elif same:

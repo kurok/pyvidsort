@@ -176,11 +176,28 @@ that you would be happy to delete.
 | `hard link` | The file has a second name on the same drive. Deleting one name frees nothing. |
 | `same file as 'w/clip.mp4'` | The list shows one file under two paths, because a folder is [mounted twice](cleanup.md#a-folder-mounted-twice-in-one-volume). Deleting one removes both. |
 | `empty` | The file contains no data. |
-| `probe failed or changed` | ffprobe could not read it. |
+| `probe failed or changed` | ffprobe could not read it, and no light or deep scan has read it since. [What ends this](#a-clip-that-could-not-be-read). |
 | `damaged catalog entry, scan again` | pyvidsort cannot read what it saved about the clip. The next scan [repairs this](troubleshooting.md#scanning). |
 | `generated review edit` | pyvidsort made this file, and you used `--include-edits`. |
 
-**Camera cards.** Everything inside a `DCIM` folder is protected. If you scan a
+### A clip that could not be read
+
+Only a light or deep scan that can read the clip ends this protection. It stays if you
+change the access rights, rename the file or put another file in its place, because a
+scan without a profile opens no video. The report then says:
+
+```text
+  Recording issue: clip.mp4 (Not checked since a scan could not read it. Scan with --profile light)
+```
+
+Repeat your scan command with `--profile light`. If light cannot read the clip, try
+`--profile deep`. Both need ffprobe. No scan reads a clip while a `.lock`, `.tmp` or
+`.part` file is beside it. Wait until the recording is finished and this file is gone. A
+clip that no scan has tried to read is not protected for this reason.
+
+### Camera cards
+
+Everything inside a `DCIM` folder is protected. If you scan a
 camera card, or a drive with a full copy of one, `duplicates` never counts the clips in
 that folder as a saving. It only says [whether they have identical
 copies](duplicates.md#check-the-clips-of-a-camera-card). [Visual comparison](duplicates.md#dji-previews-and-visual-comparison)
@@ -356,7 +373,7 @@ pyvidsort scan /Volumes/SHOOT -r --volume SHOOT --profile light --force
 This clears the saved details and measurements of that volume before the scan
 starts. It also stops an old [batch report](batch-and-exchange.md) from being
 used again. Use the light or deep profile here. An inventory scan cannot clear
-the protection of a clip that ffprobe failed to read earlier.
+the protection of [a clip that ffprobe failed to read](#a-clip-that-could-not-be-read).
 
 ### Clips with another name
 
