@@ -2,6 +2,7 @@
 
 import glob
 import json
+import math
 import os
 import re
 import shlex
@@ -12,7 +13,7 @@ from collections import Counter, defaultdict
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-from . import catalog, label_file, library, marks, media, needs, versions
+from . import catalog, incomplete, label_file, library, marks, media, needs, versions
 from .organize import FORMATS, is_helper
 from .resources import BudgetReached
 from .review import Blocked
@@ -184,6 +185,8 @@ def listed_again(dropped, arrived):
     return found
 
 
+# These need the duration of a clip.
+UNTIMED = "analyze, quality, redundancy, rank, compare, suggest-tags and duplicates --similar"
 # What reading the saved labels can raise, also for damaged text of one clip.
 UNREADABLE = (
     OSError,
@@ -202,6 +205,68 @@ def labeled_paths(home, root, rows):
         return library.labeled(home, root, rows)
     except UNREADABLE:
         return None
+
+
+def lacks_duration(metadata):
+    """Tell if a scan has read a clip and found no length that the visual checks can use."""
+    probe = catalog.saved_probe(metadata)
+    duration = float(probe.get("duration") or 0)
+    return bool(probe) and not (math.isfinite(duration) and duration > 0)
+
+
+def describe_untimed(paths):
+    """Name the clips from which a scan got no duration, and what skips them."""
+    if not paths:
+        return []
+    count = "1 clip has" if len(paths) == 1 else f"{len(paths)} clips have"
+    skip = "it" if len(paths) == 1 else "them"
+    return [
+        f"{count} no duration: {incomplete.names(paths)}. {UNTIMED} skip {skip}. {media.REMUX}."
+    ]
+
+
+def renamed_labels(home, db, old, name, replaced, listed):
+    """Find the files whose earlier path now has another recording, so their labels are not there.
+
+    This compares only saved stamps, like listed_again().
+    """
+    labels = labeled_paths(home, old, list(replaced.items())) if replaced else ()
+    sources = {}
+    for path in sorted(replaced if labels is None else labels):
+        state = catalog.saved_stamp(replaced[path])
+        if state and state[2]:
+            sources.setdefault(tuple(state[1:4]), path)
+    if not sources:
+        return []
+    found = []
+    for path, (stamp, _) in listed.items():
+        earlier = sources.get(tuple(catalog.saved_stamp(stamp)[1:4]))
+        if earlier:
+            found.append((path, stamp, earlier))
+    # A second name of the file can have labels of its own.
+    root = db.execute("SELECT * FROM roots WHERE name=?", (name,)).fetchone()
+    marked = labeled_paths(home, root, [(path, stamp) for path, stamp, _ in found]) or ()
+    return [
+        {"path": path, "earlier_path": earlier} for path, _, earlier in found if path not in marked
+    ]
+
+
+def describe_renamed(found):
+    """Name such files and say what to do. Empty when there are none."""
+    if not found:
+        return []
+    count = "1 clip was" if len(found) == 1 else f"{len(found)} clips were"
+    shown = ", ".join(
+        f"{clip['path']!r} (earlier {clip['earlier_path']!r})" for clip in found[:LISTED]
+    )
+    more = f" and {len(found) - LISTED} more" if len(found) > LISTED else ""
+    return [
+        (
+            f"{count} probably listed under another name, which another recording has now: {shown}"
+            f"{more}. Labels, choices and holds stay with the old path. Play the clip to check it, "
+            "then mark it again."
+        )
+    ]
 
 
 def count_text(clips, labeled):
@@ -230,7 +295,11 @@ def describe_unlisted(report, place=()):
     """
     counts = {r: count for r, count in report.get("unlisted", {}).items() if count["clips"]}
     # Every place that shows this text needs the other remark about the list too.
-    lines = describe_same_files(report.get("same_files"))
+    lines = [
+        *incomplete.describe(report, place),
+        *describe_untimed(report.get("without_duration")),
+        *describe_same_files(report.get("same_files")),
+    ]
     for reason, count in counts.items():
         clips, known = count_text(**count)
         lines.append(f"{clips} left the list ({known}): {UNLISTED[reason]}")
@@ -241,6 +310,7 @@ def describe_unlisted(report, place=()):
             "Labels and choices stay saved. Scan with the earlier options to list the clips "
             "that are still there."
         )
+    lines += describe_renamed(report.get("renamed_to_review"))
     return lines + versions.describe(report, place) + marks.describe_scan(report, place)
 
 
@@ -348,8 +418,26 @@ def failed_before(clip):
 def inventory(root, device, inode, recursive, exclusions, errors, budget, previews, loose):
     excluded = exclusion_rule(exclusions)
 
-    def failed(exc):
-        errors.append({"path": str(exc.filename or root), "error": str(exc)})
+    denied = set()
+
+    def failed(exc, path):
+        """Note a folder or file that cannot be read, below the scanned folder."""
+        if isinstance(exc, PermissionError) and path not in expected:
+            # Reading the details of a file fails like this only if its folder does not allow it.
+            path = path.parent
+            if path in denied:
+                return
+            denied.add(path)
+        shown = path.relative_to(root).as_posix() if path != root else str(root)
+        errors.append({"path": shown, "error": str(exc), "errno": exc.errno})
+
+    def closed(exc):
+        """Name a folder that did not open. The error has only the last part of its path."""
+        # The walk visits the folders in this order, and removes each one that it opens.
+        same = [p for p in expected if p.name == os.path.basename(str(exc.filename))]
+        folder = min(same or expected, key=lambda path: path.parts)
+        failed(exc, folder)
+        del expected[folder]
 
     def find_helpers(files, local, fd):
         """Return the names that start with "._", without those of videos and their sidecars."""
@@ -366,7 +454,8 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
                         helpers.remove(name)
                 except OSError as exc:
                     text = f"Cannot tell a video from a helper file of macOS. {exc}"
-                    errors.append({"path": (local / name).as_posix(), "error": text})
+                    path = (local / name).as_posix()
+                    errors.append({"path": path, "error": text, "errno": exc.errno})
             if len(helpers) == before:
                 break
         return helpers
@@ -374,7 +463,7 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
     # A mount can disappear and return between the two path-based root checks.
     # Bind each descent to the directory we actually selected in its parent.
     expected = {root: (device, inode)}
-    for folder, dirs, files, fd in os.fwalk(root, onerror=failed, follow_symlinks=False):
+    for folder, dirs, files, fd in os.fwalk(root, onerror=closed, follow_symlinks=False):
         budget.check()
         folder = Path(folder)
         opened = os.fstat(fd)
@@ -395,7 +484,7 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
                     expected[folder / d] = (info.st_dev, info.st_ino)
                     continue
             except OSError as exc:
-                failed(exc)
+                failed(exc, folder / d)
             dirs.remove(d)
             budget.skipped += 1
         dirs.sort()
@@ -413,7 +502,7 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
                 try:
                     info = os.stat(name, dir_fd=fd, follow_symlinks=False)
                 except OSError as exc:
-                    failed(exc)
+                    failed(exc, folder / name)
                     continue
                 if stat.S_ISREG(info.st_mode) and info.st_dev == device:
                     lrfs[catalog.side_key(p.stem)].append(
@@ -442,7 +531,7 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
             try:
                 info = os.stat(name, dir_fd=fd, follow_symlinks=False)
             except OSError as exc:
-                failed(exc)
+                failed(exc, folder / name)
                 continue
             if not stat.S_ISREG(info.st_mode) or info.st_dev != device:
                 budget.skipped += 1
@@ -574,6 +663,16 @@ def scan(
         )
     except catalog.Moved as exc:
         raise moved_volume(budget.home, db, old, exc) from exc
+    options = {
+        "folder": str(root),
+        "recursive": recursive,
+        "exclude": list(exclusions),
+        "include_edits": bool(include_edits),
+        "profile": profile,
+        "threads": threads,
+        "confirm_root": bool(remap),
+    }
+    incomplete.save(db, name, generation, options)
     unstored, lost = [], []
     try:
         versions.note(budget.home, db, old, unstored)
@@ -616,7 +715,10 @@ def scan(
         "labels": None,
         "rejects_to_review": [],
         "holds_to_review": [],
+        "renamed_to_review": [],
         "marks_to_review": None,
+        "without_duration": [],
+        "incomplete": None,
         "complete": False,
     }
     probe_key = None
@@ -632,6 +734,9 @@ def scan(
     replacements = False
     arrived = []
     listed = {}
+    replaced = {}
+    untimed = set()
+    stopped = None
     try:
         result["free_bytes"] = shutil.disk_usage(root).free
         pending = []
@@ -677,6 +782,8 @@ def scan(
                 before = prev and catalog.saved_stamp(prev["stamp"])
                 if not before or before[1:4] != state:
                     arrived.append((path, state))
+                    if prev:
+                        replaced[path] = prev["stamp"]
             table = "clips"
             if remap or (prev and not unchanged):
                 # A different root changes every clip ID. No candidate row can
@@ -719,6 +826,8 @@ def scan(
                 result["recording_issues"][path] = failure
             if reasons:
                 protected[path] = reasons
+            if "possible active recording" not in reasons and lacks_duration(metadata):
+                untimed.add(path)
             if probe_key and info.st_size and "possible active recording" not in reasons:
                 if key == probe_key:
                     result["reused_probes"] += 1
@@ -777,8 +886,12 @@ def scan(
                         problem = exc
             except media.Unreadable:
                 problem = "Permission denied. Check the file's access rights and rescan."
+            # The saved result can be from a light scan or from an earlier state of the clip.
+            untimed.discard(path)
             if problem is None:
                 key = probe_key
+                if lacks_duration(metadata):
+                    untimed.add(path)
                 if "probe failed or changed" in reasons:
                     reasons.remove("probe failed or changed")
                     result["recording_issues"].pop(path, None)
@@ -823,6 +936,7 @@ def scan(
                     (str(root), device, str(inode), name),
                 )
             result["complete"] = True
+            incomplete.forget(db, name)
             again = listed_again(dropped, arrived)
             labels = labeled_paths(budget.home, old, dropped)
             if labels is None:
@@ -833,9 +947,9 @@ def scan(
                 count = result["unlisted"][reason]
                 count["clips"] += 1
                 count["labeled"] = None if labels is None else count["labeled"] + (path in labels)
-            stopped = None
+            reached = None
             try:
-                labels, stopped = versions.carry(
+                labels, reached = versions.carry(
                     budget.home, db, name, budget, profile != "inventory", unstored
                 )
                 damaged = labels.pop("damaged")
@@ -847,12 +961,20 @@ def scan(
                         "Could not read the labels, so none moved to the new clip IDs. Scan again "
                         "after you put back review.sqlite."
                     )
-            if stopped:
-                raise stopped
+            # Labels can have moved to a new ID of the same file before this check.
+            result["renamed_to_review"] = renamed_labels(
+                budget.home, db, old, name, replaced, listed
+            )
+            if reached:
+                raise reached
     except (BudgetReached, OSError) as exc:
-        errors.append({"path": str(root), "error": str(exc)})
+        if isinstance(exc, PermissionError) and str(exc.filename) == str(root):
+            traversal_errors.append({"path": str(root), "error": str(exc), "errno": exc.errno})
+        else:
+            stopped = str(exc)
+            errors.append({"path": str(root), "error": stopped})
     finally:
-        errors.extend(traversal_errors)
+        errors.extend({k: e[k] for k in ("path", "error")} for e in traversal_errors)
         errors.extend({"path": str(root), "error": text} for text in dict.fromkeys(unstored))
         try:
             db.commit()
@@ -863,6 +985,14 @@ def scan(
         finally:
             if replacements:
                 db.execute("DROP TABLE IF EXISTS temp.replacements")
+    result["without_duration"] = sorted(untimed)
+    result["catalog_entries"] = db.execute(
+        "SELECT count(*) FROM clips WHERE root=?", (name,)
+    ).fetchone()[0]
+    if not result["complete"]:
+        result["incomplete"] = incomplete.save(
+            db, name, generation, options, stopped, traversal_errors
+        )
     # An incomplete scan replaces no clip, but it can find a new LRF file of one.
     if standing is not None:
         try:

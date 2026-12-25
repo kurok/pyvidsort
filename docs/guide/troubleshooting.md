@@ -66,7 +66,7 @@ To see the status of the last command, run `echo $?`.
 | `Thumbnail only` or `No recognized video stream` | The file holds only a small picture, or no video track that FFmpeg knows. The scan ends with status 1, but its list is usable. | The same. |
 | `Probe timed out` | ffprobe took longer than 5 seconds with `light` or 20 seconds with `deep`. | Scan again. For a slow drive, use `--profile deep`. |
 | `Permission denied. Check the file's access rights and rescan.` | Your account cannot read this file. | Change its access rights and scan again. The other clips are not affected. |
-| `[Errno 13] Permission denied` with a folder name | Your account cannot open a folder, so the scan is incomplete. | Change the access rights, or leave the folder out with `--exclude 'folder'`. |
+| `[Errno 13] Permission denied` with a folder name | Your account cannot open a folder, so the scan is incomplete. | Change the access rights, or leave the folder out with `--exclude 'folder'`. The scan prints both commands. |
 | `File changed since inventory` or `File changed during read` | Something wrote to the file during the scan. | Wait until the recording or copy is finished. Then scan again. |
 | `Drive identity changed during scan`, `Directory identity changed during inventory.` or `Inventory ended before all selected folders were visited.` | The drive was disconnected, or folders changed. | Reconnect the drive and repeat the same scan. Your earlier list is still there, see [when a scan stops early](scanning.md#when-a-scan-stops-early). |
 
@@ -78,8 +78,9 @@ protected](scanning.md#why-a-recording-is-protected).
 
 | What you see | Cause | What to do |
 | --- | --- | --- |
-| `Unknown, incomplete or offline volume 'SHOOT'. Rescan it before comparing.` | The name is wrong, the drive is not connected, or the last scan did not finish. | Run `pyvidsort catalog stats` to see the names and states. Reconnect the drive and repeat the scan. |
-| `Scan the connected folder with --profile light first` | The same, for commands that look at pictures. | The same. Use `--profile light` for the scan. |
+| `Unknown volume 'SHOOT'.` | The catalog has no volume with this name. Upper and lower case matter. | Run `pyvidsort catalog stats` to see the names. Scan a new folder first. |
+| `Volume 'SHOOT' is offline.` | The drive is not connected, or another folder or drive is at its path. | Connect the drive and repeat the command. If the folder has another place now, see [when a drive moves or looks different](scanning.md#when-a-drive-moves-or-looks-different). |
+| `The last scan of volume 'SHOOT' is incomplete.` | A folder could not be read, or the scan stopped early. The message says which. | Run one of the commands that the message prints, see [when a scan stops early](scanning.md#when-a-scan-stops-early). |
 | `Missing duration. Run scan --profile light` | The clip was only listed. | Scan again with `--profile light`. |
 | `The file records no usable duration.` | The file is a stream or an unfinished recording. Another scan does not help. | [Write a repaired copy](duplicates.md#a-clip-without-a-duration) to a new file and scan that copy. |
 | `Compare at least two distinct --clip paths.` | You named one clip. | Name two clips or more, or leave out `--clip`. |

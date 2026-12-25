@@ -8,7 +8,7 @@ import threading
 from collections import Counter
 from contextlib import closing, contextmanager
 
-from . import archive, catalog, cleanup, flush, label_file, library, needs, plans
+from . import archive, catalog, cleanup, flush, incomplete, label_file, library, needs, plans
 from .commands import work_dir
 from .quarantine import Journal
 from .resources import BudgetReached
@@ -253,7 +253,8 @@ class Workspace:
                 job.expected_root = (self.folder, *self.identity)
                 result = run(job)
                 self.message = (
-                    f"Scanned {result['files']} clips. {len(result['errors'])} errors and "
+                    f"{'Scanned' if result['complete'] else 'Incomplete scan. Found'} "
+                    f"{result['files']} clips. {len(result['errors'])} errors and "
                     f"{len(result['warnings'])} warnings. {result['lrf']['paired']} paired previews."
                 )
                 unlisted = describe_unlisted(result, work_dir(self.args))
@@ -262,7 +263,7 @@ class Workspace:
                 if any(e["error"] == flush.UNSTORED for e in result["errors"]):
                     self.error = flush.UNSTORED
                 if not result["complete"]:
-                    self.error = "Scan incomplete. Reconnect the drive and repeat the scan."
+                    self.error = "Scan incomplete. " + incomplete.cause(result["incomplete"])
             else:
                 job = copy.copy(self.args)
                 job.workspace = False

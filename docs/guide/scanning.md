@@ -103,6 +103,17 @@ Finish recording or copying before you scan. Then
 [find duplicates](duplicates.md), [look for useful moments](finding-moments.md)
 or [open the library](library.md).
 
+A light or deep scan also names clips without a duration, for example a stream or an unfinished
+recording:
+
+```text
+1 clip has no duration: 'live.mkv'. analyze, quality, redundancy, rank, compare, suggest-tags and duplicates --similar skip it. The file records no usable duration. Another scan cannot add it unless the file has changed. This is common for a streamed or unfinished recording. Keep the original, write a remuxed copy with ffmpeg -n -i INPUT -map 0 -c copy OUTPUT and scan the copy.
+```
+
+The exit status stays 0, because the list is complete. See
+[a clip without a duration](duplicates.md#a-clip-without-a-duration). The text shows up to five
+names and the total.
+
 ### Choose a profile
 
 | Profile | What it does for each clip | Use it when |
@@ -355,8 +366,14 @@ size and name whose accents are stored in another form, for example after a copy
 another drive. It does not compare the pictures. A FAT32 drive can give the file
 number of a deleted recording to a new one, so in rare cases this is another recording.
 
-The report gives only the number of clips. Look for a recording that you renamed or
-moved:
+The report gives only the number of these clips. If another recording now has the earlier
+name of a clip with labels, the scan gives both names:
+
+```text
+1 clip was probably listed under another name, which another recording has now: 'b.mp4' (earlier 'a.mp4'). Labels, choices and holds stay with the old path. Play the clip to check it, then mark it again.
+```
+
+Look for a recording that you renamed or moved:
 
 1. Find it in the [library](library.md#offline-and-browser-search) and play it. Do this
    before you delete any other copy.
@@ -512,10 +529,26 @@ disappears while pyvidsort reads it, the drive reports an error or you stop the
 scan. Until a scan completes, comparisons refuse to run on that volume:
 
 ```text
-Error: Unknown, incomplete or offline volume 'SHOOT'. Rescan it before comparing.
+Error: The last scan of volume 'SHOOT' is incomplete. This account has no access to 'day/locked'.
+Allow access to it, then scan again: pyvidsort scan /Volumes/SHOOT -r --volume SHOOT --profile light
+Or leave it out. Its clips then leave the list: pyvidsort scan /Volumes/SHOOT -r --volume SHOOT --profile light --exclude day/locked
 ```
 
-Reconnect the drive and repeat the same command with the same folder and options.
+The scan itself gives the same reason and the same commands. The commands repeat the folder
+and the options of that scan, without its limits such as `--max-seconds`. They never contain
+`--confirm-root`, also if that scan had it. Another drive can be at the same path now, so a
+plain scan checks the drive first. Add `--confirm-root` yourself if it is the same drive.
+
+- **No access.** Change the access rights of the folder. On a Mac, also check **Files and
+  Folders** under **Privacy & Security** in the System Settings. If you use `--exclude`, no
+  command looks at the recordings in that folder any more.
+- **The scan stopped early.** The text says why, for example `Paused` or `Time budget reached`.
+  The number of videos is then what the scan found before the stop, so `0 videos found in an
+  incomplete scan` does not mean that the drive is empty. The line `The catalog lists 12 clips`
+  counts the clips that pyvidsort still knows.
+- **The drive was disconnected.** Reconnect it and repeat the same command.
+
+What else to know:
 
 - Your earlier list and tags stay searchable with `pyvidsort find --offline-only`.
 - If a recording changed at the same path, the tags of the earlier version stay
@@ -652,6 +685,18 @@ not complete.
 more. `protects` has the paths of this volume that a mark still keeps out of cleanup, and
 `no_longer_protects` those that it kept out before. If pyvidsort could not read the marks, `marks_to_review` is
 `null`. It does not change the exit status.
+
+`renamed_to_review` lists each clip whose earlier name [another recording has
+now](#clips-with-another-name), as `path` and `earlier_path`. `without_duration` lists the paths
+of clips without a usable duration. Neither changes the exit status.
+
+If `complete` is `false`, `incomplete` says why: `stopped` is the reason of an early stop,
+`unread` has up to five folders or files that could not be read, and `unread_count` their
+number. `errors` names all of them. `files` then counts only what this scan found, and
+`catalog_entries` all clips that the catalog lists.
+
+A command that refuses such a volume ends with status 2. Its error has `volume` and a `cause`:
+`unknown`, `offline` or `incomplete`.
 
 A scan that stops because `-r` is missing ends with status 2. Its error has the fields
 `cause`, `clips` and `labeled`. A scan that stops because the drive or folder is another

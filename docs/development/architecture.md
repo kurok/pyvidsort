@@ -146,6 +146,7 @@ operation and release it while idle.
 | Component | Responsibility |
 | --- | --- |
 | [scan.py](../../pyvidsort/scan.py) | Walk a volume, recognize companions, card folders and protections, and probe only stale metadata. |
+| [incomplete.py](../../pyvidsort/incomplete.py) | Save why a scan did not finish and with which options, and say why a volume cannot be used. |
 | [catalog.py](../../pyvidsort/catalog.py) | Own the catalog schema, scan generations, volume identity, path matching and the size limit of the preview folder. Decide which recordings a neighboring file can belong to. Scan, archive, quarantine and purge share this rule. Invalidate measurements and batch reuse on a forced refresh. |
 
 ### Comparison
@@ -248,7 +249,7 @@ the `.pyvidsort-quarantine` folder.
 
 | File | Contents | If it is lost |
 | --- | --- | --- |
-| `catalog.sqlite` | Roots, clips and cached measurements (`roots`, `clips`, `signatures`), schema 3 | A new scan rebuilds it for each connected drive. Search no longer knows the drives that are offline. |
+| `catalog.sqlite` | Roots, clips and cached measurements (`roots`, `clips`, `signatures`), schema 3, and the reason of an unfinished scan (`incomplete`) | A new scan rebuilds it for each connected drive. Search no longer knows the drives that are offline. |
 | `review.sqlite` | Segment marks, choices, keywords, ranges, collections, suggestions and their history | Your decisions and tags are gone. Everything that must know them refuses until a backup is back or a person accepts the loss. |
 | `label-record.sqlite` | The ID of the `review.sqlite` in use, if it has labels, and each accepted loss | The next command that reads the labels makes it again. If both files are lost, only a plan or a quarantine shows that there were labels. |
 | `cleanup.sqlite` | The recovery journal for quarantine, restore and purge | Undo, restore and purge no longer work for existing entries. |

@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import catalog, media
+from . import catalog, incomplete, media
 from .library import DAMAGED, clip_id, damaged_paths, held_paths
 from .resources import BudgetReached
 
@@ -197,14 +197,10 @@ def report_group(group, preferred, *, target=None, keeper_volumes=()):
     }
 
 
-def checked_roots(db, names):
+def checked_roots(db, names, home=None):
     roots = []
     for name in names:
-        row = db.execute("SELECT * FROM roots WHERE name=?", (name,)).fetchone()
-        if not row or not row["complete"] or not catalog.online(row):
-            raise ValueError(
-                f"Unknown, incomplete or offline volume {name!r}. Rescan it before comparing."
-            )
+        row = incomplete.usable(db, name, home)
         path = Path(row["path"])
         for root in roots:
             other = Path(root["path"])
@@ -322,7 +318,7 @@ def duplicates(
     include_ids=False,
     progress=lambda message: None,
 ):
-    roots = checked_roots(db, [name, *keeper_volumes])
+    roots = checked_roots(db, [name, *keeper_volumes], budget.home)
     groups, errors, excluded = [], [], {}
     matched = []
     result = {

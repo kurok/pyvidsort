@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import catalog, media, visual
+from . import catalog, incomplete, media, visual
 from .resources import BudgetReached
 
 WIDTH, HEIGHT = 320, 180
@@ -194,9 +194,7 @@ def quality(
 ):
     if timeline:
         from . import segments
-    root = db.execute("SELECT * FROM roots WHERE name=?", (name,)).fetchone()
-    if not root or not root["complete"] or not catalog.online(root):
-        raise ValueError("Scan the connected folder with --profile light before scoring")
+    root = incomplete.usable(db, name, budget.home, "light")
     version = media.require_ffmpeg()
     directory = Path(root["path"])
     mode = "original" if originals else "auto"
@@ -215,6 +213,7 @@ def quality(
         "fallbacks": {},
         "complete": False,
     }
+    untimed = {}
     wanted = set(clips)
     second = catalog.second_paths(db, root, wanted)
     try:
@@ -243,9 +242,7 @@ def quality(
                 budget.skipped += 1
                 continue
             if not math.isfinite(duration) or duration <= 0:
-                result["skipped"][path], advice = media.missing_duration(meta)
-                if advice not in result["warnings"]:
-                    result["warnings"].append(advice)
+                result["skipped"][path], untimed[path] = media.missing_duration(meta)
                 budget.skipped += 1
                 continue
             try:
@@ -299,6 +296,7 @@ def quality(
     except BudgetReached as exc:
         result["errors"].append({"error": str(exc)})
     finally:
+        result["warnings"] += visual.describe_untimed(untimed)
         db.commit()
     if not catalog.online(root):
         raise ValueError("Drive disconnected during scoring. Reconnect and rescan.")

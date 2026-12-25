@@ -410,6 +410,20 @@ Installation:
 
 Scans and comparisons:
 
+- A scan names what will cause trouble later. No exit status has changed
+  ([#203](https://github.com/kurok/pyvidsort/issues/203)).
+  - A light or deep scan names clips without a duration and the commands that skip them. It
+    still ends with status 0. The warning of `analyze` and `quality` names the clips too.
+  - If a volume cannot be used, `duplicates` and the visual checks say whether it is unknown,
+    offline or incomplete. For an incomplete one, the message names the folder without access or
+    the reason of the stop, and prints the scan command that helps. An incomplete volume is
+    still refused. A printed command never has `--confirm-root`, so it still checks the drive.
+  - A paused or stopped scan says that it is incomplete and how many clips the catalog lists.
+    Before, its text looked like an empty drive.
+  - A folder that cannot be read is named with its path in the scanned folder. Before, `errors`
+    had only the last part of the path.
+  - If you renamed a clip with labels and another recording now has the earlier name, the scan
+    names the renamed clip, so that you can mark it again.
 - A scan without `-r` no longer drops the clips in subfolders from the catalog
   without a message. If such clips are listed, still exist and are not covered by
   `--exclude`, the scan stops with status 2 and changes nothing. Add `-r`, or add

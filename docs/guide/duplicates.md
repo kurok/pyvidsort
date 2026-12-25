@@ -400,8 +400,8 @@ never offers to remove them. Your camera or editor may need them for playback.
 ### A clip without a duration
 
 A streamed or unfinished recording, such as an MKV written to a pipe, may store no
-duration. Visual and quality checks skip it, and another scan cannot help unless
-the file has changed. Keep the original, write a copy to a new file and scan the
+duration. Visual and quality checks skip it and name it, and a light or deep scan names it too.
+Another scan cannot help unless the file has changed. Keep the original, write a copy to a new file and scan the
 folder that holds the copy.
 
 ```sh

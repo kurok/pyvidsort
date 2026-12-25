@@ -7,13 +7,13 @@ import re
 import shlex
 import subprocess
 import time
-from collections import Counter, deque
+from collections import Counter, defaultdict, deque
 from contextlib import ExitStack
 from fractions import Fraction
 from functools import partial
 from pathlib import Path
 
-from . import catalog, media, previews
+from . import catalog, incomplete, media, previews
 from .resources import BudgetReached
 
 
@@ -416,6 +416,17 @@ def names(paths):
     return shown + (f" and {len(paths) - NAMED} more" if len(paths) > NAMED else "")
 
 
+def describe_untimed(untimed):
+    """Name the clips that were skipped without a duration, once for each advice."""
+    groups = defaultdict(list)
+    for path, advice in untimed.items():
+        groups[advice].append(path)
+    return [
+        f"Skipped {'1 clip' if len(paths) == 1 else f'{len(paths)} clips'}: {names(paths)}. {advice}"
+        for advice, paths in groups.items()
+    ]
+
+
 def option(flag, value):
     return [f"{flag}={value}"] if value.startswith("-") else [flag, value]
 
@@ -563,9 +574,7 @@ def collect_features(
     progress=lambda message: None,
 ):
     """Collect checked visual observations without retaining decoded media."""
-    root = db.execute("SELECT * FROM roots WHERE name=?", (name,)).fetchone()
-    if not root or not root["complete"] or not catalog.online(root):
-        raise ValueError("Scan the connected folder with --profile light first")
+    root = incomplete.usable(db, name, budget.home, "light")
     version = media.require_ffmpeg()
     mode = "original" if originals else "auto"
     if secondary:
@@ -583,6 +592,7 @@ def collect_features(
         "complete": False,
     }
     records = []
+    untimed = {}
     wanted = set(clips)
     second = catalog.second_paths(db, root, wanted)
     try:
@@ -608,8 +618,8 @@ def collect_features(
             if reason or not math.isfinite(duration) or duration <= 0:
                 missing, advice = media.missing_duration(meta)
                 result["skipped"][path] = reason or missing
-                if not reason and advice not in result["warnings"]:
-                    result["warnings"].append(advice)
+                if not reason:
+                    untimed[path] = advice
                 budget.skipped += 1
                 continue
             try:
@@ -659,10 +669,11 @@ def collect_features(
                 progress(f"Analyzed {len(records)} clips")
         if wanted:
             raise ValueError("Unknown catalog path. Use --clip with an exact relative path.")
-        result["complete"] = not (result["errors"] or result["warnings"])
+        result["complete"] = not (result["errors"] or untimed)
     except BudgetReached as exc:
         result["errors"].append({"error": str(exc)})
     finally:
+        result["warnings"] += describe_untimed(untimed)
         db.commit()
     if not catalog.online(root):
         raise ValueError("Drive disconnected. Reconnect and rescan.")

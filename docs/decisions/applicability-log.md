@@ -5,6 +5,30 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 25 December 2026 · A scan names clips and folders that cause trouble later, and a refusal gives
+  the exact cause, for [#203](https://github.com/kurok/pyvidsort/issues/203).
+  - [0001](0001-local-catalog.md) still applies. Only `complete` in the table `roots` decides
+    whether a volume can be used. The new table `incomplete` explains a refusal and is never
+    evidence. If it is missing, damaged or from an earlier scan, the volume stays refused with a
+    general text. A damaged table does not stop a scan. An earlier pyvidsort ignores the table, so
+    the catalog keeps schema 3.
+  - A scan saves its options before it reads the folder. So a scan that was killed also leaves a
+    command that repeats it. Limits such as `--max-seconds` are not repeated.
+  - No printed command has `--confirm-root`, also if the interrupted scan had it. Another drive
+    can be at the same path since then. A saved device number is no proof, because it changes
+    with a new mount and another drive can get the same one. The plain command checks the drive
+    and refuses a different one. The text says when a person can add the option.
+  - A clip without a duration does not change the exit status of a scan. The list is complete,
+    exact comparison works, and a script would otherwise fail on every scan of such a folder.
+    `analyze` and `quality` still end with status 1, because they skipped the clip.
+  - An error while opening a folder has only the last part of its path. The scan finds the folder
+    from the order of its walk. If a folder lets nobody read the details of its files, the scan
+    names the folder once and not each file, because only the folder can be corrected.
+  - Labels stay with the path under [0055](0055-labels-and-versions.md), also if the file moved and
+    another recording took its name. The scan only names the moved clip. The match uses saved
+    file details, so it is probable and not certain.
+  - `tests.test_incomplete` covers these cases, runs the printed commands, and checks that no saved
+    reason makes an incomplete volume usable.
 - 24 December 2026 · A missing or empty `review.sqlite` no longer looks like clips without a
   hold, for [#271](https://github.com/kurok/pyvidsort/issues/271). The new record is
   [0058](0058-lost-labels.md). The holds in [0012](0012-creator-library.md) and

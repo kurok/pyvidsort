@@ -136,6 +136,9 @@ report are valid, but some can be missing. A script can tell this case from a fa
 `errors` is empty, and `truncated` or `dropped_offsets` is more than 0. Clips with too few
 usable pictures are named in the report and do not change the status.
 
+`analyze` and `quality` end with status 1 if they skip a clip without a duration. `scan` only
+names such a clip and does not change its status.
+
 `duplicates` ends with status 1 if a file that it has to compare disappeared, changed since
 the scan or cannot be read. This includes
 [excluded clips](duplicates.md#copies-of-a-clip-that-you-keep), unless you add

@@ -1016,9 +1016,9 @@ class Session:
                 "Automatic audio review needs one mono or stereo track. "
                 "Use Inspect recording in the library to listen to other soundtracks."
             )
-        elif media.NOT_PROBED in result["warnings"]:
+        elif any(text.endswith(media.NOT_PROBED) for text in result["warnings"]):
             self.summary["review_hint"] = "Use a light scan to collect missing clip durations."
-        elif media.REMUX in result["warnings"]:
+        elif any(text.endswith(media.REMUX) for text in result["warnings"]):
             self.summary["review_hint"] = media.REMUX + "."
         for row in result["queue"]:
             sides = [row]

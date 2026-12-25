@@ -97,7 +97,7 @@ in the second column start with `tests.`.
 | You changed | Modules | Also run |
 | --- | --- | --- |
 | Documentation | `test_docs` | |
-| Scanning, volumes, protected clips | `test_inventory`, `test_scan_scope`, `test_scan_disconnect`, `test_damaged_state`, `test_damaged_labels`, `test_interrupts`, `test_workers` | `tools.benchmark_scan_disconnect` and `tools.check_device_number` on a Mac |
+| Scanning, volumes, protected clips | `test_inventory`, `test_scan_scope`, `test_scan_disconnect`, `test_incomplete`, `test_damaged_state`, `test_damaged_labels`, `test_interrupts`, `test_workers` | `tools.benchmark_scan_disconnect` and `tools.check_device_number` on a Mac |
 | Exact copies and keepers | `test_inventory`, `test_live_survivors`, `test_priority`, `test_report_reasons` | `tools.benchmark_inventory`, with 8.5 GiB free |
 | Visual comparison | `test_change_regions`, `test_overlap`, `test_edit_windows`, `test_edit_cli`, `test_visual_edits`, `test_visual_adaptive`, `test_adaptive_cli`, `test_adaptive_generated`, `test_damaged_results` | `tools.benchmark_similarity`, `tools.benchmark_signals`, `tools.benchmark_regions`. On a Mac, the [VideoToolbox checks](#videotoolbox-checks). |
 | Quality, sound, ranking | `test_quality`, `test_evidence`, `test_segments`, `test_redundancy`, `test_audio`, `test_ranking`, `test_priority`, `test_damaged_results`, `test_report_reasons` | |

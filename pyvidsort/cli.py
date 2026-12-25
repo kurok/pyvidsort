@@ -1055,6 +1055,8 @@ def display(args, data, status):
                 "logical_bytes",
                 "excluded_edits",
                 "excluded_edit_bytes",
+                "catalog_entries",
+                "complete",
                 "unlisted",
                 "remapped",
                 "labels",
@@ -1157,6 +1159,8 @@ def display(args, data, status):
             "insufficient",
             "weak_pairs",
             "recording_issues",
+            "without_duration",
+            "renamed_to_review",
             "fallbacks",
             "skipped",
             "errors",
@@ -1229,8 +1233,9 @@ def display(args, data, status):
             f"{data['metrics']['cpu_seconds']:.4f} CPU seconds in {data['metrics']['elapsed_seconds']:.4f}s"
         )
     elif args.command == "scan":
+        found = " found in an incomplete scan" if data["incomplete"] else ""
         print(
-            f"{data['volume']}: {data['files']} videos, {data['logical_bytes']:,} bytes, "
+            f"{data['volume']}: {data['files']} videos{found}, {data['logical_bytes']:,} bytes, "
             f"{len(data['protected'])} protected, {data['reused_probes']} reused probes"
         )
         if "free_bytes" in data:
