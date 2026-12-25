@@ -442,6 +442,7 @@ clip is saved at once, unless you add `--preview`. A change to several clips,
 | `merge` | Changes a keyword with `--rename OLD NEW`. `NEW` cannot contain a comma. |
 | `release` | Takes back the protection of saved ranges. The ranges stay. |
 | `release CLIP_ID --earlier` | Ends all holds of one clip version that is not in the list any more. See [a hold of an earlier file](library.md#end-a-hold-of-an-earlier-file). |
+| `release MARK_ID` | Ends one [mark on a passage](browser-review.md#end-a-mark-of-an-earlier-version), also if the review does not show it. The ID starts with `mark-`. |
 | `undo BATCH_ID` | Reverses one saved change. |
 
 | Option of `tag` | What it does |
@@ -467,6 +468,11 @@ choice or a hold. For a hold, it prints when you set it and the command that end
 lists clips with a Reject that did not move to a new clip ID, until you decide again. Add
 `--volume SHOOT` for one drive. See
 [when a clip gets a new ID](scanning.md#when-a-clip-gets-a-new-id).
+
+`history --marks` lists the marks of the segment review that nobody cleared, with the clips
+that each one protects and the command that ends it. In JSON, `protects` has the paths in the
+volume of the mark, and `protects_elsewhere` the clips of other volumes. `null` means that a
+damaged entry hides this. See [end a mark of an earlier version](browser-review.md#end-a-mark-of-an-earlier-version).
 
 ### reference
 

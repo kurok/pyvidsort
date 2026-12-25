@@ -408,6 +408,10 @@ active. Take back the one that you see and scan again. Then the clip shows the o
 
 A [saved frame](library.md#save-a-private-reference-frame) does not move. Save it again.
 
+**Marks on passages do not move.** They stay with the exact file that you saw. The scan names
+each mark that no longer fits, once, and the clips that it still protects. See
+[end a mark of an earlier version](browser-review.md#end-a-mark-of-an-earlier-version).
+
 The scan reports labels that stay with an earlier version once. If it could not read the
 file, it tries again in the next scan.
 
@@ -637,6 +641,11 @@ behind](#when-a-clip-gets-a-new-id). `rejects_to_review` lists the paths of reje
 did not move. `holds_to_review` lists the paths of holds that stay with an earlier version.
 If pyvidsort could not read the labels, `labels` is `null`. It is also `null` if the scan is
 not complete.
+
+`marks_to_review` lists the marks on passages that fitted before this scan and do not fit any
+more. `protects` has the paths of this volume that a mark still keeps out of cleanup, and
+`no_longer_protects` those that it kept out before. If pyvidsort could not read the marks, `marks_to_review` is
+`null`. It does not change the exit status.
 
 A scan that stops because `-r` is missing ends with status 2. Its error has the fields
 `cause`, `clips` and `labeled`. A scan that stops because the drive or folder is another

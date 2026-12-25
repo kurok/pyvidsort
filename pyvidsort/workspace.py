@@ -70,12 +70,10 @@ class Workspace:
             with library.connect(self.home) as db:
                 try:
                     plans.bind_marks(index, session, db)
-                except Stale:
+                except Stale as exc:
                     # Never use a partially rebuilt queue for an edit.
                     if not cleanup.damaged_entries(index, db, self.volume).stops:
-                        self.error = (
-                            "Some saved marks could not be matched. Analyze segments again."
-                        )
+                        self.error = str(exc)
                     session.items.clear()
                     session.sources.clear()
                     return session
@@ -257,8 +255,9 @@ class Workspace:
                     f"Scanned {result['files']} clips. {len(result['errors'])} errors and "
                     f"{len(result['warnings'])} warnings. {result['lrf']['paired']} paired previews."
                 )
-                for line in describe_unmatched(result["unmatched"]) + describe_unlisted(result):
-                    self.message += " " + line
+                unlisted = describe_unlisted(result, work_dir(self.args))
+                for line in describe_unmatched(result["unmatched"]) + unlisted:
+                    self.message += "\n" + line
                 if any(e["error"] == flush.UNSTORED for e in result["errors"]):
                     self.error = flush.UNSTORED
                 if not result["complete"]:

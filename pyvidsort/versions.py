@@ -25,12 +25,11 @@ import copy
 import hashlib
 import json
 import secrets
-import shlex
 from collections import Counter, defaultdict, namedtuple
 from contextlib import closing
 from pathlib import Path
 
-from . import catalog, flush, library, media
+from . import catalog, commands, flush, library, media
 from .duplicates import read
 from .resources import Budget, BudgetReached
 
@@ -625,7 +624,7 @@ def count(clips):
     return f"{clips} {'clip' if clips == 1 else 'clips'}"
 
 
-def describe(report):
+def describe(report, place=()):
     """Say what happened to the labels of clips with a new ID. Empty when nothing did."""
     labels = report.get("labels")
     if not labels:
@@ -651,7 +650,5 @@ def describe(report):
     if report.get("holds_to_review"):
         lines.append(f"Their holds stay active: {names(report['holds_to_review'])}")
     if left or labels["rejects"]:
-        lines.append(
-            f"To list these clips: pyvidsort history --volume {shlex.quote(report['volume'])}"
-        )
+        lines.append(f"To list these clips: {commands.history(report['volume'], place=place)}")
     return lines

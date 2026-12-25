@@ -180,6 +180,7 @@ operation and release it while idle.
 | [library.py](../../pyvidsort/library.py) | Store creator metadata, normalized keywords and bulk revisions. Enforce whole-clip holds and verify exact survivors before rejection. |
 | [versions.py](../../pyvidsort/versions.py) | Move labels and holds to the new clip ID of the same recording after a scan. List labels that stayed with an earlier version. |
 | [holds.py](../../pyvidsort/holds.py) | Explain which earlier version holds a path, and end or restore the holds of one such version. |
+| [marks.py](../../pyvidsort/marks.py) | List the marks of the segment review, name those behind a refusal or after a scan, and end or restore a single one. |
 | [library_cli.py](../../pyvidsort/library_cli.py) and [library_web.py](../../pyvidsort/library_web.py) | Handle terminal decisions, metadata previews, dynamic collections and offline queries. |
 | [searches.py](../../pyvidsort/searches.py) | Save, list, replace, rename and delete the filters of a collection, and refuse damaged ones. |
 | [options.py](../../pyvidsort/options.py) | Refuse an option that selects or protects clips, or a folder or file, without a value, before a command reads or writes a clip. |

@@ -299,7 +299,10 @@ def check_holds(session, record, prior, db):
         elif not marks or not any(d["choice"] in ("trim", "delete") for d in marks.values()):
             raise Stale("Missing decision history. Restore and review this original first.")
         if session.store.read(marks) != marks or any(d["choice"] == "keep" for d in marks.values()):
-            raise Stale("A Keep mark or changed decision protects the original.")
+            raise Stale(
+                "A Keep mark or changed decision protects the original of "
+                f"{record['path']!r}. Restore it, scan the volume and review it again."
+            )
     with storage.directory(session, record["archive"]) as vault:
         storage.require_moves(vault)
         paths.watch(record["archive"], vault)

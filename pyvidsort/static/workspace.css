@@ -338,6 +338,12 @@ progress {
   accent-color: var(--mint);
 }
 
+#message,
+.error {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
 .error {
   color: #ffaeab;
 }

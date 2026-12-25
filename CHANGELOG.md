@@ -103,6 +103,15 @@ Cleanup and protection:
   the message names the clip. Before, such a damaged entry could hide a protection, and
   the purge removed the clip for good. You can still restore the clip
   ([#267](https://github.com/kurok/pyvidsort/issues/267)).
+- A Keep mark, or the reference of a match, can be ended after the clip or its match
+  changed, for example after new permissions. Before, the mark still blocked cleanup,
+  but the review did not show it and **Clear** changed nothing. A refusal names the mark
+  and the command that ends it. `history --marks` lists all marks, `tag release MARK_ID`
+  shows one and ends it with `--apply`, and `tag undo` sets it again. A scan names the
+  marks that no longer fit, and those that protect nothing any more. The
+  commands that a scan prints now include `--work-dir` if you used it. Marks still do not
+  move to a changed clip ([#239](https://github.com/kurok/pyvidsort/issues/239)). See
+  [End a mark of an earlier version](docs/guide/browser-review.md#end-a-mark-of-an-earlier-version).
 - If a damaged journal entry no longer names the copy that must stay, plans and
   purges on other volumes stop for each clip that can be that copy. Before, a second
   mount or a second volume name of the same folder could remove it. See

@@ -1219,7 +1219,10 @@ def display(args, data, status):
             print(f"  Protected {path}: {', '.join(reasons)}")
         for clip in data.get("clips", []):
             print(json.dumps(clip, ensure_ascii=False))
-        for line in [*describe_unmatched(data["unmatched"]), *describe_unlisted(data)]:
+        for line in [
+            *describe_unmatched(data["unmatched"]),
+            *describe_unlisted(data, work_dir(args)),
+        ]:
             print(line)
     elif args.command == "rank":
         display_rank(data, args.limit)
@@ -1427,7 +1430,7 @@ def main(argv=None, legacy=False):
                     report = step.get("report", {})
                     for line in describe_unmatched(report.get("unmatched", [])):
                         print(" ", line)
-                    for line in describe_unlisted(report):
+                    for line in describe_unlisted(report, work_dir(args)):
                         print(" ", line)
                     if "samples_advice" in step.get("report", {}):
                         print(" ", step["report"]["samples_advice"])

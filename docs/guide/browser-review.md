@@ -171,8 +171,47 @@ Marks and decisions go to `review.sqlite` in your
 the next session shows them again.
 
 A mark belongs to one exact file and one detected passage. If the file, its match
-or the passage changes, the old mark stays in the history but does not move to the
-new passage.
+or the passage changes, the old mark stays but does not move to the new passage.
+
+### End a mark of an earlier version
+
+**A Keep mark or the reference of a match can still block cleanup after the clip changed.**
+This also happens after a change that leaves the content the same, for example new
+permissions or a restore from quarantine. The review then does not show the mark, so
+**Clear** cannot remove it. The refusal names the mark and the command for it:
+
+```text
+Error: 'clip.mp4' must stay. A saved Keep range protects this recording.
+  'clip.mp4' · Keep 1.000–2.000 s, set 2026-12-24 21:31:38 UTC
+    pyvidsort tag release mark-48b3904e0a5a78b812b1007c2c3ee0d8
+The command shows the mark and changes nothing. With --apply, it ends the mark.
+To list all marks: pyvidsort history --marks --volume SHOOT
+```
+
+1. Run the command from the message. It saves nothing. It shows the mark, why the review
+   does not show it, which clips it protects and which clips in quarantine depend on it.
+   If you use `--work-dir`, add it to the command.
+2. Run the command after `To end this mark:`. It ends with `--revision N --apply`.
+3. To set the mark again, use the undo command that the result prints.
+
+The command ends only this one mark. It also ends the cut of a Trim or Delete mark, and the
+protection of its reference. All other marks and all holds stay. No video file changes.
+
+`pyvidsort history --marks` lists all marks that nobody cleared, also with the drive offline.
+Those that the review does not show come first. The list and the preview also name clips of
+other volumes that the mark blocks, for example if a folder is mounted twice.
+
+- **No mark ends by itself.** After a scan, pyvidsort names the marks that no longer fit the
+  listed files, and says which clips they still protect. It names each one once.
+- **A mark protects one state of a file.** If you write to the file, or if the drive gets a new
+  device number, an old Keep mark no longer protects the clip. The scan names the clip. Look at
+  it and mark it again.
+- **An old Trim or Delete never cuts the changed file.** Mark the passage again if you still
+  want the cut.
+- **Marks do not move to the new clip ID,** other than
+  [tags, choices and holds](scanning.md#when-a-clip-gets-a-new-id).
+- **If a mark moved a clip to quarantine,** the preview says so. After you end this mark, you
+  can only restore the clip, not purge it.
 
 ## Next: clean up
 

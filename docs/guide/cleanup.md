@@ -137,8 +137,9 @@ To plan only some clips, repeat `--clip Copies/clip.mp4`. A plan holds up to
   changed file, or a file from another work directory, is refused.
 - A clip with both a whole-clip reject and segment marks is refused. Remove one
   of the two first.
-- Older segment marks may not match the current review. Open the
-  [browser review](browser-review.md) again to connect them before you plan.
+- A mark on a passage can stop the plan after its clip or the reference of its match changed.
+  The message names the mark and [the command that ends
+  it](browser-review.md#end-a-mark-of-an-earlier-version).
 
 Without `--out`, `pyvidsort plan --volume SHOOT` writes no file. It rebuilds the
 ranked queue, which needs the audio extra, and prints the marked cuts. Add
@@ -195,9 +196,9 @@ Other refusals do not always name the clip:
   Rescan.` means that a sidecar or lock file is now next to a clip. After a new scan, the
   message names the clip. A paired LRF alone does not block a plan.
 - **A Keep mark or a reference.** A Keep at 1 to 3.5 s blocks a later request to
-  remove 0 to 7 s, even if the Keep is not in the current queue. Look at the
-  earlier review before you change a mark. Do not delete the review history to
-  clear a hold.
+  remove 0 to 7 s, even if the review does not show the Keep. The message names the
+  mark and [the command that ends it](browser-review.md#end-a-mark-of-an-earlier-version).
+  Do not delete the review history to clear a hold.
 - **A survivor.** An earlier quarantine depends on this recording. See
   [Keep a live original](#keep-a-live-original).
 - **Overlapping folders.** The same file is registered under two volume names, or it has
@@ -375,7 +376,9 @@ files too.
 **Scan again after a restore.** The move can give the file a new clip ID. The scan
 [moves tags, ratings, ranges and notes to it](scanning.md#when-a-clip-gets-a-new-id) and
 says how many moved. On a drive with exact file times, such as APFS, a Reject does not
-move, so the clip is `undecided`. Older segment marks can become inactive.
+move, so the clip is `undecided`. Marks on passages do not move either. A Trim or Delete of
+the earlier version no longer counts, but [a Keep still blocks
+cleanup](browser-review.md#end-a-mark-of-an-earlier-version).
 
 After a restore with `--keep-both`, the clip has another name. Its labels stay with the
 old name.
@@ -707,13 +710,14 @@ restore changes the clip and a mark on a passage can then stop counting.
 **If you moved clips from one registered folder to another,** the old volume still lists
 them. Scan the old folder again. If cleanup still stops, you probably moved a whole folder
 with a clip that you had protected. On a Mac OS Extended drive, a single protected clip has
-the same effect. Then follow these steps with the folder or the clip:
+the same effect. If the message names a mark, [end this
+mark](browser-review.md#end-a-mark-of-an-earlier-version) with its command. For a hold, follow
+these steps with the folder or the clip:
 
 1. Move it back to its old place and scan there again. If something new with the same name
    is there now, rename the new one first. Otherwise a folder can land inside the new one,
    and a clip can overwrite it.
-2. [Take back the hold](library.md#what-blocks-cleanup), or
-   [clear the mark](browser-review.md#mark-a-passage) of the passage.
+2. [Take back the hold](library.md#what-blocks-cleanup).
 3. Move it again and scan both places.
 
 If you deleted the old main folder, create it again, with an empty folder of the old name
@@ -784,15 +788,14 @@ A clip that you protected under the path you left out stays protected. The messa
 left out, [take back the hold](library.md#what-blocks-cleanup) or
 [clear the mark](browser-review.md#mark-a-passage), and change the option back. If the folder
 or clip is no longer mounted at the path that you left out, the message names the command that
-[ends the hold](library.md#end-a-hold-of-an-earlier-file). To clear a mark there, mount the
-folder again first. The review can clear a mark only while the clip is unchanged. After a
-change, the mark stops cleanup only while the clip is still mounted at the other path.
+[ends the hold](library.md#end-a-hold-of-an-earlier-file). For a mark on a passage, the message
+always names [the command that ends it](browser-review.md#end-a-mark-of-an-earlier-version). After
+a change, the mark stops cleanup only while the clip is still mounted at the other path.
 
 **A renamed folder has the same effect.** pyvidsort cannot tell it from a mount that is
 gone. If you protected a clip and then renamed its folder, the message names the hold under
 the old path and the command that ends it. See [a hold of an earlier
-file](library.md#end-a-hold-of-an-earlier-file). To clear a mark on a passage, give the folder
-its old name and scan. Clear the mark, rename the folder again and scan again.
+file](library.md#end-a-hold-of-an-earlier-file). It does the same for a mark on a passage.
 
 A hard link is a second name that the drive itself counts. It keeps its own reason,
 `hard link`. If a drive does not count the names, a hard link there looks like a second

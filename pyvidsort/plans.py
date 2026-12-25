@@ -13,7 +13,7 @@ from collections import Counter
 from contextlib import closing
 from pathlib import Path
 
-from . import catalog, cleanup, flush, library, purge
+from . import catalog, cleanup, flush, library, marks, purge
 from . import quarantine as storage
 from .exchange import MAX_FILE
 from .resources import Budget
@@ -148,6 +148,7 @@ def saved_preview(volume, text):
 
 def bind_marks(index, session, review):
     """Reopen only saved evidence. Never score new footage into an approval."""
+    changed = []
     for key, _, data in active_marks(review, session.root["name"]):
         if any(session.root[k] != v for k, v in data["root"].items()):
             continue
@@ -170,9 +171,26 @@ def bind_marks(index, session, review):
                 or row[0] != source["stamp"]
                 or saved_preview(session.root["name"], row[1]) != source["companion"]
             ):
-                raise Stale("Reviewed source, LRF or reference changed. Review again.")
-        session.items[key] = item
-        session.sources.update(sources)
+                changed.append(key)
+                break
+        else:
+            session.items[key] = item
+            session.sources.update(sources)
+    if changed:
+        raise Stale(
+            "Reviewed source, LRF or reference changed. End these marks, then review again."
+            + marks.blockers(session.home, session.root["name"], changed)
+        )
+
+
+def named_marks(session, paths, first=0):
+    """Name the marks that use one of these clips, and how to end them. Skip the first cards."""
+    keys = [
+        key
+        for key, item in session.items.items()
+        if any(card["path"] in paths for card in item["cards"][first:])
+    ]
+    return marks.blockers(session.home, session.root["name"], keys)
 
 
 def snapshot(index, session, review):
@@ -403,9 +421,12 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
     session.left_out = [] if selection else [c for c in unread if c[2] == library.DAMAGED]
     if not targets:
         raise Stale("No pending reviewed rejects or segment cuts on this volume.")
-    if (targets & whole).intersection(set(selected) | set(keep)):
-        raise Stale("Whole-clip rejection conflicts with segment choices or a reviewed reference.")
-    if targets.intersection(
+    if conflicts := (targets & whole).intersection(set(selected) | set(keep)):
+        raise Stale(
+            "Whole-clip rejection conflicts with segment choices or a reviewed reference."
+            + named_marks(session, conflicts)
+        )
+    if needed := targets.intersection(
         {
             side["path"]
             for i in session.items.values()
@@ -413,7 +434,8 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
             if side["path"] != i["cards"][0]["path"]
         }
     ):
-        raise Stale("A referenced recording must remain available.")
+        text = "A referenced recording must remain available."
+        raise Stale(text + named_marks(session, needed, first=1))
     if len(targets) > 32:
         raise Stale("Select up to 32 recordings per confirmation with repeated --clip paths.")
     revision = previous["revision"] if previous else secrets.token_hex(16)

@@ -42,6 +42,21 @@ def damaged_entry(paths):
     return f"Damaged catalog entry of {names}. Scan the volume again first."
 
 
+def saved_evidence(text):
+    """Return what a person saw when they set a mark. Refuse one that no longer names its files."""
+    data = json.loads(text)
+    root, cards = data["root"], data["item"]["cards"]
+    if not cards or set(root) - {"path"} != {"name", "device", "inode"}:
+        raise ValueError("Damaged evidence.")
+    int(root["inode"])
+    for card in cards:
+        saved_file(data["sources"][card["id"]])
+        start, end = card["interval"]
+        if not math.isfinite(start) or not math.isfinite(end):
+            raise ValueError("Damaged range.")
+    return data
+
+
 def active_marks(db, volume):
     """Latest non-cleared marks, including evidence saved by other queues."""
     rows = db.execute(
@@ -54,21 +69,35 @@ def active_marks(db, volume):
     # Close the query after an error too. An open one would lock out writers.
     with closing(rows):
         for key, choice, raw in rows:
+            problem = data = None
             if raw is None:
-                raise Stale(
+                problem = (
                     "Unmapped older segment decision. Reopen its ranked review before cleanup."
                 )
-            yield key, choice, json.loads(raw)
+            else:
+                try:
+                    data = saved_evidence(raw)
+                except (ValueError, TypeError, LookupError, AttributeError, RecursionError):
+                    problem = (
+                        f"Volume {volume!r} has a damaged review mark. Its protections cannot be "
+                        "checked."
+                    )
+            if problem:
+                from .marks import blockers
+
+                _, _, file = db.execute("PRAGMA database_list").fetchone()
+                raise Stale(problem + blockers(Path(file).parent, volume, [key]))
+            yield key, choice, data
 
 
 def protected_sides(db, volume):
-    """Return the root, role, source and interval of each saved Keep and reference."""
+    """Return the key, root, role, source and interval of each saved Keep and reference."""
     sides = []
-    for _, choice, data in list(active_marks(db, volume)):
+    for key, choice, data in list(active_marks(db, volume)):
         for i, card in enumerate(data["item"]["cards"]):
             if i or choice == "keep":
-                source = data["sources"][card["id"]]
-                sides.append((data["root"], "reference" if i else "Keep", source, card["interval"]))
+                role, source = "reference" if i else "Keep", data["sources"][card["id"]]
+                sides.append((key, data["root"], role, source, card["interval"]))
     return sides
 
 
@@ -264,13 +293,33 @@ class CleanupGuards:
                 self.catalog.results[key] = clips, Files(clips + files)
         return self.catalog.results[key]
 
+    def sides(self, volume):
+        """Read the Keep marks and references of a volume once, until a decision changes."""
+        key = "sides", volume
+        if key not in self.review.results:
+            self.review.results[key] = protected_sides(self.review.db, volume)
+        return self.review.results[key]
+
+    def mark_keys(self, volume):
+        """Return the keys of these marks by the number, size and time of each file they name."""
+        key = "mark keys", volume
+        if key not in self.review.results:
+            found = defaultdict(list)
+            with intact(volume, "review mark. Its protections cannot be checked."):
+                for mark, _, _, source, _ in self.sides(volume):
+                    for file in (source, source.get("companion") or source.get("lrf")):
+                        if file:
+                            found[tuple(saved_file(file)[1][:3])].append(mark)
+            self.review.results[key] = found
+        return self.review.results[key]
+
     def marked(self, volume):
         """Files with a Keep mark or a reference, by the number of the volume folder then."""
         key = "marked", volume
         if key not in self.review.results:
             files = defaultdict(list)
             with intact(volume, "review mark. Its protections cannot be checked."):
-                for root, _, source, _ in protected_sides(self.review.db, volume):
+                for _, root, _, source, _ in self.sides(volume):
                     for file in (source, source.get("companion") or source.get("lrf")):
                         if file:
                             files[int(root["inode"])].append(saved_file(file))
@@ -631,15 +680,36 @@ class CleanupGuards:
             root = self.session.root
             holds = defaultdict(list)
             with intact(root["name"], "review mark. Its protections cannot be checked."):
-                for saved, role, source, interval in protected_sides(self.review.db, root["name"]):
+                for key, saved, role, source, interval in self.sides(root["name"]):
                     if any(saved[k] != root[k] for k in ("name", "device", "inode")):
                         continue
                     # Moving to quarantine and Undo can change ctime. Use the same
                     # stable fields as recovery. This match can only block an action.
                     identity = tuple(json.loads(source["stamp"])[:4])
-                    holds[identity].append((*saved_file(source), role, *interval))
+                    holds[identity].append((key, *saved_file(source), role, *interval))
             self.review.results["intervals"] = holds
         return self.review.results["intervals"]
+
+    def marks_on(self, path, files, cuts, purge=False, gone=False):
+        """Yield the marks that protect a file: the key, the role, and the path if it is another.
+
+        Without cuts, the whole file goes. A Keep also stops the purge of an original.
+        """
+        _, identity = files[0]
+        for key, saved, state, role, start, end in self.intervals().get(tuple(identity[:4]), ()):
+            whole = not cuts or (purge and role == "Keep")
+            if not whole and not any(a < end and b > start for a, b in cuts):
+                continue
+            if saved == str(path):
+                yield key, role, None
+                continue
+            # Marks stay with the old path of a moved clip, but not with a second mount.
+            renamed = purge and keeps_time(files) and Path(saved).name != Path(path).name
+            in_place = not renamed and any(
+                is_in_place(state, list(known[1:])) for file, known in files if file == str(path)
+            )
+            if in_place or self.leads_to(saved, path, None if gone else identity[1]):
+                yield key, role, saved
 
     def overlaps(self, root, path, files, chain, purge, gone):
         """Check whether another volume can hold or protect the target."""
@@ -687,6 +757,19 @@ class CleanupGuards:
             (live and (names or self.holds(volume, other)))
             or (found and not self.is_connected(volume, other, device, root["inode"]))
         )
+
+    def marks_there(self, volume, files):
+        """Name the marks of another volume on this file. No scan ends them, so a person must."""
+        from .marks import blockers
+
+        try:
+            found = self.mark_keys(volume)
+        except Stale:
+            return ""
+        keys = [key for _, state in files for key in found.get(tuple(state[1:4]), ())]
+        found = blockers(self.session.home, volume, keys)
+        lead = "\nThat volume also has a mark on this file. It stays until you end it:"
+        return lead + found if found else ""
 
     def refresh(self):
         for database in self.session.databases:
@@ -737,34 +820,21 @@ class CleanupGuards:
                     f"Recording belongs to ambiguous volume roots. Volume {root['name']!r} can "
                     f"hold or protect it too. {advice} If this message comes back, see "
                     "'Overlapping folders and copied drives' in the cleanup guide."
+                    + self.marks_there(root["name"], files)
                 )
         self.check_paths(path, files, purge, gone)
-        for saved, state, role, start, end in self.intervals().get(tuple(identity[:4]), ()):
-            if (
-                not cuts
-                or (purge and role == "Keep")
-                or any(a < end and b > start for a, b in cuts)
-            ):
-                there = ""
-                if saved != str(path):
-                    # Marks stay with the old path of a moved clip, but not with a second mount.
-                    renamed = purge and keeps_time(files) and Path(saved).name != Path(path).name
-                    in_place = not renamed and any(
-                        is_in_place(state, list(known[1:]))
-                        for file, known in files
-                        if file == str(path)
-                    )
-                    if not in_place and not self.leads_to(
-                        saved, path, None if gone else identity[1]
-                    ):
-                        continue
-                    there = f" under its other path {saved!r}"
-                advice = (
-                    f"{self.way_out} Then review its marks.{self.warning}"
-                    if purge and there
-                    else "Review its marks."
-                )
-                raise Stale(f"A saved {role} range protects this recording{there}. {advice}")
+        found = list(self.marks_on(path, files, cuts, purge, gone))
+        if found:
+            from .marks import blockers
+
+            _, role, saved = found[0]
+            there = f" under its other path {saved!r}" if saved else ""
+            advice = f" {self.way_out}{self.warning}" if purge and there else ""
+            raise Stale(
+                f"{str(path)!r} must stay. A saved {role} range protects this recording{there}."
+                + advice
+                + blockers(self.session.home, self.session.root["name"], [key for key, *_ in found])
+            )
 
 
 class Decisions:

@@ -6,7 +6,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from . import holds, searches, versions
+from . import holds, marks, searches, versions
 from . import library as lib
 from .commands import work_dir
 from .searches import FILTERS, collection
@@ -72,7 +72,12 @@ def add_commands(commands, common):
             p.add_argument("--resume", action="store_true", help="show undecided clips only")
     p = sub("history", "list revisions of one clip, or earlier clip versions with labels")
     p.add_argument("id", nargs="?")
-    p.add_argument("--volume", help="only earlier clip versions of this volume")
+    p.add_argument("--volume", help="only earlier clip versions or marks of this volume")
+    p.add_argument(
+        "--marks",
+        action="store_true",
+        help="list the saved marks of the segment review, also those that it does not show",
+    )
     decide = sub("decide", "record a whole-clip choice without moving media")
     choices = decide.add_mutually_exclusive_group(required=True)
     for c in lib.CHOICES:
@@ -219,6 +224,10 @@ def execute(catalog, home, args):
                         item["reference"] = str(home / "previews" / filename(item["id"]))
             report = {"files": len(result), "items": page, **saved}
             return {**report, "warnings": lib.describe_damaged(damaged)} if damaged else report
+        if args.command == "history" and args.marks:
+            if args.id:
+                raise ValueError("Use --marks without a clip ID.")
+            return marks.overview(catalog, home, db, args.volume, place)
         if args.command == "history" and not args.id:
             return versions.overview(catalog, db, args.volume)
         if args.command == "history":
@@ -242,9 +251,24 @@ def execute(catalog, home, args):
             for f in (*lib.FIELDS, "choice", "remind", "rating", "favorite", "project_hold")
             if getattr(args, f, None) is not None
         }
-        if getattr(args, "earlier", False):
+        others = ()
+        if action:
             others = (args.collection, args.paths_from, args.volume, args.tag, args.rename)
             others += (fields, args.start is not None, args.end is not None, args.name)
+        if action and any(uid.startswith(marks.PREFIX) for uid in args.ids):
+            undo = action == "undo" and args.revision is None
+            if not (undo or action == "release") or len(args.ids) != 1 or any(others):
+                raise ValueError(
+                    "Use tag release MARK or tag undo BATCH with one ID and no other changes. "
+                    "pyvidsort history --marks lists the marks."
+                )
+            if args.earlier:
+                raise ValueError("Use tag release MARK without --earlier.")
+            options = {"apply": args.apply, "place": place}
+            if undo:
+                return marks.undo(catalog, home, db, args.ids[0], **options)
+            return marks.release(catalog, home, db, args.ids[0], revision=args.revision, **options)
+        if getattr(args, "earlier", False):
             if action != "release" or len(args.ids) != 1 or any(others):
                 raise ValueError(
                     "Use tag release CLIP --earlier with one clip ID and no other changes. "
@@ -429,6 +453,7 @@ def display(data):
             print(" ", r["start"], "–", r["end"], repr(r["name"]), repr(r["keywords"]))
     for row in data.get("history", []):
         print(json.dumps(row, ensure_ascii=False))
+    marks.display(data)
     if "replaced" in data:
         display_choices(data)
     if "collection" in data:

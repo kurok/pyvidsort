@@ -10,7 +10,7 @@ from collections import defaultdict
 from contextlib import closing
 from functools import cache
 
-from . import catalog, cleanup, library, plans
+from . import catalog, cleanup, library, marks, plans
 from .holds import held_versions, holders, release_command, told
 from .quarantine import FINISHED
 from .review import CleanupGuards, Session, Stale, is_unchanged
@@ -82,6 +82,14 @@ def reviewed(index, review, session, records):
         guards.recordings_of(volume)
     except Stale:
         guards = None  # No clip can move before a scan, and the page says so once.
+    try:
+        if guards:
+            guards.intervals()
+        known = bool(guards)
+    except Stale:
+        known = False  # A damaged mark stops every clip, and the page says so once.
+    # The keys of the marks that block a whole clip but are not in this review, by row.
+    earlier = {}
     rows = []
     filters = {"volume": volume, "include_offline": True}
     for item in library.records(index, review, filters):
@@ -120,7 +128,8 @@ def reviewed(index, review, session, records):
         elif reject and (path in keep or path in selected):
             blocked = (
                 "Conflicting marks or reference. To clean it up, clear the marks that use this clip "
-                f"in the segment review. {undo}"
+                "in the segment review, or end them in the terminal. pyvidsort history --marks "
+                f"lists them. {undo}"
             )
         elif path in damaged:
             blocked = "Recovery history has a damaged entry for this file name. Follow its note."
@@ -135,6 +144,10 @@ def reviewed(index, review, session, records):
         elif guards:
             stamp = catalog.saved_stamp(item["stamp"])
             blocked = other_path(guards, holders_of, path, stamp)
+            if reject and known and not blocked:
+                keys = [key for key, *_ in guards.marks_on(path, [(path, stamp)], [])]
+                if keys:
+                    earlier[len(rows)] = keys
         rows.append(
             {
                 "path": path,
@@ -143,6 +156,8 @@ def reviewed(index, review, session, records):
                 "action": WHOLE if reject else "Segment edits",
             }
         )
+    for number, text in marks.on_page(session.home, earlier).items():
+        rows[number]["blocked"] = text
     # A lost drive must not look like missing files.
     session.check_volume()
     return rows

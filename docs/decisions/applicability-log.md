@@ -5,6 +5,41 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 24 December 2026 · A person can list each mark on a passage and end it, also if the review does
+  not show it, for [#239](https://github.com/kurok/pyvidsort/issues/239).
+  - A mark does not move to the new clip ID, also if the content stayed the same. A label under
+    [0055](0055-labels-and-versions.md) describes a recording. A mark under
+    [0008](0008-web-review.md) approves or protects what a person saw in one exact state of the
+    clip and of its match, and its key contains both. A content sample covers up to 256 KiB, so it
+    cannot show that the marked passage is the same. A moved Trim or Delete could then cut a
+    passage that nobody saw.
+  - A Keep mark and a reference still count while the file number, size and modification time are
+    the same. This rule did not change, so a harmless change does not end a protection.
+  - `tag release MARK_ID` appends the same cleared revision as **Clear** in the review. The saved
+    evidence stays, so `tag undo` can set the mark again. It is a preview without `--apply`, as for
+    holds in [0056](0056-release-earlier-holds.md). It also works without the drive, because it
+    ends one named mark and says that it uses the last scan. The browser shows the refusal with
+    the command and has no control for it, as in 0056.
+  - The list and a refused plan use the same check, so a mark that the refusal names is in the
+    list as well. A mark whose match changed stopped every plan of the volume, and one with
+    damaged or missing evidence stopped every cleanup. Their refusals name the mark now, and so
+    does the refusal because of a mark in another volume. All these checks refuse as before.
+  - The list and the preview also name clips of other volumes that a mark blocks, with the check
+    that a plan of the other volume uses. If a damaged entry hides this, they say so and do not
+    say that the mark blocks nothing.
+  - The cleanup page reads the marks that block clips once for all clips, and only these marks. A
+    test counts the reads. No result lasts longer than one request.
+  - A refusal prints no path of the work folder. If this is not the usual folder, the refusal asks
+    for `--work-dir`. The commands after a scan contain the option if the scan had it.
+  - A scan compares the marks before and after it, and names those that fit no longer or protect
+    less. It never changes a mark. An interrupted scan replaces no clip, so the next complete one
+    names them. A new device number still ends the protection by a mark, but no longer without a
+    message.
+  - A purge compares the decisions of a quarantined clip with their revisions, as in
+    [0010](0010-permanent-purge.md). If a person ends the mark that moved the clip, only a restore
+    remains. The preview says so.
+  - Checked with generated clips: Keep, Trim, Delete and references, each after a change of the
+    clip or of its match, with the printed command run as a shell reads it.
 - 24 December 2026 · A power loss on a Mac no longer damages the saved labels, for
   [#238](https://github.com/kurok/pyvidsort/issues/238). The labels in
   [0012](0012-creator-library.md) and the marks in [0008](0008-web-review.md)

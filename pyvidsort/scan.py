@@ -12,7 +12,7 @@ from collections import Counter, defaultdict
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-from . import catalog, library, media, versions
+from . import catalog, library, marks, media, versions
 from .organize import FORMATS, is_helper
 from .resources import BudgetReached
 from .review import Blocked
@@ -223,8 +223,11 @@ def describe_same_files(groups):
     return [text]
 
 
-def describe_unlisted(report):
-    """Say how many clips left the list and why, and which labels moved. Empty when none did."""
+def describe_unlisted(report, place=()):
+    """Say how many clips left the list and why, and which labels moved. Empty when none did.
+
+    The printed commands get the option for the work folder in place.
+    """
     counts = {r: count for r, count in report.get("unlisted", {}).items() if count["clips"]}
     # Every place that shows this text needs the other remark about the list too.
     lines = describe_same_files(report.get("same_files"))
@@ -238,7 +241,7 @@ def describe_unlisted(report):
             "Labels and choices stay saved. Scan with the earlier options to list the clips "
             "that are still there."
         )
-    return lines + versions.describe(report)
+    return lines + versions.describe(report, place) + marks.describe_scan(report, place)
 
 
 def moved_volume(home, db, old, exc):
@@ -576,6 +579,10 @@ def scan(
         versions.note(budget.home, db, old, unstored)
     except UNREADABLE:
         pass  # The labels are read again after the scan, and it reports a second failure.
+    try:
+        standing = marks.standing(budget.home, db, name)
+    except UNREADABLE:
+        standing = None
     edits = set()
     if cleanup.exists():
         from .quarantine import edit_identities
@@ -607,6 +614,7 @@ def scan(
         "labels": None,
         "rejects_to_review": [],
         "holds_to_review": [],
+        "marks_to_review": None,
         "complete": False,
     }
     probe_key = None
@@ -852,4 +860,10 @@ def scan(
         finally:
             if replacements:
                 db.execute("DROP TABLE IF EXISTS temp.replacements")
+    # An incomplete scan replaces no clip, but it can find a new LRF file of one.
+    if standing is not None:
+        try:
+            result["marks_to_review"] = marks.left_behind(budget.home, db, name, standing)
+        except UNREADABLE:
+            pass
     return result

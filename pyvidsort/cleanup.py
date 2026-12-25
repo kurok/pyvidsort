@@ -16,6 +16,7 @@ from typing import NamedTuple
 from . import catalog, library, media
 from . import quarantine as storage
 from .library import check_hold
+from .marks import blockers
 from .resources import media_job
 from .review import CleanupGuards, Stale, active_marks
 from .survivors import Survivors
@@ -24,6 +25,10 @@ RESCAN = (
     "First scan the whole folder again, with Rescan drive in the workspace or pyvidsort scan in "
     "the terminal."
 )
+
+
+class Overlap(Stale):
+    """A cut would remove a part that another mark protects."""
 
 
 @contextmanager
@@ -46,7 +51,7 @@ def intervals(cuts, duration, keep):
         if not 0 <= a < b <= duration or not all(map(math.isfinite, (a, b))):
             raise Stale("A cut falls outside the recording.")
         if any(a < end and b > start for start, end in keep):
-            raise Stale("A cut overlaps a Keep mark or a reference range.")
+            raise Overlap("A cut overlaps a Keep mark or a reference range.")
         if removed and a <= removed[-1][1]:
             removed[-1][1] = max(removed[-1][1], b)
         else:
@@ -103,7 +108,13 @@ def recording(session, items, keep, operation, *, guards=None):
             with session.opened(side["id"], side["preview"]):
                 pass
     marks.sort(key=lambda mark: mark["range"])
-    removed, retained = intervals([m["range"] for m in marks], card["duration"], keep)
+    try:
+        removed, retained = intervals([m["range"] for m in marks], card["duration"], keep)
+    except Overlap as exc:
+        cuts = [m["range"] for m in marks]
+        raise Stale(
+            f"{exc}{blockers(session.home, session.root['name'], kept(session, path, cuts))}"
+        ) from exc
     source = session.sources[card["id"]]
     (guards or CleanupGuards(session)).check(
         path, json.loads(source["stamp"]), removed, lrf=source["companion"]
@@ -135,6 +146,18 @@ def recording(session, items, keep, operation, *, guards=None):
         "potential_bytes": estimate,
         "extra_bytes": card["size"] - estimate,
     }
+
+
+def kept(session, path, cuts):
+    """Return the keys of the Keep marks and references of a clip that one of these cuts removes."""
+    found = []
+    for item in session.snapshot()["items"]:
+        cards = item["cards"]
+        for card in cards if item["decision"]["choice"] == "keep" else cards[1:]:
+            start, end = card["interval"]
+            if card["path"] == str(path) and any(a < end and b > start for a, b in cuts):
+                found.append(item["key"])
+    return found
 
 
 def groups(session):

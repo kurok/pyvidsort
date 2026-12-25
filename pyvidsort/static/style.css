@@ -1024,11 +1024,11 @@ dialog .line {
   border-radius: 6px;
   padding: 11px 14px;
   font-size: 13px;
+  white-space: pre-line;
 }
 #planNotice {
   margin: 15px 22px 0;
   overflow-wrap: anywhere;
-  white-space: pre-line;
 }
 .planMetrics {
   display: grid;

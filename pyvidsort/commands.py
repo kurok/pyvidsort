@@ -9,6 +9,13 @@ def option(name, value):
     return [f"{name}={value}"] if value.startswith("-") else [name, value]
 
 
+def history(volume, *words, place=()):
+    """Return the command that lists the earlier versions of a volume."""
+    # Without a name that a person can type, list those of all volumes.
+    chosen = option("--volume", volume) if volume and volume.isprintable() else []
+    return command("history", *words, *chosen, *place)
+
+
 def work_dir(args):
     """Return the option that names the work folder if the person gave it.
 
