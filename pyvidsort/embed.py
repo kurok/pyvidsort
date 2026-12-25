@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from . import archive, library, media, needs
+from . import archive, catalog, library, media, needs
 from . import quarantine as storage
 from .review import Stale
 
@@ -358,11 +358,11 @@ def execute(index, db, home, args):
             f"Supply approved clip keywords up to 4096 bytes without commas or semicolons. {SIDECAR}"
         )
     target = args.output.expanduser()
-    ext = Path(item["path"]).suffix.lower().lstrip(".")
+    ext = catalog.suffix(item["path"]).lower().lstrip(".")
     if (
         item["protections"]
         or ext not in ("mov", "mp4", "mkv")
-        or target.suffix.lower() != "." + ext
+        or catalog.suffix(target).lower() != "." + ext
     ):
         raise Stale(f"Choose a standalone derivative and the same extension. {SIDECAR}")
     for tool in ["exiftool", "ffprobe"] + (["mkvpropedit", "mkvextract"] if ext == "mkv" else []):

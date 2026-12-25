@@ -399,15 +399,12 @@ def is_proof(value):
     return is_path(value["path"]) and len(stamp) > 4 and all(type(n) is int for n in stamp)
 
 
-def split_name(name):
-    """Split off the extension as Python before 3.14 did. New entries use only this form."""
-    dot = name.rfind(".")
-    return (name[:dot], name[dot:]) if 0 < dot < len(name) - 1 else (name, "")
-
-
 def name_forms(name):
-    """Older versions on Python 3.14 found no extension in a name like "..mp4"."""
-    return split_name(name), os.path.splitext(name)
+    """New entries use only the first form.
+
+    Older versions on Python 3.14 found no extension in a name like "..mp4".
+    """
+    return catalog.split_name(name), os.path.splitext(name)
 
 
 def is_layout(record):
@@ -733,14 +730,14 @@ def check_neighbors(parent, path, lrf):
         if (
             lrf
             and catalog.side_key(Path(lrf).name) in keys
-            and entry.suffix.casefold() in COMPANIONS
+            and catalog.suffix(entry).casefold() in COMPANIONS
         ):
             kind, advice = protects(entry, "Hold or companion")
             shown = str(path.with_name(Path(lrf).name))
             refuse("companion", name, f"{kind} on the paired LRF {shown!r}", advice)
-        if keys.isdisjoint({catalog.side_key(path.name), catalog.side_key(path.stem)}):
+        if keys.isdisjoint({catalog.side_key(path.name), catalog.side_key(catalog.stem(path))}):
             continue
-        if lrf and name != path.name and entry.suffix.casefold() in {".mp4", ".mov"}:
+        if lrf and name != path.name and catalog.suffix(entry).casefold() in {".mp4", ".mov"}:
             refuse(
                 "ambiguous LRF",
                 name,
@@ -750,10 +747,10 @@ def check_neighbors(parent, path, lrf):
                 "folder. Its labels, choices and holds stay with the old path. Then scan the volume "
                 f"again and make a new plan. {TAKES} {UNSURE}",
             )
-        if name != path.name and entry.suffix.casefold() in COMPANIONS:
+        if name != path.name and catalog.suffix(entry).casefold() in COMPANIONS:
             kind, advice = protects(entry, "Companion file or recording lock")
             refuse("companion", name, f"{kind} present", advice)
-        if entry.suffix.casefold() == ".lrf" and (not lrf or name != Path(lrf).name):
+        if catalog.suffix(entry).casefold() == ".lrf" and (not lrf or name != Path(lrf).name):
             advice = lrf_advice(path, name, lrf, names)
             refuse("LRF", name, "Unrecognized LRF companion", advice)
 
@@ -769,7 +766,7 @@ def protects(entry, other):
     """Say what a new companion is, and that the clip has no protection without it."""
     from .scan import HOLD_MARKERS, SIDECARS
 
-    kind, suffix = other, entry.suffix.casefold()
+    kind, suffix = other, catalog.suffix(entry).casefold()
     advice = "Leave both in place and take back your decision on the clip."
     if suffix in HOLD_MARKERS:
         kind = "Hold marker"
@@ -795,29 +792,29 @@ def lrf_advice(path, name, lrf, names):
             f"The clip already has {str(path.with_name(Path(lrf).name))!r}. Look at both files. If "
             f"the new one is not the preview of the clip, {AWAY} {UNSURE}"
         )
-    if path.suffix.casefold() not in {".mp4", ".mov"}:
+    if catalog.suffix(path).casefold() not in {".mp4", ".mov"}:
         return (
             "Only an MP4 or MOV recording can have an LRF, so a new scan does not help. Look at the "
             f"file. If you do not need it here, {AWAY} {UNSURE}"
         )
-    key = catalog.side_key(Path(name).stem)
+    key = catalog.side_key(catalog.stem(name))
     for other in names:
-        entry = Path(other)
         if (
             other != path.name
-            and entry.suffix.casefold() in {".mp4", ".mov"}
-            and catalog.side_key(entry.stem) == key
+            and catalog.suffix(other).casefold() in {".mp4", ".mov"}
+            and catalog.side_key(catalog.stem(other)) == key
         ):
             return (
                 f"By its name, it is the preview of {str(path.with_name(other))!r}. Leave all of "
                 "them in place and take back your decision on this clip."
             )
     # An excluded file, a link and a folder have a name too. In doubt, two names are the same.
-    fits = {catalog.side_key(path.name), catalog.side_key(path.stem)}
+    fits = {catalog.side_key(path.name), catalog.side_key(catalog.stem(path))}
     found = [
         repr(str(path.with_name(other)))
         for other in names
-        if Path(other).suffix.casefold() == ".lrf" and catalog.side_key(Path(other).stem) in fits
+        if catalog.suffix(other).casefold() == ".lrf"
+        and catalog.side_key(catalog.stem(other)) in fits
     ]
     if len(found) > 1:
         return (
@@ -825,8 +822,8 @@ def lrf_advice(path, name, lrf, names):
             "Move each one that is not the preview to a new empty folder of its own, so that one "
             f"stays. Then scan the volume again and make a new plan. {TAKES} {UNSURE}"
         )
-    if key != catalog.side_key(path.stem):
-        wanted = path.stem + Path(name).suffix
+    if key != catalog.side_key(catalog.stem(path)):
+        wanted = catalog.stem(path) + catalog.suffix(name)
         return (
             "A new scan alone does not help, because the name does not match the clip. If it is the "
             f"preview of this clip, rename it to {wanted!r}, a name that nothing in this folder has "
@@ -842,9 +839,9 @@ def check_pair(master, companion):
     primary, preview = Path(master), Path(companion)
     if (
         primary.parent != preview.parent
-        or primary.suffix.casefold() not in {".mp4", ".mov"}
-        or preview.suffix.casefold() != ".lrf"
-        or catalog.side_key(preview.stem) != catalog.side_key(primary.stem)
+        or catalog.suffix(primary).casefold() not in {".mp4", ".mov"}
+        or catalog.suffix(preview).casefold() != ".lrf"
+        or catalog.side_key(catalog.stem(preview)) != catalog.side_key(catalog.stem(primary))
     ):
         raise Blocked(
             Lines(
@@ -909,7 +906,7 @@ def execute_pair(session, plan, journal, recheck, progress, entry):
         "original": proof_id(source),
         "stamp": source["stamp"],
         "archive": f"{VAULT}/{pair['id']}",
-        "stored": "original" + split_name(lrf.name)[1],
+        "stored": "original" + catalog.suffix(lrf),
         "survivor": pair["survivor"],
         "companion": None,
     }
@@ -990,7 +987,7 @@ def execute_recording(session, plan, journal, recheck, progress):
         "last_copy": plan.get("last_copy", False),
         "companion": session.sources[plan["source"]].get("companion"),
         "survivor": plan.get("survivor"),
-        "stored": "original" + split_name(path.name)[1],
+        "stored": "original" + catalog.suffix(path),
         # The state before the move. A protection at another path can name it.
         "stamp": session.sources[plan["source"]]["stamp"],
         "decisions": session.store.read(

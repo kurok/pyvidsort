@@ -148,7 +148,7 @@ operation and release it while idle.
 | [scan.py](../../pyvidsort/scan.py) | Walk a volume, recognize companions, card folders and protections, and probe only stale metadata. |
 | [incomplete.py](../../pyvidsort/incomplete.py) | Save why a scan did not finish and with which options, and say why a volume cannot be used. |
 | [failures.py](../../pyvidsort/failures.py) | Remember which clips a scan could not read, [until a light or deep scan reads them](../decisions/0060-unreadable-clips.md). |
-| [catalog.py](../../pyvidsort/catalog.py) | Own the catalog schema, scan generations, volume identity, path matching and the size limit of the preview folder. Decide which recordings a neighboring file can belong to. Scan, archive, quarantine and purge share this rule. Invalidate measurements and batch reuse on a forced refresh. |
+| [catalog.py](../../pyvidsort/catalog.py) | Own the catalog schema, scan generations, volume identity, path matching and the size limit of the preview folder. Split file names into stem and extension, and decide which recordings a neighboring file can belong to. Scan, archive, quarantine and purge share these rules. Invalidate measurements and batch reuse on a forced refresh. |
 
 ### Comparison
 

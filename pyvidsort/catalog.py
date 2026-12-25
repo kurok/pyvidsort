@@ -42,6 +42,24 @@ def side_key(name):
     return name_key(unicodedata.normalize("NFD", name).casefold())
 
 
+def split_name(name):
+    """Split off the extension as Python before 3.14 did.
+
+    Use this rule for every clip and its companions. For "..mp4", Path.suffix depends on the
+    Python version, and os.path.splitext finds no extension.
+    """
+    dot = name.rfind(".")
+    return (name[:dot], name[dot:]) if 0 < dot < len(name) - 1 else (name, "")
+
+
+def stem(path):
+    return split_name(os.path.basename(path))[0]
+
+
+def suffix(path):
+    return split_name(os.path.basename(path))[1]
+
+
 # Sony writes more files for C0001.MP4 or C0001.MXF: C0001M01.XML, C0001R01.BIM, C0001I01.PPN
 # and C0001M02.KLV. Add only names from a public source, and write it to the applicability log.
 SONY = {".xml": "m01", ".bim": "r01", ".ppn": "i01", ".klv": "m02"}
@@ -54,9 +72,8 @@ def companion_keys(name):
 
     The scan, archives, quarantine and purge must all use this rule.
     """
-    path = Path(name)
-    key = side_key(path.stem)
-    tag = SONY.get(path.suffix.casefold())
+    key = side_key(stem(name))
+    tag = SONY.get(suffix(name).casefold())
     end = COPIED.search(key).start()
     if tag and key[:end].endswith(tag):
         # C0001M01 2.XML belongs to C0001 2.MP4, never to C0001.MP4.

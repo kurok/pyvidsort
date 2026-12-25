@@ -167,7 +167,7 @@ def recording(session, items, keep, operation, *, guards=None):
             "A retained fragment is shorter than 0.1 seconds. Adjust the cut.",
             advice=" End the mark next to this fragment and mark the passage again, longer or shorter.",
         )
-    stem, suffix = storage.split_name(path.name)
+    stem, suffix = catalog.split_name(path.name)
     output = str(path.with_name(f"{stem}.review-{operation[:8]}.mp4")) if retained else None
     proxy = source["companion"]
     if proxy and not card["preview"]:

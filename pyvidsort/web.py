@@ -18,7 +18,7 @@ from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import commands, flush, inspection, needs
+from . import catalog, commands, flush, inspection, needs
 from .cleanup import Cleanup
 from .commands import Lines
 from .library_web import Library
@@ -385,7 +385,8 @@ class Handler(BaseHTTPRequestHandler):
             mime = (
                 "video/mp4"
                 if kind == "lrf"
-                else mimetypes.guess_type(source["path"])[0] or "application/octet-stream"
+                else mimetypes.guess_type("clip" + catalog.suffix(source["path"]))[0]
+                or "application/octet-stream"
             )
             with session.opened(token, kind == "lrf") as f:
                 self.stream(f, os.fstat(f.fileno()).st_size, mime)

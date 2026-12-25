@@ -52,7 +52,7 @@ STRAY = {
 
 
 # Python 3.14 finds no extension in "..mp4". The first rule is that of all older versions.
-SPLITS = quarantine.split_name, os.path.splitext
+SPLITS = catalog.split_name, os.path.splitext
 
 
 @contextmanager
@@ -634,10 +634,10 @@ class RejectedClips(Damage, unittest.TestCase):
         self.assertTrue(self.check_surfaces(master, good))
 
     def test_only_the_extension_rule_differs_between_python_versions(self):
-        self.assertEqual(quarantine.split_name("..mp4"), (".", ".mp4"))
-        self.assertEqual(quarantine.split_name(".mp4"), (".mp4", ""))
-        self.assertEqual(quarantine.split_name("a.b.MP4"), ("a.b", ".MP4"))
-        self.assertEqual(quarantine.split_name("a."), ("a.", ""))
+        self.assertEqual(catalog.split_name("..mp4"), (".", ".mp4"))
+        self.assertEqual(catalog.split_name(".mp4"), (".mp4", ""))
+        self.assertEqual(catalog.split_name("a.b.MP4"), ("a.b", ".MP4"))
+        self.assertEqual(catalog.split_name("a."), ("a.", ""))
         path = Path("x/..a.mp4")
         for split in SPLITS:
             with python_names(split):
@@ -648,16 +648,11 @@ class RejectedClips(Damage, unittest.TestCase):
         for folder in (self.root, self.root / "x"):
             (folder / "..LRF").write_bytes(b"preview")
 
-        def scan():
-            # Python 3.14 does not list such a clip. An older version can have listed it.
-            with python_names(quarantine.split_name):
-                self.scan()
-
-        scan()
+        self.scan()
         self.reject("c.mp4")
         for writer, reader in product(SPLITS, repeat=2):
             with self.subTest(writer=writer.__name__, reader=reader.__name__):
-                scan()
+                self.scan()
                 self.reject("..mp4", "b.mp4")
                 with python_names(writer):
                     plan = self.plan("--clip", "x/..mp4", "--clip", "x/b.mp4")
@@ -903,8 +898,7 @@ class SegmentMarks(Damage, refusals.ReviewFixture):
 
         for writer, reader in product(SPLITS, repeat=2):
             with self.subTest(writer=writer.__name__, reader=reader.__name__):
-                with python_names(quarantine.split_name):
-                    self.scan()
+                self.scan()
                 with self.db:
                     self.db.execute("UPDATE clips SET metadata=?", (meta,))
                 self.session = Session(self.db, self.home, self.result)

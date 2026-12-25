@@ -111,7 +111,7 @@ def archive_prefix(item, path, layout):
                 return prefix / f"{date.year:04d}" / f"{date.month:02d}" / f"{date.day:02d}"
         return prefix / "Undated"
     if layout == "format":
-        ext = path.suffix[1:]
+        ext = catalog.suffix(path)[1:]
         return prefix / (ext.lower() if ext.isascii() and ext.isalnum() else "other")
     return prefix
 
@@ -124,12 +124,12 @@ class Listing:
         self.companions = defaultdict(list)
         self.videos = defaultdict(list)
         for name in names:
-            suffix = Path(name).suffix.casefold()
+            suffix = catalog.suffix(name).casefold()
             if suffix in COMPANIONS or suffix == ".lrf":
                 for key in catalog.companion_keys(name):
                     self.companions[key].append(name)
             if suffix in VIDEO:
-                self.videos[catalog.side_key(Path(name).stem)].append(name)
+                self.videos[catalog.side_key(catalog.stem(name))].append(name)
 
 
 def listed(folder, place, listings, live):
@@ -176,9 +176,11 @@ def members(index, item, layout="source", folders=None, listings=None, live=True
     with storage.directory(source, path.parent) as folder:
         place = Path(item["volume"]) / path.parent
         listing = listed(folder, place, {} if listings is None else listings, live)
-        keys = {catalog.side_key(path.stem), catalog.side_key(path.name)}
+        keys = {catalog.side_key(catalog.stem(path)), catalog.side_key(path.name)}
         found = {s for key in keys for s in listing.companions.get(key, ()) if s != path.name}
-        wrong = found ^ expected | {s for s in found if Path(s).suffix.casefold() not in SUPPORTED}
+        wrong = found ^ expected | {
+            s for s in found if catalog.suffix(s).casefold() not in SUPPORTED
+        }
         if wrong:
             raise Stale(
                 f"Companion set changed or unsupported: {', '.join(map(repr, sorted(wrong)))}. "

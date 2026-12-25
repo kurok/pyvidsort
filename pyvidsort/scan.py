@@ -373,10 +373,10 @@ def unmatched(names, clips=None):
     A report only names them, so that nobody loses the metadata of a clip without knowing.
     """
     files = [Path(name) for name in sorted(names) if not name.startswith("._")]
-    videos = [p for p in files if p.suffix.casefold() in VIDEO]
-    previews = [p for p in files if p.suffix.casefold() == ".lrf"]
-    owners = {catalog.side_key(p.stem) for p in videos}
-    stems = owners if clips is None else {catalog.side_key(Path(c).stem) for c in clips}
+    videos = [p for p in files if catalog.suffix(p).casefold() in VIDEO]
+    previews = [p for p in files if catalog.suffix(p).casefold() == ".lrf"]
+    owners = {catalog.side_key(catalog.stem(p)) for p in videos}
+    stems = owners if clips is None else {catalog.side_key(catalog.stem(c)) for c in clips}
     originals = {ENDING.sub("", s) for s in stems}
     parts = {part for s in stems | originals for part in heads(s) | tails(s)}
     recordings = {catalog.side_key(p.name) for p in videos}
@@ -384,13 +384,13 @@ def unmatched(names, clips=None):
     # An LRF pairs only by the name without the extension. So clip.mp4.LRF is not the preview of
     # clip.mp4, but it stops a cleanup of this clip.
     named = recordings if clips is None else {catalog.side_key(Path(c).name) for c in clips}
-    paired = {catalog.side_key(p.stem) for p in videos}
+    paired = {catalog.side_key(catalog.stem(p)) for p in videos}
     result = []
     for path in files:
-        if path.suffix.casefold() not in SIDECARS:
+        if catalog.suffix(path).casefold() not in SIDECARS:
             continue
-        key = catalog.side_key(path.stem)
-        if path.suffix.casefold() == ".lrf" and key in named - paired:
+        key = catalog.side_key(catalog.stem(path))
+        if catalog.suffix(path).casefold() == ".lrf" and key in named - paired:
             result.append(path.name)
             continue
         if not owners.isdisjoint(catalog.companion_keys(path.name)):
@@ -398,7 +398,7 @@ def unmatched(names, clips=None):
         if catalog.side_key(EXPORTED.sub("", path.name)) in recordings:
             continue
         # C0001M01.XML is close to each copy of C0001.MP4, and the other way round.
-        letters = TAGGED.get(path.suffix.casefold(), "")
+        letters = TAGGED.get(catalog.suffix(path).casefold(), "")
         sony = [key[: tag.start()] for tag in TAG.finditer(key) if tag[0][0] in letters]
         plain = ENDING.sub("", key)
         if (
@@ -455,7 +455,7 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
         for kinds in (VIDEO, COMPANIONS - VIDEO | {".lrf"}):
             before = len(helpers)
             for name in sorted(helpers):
-                if Path(name).suffix.lower() not in kinds or excluded(local / name):
+                if catalog.suffix(name).lower() not in kinds or excluded(local / name):
                     continue
                 budget.check()
                 try:
@@ -503,19 +503,19 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
         masters = Counter()
         helpers = find_helpers(files, local, fd)
         for name in files:
-            p = Path(name)
             if name in helpers:
                 continue
-            if p.suffix.lower() in (".mp4", ".mov"):
-                masters[catalog.side_key(p.stem)] += 1
-            if p.suffix.lower() == ".lrf" and not excluded(local / name):
+            ext = catalog.suffix(name).lower()
+            if ext in (".mp4", ".mov"):
+                masters[catalog.side_key(catalog.stem(name))] += 1
+            if ext == ".lrf" and not excluded(local / name):
                 try:
                     info = os.stat(name, dir_fd=fd, follow_symlinks=False)
                 except OSError as exc:
                     failed(exc, folder / name)
                     continue
                 if stat.S_ISREG(info.st_mode) and info.st_dev == device:
-                    lrfs[catalog.side_key(p.stem)].append(
+                    lrfs[catalog.side_key(catalog.stem(name))].append(
                         {
                             "path": (local / name).as_posix(),
                             "size": info.st_size,
@@ -524,7 +524,7 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
                     )
                     previews["files"] += 1
                     previews["bytes"] += info.st_size
-            if p.suffix.lower() in COMPANIONS:
+            if ext in COMPANIONS:
                 for key in catalog.companion_keys(name):
                     sidecars[key].append(name)
         loose.extend(
@@ -533,7 +533,7 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
         card = any(p.casefold() in CARD for p in folder.parts)
         for name in sorted(files):
             path = local / name
-            ext = path.suffix.lower()
+            ext = catalog.suffix(path).lower()
             if ext not in VIDEO or name in helpers or excluded(path):
                 budget.skipped += 1
                 continue
@@ -546,7 +546,7 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
             if not stat.S_ISREG(info.st_mode) or info.st_dev != device:
                 budget.skipped += 1
                 continue
-            stem = catalog.side_key(path.stem)
+            stem = catalog.side_key(catalog.stem(path))
             related = set(sidecars[stem] + sidecars[catalog.side_key(name)])
             related.discard(name)
             reasons = []
@@ -559,7 +559,7 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
                 else:
                     reasons.append("ambiguous LRF")
             companions = sorted(related)
-            suffixes = {Path(c).suffix.casefold() for c in companions}
+            suffixes = {catalog.suffix(c).casefold() for c in companions}
             if companions:
                 reasons.append("companion")
             if suffixes & HOLD_MARKERS:

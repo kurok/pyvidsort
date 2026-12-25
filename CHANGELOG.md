@@ -772,5 +772,11 @@ Keywords and suggestions:
   says if a step compares whole files, which can take long, and explains `NAME` in a command
   if the path of your work directory cannot be printed
   ([#263](https://github.com/kurok/pyvidsort/issues/263)).
+- A clip with only dots before the extension, such as `..mp4`, is handled in the same way on
+  every Python version. Before, Python 3.14 found no extension in such a name. A scan left
+  the clip out, and a `..keep` file did not protect it if an older Python had scanned it.
+  Existing catalogs need no change. If you scanned with Python 3.14, scan again to list
+  such clips. The browser review now also gets the right media type for them
+  ([#220](https://github.com/kurok/pyvidsort/issues/220)).
 
 [Unreleased]: https://github.com/kurok/pyvidsort/commits/main

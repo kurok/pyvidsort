@@ -5,6 +5,17 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 25 December 2026 · `catalog.split_name` splits all names of clips, companions and destinations,
+  for [#220](https://github.com/kurok/pyvidsort/issues/220). No decision record changes.
+  - Python 3.14 finds no extension in a name like `..mp4`. The function keeps the rule of Python
+    3.9 to 3.13, so a catalog from these versions stays correct without a migration. A catalog
+    that Python 3.14 wrote lacks such clips until the next scan.
+  - The checks of [0009](0009-reversible-cleanup.md) and [0010](0010-permanent-purge.md) have the
+    same conditions as before. On Python 3.14 they now also see a `..keep` file beside `..mp4`.
+  - The journal reader still accepts the names that older versions wrote on Python 3.14.
+  - `tests.test_dot_names` runs scan, plan, quarantine, purge and archive with both rules of
+    pathlib on any Python version. It also fails if other code splits a name with pathlib. The
+    exceptions are the name of a batch job, the files of a model and that journal reader.
 - 25 December 2026 · Terminal messages say what was wrong and what to do next, for
   [#192](https://github.com/kurok/pyvidsort/issues/192).
   - [0010](0010-permanent-purge.md) stays the same. A purge approval still ends after one attempt,

@@ -9,6 +9,7 @@ import sys
 from contextlib import closing, contextmanager, suppress
 from datetime import datetime
 
+from . import catalog
 from .flush import UNCONFIRMED, store, sync, whole_volume
 
 FORMATS = {
@@ -219,7 +220,7 @@ def find_clips(source):
     clips = []
     helpers = 0
     for path in sorted(source.iterdir()):
-        if path.suffix.lower() not in FORMATS:
+        if catalog.suffix(path).lower() not in FORMATS:
             continue
         try:
             if not stat.S_ISREG(path.lstat().st_mode):
@@ -380,7 +381,7 @@ def copy_clips(clips, helpers, destination, by, apply, check):
                 failed += 1
                 print(f"Not copied. {video} {problem}.", file=sys.stderr)
                 continue
-            folder = video.suffix.lower()[1:]
+            folder = catalog.suffix(video).lower()[1:]
             if by == "date":
                 folder = datetime.fromtimestamp(info.st_mtime).strftime("%Y/%m")
             target = destination.path / folder / video.name

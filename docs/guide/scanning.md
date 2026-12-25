@@ -303,6 +303,8 @@ and scan again. For `clip.mp4` you can use any of these names:
 - `clip.mp4.keep` or `clip.mp4.protect`
 - `clip.LRF.keep` or `clip.LRF.protect`, if the clip has an LRF preview
 
+The part before the last dot counts, also if it has only dots. So `..keep` protects `..mp4`.
+
 ```sh
 touch /Volumes/SHOOT/Camera/clip.keep
 pyvidsort scan /Volumes/SHOOT -r --volume SHOOT --profile light

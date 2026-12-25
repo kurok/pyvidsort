@@ -346,7 +346,7 @@ def check_holds(session, record, prior, db):
         companion = (
             record.get("companion") if prior == "applied" and not record.get("preview_id") else None
         )
-        names = {catalog.side_key(path.name), catalog.side_key(path.stem)}
+        names = {catalog.side_key(path.name), catalog.side_key(catalog.stem(path))}
         if companion:
             check_hold(session.home, session.root["name"], companion["path"])
             names.add(catalog.side_key(Path(companion["path"]).name))
@@ -357,12 +357,11 @@ def check_holds(session, record, prior, db):
         if record.get("preview_id"):
             names.add(catalog.side_key(Path(record["companion"]["path"]).name))
         for name in os.listdir(folder):
-            side = Path(name)
             if names.isdisjoint(catalog.companion_keys(name)):
                 continue
-            if side.suffix.casefold() in COMPANIONS:
+            if catalog.suffix(name).casefold() in COMPANIONS:
                 raise Stale("Companion or hold present at the former path.")
-            if side.suffix.casefold() == ".lrf" and (
+            if catalog.suffix(name).casefold() == ".lrf" and (
                 not companion or name != Path(companion["path"]).name
             ):
                 raise Stale("Unexpected LRF at the former path.")
@@ -751,7 +750,7 @@ def roles(record, prior, survivors):
         missing, kind = "original after a cut", "retained edit"
     else:
         missing, kind = "paired LRF" if record.get("master_id") else "whole recording", "exact copy"
-    is_lrf = Path(record["path"]).suffix.casefold() == ".lrf"
+    is_lrf = catalog.suffix(record["path"]).casefold() == ".lrf"
     # The purge saved the kind of its survivor. An entry without it is still clear.
     if record["purge"].get("kind", kind) != kind or is_lrf != bool(record.get("master_id")):
         return {

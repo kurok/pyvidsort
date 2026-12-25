@@ -266,7 +266,7 @@ def inspect_whole(session, item, row, run):
         "source": source,
         "path": str(path),
         "output": None,
-        "archive": f"{storage.VAULT}/{run}/original{storage.split_name(path.name)[1]}",
+        "archive": f"{storage.VAULT}/{run}/original{catalog.suffix(path)}",
         "cuts": [],
         "retain": [],
         "lrf": proxy["path"] if proxy else None,
@@ -633,7 +633,7 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
                     if not keeper:
                         continue
                     preview_id = paired.get(path) or secrets.token_hex(16)
-                    suffix = storage.split_name(Path(p["lrf"]).name)[1]
+                    suffix = catalog.suffix(p["lrf"])
                     p["paired_lrf"] = {
                         "id": preview_id,
                         "survivor": keeper,

@@ -1083,7 +1083,7 @@ def incoming(index, db, home, args, items, volume=None):
     if not args.input:
         raise ValueError("Supply an interchange file.")
     path = Path(args.input)
-    fmt = args.format or path.suffix.lower().lstrip(".")
+    fmt = args.format or catalog.suffix(path).lower().lstrip(".")
     if fmt not in ("json", "csv"):
         raise ValueError("Choose JSON or CSV. For XMP use tags inspect CLIP --xmp FILE.")
     rows = load(path, args.command, fmt)

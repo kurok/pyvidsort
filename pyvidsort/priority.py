@@ -380,7 +380,7 @@ def export(index, target, result):
     parent = wording.real_folder(target.parent)
     if overlapping(index, parent, "Volume {} can contain the folder of the report."):
         raise Stale("Save review reports outside source roots.")
-    extension = target.suffix.lower()
+    extension = catalog.suffix(target).lower()
     if extension not in {".json", ".csv"}:
         raise ValueError("Choose a .csv or .json report.")
     with os.fdopen(
