@@ -174,9 +174,10 @@ strict one.
 already saved for finished clips stay. You get no report, and the exit status is 130.
 
 **Running again.** Unchanged, finished clips are skipped and counted as `reused`. After a change of
-the model, the next job looks at all clips again. A clip that changed, disappeared or left the
-catalog during the job is listed in `errors` and gets no suggestions. The job goes on with the next
-clip. Reconnect the drive, scan again and retry.
+the model, the next job looks at all clips again. It also looks again at a clip with a
+[damaged suggestion](troubleshooting.md#decisions-and-tags). A clip that changed, disappeared or
+left the catalog during the job is listed in `errors` and gets no suggestions. The job goes on with
+the next clip. Reconnect the drive, scan again and retry.
 
 | Report shows | Meaning | What to do |
 | --- | --- | --- |

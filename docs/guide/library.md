@@ -80,7 +80,8 @@ then off.
 
 If a number says **Unknown**, pyvidsort cannot read something that it saved. The cleanup
 page gives the reason. If the page names a clip with a damaged entry, scan the drive again
-to [repair the entry](troubleshooting.md#scanning). A scan does not repair saved marks.
+to [repair the entry](troubleshooting.md#scanning). A scan does not repair saved marks or
+[damaged labels](troubleshooting.md#decisions-and-tags).
 
 ### Enable only the operations you need
 
@@ -362,6 +363,7 @@ the reason. Change the labels by hand instead, with `tag`, `decide` or the brows
 | A clip was changed after this batch | Run the command in the message first. Without a command, change the labels by hand. |
 | An undo would reject the clip again | The clip has a hold, or no other copy of it would stay. Change the choice with `decide`. |
 | The batch is already undone | Nothing. |
+| The history entry or the labels are damaged | See [Decisions and tags](troubleshooting.md#decisions-and-tags). |
 
 **A command that changes nothing saves nothing.** If you repeat `tag add`, `decide` or
 `tags import`, the first batch stays the newest one and can still be undone. If only some
@@ -467,6 +469,7 @@ clip in the list.
 - The file is still the same recording. Scan again. The hold then moves to the clip in the
   list, and you can take it back there.
 - The list has a damaged entry. It could be the file with this hold. Scan again.
+- The labels with this hold are [damaged](troubleshooting.md#decisions-and-tags).
 - Another program uses the recovery journal. Try again.
 
 **The recording with this hold can come back,** from quarantine, with another card or with a
@@ -819,6 +822,10 @@ change of the clip, you can undo it instead.
 **A rejected clip cannot get the hold of saved ranges.** If it is the only match, its row stays
 in the list. Take back the reject with `pyvidsort decide CLIP_ID --undecided`, or leave the
 row out.
+
+**A clip with [damaged labels](troubleshooting.md#decisions-and-tags) gets nothing.** It is in
+the list with the choice `unknown` and without a command. If it is the only match, its row stays
+in the list. The other rows are imported as usual.
 
 **A clip that cannot be read is named.** It can be a copy of a clip with labels, so nothing is
 imported without `--skip-unclear`. With it, the rows of the same size stay in the list with the path

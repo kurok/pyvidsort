@@ -396,8 +396,12 @@ class DamagedStateTests(unittest.TestCase):
             self.assertNotIn("warnings", self.report(*suggest))
             self.assertEqual([i["path"] for i in infer.call_args[0][4]], ["a.mp4", "b.mp4"])
             for path, name in (("a.mp4", "1"), ("b.mp4", "2")):
-                sql = "INSERT INTO suggestions(id,clip,label,category,evidence) VALUES(?,?,'x','y','{}')"
-                self.sql(sql, name, self.item(path)["id"])
+                sql = (
+                    "INSERT INTO suggestions(id,clip,label,category,evidence) VALUES(?,?,'x','y',?)"
+                )
+                moments = [{"source": "original", "at": 1}]
+                evidence = {"model": "m", "digest": "d", "prompt": "p", "moments": moments}
+                self.sql(sql, name, self.item(path)["id"], json.dumps(evidence))
             self.save()
             self.damage("stamp", "null")
             self.named(self.report(*suggest, code=1))
@@ -957,8 +961,10 @@ class DamagedStateTests(unittest.TestCase):
                     path.write_bytes(content)
                 self.sql("UPDATE library SET data=?", value)
                 report = self.scan(code=1)
-                self.assertEqual((report["files"], report["labels"]), (3, None))
-                self.assertIn("Could not read the labels", report["warnings"][0])
+                self.assertEqual((report["files"], set(report["labels"].values())), (3, {0}))
+                self.assertIn("damaged labels: ", report["warnings"][0])
+                self.assertIn("'b.mp4'", report["warnings"][0])
+                self.assertIn("review.sqlite from your backup", report["warnings"][0])
 
     def test_damaged_catalog_file_stays_an_error(self):
         self.prepare()

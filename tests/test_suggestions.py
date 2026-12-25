@@ -340,11 +340,21 @@ class SuggestionTests(ReviewFixture):
     def test_damaged_saved_samples_are_replaced_by_new_pictures(self):
         item = {"volume": "Test", "path": self.target.name, "stamp": "[]", "duration": 8}
         good = json.dumps(["2:x", 0, "[]", None, 8])
-        samples = {"source": "original", "frames": {"usable": [[1, 0], [2, 0]]}}
+
+        def frames(*times):
+            """Only the times are damaged. All other parts are as an analysis saves them."""
+            used = [{"target": 1, "time": at, "keyframe": 0, "state": "used"} for at in times]
+            return {"usable": [[at, "a" * 64] for at in times], "coverage": used}
+
+        samples = {"source": "original", "frames": frames(1, 2), "fallback": None}
         for key, features, expected in (
             (good, json.dumps(samples), [(1, None), (2, None)]),
             ("{", "{}", [(2, None), (6, None)]),
             ("5", "{}", [(2, None), (6, None)]),
+            *(
+                (key, json.dumps(samples), [(2, None), (6, None)])
+                for key in ("{", "5", "[]", '[5, 0, "[]", null, 8]', '["2:x", 0, "[1]", null, 8]')
+            ),
             (good, "{}", [(2, None), (6, None)]),
             (good, "5", [(2, None), (6, None)]),
             (good, "[" * 200_000, [(2, None), (6, None)]),
@@ -354,9 +364,11 @@ class SuggestionTests(ReviewFixture):
                 for usable in (
                     [],
                     {"usable": [1, 2]},
-                    {"usable": [["x", 0], [2, 0]]},
-                    {"usable": [[-1, 0], [2, 0]]},
-                    {"usable": [[1, 0], [9, 0]]},
+                    frames("x", 2),
+                    frames(-1, 2),
+                    frames(1, 9),
+                    frames(True, 2),
+                    frames(10**400),
                 )
             ),
         ):

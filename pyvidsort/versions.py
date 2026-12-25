@@ -16,6 +16,9 @@ drops nothing. An undone change does not count. Decision record 0055 has the rea
 
 A person can end the holds of one earlier version. This says nothing about the other versions, so
 an equal hold on one of them stays. Decision record 0056 has the reasons.
+
+Damaged labels stay as they are. Nothing joins them, and they hold their path. A damaged entry of
+the history can have been any change. So it ends no hold and confirms no Reject.
 """
 
 import copy
@@ -49,6 +52,9 @@ LIMITS = {"keyword": 256, "passage": 500}
 Event = namedtuple("Event", "time value row")
 NEVER = Event(0, None, None)
 Version = namedtuple("Version", "row labels verdict final")
+# A report says this about damaged labels.
+UNTOUCHED = "The scan leaves these labels as they are."
+UNLISTED = "This list does not show these labels."
 # Only a write creates this table. Reading works with the read-only file of an earlier pyvidsort.
 TABLE = """CREATE TABLE IF NOT EXISTS versions (
   id TEXT PRIMARY KEY, folder TEXT, stamp TEXT, sample TEXT,
@@ -131,6 +137,12 @@ def split(data):
     return labels
 
 
+def saved(text):
+    """Return each saved label by its name, or None if the labels are damaged."""
+    data = library.saved_labels(text)
+    return None if data is None else split(data)
+
+
 def join(labels):
     """Return the clip data that has these labels."""
     data = copy.deepcopy(library.EMPTY)
@@ -156,30 +168,41 @@ def held(labels):
 
 
 def live(db, volume=None, *, uid=None, only_held=False):
-    """Yield each clip version that has labels or that a person cleared, newest change first."""
+    """Yield each clip version that has labels or that a person cleared, newest change first.
+
+    Damaged labels are None. They count as a hold.
+    """
     sql = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='versions'"
     empty = "(SELECT NULL AS id, NULL AS stamp, NULL AS sample, 0 AS reported, 0 AS rejected)"
-    saved = "versions" if db.execute(sql).fetchall() else empty
+    table = "versions" if db.execute(sql).fetchall() else empty
     # SQLite finds one clip by its ID only without a condition for the other case.
-    single = "" if uid is None else "AND l.id=?2"
+    single, values = ("", (volume,)) if uid is None else ("AND l.id=?2", (volume, uid))
     for row in db.execute(
-        f"""SELECT l.*, v.stamp, v.sample, v.reported, v.rejected,
+        f"""SELECT l.id, l.volume, CAST(l.path AS TEXT) AS path, l.revision, l.held, l.data,
+           typeof(l.path) AS path_type, v.stamp, v.sample, v.reported, v.rejected,
            coalesce(c.rowid, 0) AS change, c.origin, c.created
-           FROM library l LEFT JOIN {saved} v ON v.id=l.id
+           FROM library l LEFT JOIN {table} v ON v.id=l.id
            LEFT JOIN changes c ON c.id=l.id AND c.revision=l.revision
-           WHERE (?1 IS NULL OR l.volume=?1) {single} AND l.held>=?3
+           WHERE (?1 IS NULL OR l.volume=?1) {single}
            ORDER BY change DESC""",
-        (volume, uid, int(only_held)),
+        values,
     ).fetchall():
-        labels = split(json.loads(row["data"]))
-        if labels or row["origin"] != MOVED:
-            yield row, labels
+        # Nothing can join labels with a damaged path, so they count as damaged too.
+        good = row["path_type"] == "text" and library.is_path(row["path"])
+        labels = saved(row["data"]) if good else None
+        if labels is not None:
+            if only_held and not (row["held"] or held(labels)):
+                continue
+            if not labels and row["origin"] == MOVED:
+                continue
+        yield row, labels
 
 
 def listed(index, root, path):
     """Return the ID and the stamp of the clip that the list has at this path."""
     clip = (
         root
+        and library.is_path(path)
         and index.execute(
             "SELECT stamp FROM clips WHERE root=? AND path=?", (root["name"], path)
         ).fetchone()
@@ -211,7 +234,7 @@ def forecast(home, index, root):
         with library.connect(home) as db:
             for row, labels in live(db, root["name"]):
                 uid, stamp = listed(index, root, row["path"])
-                if uid == row["id"] and labels:
+                if uid == row["id"] and labels != {}:
                     clips += 1
                     unchecked += not is_sample(row["sample"]) and catalog.coarse_stamp(stamp)
     return clips, unchecked
@@ -241,6 +264,7 @@ def follow(rows):
     A step is a change with a mark whether it still counts. An undo takes back the change just
     before it, which can be an undo too. An undo of an earlier batch takes back the last step that
     counts and made a difference. The steps after it made none, so they no longer count either.
+    If damaged labels hide which step it took back, it counts as a change of its own.
     """
     steps, step, taken = [], None, {}
     for row in rows:
@@ -248,7 +272,7 @@ def follow(rows):
             step = None
         elif row["origin"] == "undo" and step:
             step["counts"] = not step["counts"]
-        elif row["origin"] == library.UNDO_EARLIER:
+        elif row["origin"] == library.UNDO_EARLIER and traceable(steps, row):
             for step in reversed([step for step in steps if step["counts"]]):
                 step["counts"] = False
                 if differs(step["row"]) or not differs(row):
@@ -260,8 +284,26 @@ def follow(rows):
     return steps, taken
 
 
+def traceable(steps, row):
+    """Say whether the history shows which step an undo of an earlier batch took back."""
+    before, after = both(row)
+    if before is None or after is None:
+        return False
+    counted = (step["row"] for step in reversed(steps) if step["counts"])
+    # The first damaged step before it can be the one, or can have made no difference.
+    step = next(filter(differs, counted), None)
+    return before == after or step is None or None not in both(step)
+
+
+def both(row):
+    """Return the labels before and after a change. Damaged labels are None."""
+    return library.saved_labels(row["before_data"]), library.saved_labels(row["data"])
+
+
 def differs(row):
-    return json.loads(row["before_data"]) != json.loads(row["data"])
+    """Say whether a change made a difference. Damaged labels can hide one, so they count as one."""
+    before, after = both(row)
+    return before is None or after is None or before != after
 
 
 def others(db, clip):
@@ -315,14 +357,20 @@ def history(db, ids):
                 todo += [other["id"] for other in joined]
             else:
                 person = row
-        if person and split(json.loads(person["data"])).get(CHOICE) != "reject":
+        if person and (saved(person["data"]) or {}).get(CHOICE) != "reject":
             log[SHOWN].append(Event(person["time"], None, person))
     for row in sorted((s["row"] for s in steps if s["counts"]), key=lambda row: row["time"]):
         if row["origin"] == RELEASED:
             # The hold is gone from this one version. An equal hold on another version stays, also
             # on the listed clip.
             continue
-        before, after = (split(json.loads(row[key])) for key in ("before_data", "data"))
+        before, after = (saved(row[key]) for key in ("before_data", "data"))
+        if before is None or after is None:
+            # This change can have set every label again, or replaced a Reject.
+            for name in log.keys() - {SHOWN}:
+                log[name] = [event for event in log[name] if event.value is not None]
+            log[SHOWN].append(Event(row["time"], None, row))
+            continue
         # The history does not tell if a person set a label again that the clip still had. In doubt
         # each change does this to the holds, and a change without a difference to all labels.
         same = before == after
@@ -410,18 +458,24 @@ def carry(home, index, volume, budget, fill, unstored):
     unstored ones.
     """
     counts = {"moved": 0, "rejects": 0, **dict.fromkeys(LEFT, 0)}
-    report = {"labels": counts, "rejects_to_review": [], "holds_to_review": []}
+    damaged = []
+    report = {"labels": counts, "rejects_to_review": [], "holds_to_review": [], "damaged": damaged}
     stopped = None
     if not used(home):
         return report, stopped
     root = index.execute("SELECT * FROM roots WHERE name=?", (volume,)).fetchone()
     with library.connect(home) as db, flush.noting(unstored), db:
         paths = defaultdict(dict)
+        unread = set()
         for row, labels in live(db, volume):
+            if labels is None:
+                unread.add(row["id"])
+                damaged.append((volume, row["path"], library.DAMAGED))
+                continue
             paths[row["path"]][row["id"]] = Version(row, labels, "untouched", True)
         for path, found in paths.items():
             uid, stamp = listed(index, root, path)
-            if uid is None:
+            if uid is None or uid in unread:
                 continue
             blank = {"sample": None, "rejected": 0}
             current = found.pop(uid, Version(blank, {}, "untouched", True))
@@ -490,12 +544,12 @@ def carry(home, index, volume, budget, fill, unstored):
 def sources(db, row, labels, log):
     """Name the version that had each label. A join can put an old value on another version."""
     had, before = [], None
-    for saved in db.execute("SELECT * FROM changes WHERE id=? ORDER BY revision", (row["id"],)):
+    for change in db.execute("SELECT * FROM changes WHERE id=? ORDER BY revision", (row["id"],)):
         # A release sets no label, and its undo only brings back what the version had before it.
-        undone = before == RELEASED and saved["origin"] == "undo"
-        if saved["origin"] not in (MOVED, RELEASED) and not undone:
-            had.append(split(json.loads(saved["data"])))
-        before = saved["origin"]
+        undone = before == RELEASED and change["origin"] == "undo"
+        if change["origin"] not in (MOVED, RELEASED) and not undone:
+            had.append(saved(change["data"]) or {})
+        before = change["origin"]
     parts = defaultdict(dict)
     for label in labels:
         # The hold of a choice or project belongs to its value.
@@ -516,8 +570,11 @@ def overview(index, db, volume=None):
     roots = {row["name"]: row for row in index.execute("SELECT * FROM roots")}
     if volume is not None and volume not in roots:
         raise ValueError("Unknown volume.")
-    earlier, rejects = [], []
+    earlier, rejects, damaged = [], [], []
     for row, labels in live(db, volume):
+        if labels is None:
+            damaged.append((row["volume"], row["path"], library.DAMAGED))
+            continue
         uid, _ = listed(index, roots.get(row["volume"]), row["path"])
         clip = {key: row[key] for key in ("id", "volume", "path", "revision")}
         if uid == row["id"]:
@@ -533,11 +590,13 @@ def overview(index, db, volume=None):
             state.update(holds=holds(part, log), release_id=row["id"] if held(part) else None)
             earlier.append({**clip, **state})
     rejects.sort(key=lambda clip: (clip["volume"], clip["path"]))
-    return {
+    report = {
         "files": len(earlier) + len(rejects),
         "earlier": earlier,
         "rejects_to_review": rejects,
     }
+    warnings = library.describe_damaged(damaged, UNLISTED)
+    return {**report, "warnings": warnings} if warnings else report
 
 
 def holds(labels, log):

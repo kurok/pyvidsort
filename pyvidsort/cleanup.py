@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import NamedTuple
 
-from . import catalog, media
+from . import catalog, library, media
 from . import quarantine as storage
 from .library import check_hold
 from .resources import media_job
@@ -176,11 +176,12 @@ def carried_out(records):
 
 
 class Damage(NamedTuple):
-    """What damaged catalog entries hide until a scan repairs them."""
+    """What damaged catalog entries hide until a scan repairs them, and what damaged labels hide."""
 
     paths: list  # Every clip with a damaged entry. It counts as protected.
     stops: bool  # Any clip can be the same file as one of these, so no clip can move.
     unknown: set  # The choices that nobody can count.
+    labels: list = ()  # Every clip with damaged labels. It counts as protected.
 
 
 def damaged_entries(index, review, volume):
@@ -199,7 +200,7 @@ def damaged_entries(index, review, volume):
             saved = review.execute(
                 "SELECT data FROM library WHERE volume=? AND path=?", (volume, row["path"])
             )
-            choices = {json.loads(data)["choice"] for (data,) in saved}
+            choices = {library.saved_choice(data) for (data,) in saved}
             if choices - {"undecided"}:
                 unknown |= choices | {"undecided"}
         else:
@@ -207,7 +208,22 @@ def damaged_entries(index, review, volume):
                 catalog.saved_lrf(row["lrf"])
             except ValueError:
                 stops = True
-    return Damage(paths, stops, unknown)
+    root = index.execute("SELECT * FROM roots WHERE name=?", (volume,)).fetchone()
+    unread = {
+        row["id"]
+        for row in review.execute("SELECT id,path,data FROM library WHERE volume=?", (volume,))
+        if library.saved_row(row) is None
+    }
+    # The path of the labels can be damaged too, so find the clip by its ID.
+    clips = "SELECT path,stamp FROM clips WHERE root=? ORDER BY path"
+    labels = [
+        path
+        for path, stamp in (index.execute(clips, (volume,)) if unread else ())
+        if library.clip_id(root, path, stamp) in unread
+    ]
+    if labels:
+        unknown = set(library.CHOICES)
+    return Damage(paths, stops, unknown, labels)
 
 
 def describe_damage(paths, effect):
@@ -223,13 +239,15 @@ def describe_damage(paths, effect):
 
 def describe_blocked(damage):
     """Describe the damage for the cleanup page and the workspace. Empty when there is none."""
-    if not damage.paths:
-        return ""
-    clips = "this clip" if len(damage.paths) == 1 else "these clips"
-    effect = f"{clips} cannot move to quarantine now"
-    if damage.stops:
-        effect = "no clip can move to quarantine now, and a number can be unknown"
-    return describe_damage(damage.paths, effect)
+    texts = []
+    if damage.paths:
+        clips = "this clip" if len(damage.paths) == 1 else "these clips"
+        effect = f"{clips} cannot move to quarantine now"
+        if damage.stops:
+            effect = "no clip can move to quarantine now, and a number can be unknown"
+        texts.append(describe_damage(damage.paths, effect))
+    found = [(None, path, library.DAMAGED) for path in damage.labels]
+    return " ".join(texts + library.describe_damaged(found, "Nobody can count the choices now."))
 
 
 def count_cuts(index, review, root, done):

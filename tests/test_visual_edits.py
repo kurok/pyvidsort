@@ -220,12 +220,15 @@ class EditChecks(unittest.TestCase):
         self.check()
         self.db.execute("""UPDATE signatures SET features='{"source":"lrf","frames":["!"],"fallback":null}'
                            WHERE mode LIKE 'edit-windows:%'""")
+        self.reads.clear()
         result = self.check()
-        self.assertEqual(result["edit_checks"]["checked_clips"], 0)
+        # Both clips are read again, without --force.
+        self.assertCountEqual(self.reads, [("a.lrf", 0, 6), ("b.lrf", 0, 6)])
+        self.assertEqual(result["edit_checks"]["checked_clips"], 2)
         self.assertEqual(result["edit_checks"]["reused_clips"], 0)
-        self.assertFalse(result["pairs"])
-        self.assertFalse(result["complete"])
-        self.assertTrue(self.check(force=True)["pairs"])
+        self.assertTrue(result["pairs"])
+        self.assertTrue(result["complete"])
+        self.assertEqual(self.check()["edit_checks"]["reused_clips"], 2)
 
     def test_use_the_primary_video_end_when_audio_runs_slightly_longer(self):
         self.video_end = 5.98

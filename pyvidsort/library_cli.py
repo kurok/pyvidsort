@@ -166,11 +166,28 @@ def by_paths(catalog, db, args):
             matches = exact if len(exact) == 1 else matches
         if len(matches) != 1:
             errors.append({"path": raw, "error": "ambiguous" if matches else "unmatched"})
-        elif lib.catalog.DAMAGED in matches[0]["protections"]:
-            errors.append({"path": raw, "error": lib.catalog.DAMAGED})
+        elif lib.damage(matches[0]):
+            errors.append({"path": raw, "error": lib.damage(matches[0])[0]})
         else:
             selected[matches[0]["id"]] = matches[0]
     return list(selected.values()), errors
+
+
+def damaged_revisions(db, uid, rows):
+    """Say which entries of one history are damaged, and if the labels of the clip are."""
+    warnings = []
+    found = [str(row["revision"]) for row in rows if row["data"] is None]
+    if found:
+        what = "entry is" if len(found) == 1 else "entries are"
+        warnings.append(
+            f"{len(found)} history {what} damaged and shown without labels: revision "
+            f"{', '.join(found)}. {lib.RESTORE} to read them."
+        )
+    clip = db.execute("SELECT volume,path,data FROM library WHERE id=?", (uid,)).fetchone()
+    if clip and lib.saved_row(clip) is None:
+        damaged = [(clip["volume"], lib.saved_path(clip["path"]), lib.DAMAGED)]
+        warnings += lib.describe_damaged(damaged, "This list shows the earlier ones.")
+    return warnings
 
 
 def execute(catalog, home, args):
@@ -215,8 +232,10 @@ def execute(catalog, home, args):
                 )
             ]
             for row in rows:
-                row["data"] = json.loads(row["data"])
-            return {"files": len(rows), "history": rows}
+                row["data"] = lib.saved_labels(row["data"])
+            report = {"files": len(rows), "history": rows}
+            warnings = damaged_revisions(db, args.id, rows)
+            return {**report, "warnings": warnings} if warnings else report
         action = getattr(args, "action", None)
         fields = {
             f: getattr(args, f)
@@ -374,6 +393,8 @@ def display(data):
             status = "scan incomplete"
         if i.get("changed") is False:
             status = "unchanged"
+        if lib.DAMAGED in i.get("protections", ()):
+            status = "damaged labels"
         print(
             i["id"],
             repr(i["volume"]),
@@ -436,7 +457,7 @@ def interactive(args, parser, run):
         print(warning, file=sys.stderr)
     status = int(bool(result.get("errors") or result.get("warnings")))
     for i in result["items"]:
-        if not i["online"] or not i["complete"]:
+        if not i["online"] or not i["complete"] or lib.DAMAGED in i["protections"]:
             continue
         if "priority" in i:
             from .priority import display_row

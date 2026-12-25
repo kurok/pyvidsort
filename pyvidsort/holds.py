@@ -49,6 +49,7 @@ COMES_BACK = (
     "this hold no longer protects it."
 )
 JOURNAL = "The recovery journal"
+ON_LISTED = "If you still need the hold, set it on the listed clip."
 # How to take back each hold of the clip that is in the list.
 ENDS = {
     "choice": "decide {} --undecided",
@@ -126,13 +127,17 @@ def holders(index, db, volume, *paths, held=None):
             kind = "listed"
         else:
             kind = "version" if row["id"] in history(db, [uid])[0] else "file"
-        described = holds(labels, history(db, [row["id"]])[1])
+        described = [] if labels is None else holds(labels, history(db, [row["id"]])[1])
+        kind = "unread" if labels is None else kind
         found.append({"id": row["id"], "path": row["path"], "is": kind, "holds": described})
     return found
 
 
 def entries(found):
-    """Name each earlier version with a hold, and the command that shows it and can end it."""
+    """Name each earlier version with a hold, and the command that shows it and can end it.
+
+    No command can read damaged labels.
+    """
     lines = []
     for holder in found[:3]:
         path = brief(holder["path"])
@@ -140,9 +145,11 @@ def entries(found):
             "file": f"Earlier file at {path}",
             "version": f"Earlier version of {path}",
             "unlisted": f"{path}, not in the list of the last scan",
+            "unread": f"Damaged labels of {path}",
         }[holder["is"]]
-        lines.append(f"  {name} · {' · '.join(map(told, holder['holds']))}")
-        lines.append("    " + release_command(holder["id"]))
+        lines.append("  " + " · ".join([name, *map(told, holder["holds"])]))
+        unread = holder["is"] == "unread"
+        lines.append("    " + (f"{library.RESTORE}." if unread else release_command(holder["id"])))
     if len(found) > 3:
         lines.append(f"  {len(found) - 3} more.")
     return lines
@@ -175,6 +182,8 @@ def blockers(home, volume, *paths):
     for holder in found:
         if holder["is"] == "damaged":
             return " " + damaged_entry(volume, holder["path"])
+        if holder["is"] == "unread":
+            return " " + library.damaged_labels([holder["path"]])
     earlier = [holder for holder in found if holder["is"] != "listed"]
     if not earlier:
         return ""
@@ -194,7 +203,9 @@ def blockers(home, volume, *paths):
 def hint(index, db, ids, place=()):
     """Point to the right command for the ID of an earlier version with a hold."""
     for uid in ids:
-        for row, _ in live(db, uid=uid, only_held=True):
+        for row, labels in live(db, uid=uid, only_held=True):
+            if labels is None:
+                return " " + library.damaged_labels([row["path"]])
             root = index.execute("SELECT * FROM roots WHERE name=?", (row["volume"],)).fetchone()
             _, current, stamp = shown(index, root, row["path"]) if root else (None, uid, None)
             if current and current != uid and catalog.saved_stamp(stamp) is None:
@@ -308,7 +319,7 @@ def quarantined(index, home, root, path):
 
 
 def is_held(db, uid):
-    return bool(db.execute("SELECT 1 FROM library WHERE id=? AND held=1", (uid,)).fetchall())
+    return uid is not None and any(live(db, uid=uid, only_held=True))
 
 
 def release(index, home, db, uid, *, revision=None, apply=False):
@@ -323,7 +334,10 @@ def release(index, home, db, uid, *, revision=None, apply=False):
         raise Stale(
             "No saved label has this clip ID. To list earlier versions with a hold: pyvidsort history"
         )
-    volume, path = saved["volume"], saved["path"]
+    volume, path = saved["volume"], library.saved_path(saved["path"])
+    before = library.saved_row(saved)
+    if before is None:
+        raise Stale(library.damaged_labels([path]) + " The hold stays.")
     if revision is not None and revision != saved["revision"]:
         raise Stale("Refresh the stale revision.")
     root = index.execute("SELECT * FROM roots WHERE name=?", (volume,)).fetchone()
@@ -389,7 +403,6 @@ def release(index, home, db, uid, *, revision=None, apply=False):
         state = "replaced"
     same, same_id = other_path(index, root, row, spelled)
     entries_there, damaged = quarantined(index, home, root, path)
-    before = {**library.EMPTY, **json.loads(row["data"])}
     after = {**copy.deepcopy(before), "favorite": False, "project_hold": False, "range_hold": False}
     if any(name[:2] == ("hold", "choice") for name in labels):
         after["choice"] = "undecided"
@@ -435,11 +448,15 @@ def hold_again(db, released, apply):
     if row["revision"] != released["revision"]:
         raise Stale(
             "This version changed after the release, by you or by a scan that moved its labels. "
-            "If you still need the hold, set it on the listed clip."
+            + ON_LISTED
         )
-    before = json.loads(released["before_data"])
+    before, now = library.saved_labels(released["before_data"]), library.saved_labels(row["data"])
+    if now is None:
+        raise Stale(library.damaged_labels([row["path"]]))
+    if before is None:
+        raise Stale(library.damaged_history([row["path"]], ON_LISTED))
     described = holds(split(before), history(db, [row["id"]])[1])
-    result = change(db, row, json.loads(row["data"]), before, "undo", apply)
+    result = change(db, row, now, before, "undo", apply)
     return {**result, "earlier_hold": {"action": "undo", "holds": described}}
 
 

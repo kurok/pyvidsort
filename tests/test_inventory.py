@@ -813,17 +813,17 @@ class InventoryTests(unittest.TestCase):
     def test_saved_decision_protects_the_path_in_either_unicode_form(self):
         composed, decomposed = (unicodedata.normalize(f, "é.mp4") for f in ("NFC", "NFD"))
         self.work.mkdir()
+        add = "INSERT INTO library VALUES (?,'USB',?,1,1,?)"
+        labels = json.dumps(library.EMPTY)
         with library.connect(self.work) as db, db:
-            db.execute("INSERT INTO library VALUES ('1','USB',?,1,1,'{}')", (composed,))
+            db.execute(add, ("1", composed, labels))
         for path in (composed, decomposed):
             with self.assertRaises(Stale):
                 library.check_hold(self.work, "USB", path)
         library.check_hold(self.work, "USB", "e.mp4")
         folder = [unicodedata.normalize(f, "ü") for f in ("NFC", "NFD")]
         with library.connect(self.work) as db, db:
-            db.execute(
-                "INSERT INTO library VALUES ('2','USB',?,1,1,'{}')", (f"{folder[1]}/{composed}",)
-            )
+            db.execute(add, ("2", f"{folder[1]}/{composed}", labels))
         for parent in folder:
             for path in (composed, decomposed):
                 with self.assertRaises(Stale):

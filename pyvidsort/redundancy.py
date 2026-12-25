@@ -8,7 +8,7 @@ from collections import Counter, defaultdict
 
 import numpy as np
 
-from . import media, visual
+from . import catalog, media, visual
 from .resources import BudgetReached
 from .segments import CHUNK, MAX_GAP, decode_chunk
 
@@ -41,7 +41,22 @@ def extract(directory, path, stamp, duration, samples, budget, preview):
     return observations
 
 
+def readable(frames, duration):
+    """Check what extract() saves: a fingerprint, or None without detail, at each time."""
+    times = [at for at, _ in frames]
+    return (
+        bool(frames)
+        and all(catalog.number(at, 0, duration + 0.001) for at in times)
+        and times == sorted(times)
+        and all(
+            code is None or len(base64.b64decode(code, validate=True)) == CODE_BYTES
+            for _, code in frames
+        )
+    )
+
+
 BITS = 548  # 192 brightness + 180 horizontal + 176 vertical comparisons
+CODE_BYTES = (BITS + 7) // 8
 BANDS = 10
 BUCKET_LIMIT = 32
 OFFSET_LIMIT = 128
@@ -376,6 +391,7 @@ def analyze(db, name, budget, **kwargs):
         budget,
         samples=CHUNK,
         extractor=extract,
+        check=readable,
         namespace="redundancy:",
         version_prefix="r1:",
         **kwargs,

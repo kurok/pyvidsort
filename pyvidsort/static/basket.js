@@ -173,6 +173,8 @@ async function browseBatch(payload) {
               "Possible last copy. It will leave the source folder. Restore remains available. Purge is blocked.",
             ),
           );
+          if (row.unread_copies)
+            card.append(el("p", "modeNote", "A copy does not count. " + row.unread_copies));
           if (!data.preview_only) requirePhrase(card, row.id, "ISOLATE " + row.id.slice(0, 8));
         }
         form.append(card);

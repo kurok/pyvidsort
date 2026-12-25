@@ -470,7 +470,8 @@ class SuggestionTests(ReviewFixture):
             return library.records(self.db, db, ids=[self.uid])[0]
 
     def suggest(self, label="harbor", pid="a" * 24):
-        evidence = {"model": "m", "digest": "d", "prompt": "p", "moments": [{"at": 1}]}
+        evidence = {"model": "m", "digest": "d", "prompt": "p"}
+        evidence["moments"] = [{"source": "original", "at": 1}]
         with library.connect(self.home) as db, db:
             db.execute(
                 "INSERT INTO suggestions(id,clip,label,category,evidence) VALUES(?,?,?,?,?)",
@@ -1055,11 +1056,13 @@ class StepTests(Commands, unittest.TestCase):
         self.assertTrue(out.getvalue().endswith(f":\n  pyvidsort tag undo {second} --apply\n"))
 
     def suggest(self):
+        evidence = {"model": "m", "digest": "d", "prompt": "p"}
+        evidence["moments"] = [{"source": "original", "at": 1}]
         with library.connect(self.home) as db, db:
             db.executescript(suggestions.SCHEMA)
             db.execute(
                 "INSERT INTO suggestions(id,clip,label,category,evidence) VALUES(?,?,?,?,?)",
-                ("a" * 24, self.uid("a.mp4"), "harbor", "scene", "{}"),
+                ("a" * 24, self.uid("a.mp4"), "harbor", "scene", json.dumps(evidence)),
             )
         return "a" * 24
 

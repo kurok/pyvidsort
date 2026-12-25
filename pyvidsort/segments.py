@@ -9,7 +9,7 @@ import time
 import numpy as np
 
 from . import media, visual
-from .quality import HEIGHT, WIDTH, measure, penalties
+from .quality import HEIGHT, WIDTH, complete, measure, penalties
 
 CHUNK = 60
 BIN = 4
@@ -123,6 +123,17 @@ def extract(directory, path, stamp, duration, samples, budget, preview, *, finge
     if not windows:
         raise OSError("No timed segment samples")
     return windows if fingerprint is None else (observations, windows)
+
+
+def readable(windows, duration):
+    """Check what extract() saves: measurements in the order of time."""
+    times = [at for window in windows for at in window[:2]]
+    return (
+        bool(windows)
+        and all(len(w) == len(FIELDS) and complete(dict(zip(FIELDS, w))) for w in windows)
+        and times == sorted(times)
+        and 0 <= times[0] <= times[-1] <= duration
+    )
 
 
 def summarize(windows, duration, size, handles=0.5):

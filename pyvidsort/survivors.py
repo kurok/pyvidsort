@@ -10,8 +10,11 @@ from pathlib import Path
 
 from . import library, media
 from . import quarantine as storage
+from .resources import BudgetReached
 from .review import Stale
 from .scan import IGNORE
+
+NO_SURVIVOR = "No independent live survivor would remain. Restore an exact copy first."
 
 
 def live_path(value):
@@ -60,6 +63,7 @@ class Survivors:
         self.archived = defaultdict(set)
         self.unavailable = set()
         self.lost = []
+        self.unread = {}
         self.history = history
         # What a damaged entry protects is unknown. check_target refuses every target then.
         history = [r for r in history if not r.get("damaged")]
@@ -102,7 +106,11 @@ class Survivors:
         return original["sha256"] in self.archived.get(original["bytes"], ())
 
     def alternatives(self, original, excluded):
-        """Yield verified peers without counting another target or an archived path."""
+        """Yield verified peers without counting another target or an archived path.
+
+        If the caller finds none, unread names the copies with damaged labels.
+        """
+        unread = self.unread[original["path"]] = []
         root = self.session.root
         catalog = self.session.home / "catalog.sqlite"
         with (
@@ -126,14 +134,37 @@ class Survivors:
                     continue
                 if choices:
                     uid = library.clip_id(root, path, stamp)
-                    saved = review.execute("SELECT data FROM library WHERE id=?", (uid,)).fetchone()
-                    if saved and json.loads(saved[0])["choice"] == "reject":
+                    sql = """SELECT CASE typeof(path) WHEN 'text' THEN CAST(data AS BLOB) END
+                        FROM library WHERE id=?"""
+                    saved = review.execute(sql, (uid,)).fetchone()
+                    choice = library.saved_choice(saved[0]) if saved else "undecided"
+                    # Damaged labels can hide a rejection.
+                    if choice == library.UNKNOWN:
+                        unread.append((path, stamp))
+                    if choice in ("reject", library.UNKNOWN):
                         continue
                 if json.loads(stamp)[:2] == json.loads(original["stamp"])[:2]:
                     continue
                 other = self.proof(path, stamp)
                 if other["sha256"] == original["sha256"]:
                     yield row, other
+
+    def unread_copies(self, original):
+        """Return the identical copies that do not count because of damaged labels."""
+        found = []
+        for path, stamp in self.unread.get(original["path"], ()):
+            try:
+                if json.loads(stamp)[:2] == json.loads(original["stamp"])[:2]:
+                    continue
+                if self.proof(path, stamp)["sha256"] == original["sha256"]:
+                    found.append(path)
+            except (OSError, ValueError, BudgetReached):
+                continue  # The message only explains. Without this copy it is still true.
+        return found
+
+    def no_survivor(self, original, text):
+        found = self.unread_copies(original)
+        return Stale(" ".join([text, *([library.damaged_labels(found)] if found else [])]))
 
     def protect_single(self, plan, stamp, selected):
         """Single-recording previews normally need no additional payload reads."""
@@ -146,4 +177,4 @@ class Survivors:
         for _, keeper in self.alternatives(original, selected):
             plan.update(original=original, survivor=keeper)
             return
-        raise Stale("No independent live survivor would remain. Restore an exact copy first.")
+        raise self.no_survivor(original, NO_SURVIVOR)

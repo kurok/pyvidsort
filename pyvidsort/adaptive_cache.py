@@ -37,7 +37,8 @@ def key(records, pairs, *, decoder_request=SOFTWARE):
 
 def read(db, name, records, fingerprint):
     rows = db.execute(
-        "SELECT path,cache_key,features FROM signatures WHERE root=? AND mode=? ORDER BY path",
+        """SELECT path,CAST(cache_key AS BLOB) cache_key,CAST(features AS BLOB) features
+           FROM signatures WHERE root=? AND mode=? ORDER BY path""",
         (name, MODE),
     )
     # Bound the amount read even if a previous candidate selection was larger.
@@ -48,9 +49,10 @@ def read(db, name, records, fingerprint):
             return None
         if payload is None:
             payload = row["features"]
-            if not isinstance(payload, str) or not payload.isascii() or len(payload) > MAX_BYTES:
+            if not payload.isascii() or len(payload) > MAX_BYTES:
                 return None
-            expected = fingerprint + ":" + digest(payload)
+            payload = payload.decode("ascii")
+            expected = (fingerprint + ":" + digest(payload)).encode("ascii")
         if row["cache_key"] != expected:
             return None
     if rows.fetchone() is None:

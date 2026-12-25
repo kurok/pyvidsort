@@ -79,7 +79,10 @@ pyvidsort reads an excluded clip only if another file has the same size. This co
 after the normal comparison and counts toward `--max-bytes` and `--max-seconds`. If a
 limit stops it, the groups stay valid, and the report says how many clips were not
 compared. Clips that are empty or may still be recording, and paths of `--backup`, are
-never compared. If an excluded clip or its copy disappeared, changed since the scan or
+never compared. The same applies to a clip with a
+[damaged catalog entry](troubleshooting.md#scanning) or
+[damaged labels](troubleshooting.md#decisions-and-tags). The report names it, and it never
+counts as a copy. If an excluded clip or its copy disappeared, changed since the scan or
 cannot be read, the report names the file and ends with status 1. To save the reading, add
 `--skip-excluded`. The report then says that excluded clips can have copies.
 
@@ -183,7 +186,8 @@ Videos on [CARD] with an identical copy on [VAULT]: 1 of 3
   them.
 - **`Not compared, so a copy is not certain`** names the videos for which the report has
   no answer, with the cause. For example, a file cannot be read or changed since the
-  scan, a limit stopped the comparison, or a clip may still be recording. Such a video
+  scan, a limit stopped the comparison, a clip may still be recording, or its
+  [labels are damaged](troubleshooting.md#decisions-and-tags). Such a video
   never counts as copied. Remove the cause, scan again and repeat the command.
 - **A file can change while the command compares others.** So at the end, the command
   opens a video again before it counts it as copied or names it under `Without one`, and

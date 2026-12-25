@@ -215,9 +215,10 @@ def analyze(db, name, budget, *, force=False, **options):
         budget,
         samples=segments.CHUNK,
         extractor=partial(segments.extract, fingerprint=redundancy.fingerprint),
+        check=redundancy.readable,
         namespace="redundancy:",
         version_prefix="r1:",
-        secondary=("segments:", segments.BIN, "s1:"),
+        secondary=("segments:", segments.BIN, "s1:", segments.readable),
         force=force,
         **options,
     )

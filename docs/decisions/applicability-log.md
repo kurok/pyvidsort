@@ -162,6 +162,46 @@ entries can differ from the current state.
     are refused on every volume, except on another drive while the drive of the entry is connected
     in its place and still has a clip that did not change since its last scan. A trim normally
     has no survivor in its entry. If damage removes one there, this cannot be seen.
+- 24 December 2026 · A damaged saved result is measured again, for
+  [#247](https://github.com/kurok/pyvidsort/issues/247). Each kind of result has one
+  function that reads and checks it, next to the code that makes it. The check accepts
+  only what this code can save, so a result with a wrong part is the same as no result.
+  The schema and the saved results are unchanged, and earlier results stay valid. A
+  changed number that is still possible, such as another brightness, cannot be found,
+  because these results have no checksum. No decision, tag or protection depends on them:
+  they only order or suggest clips for a review. `suggest-tags` reads the saved pictures
+  of an analysis with the same function, and takes new ones if they are damaged. Under
+  [0018](0018-local-proposals.md), a suggestion with damaged evidence cannot become a
+  keyword. A new job replaces it if it is pending. A reviewed suggestion stays, because
+  the decision is the work of a person. Before, `--check-edits` named a damaged result and
+  asked for `--force`. Now it reads the clip again. The adaptive pair reports already had
+  a checksum.
+- 24 December 2026 · Damaged labels affect one clip, for
+  [#237](https://github.com/kurok/pyvidsort/issues/237). One function reads saved labels
+  everywhere. It uses the same field checks as a change, because no version saved other
+  fields or wider limits. Under [0012](0012-creator-library.md) and
+  [0009](0009-reversible-cleanup.md), labels that pyvidsort cannot read count as a hold,
+  also if the saved mark says that there is none. They are neither a Reject nor a copy
+  that remains. The last step before each write checks the labels again, so nothing
+  replaces them. A repair by a command was left out: the labels are the work of a
+  person, and only a backup has them. Under [0055](0055-labels-and-versions.md), a scan
+  joins nothing with damaged labels and names their clip. A damaged history entry can
+  have been any change. So it ends no hold, the scan asks again about a Reject, and the
+  source of earlier keywords is unknown. Undo is still for a whole change: if one entry
+  of it is damaged, nothing of it is undone. A damaged later entry counts as a
+  difference, so an undo of an earlier batch stops there. If damage hides which change
+  such an undo took back, the undo counts as a change of its own. An import by content
+  still compares a clip with damaged labels, because its file is good. The clip is
+  named, gets nothing and never counts as done. The exact report names such a clip and
+  does not compare it, so it is neither a copy nor a saving, and no other clip counts as
+  copied because of it. Under [0056](0056-release-earlier-holds.md), `--earlier` ends no
+  hold with damaged labels. A purge finds damaged labels under another path of the file
+  too. A damaged path of labels counts as damaged labels, and the ID leads to the clip in
+  the list. Reminders have one form, `YYYY-MM-DD`: earlier versions saved each form that
+  their Python accepted, so reading changes these forms and calls none of them damaged.
+  Commands under [0013](0013-batches-and-exchange.md) treat
+  such a clip like one with a damaged catalog entry: they leave it out of a selection
+  and refuse it by name.
 - 24 December 2026 · A command that changes nothing on a clip saves no revision for it,
   for [#251](https://github.com/kurok/pyvidsort/issues/251). Under
   [0012](0012-creator-library.md), every matched clip is still checked, and a batch is

@@ -91,7 +91,7 @@ These options appear in several analysis commands.
 | `--volume NAME` | The name you gave the drive in the scan. |
 | `--clip PATH` | Limits the check to one recording. Repeat it for more. The path is relative to the scanned folder. |
 | `--originals` | Reads the recording and not its LRF preview. |
-| `--force` | Measures again and replaces saved results. |
+| `--force` | Measures again and replaces saved results. A damaged saved result is measured again without it. |
 
 ### Options without a value
 

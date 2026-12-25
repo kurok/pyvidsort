@@ -35,6 +35,7 @@ UNCLEAR = {
     "several matches": "Several clips have the same content",
     "shared match": "Another row of the file matches the same clip",
     "rejected": "The only clip with the same content is rejected",
+    "damaged labels": "The only clip with the same content has damaged labels",
     "not compared": "A clip of the same size could not be read, so it can be another copy",
     "not connected": "No connected clip has the same content. A volume that is not connected, or "
     "whose scan did not finish, has a clip of this size",
@@ -111,7 +112,7 @@ def add_commands(commands, common):
 
 
 def digest(index, item):
-    root = lib.checked(index, item)
+    root = lib.reachable(index, item)
     with media.open_checked(Path(root["path"]), item["path"], item["stamp"]) as f:
         h = hashlib.sha256()
         for block in iter(lambda: f.read(1024 * 1024), b""):
@@ -414,10 +415,11 @@ def describe_row(row, private):
 def describe_clip(item, row, args):
     """Say what a clip has of a row: all labels if an import would change nothing, and the hold.
 
-    An import adds only the ranges that are missing. It never holds a released range again.
+    An import adds only the ranges that are missing. It never holds a released range again. Nobody
+    knows what a clip with damaged labels has.
     """
     try:
-        has_labels = merge(item, row, None, args.private) == item["data"]
+        has_labels = not lib.damage(item) and merge(item, row, None, args.private) == item["data"]
     except ValueError:
         has_labels = False
     try:
@@ -468,7 +470,7 @@ def compare(index, items, rows, args, filled):
     needed = filled | {row["bytes"] for row in rows if row["id"] in filled - ids and row["sha256"]}
     sums, unread = {}, {}
     # Open all of them first. That is quick, and reading a whole drive can take hours.
-    for step, clips in ((lib.checked, opened), (digest, hashed)):
+    for step, clips in ((lib.reachable, opened), (digest, hashed)):
         for item in clips:
             if item["id"] in unread:
                 continue
@@ -565,7 +567,8 @@ def match(index, items, rows, args, volume):
         for row, clips, _ in found
         if row["id"] in clear and row["id"] in filled and barred(clips[0], row, args)
     }
-    clear = {uid: clip for uid, clip in clear.items() if uid not in rejected}
+    damaged = {uid for uid, clip in clear.items() if lib.DAMAGED in by_id[clip]["protections"]}
+    clear = {uid: clip for uid, clip in clear.items() if uid not in rejected | damaged}
     taken = {clip for uid, clip in clear.items() if uid in filled}
     done, copies, others = {}, {}, []
     for row, clips, lost in found:
@@ -575,6 +578,8 @@ def match(index, items, rows, args, volume):
             reason = "not compared"
         elif row["id"] in rejected:
             reason = "rejected"
+        elif row["id"] in damaged:
+            reason = "damaged labels"
         elif clips:
             reason = "several matches" if len(clips) > 1 else "shared match"
         elif not row["sha256"]:
@@ -726,6 +731,8 @@ def clip_lines(clip, row, args, unclear):
     uid = clip["id"]
     choice = "" if clip["choice"] == "undecided" else " · " + clip["choice"]
     lines = [f"{uid} {brief(clip['volume'])} {brief(clip['path'])}{choice}"]
+    if clip["choice"] == lib.UNKNOWN:
+        return ["  " + line for line in [*lines, f"  Its labels are damaged. {lib.RESTORE} first."]]
     if "ranges" in row["labels"]:
         lines += ["  " + line for line in hold_lines(clip, args)]
     if clip["has_labels"] and unclear and not clip["hold_released"]:
@@ -800,15 +807,17 @@ def summary(report, end):
         return "1 row" if count == 1 else f"{count} rows"
 
     unclear, total = report["unclear"], report["file_rows"]["selected"]
-    rejected = sum(row["reason"] == "rejected" for row in unclear)
+    reasons = Counter(row["reason"] for row in unclear)
+    rejected, damaged = reasons["rejected"], reasons["damaged labels"]
     parts = []
     for count, one, many in (
         (
-            len(unclear) - rejected,
+            len(unclear) - rejected - damaged,
             "does not match exactly one clip",
             "do not match exactly one clip",
         ),
         (rejected, "is for a rejected clip", "are for a rejected clip"),
+        (damaged, "is for a clip with damaged labels", "are for a clip with damaged labels"),
     ):
         if count:
             who = f"{count} of {total} rows" if total > 1 else "The row"
@@ -908,6 +917,7 @@ def incoming(index, db, home, args, items, volume=None):
         relink = bool(item) and item["id"] != row["id"]
         if not item or not relink and any(row[k] != item[k] for k in ("volume", "path")):
             raise Stale("Unknown, offline or changed recording.")
+        lib.check_readable(item)
         if args.command == "decisions":
             if (
                 row["revision"] != item["revision"]
@@ -1000,8 +1010,13 @@ def execute(index, home, args):
             filters["volume"] = args.volume
         warnings = []
         if args.operation in ("import", "inspect"):
-            # Every row names its clip. A clip that cannot be read refuses the import.
-            items = lib.records(index, db, filters, args.clip)
+            # Every row names its clip. A clip that cannot be read refuses the import. A filter can
+            # miss it, so name it then.
+            damaged = []
+            items = lib.records(index, db, filters, args.clip, damaged=damaged)
+            shown = {(i["volume"], i["path"]) for i in items}
+            missed = [clip for clip in damaged if clip[:2] not in shown]
+            warnings = lib.describe_damaged(missed, lib.LEFT_OUT)
         else:
             items, warnings = lib.selection(index, db, filters, args.clip)
         if args.clip and len(items) != len(args.clip):
@@ -1010,9 +1025,11 @@ def execute(index, home, args):
             if args.output:
                 raise ValueError("Import only changes the local catalog.")
             try:
-                return incoming(index, db, home, args, items, filters.get("volume"))
+                result = incoming(index, db, home, args, items, filters.get("volume"))
             except (csv.Error, RecursionError, OverflowError, TypeError) as exc:
                 raise ValueError("Invalid exchange data.") from exc
+            warnings += result.get("warnings", [])
+            return {**result, **({"warnings": warnings} if warnings else {})}
         if args.input or getattr(args, "apply", False) or getattr(args, "preview", False):
             raise ValueError("Use --output with a new file for export.")
         kind = "selects" if args.command == "export" else args.command

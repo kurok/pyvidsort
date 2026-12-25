@@ -146,6 +146,28 @@ def measure(images, times, max_interval=0.2):
     }
 
 
+def complete(w):
+    """Check what measure() returns. Only shake and change can be unknown."""
+    return (
+        # The first picture of a clip can have a time just below zero.
+        catalog.number(w["start"], -1)
+        and catalog.number(w["end"], w["start"])
+        and type(w["frames"]) is type(w["tracked"]) is int
+        and catalog.number(w["frames"], 1)
+        and catalog.number(w["tracked"])
+        and all(
+            catalog.number(w[name])
+            for name in ("dark", "bright", "luma", "contrast", "detail", "sharpness")
+        )
+        and all(w[name] is None or catalog.number(w[name]) for name in ("shake", "change"))
+    )
+
+
+def readable(windows, duration):
+    """Check what extract() saves."""
+    return isinstance(windows, list) and bool(windows) and all(map(complete, windows))
+
+
 def extract(directory, path, stamp, duration, samples, budget, preview):
     measurements = []
     with media.open_checked(directory, path, stamp) as f:
@@ -240,6 +262,7 @@ def quality(
                     ("s1:" if timeline else "q1:") + version,
                     force,
                     extractor=segments.extract if timeline else extract,
+                    check=segments.readable if timeline else readable,
                     namespace="segments:" if timeline else "quality:",
                 )
             except (OSError, ValueError) as exc:

@@ -104,8 +104,11 @@ class PurgePaths:
 
 def rejected(review, root, path, stamp):
     uid = library.clip_id(root, path, stamp)
-    saved = review.execute("SELECT data FROM library WHERE id=?", (uid,)).fetchone()
-    return saved is not None and json.loads(saved["data"])["choice"] == "reject"
+    saved = review.execute("SELECT path,data FROM library WHERE id=?", (uid,)).fetchone()
+    labels = library.saved_row(saved) if saved else library.EMPTY
+    if labels is None:
+        raise Stale(library.damaged_labels([path]))
+    return labels["choice"] == "reject"
 
 
 def verify_pair(session, record, db, paths):
@@ -285,12 +288,12 @@ def check_holds(session, record, prior, db):
         if record.get("whole"):
             with library.connect(session.home) as review:
                 row = review.execute(
-                    "SELECT revision,data FROM library WHERE id=?", (record["whole"]["id"],)
+                    "SELECT revision,path,data FROM library WHERE id=?", (record["whole"]["id"],)
                 ).fetchone()
                 if (
                     not row
                     or row["revision"] != record["whole"]["revision"]
-                    or json.loads(row["data"])["choice"] != "reject"
+                    or (library.saved_row(row) or library.UNREAD)["choice"] != "reject"
                 ):
                     raise Stale("The whole-clip rejection changed. Restore and review again.")
         elif not marks or not any(d["choice"] in ("trim", "delete") for d in marks.values()):
@@ -355,11 +358,16 @@ def exact_survivor(session, record, db):
         (session.root["name"], session.root["generation"], original[2], record["path"]),
     )
     frozen = record.get("survivor")
+    unread = []
     with library.connect(session.home) as review:
         for path, stamp in rows:
             if frozen and (path != frozen["path"] or stamp != frozen["stamp"]):
                 continue
-            if rejected(review, session.root, path, stamp):
+            try:
+                if rejected(review, session.root, path, stamp):
+                    continue
+            except Stale:
+                unread.append(path)
                 continue
             try:
                 live_path(path)
@@ -374,6 +382,9 @@ def exact_survivor(session, record, db):
                     return path, candidate, stamp
             except (OSError, ValueError):
                 continue
+    if unread:
+        # One of these can be a copy that is rejected too.
+        raise Stale("No independent copy was verified. " + library.damaged_labels(unread))
     raise Stale("No independent byte-identical survivor was verified. Restore or rescan.")
 
 

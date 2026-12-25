@@ -16,6 +16,7 @@ from . import (
     catalog,
     exchange,
     flush,
+    library,
     library_cli,
     media,
     organize,
@@ -531,7 +532,7 @@ def run(args):
                         "than the limit for saved pictures. They are kept, and the job continues."
                     )
             if args.command == "inspect":
-                from . import evidence, library
+                from . import evidence
 
                 with library.connect(home) as review:
                     data = evidence.inspect(
@@ -722,7 +723,7 @@ def display_insufficient(args, reasons):
 
 def display_exact(args, data):
     peers = args.keeper_volume
-    copies = data.get("excluded_copies", [])
+    copies, others = data.get("excluded_copies", []), data.get("keeper_excluded", {})
     grouped = {entry["group_id"]: entry for entry in copies if "group_id" in entry}
 
     def name(item):
@@ -777,7 +778,7 @@ def display_exact(args, data):
         print(
             f"Read-only estimate for [{args.volume}] only. External keepers cannot authorize cleanup."
         )
-        for peer, excluded in data["keeper_excluded"].items():
+        for peer, excluded in others.items():
             print(f"[{peer}] {len(excluded)} excluded")
             show_reasons(data["keeper_exclusions"][peer])
     print(
@@ -785,6 +786,15 @@ def display_exact(args, data):
         f"{data['logical_potential_bytes']:,} potential bytes"
     )
     show_reasons(data["exclusions"])
+    damaged = [
+        (volume, path, kind)
+        for volume, excluded in {args.volume: data["excluded"], **others}.items()
+        for path, reasons in excluded.items()
+        for kind in (catalog.DAMAGED, library.DAMAGED)
+        if kind in reasons
+    ]
+    for line in library.describe_damaged(damaged, library.NO_COPY):
+        print(line)
     print(data["allocation"])
     if data["excluded"]:
         print("Excluded clips never count as potential bytes, also if they have copies.")

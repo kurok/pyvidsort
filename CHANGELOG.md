@@ -184,6 +184,25 @@ Cleanup and protection:
   command can end that yet
   ([#195](https://github.com/kurok/pyvidsort/issues/195)). See
   [A damaged journal entry](docs/guide/cleanup.md#a-damaged-journal-entry).
+- Damaged labels of one clip no longer stop `find`, `history`, the library page, the
+  exports, archives and tag suggestions with a Python error. These commands go on with
+  the other clips, name this one and end with status 1. The clip counts as protected in
+  plans, quarantine and purge, because its labels could contain a hold, and it does not
+  count as the copy that remains. `duplicates` names it and does not compare it. Before,
+  a clip whose damaged labels had no hold was not protected. No command changes damaged
+  labels, and a scan leaves them as they are. Before, one clip with damaged labels kept
+  the scan from moving the labels of all other clips. A damaged entry in the history
+  blocks the undo of its own change and of earlier ones, not of later ones or of other
+  clips. After such an entry, a scan keeps a hold and asks for a new decision on a
+  rejected clip. An import by content names a clip with damaged labels and imports the
+  rows of other clips. A plan for a volume names each clip that it leaves out because of
+  damaged labels, and ends with status 1. If a clip is the last copy because the labels
+  of another copy are damaged, the plan and the cleanup page name that copy. To repair
+  labels, put back `review.sqlite` from your backup. A `--remind` date in a form such as
+  `20261224` is now saved as `2026-12-24`, and a date that an earlier version saved in
+  such a form is read on each Python version. See
+  [Decisions and tags](docs/guide/troubleshooting.md#decisions-and-tags)
+  ([#237](https://github.com/kurok/pyvidsort/issues/237)).
 
 Cleanup and storage pages:
 
@@ -398,6 +417,14 @@ Scans and comparisons:
   if it can help. The limits are unchanged
   ([#190](https://github.com/kurok/pyvidsort/issues/190)). See
   [The search reached its limit](docs/guide/troubleshooting.md#the-search-reached-its-limit).
+- A damaged saved result costs only a new analysis of this clip, without `--force`. This
+  includes `analyze`, `duplicates --similar`, `compare`, `quality`, `redundancy` and
+  `rank`, and the saved stages of a `batch` job. Before, such a result could end the
+  command with a Python error or fail the clip each time. In `suggest-tags`, damaged
+  saved pictures cost only new pictures, not the clip or the job. It also looks again at
+  a clip if the saved details of a suggestion are damaged. `suggestions list` names the
+  clip, and such a suggestion can be dismissed but not accepted
+  ([#247](https://github.com/kurok/pyvidsort/issues/247)).
 - A `batch` job that names the same folder twice in different spellings, such as
   `Case` and `CASE` on a Mac, is refused before the first scan. Before, it scanned the
   folder under two volume names, and every cleanup plan for these clips was refused. If

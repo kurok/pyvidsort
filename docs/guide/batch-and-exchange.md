@@ -118,7 +118,11 @@ pyvidsort batch status ~/jobs/trip.toml --json
 | 130 | You stopped it |
 
 One damaged clip makes its scan `partial` each time, so `run`, `status` and `--resume` end
-with status 1 until you repair, move or [exclude](#write-the-job-file) that clip.
+with status 1 until you repair, move or [exclude](#write-the-job-file) that clip. The same
+happens with a clip that has [damaged labels](troubleshooting.md#decisions-and-tags).
+
+If pyvidsort cannot read the saved result of a stage, `status` shows the stage as `pending`,
+and `--resume` runs it again.
 
 The report must be a new file outside the scanned folders. `--redact`, or
 `redact = true` at the top of the job file, removes names and details from the output
@@ -318,8 +322,9 @@ Each clip in `clips`, `other_copies` and `candidates` has its ID, volume, path, 
 the hold of its saved ranges was released. The `items` have `hold_released` too, also without
 `--match-by-content`.
 
-The reasons are `several matches`, `shared match`, `rejected`, `not compared`,
-`not connected`, `no match` and `no checksum`.
+The reasons are `several matches`, `shared match`, `rejected`, `damaged labels`,
+`not compared`, `not connected`, `no match` and `no checksum`. The `choice` of a clip with
+damaged labels is `unknown`, and its `has_labels` is always false.
 
 ## Verified keeper archives
 
@@ -393,8 +398,9 @@ Such a file can also be a subtitle such as `clip.en.srt`. Not every file is foun
 **In a script, read `errors` in the `--json` output, because status 1 alone does not mean
 that a copy failed.** After `--apply`, all files were copied and checked if `errors` is empty
 and `verified` equals `files`. `unmatched` lists the named files. A clip with a
-[damaged catalog entry](troubleshooting.md#scanning) is not in `files`. Only `warnings` names
-it. In `members`, `drive_confirmed` is `true` for a file that the drive has stored, as far as
+[damaged catalog entry](troubleshooting.md#scanning) or
+[damaged labels](troubleshooting.md#decisions-and-tags) is not in `files`. Only `warnings`
+names it. In `members`, `drive_confirmed` is `true` for a file that the drive has stored, as far as
 it says so. If it is `false` for one file or more, `unconfirmed` has the message about it.
 Without such a file, `unconfirmed` is missing.
 

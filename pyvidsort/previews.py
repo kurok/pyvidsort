@@ -1,13 +1,12 @@
 """Small disposable JPEGs. The catalog holds only timestamps and checksums."""
 
 import hashlib
-import json
 import os
 import re
 import time
 from contextlib import contextmanager, suppress
 
-from .catalog import PREVIEW, PreviewIndex, managed_preview, stamp
+from .catalog import PREVIEW, PreviewIndex, managed_preview, saved, saved_result, stamp
 
 MAX_JPEG = 512 * 1024
 
@@ -30,11 +29,10 @@ def sample_key(key, features):
 
 
 def checksums(db, key, features):
-    row = db.execute(
-        "SELECT features FROM signatures WHERE root=? AND path=? AND mode=? AND cache_key=?",
-        sample_key(key, features),
-    ).fetchone()
-    return json.loads(row[0]) if row else []
+    """Return the saved checksums of the pictures. A damaged list is the same as no pictures."""
+    digests = saved(saved_result(db, sample_key(key, features)))
+    good = isinstance(digests, list) and all(map(sample_name, digests))
+    return digests if good else []
 
 
 def sample_name(digest):
@@ -82,7 +80,7 @@ class SampleCache(PreviewIndex):
         return sum(sample_name(digest) in self.entries for digest in frames.get("previews", []))
 
     def available(self, frames):
-        return self.count(frames) == len(frames["usable"])
+        return self.count(frames) == len(frames["previews"]) == len(frames["usable"])
 
     def use(self, frames):
         """Put reused samples behind all others, so that new ones do not push them out first."""

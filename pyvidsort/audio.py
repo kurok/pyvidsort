@@ -204,17 +204,43 @@ def inspect(f, interval, detectors, size, budget):
     return classify(start, blocks)
 
 
+def covers(regions, span):
+    """Tell if the regions follow each other over the whole interval, as classify() makes them."""
+    start, end = span
+    place = round(start, 4)
+    for region in regions:
+        if not (
+            region["kind"] in ("speech", "sound", "silence", "ambience")
+            and catalog.number(region["start"], place, place)
+            and catalog.number(region["end"], place)
+            and catalog.number(region["max_rms_dbfs"], -120)
+            and catalog.number(region["peak_dbfs"], -120)
+            and catalog.number(region["voice_score"], 0, 1)
+            and isinstance(region.get("cue", ""), str)
+        ):
+            return False
+        place = region["end"]
+    return bool(regions) and abs(place - end) < 0.001
+
+
+def saved_regions(text, intervals):
+    """Return the saved sound of each interval, or None if the result is damaged."""
+    evidence = catalog.saved(text)
+    try:
+        good = len(evidence) == len(intervals) and all(map(covers, evidence, intervals))
+    except (TypeError, ValueError, LookupError):
+        return None
+    return evidence if good else None
+
+
 def observations(db, directory, row, intervals, channels, tools, budget, force, mode=MODE):
     key = json.dumps(["a3", tools, row["stamp"], channels, intervals])
     params = (row["root"], row["path"], mode)
     with media.open_checked(directory, row["path"], row["stamp"]) as f:
         if not force:
-            cached = db.execute(
-                "SELECT features FROM signatures WHERE root=? AND path=? AND mode=? AND cache_key=?",
-                (*params, key),
-            ).fetchone()
-            if cached:
-                return json.loads(cached["features"]), True
+            cached = saved_regions(catalog.saved_result(db, (*params, key)), intervals)
+            if cached is not None:
+                return cached, True
         detectors = [SileroVAD(16000) for _ in range(channels)]
         evidence = [inspect(f, span, detectors, row["size"], budget) for span in intervals]
     with db:

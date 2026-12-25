@@ -5,7 +5,7 @@ import math
 import struct
 from collections import Counter
 
-from . import edit_windows, media, native, visual
+from . import catalog, edit_windows, media, native, visual
 from .resources import BudgetReached
 
 # The two bit masks distinguish bright and dark regions. Ignore pixels near
@@ -74,6 +74,12 @@ def unpack(record):
             raise ValueError("Incorrect edit sample count")
         blocks.append(list(FRAME.iter_unpack(raw)))
     return blocks
+
+
+def readable(frames, duration):
+    """Check what extract() saves."""
+    record = {"frames": frames, "duration": duration}
+    return catalog.number(frames["duration"]) and bool(unpack(record))
 
 
 def different(left, right):
@@ -167,6 +173,7 @@ def check(db, name, budget, result, *, force, progress):
         budget,
         samples=RATE,
         extractor=extract,
+        check=readable,
         namespace="edit-windows:",
         version_prefix="2:",
         clips=paths,

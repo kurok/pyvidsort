@@ -264,8 +264,9 @@ def run(index, db, home, args, filters):
         assets[path] = detail(item, metadata, args)
         if not assets[path]["duration"]:
             _, untimed[path] = media.missing_duration(metadata)
-        if catalog.DAMAGED in item["protections"] and catalog.DAMAGED not in excluded.get(path, []):
-            excluded.setdefault(path, []).append(catalog.DAMAGED)
+        for kind in library.damage(item):
+            if kind not in excluded.get(path, []):
+                excluded.setdefault(path, []).append(kind)
         if entry["failure"]:
             excluded.setdefault(path, []).append("unreadable media")
         if assets[path]["valuable_audio"]:

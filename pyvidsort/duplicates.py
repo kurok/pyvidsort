@@ -9,13 +9,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import catalog, media
-from .library import clip_id, held_paths
+from .library import DAMAGED, clip_id, damaged_paths, held_paths
 from .resources import BudgetReached
 
 EDGE = 32 * 1024
 BLOCK = 1024 * 1024
-# The content is not final, not known or, with --backup, left out on request.
-UNCOMPARED = ("empty", "possible active recording", "retained backup", catalog.DAMAGED)
+# The content is not final, not known or, with --backup, left out on request. Damaged labels hide
+# what a person decided, so the clip never counts as a copy.
+UNCOMPARED = ("empty", "possible active recording", "retained backup", catalog.DAMAGED, DAMAGED)
 SAME_FILE = "same file under another path"
 # Increase it if the same clips can lead to another report. A batch job repeats older results.
 COMPARISON_VERSION = 2
@@ -236,6 +237,7 @@ def collect(db, root, budget, backups, excluded, sizes, identities, *, peer):
     name = root["name"]
     directory = Path(root["path"])
     is_held = hold_check(directory, held_paths(budget.home, name))
+    is_damaged = hold_check(directory, damaged_paths(budget.home, name))
     twice = catalog.other_paths(catalog.listed_twice(db, root))
     for row in db.execute(
         "SELECT * FROM clips WHERE root=? AND generation=? ORDER BY path",
@@ -245,6 +247,8 @@ def collect(db, root, budget, backups, excluded, sizes, identities, *, peer):
         reasons = catalog.saved_protections(row["protections"])
         if is_held(path):
             reasons.append("creator hold")
+        if is_damaged(path):
+            reasons.append(DAMAGED)
         if catalog.matches(path, backups):
             reasons.append("retained backup")
         if path in twice and twice[path] not in reasons:

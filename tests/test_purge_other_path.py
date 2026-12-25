@@ -18,6 +18,7 @@ from pyvidsort.cleanup import Cleanup
 from pyvidsort.holds import describe_release
 from pyvidsort.purge import Purge
 from pyvidsort.review import CleanupGuards, Session, Stale
+from pyvidsort.web_plans import Basket
 from tests import test_same_file
 from tests.test_purge import confirmation
 
@@ -178,6 +179,69 @@ class OtherPathTests(unittest.TestCase):
                     self.assertIn("Restore it first.", error)
                     self.restore(uid)
                     self.assertEqual(self.clip.read_bytes(), b"0123456789")
+
+    def damage_labels(self, path, value="{", column="data"):
+        """Damage the labels that a person saved, and the mark that says that they are a hold."""
+        with closing(sqlite3.connect(self.home / "review.sqlite")) as review, review:
+            sql = f"UPDATE library SET held=0,{column}=? WHERE path=?"
+            self.assertEqual(review.execute(sql, (value, path)).rowcount, 1)
+
+    def test_damaged_labels_from_during_the_quarantine(self):
+        """They can hide a hold, so the purge refuses the file and names them."""
+        for name in ("b.mp4", "other.mp4"):
+            path = f"w/{name}"
+            for column, value in (("data", "{"), ("data", "null"), ("path", path.encode())):
+                with self.subTest(name=name, column=column, value=value):
+                    uid = self.protect_in_quarantine("protected", name)
+                    self.damage_labels(path, value, column)
+                    error = self.purge(uid)
+                    self.assertIn(f"Damaged labels of {path!r}", error)
+                    self.assertIn("review.sqlite from your backup", error)
+                    self.assertNotIn("tag release", error)
+                    self.assertTrue(self.stored(uid).exists())
+
+    def test_damaged_decision_of_a_file_in_quarantine(self):
+        for column, value in (("data", "{"), ("path", b"v/b.mp4"), ("path", b"")):
+            with self.subTest(column=column, value=value):
+                uid = self.plain()
+                self.damage_labels("v/b.mp4", value, column)
+                self.assertIsNotNone(self.purge(uid))
+                self.assertTrue(self.stored(uid).exists())
+
+    def test_damaged_labels_stop_a_plan_through_another_path(self):
+        self.start()
+        self.scan()
+        self.set_duration()
+        with self.readable(self.clip):
+            self.decide("T", "w/b.mp4", "--protect")
+        self.hide()
+        self.scan()
+        self.decide("T", "v/b.mp4", "--reject")
+        self.damage_labels("w/b.mp4")
+        error = self.freeze(code=2)["errors"][0]["error"]
+        self.assertIn("Damaged labels of 'w/b.mp4'", error)
+        rows = Basket(self.service()).listing(self.db)["rows"]
+        (blocked,) = [row["blocked"] for row in rows if row["path"] == "v/b.mp4"]
+        self.assertIn("Damaged labels of 'w/b.mp4'", blocked)
+        self.assertNotIn("tag release", blocked)
+
+    def service(self):
+        return Cleanup(Session.recovery(self.db, self.home, "T"))
+
+    def test_damaged_labels_during_an_interrupted_purge(self):
+        uid = self.protect_in_quarantine(None, "other.mp4")
+        self.interrupt(uid)
+        self.link.mkdir()
+        (staged,) = self.root.glob(f"*/{uid}/.purge-*")
+        (self.link / "other.mp4").symlink_to(staged)
+        self.scan(linked="other.mp4")
+        with self.readable(staged):
+            self.decide("T", "w/other.mp4", "--protect")
+        self.hide()
+        self.scan()
+        self.damage_labels("w/other.mp4")
+        self.assertIn("Damaged labels of 'w/other.mp4'", self.purge(uid))
+        self.assertTrue(staged.exists())
 
     def holds(self, path="w/b.mp4"):
         """Every kind that is a hold of the library, not a mark on a passage."""
@@ -546,7 +610,12 @@ class OtherPathTests(unittest.TestCase):
         service = Purge(session)
         for held in (0, 1, 0, 1):
             with closing(sqlite3.connect(self.home / "review.sqlite")) as review, review:
-                review.execute("UPDATE library SET held=? WHERE path='w/other.mp4'", (held,))
+                review.execute(
+                    """UPDATE library SET held=?1,data=json_set(data,'$.choice',
+                    CASE ?1 WHEN 1 THEN 'protected' ELSE 'undecided' END)
+                    WHERE path='w/other.mp4'""",
+                    (held,),
+                )
             preview = service.preview({"ids": [uid], "goal_bytes": 0})
             self.assertEqual(len(preview["blocked"]), held)
 
@@ -1018,7 +1087,9 @@ class OtherPathTests(unittest.TestCase):
                     self.assertEqual(entry["id"], uid)
                     self.assertRegex(entry["path"], r"^v/b\.review-\w+\.mp4$")
                 with closing(sqlite3.connect(self.home / "review.sqlite")) as review, review:
-                    review.execute("UPDATE library SET held=0")
+                    review.execute(
+                        "UPDATE library SET held=0,data=json_set(data,'$.choice','undecided')"
+                    )
         with closing(sqlite3.connect(self.home / "review.sqlite")) as review, review:
             review.execute("DELETE FROM marks WHERE choice='keep'")
         # The purge of the edit can be interrupted too. A person can then protect the file.

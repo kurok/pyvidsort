@@ -8,9 +8,10 @@ import json
 import os
 import shlex
 import shutil
+import sqlite3
 import subprocess
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import closing, redirect_stderr, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -882,6 +883,116 @@ class ImportCopies(unittest.TestCase):
         clip.write_bytes(b"change")
         os.utime(clip, (1, 1))
         return "File changed since inventory"
+
+    def damage_labels(self, path):
+        with closing(sqlite3.connect(self.home / "review.sqlite")) as db, db:
+            sql = "UPDATE library SET data='null' WHERE id=?"
+            self.assertEqual(db.execute(sql, (self.target[path],)).rowcount, 1)
+
+    def test_only_match_with_damaged_labels(self):
+        """Its content is compared, so the clip does not block other clips of the same size."""
+        self.tag("a.mp4", "sunset")
+        self.tag("b.mp4", "boat", ranges=1)
+        self.export("a.mp4", "b.mp4")
+        (self.shoot / "x/a.mp4").unlink()
+        self.move()
+        self.tag("b.mp4", "pier", volume=self.target)
+        self.damage_labels("b.mp4")
+        text = "1 of 2 rows is for a clip with damaged labels"
+        for options in (("--preview",), ("--apply", "--skip-unclear")):
+            data = self.load(*options, code=1)
+            self.assertEqual([item["path"] for item in data["items"]], ["a.mp4"])
+            self.assertEqual((data["file_rows"]["matched"], data["file_rows"]["unclear"]), (1, 1))
+            (row,) = data["unclear"]
+            self.assertEqual((row["path"], row["reason"]), ("b.mp4", "damaged labels"))
+            (clip,) = row["candidates"]
+            self.assertEqual(
+                [clip[key] for key in ("path", "choice", "has_labels", "hold_released")],
+                ["b.mp4", "unknown", False, False],
+            )
+            self.assertTrue(data["warnings"][0].startswith(text), data["warnings"][0])
+            self.assertIn("gives no clip the hold of 1 row with saved ranges", data["warnings"][0])
+        # The row stays in the list, also if all others are done.
+        data = self.load("--preview", code=1)
+        self.assertEqual([row["path"] for row in data["unchanged"]], ["a.mp4"])
+        self.assertEqual([row["path"] for row in data["unclear"]], ["b.mp4"])
+        shown = self.main(*self.command("--preview"), code=1)
+        self.assertIn("The only clip with the same content has damaged labels", shown)
+        self.assertIn("'b.mp4' · unknown\n", shown)
+        self.assertIn("Its labels are damaged. Put back review.sqlite from your backup", shown)
+        self.assertEqual(self.printed(shown), [])
+        for options in ((), ("--row", self.source["b.mp4"], "--merge", "prefer-incoming")):
+            report = self.load("--apply", *options, code=2)
+            self.assertIn("for a clip with damaged labels", report["errors"][0]["error"])
+
+    def test_copy_with_damaged_labels_is_a_candidate_without_a_command(self):
+        self.prepare()
+        self.tag("a.mp4", "pier", volume=self.target)
+        self.damage_labels("a.mp4")
+        data = self.load("--preview", code=1)
+        self.assertEqual([item["path"] for item in data["items"]], ["b.mp4"])
+        (row,) = data["unclear"]
+        self.assertEqual(row["reason"], "several matches")
+        found = [(clip["path"], clip["choice"]) for clip in row["candidates"]]
+        self.assertEqual(found, [("a.mp4", "unknown"), ("x/a.mp4", "undecided")])
+        text = self.main(*self.command("--preview"), code=1)
+        self.assertIn("Its labels are damaged. Put back review.sqlite from your backup", text)
+        (line,) = self.printed(text)
+        self.assertIn(self.target["x/a.mp4"], line)
+        self.main(*self.words(line)[:-2], "--apply")
+        # The labels are on one copy now, and the report still names the other one.
+        data = self.load("--row", self.source["a.mp4"], "--preview")
+        (row,) = data["unchanged"]
+        self.assertEqual([clip["path"] for clip in row["clips"]], ["x/a.mp4"])
+        self.assertEqual([clip["choice"] for clip in row["other_copies"]], ["unknown"])
+        text = self.main(*self.command("--row", self.source["a.mp4"], "--preview"))
+        self.assertIn("Its labels are damaged.", text)
+        self.assertEqual(self.printed(text), [])
+
+    def test_row_without_labels_for_a_clip_with_damaged_labels(self):
+        self.tag("a.mp4", "sunset")
+        self.export("a.mp4", "b.mp4")
+        (self.shoot / "x/a.mp4").unlink()
+        self.move()
+        self.tag("b.mp4", "pier", volume=self.target)
+        self.damage_labels("b.mp4")
+        data = self.load("--apply")
+        self.assertEqual([item["path"] for item in data["items"]], ["a.mp4"])
+        self.assertEqual(data["file_rows"]["without_labels"], 1)
+        (row,) = data["unclear_without_labels"]
+        self.assertEqual((row["path"], row["reason"]), ("b.mp4", "damaged labels"))
+        self.assertEqual([clip["has_labels"] for clip in row["candidates"]], [False])
+
+    def test_clip_with_the_id_of_a_row_and_damaged_labels(self):
+        self.tag("a.mp4", "sunset")
+        self.tag("b.mp4", "boat")
+        self.export("a.mp4", "b.mp4")
+        self.tag("a.mp4", "pier")
+        self.target = self.source
+        self.damage_labels("b.mp4")
+        command = ("tags", "import", self.file, "--match-by-content", "--volume", "SHOOT")
+        data = self.cli(*command, "--merge", "keep-local", "--preview", code=1)
+        self.assertEqual([row["path"] for row in data["unchanged"]], ["a.mp4"])
+        found = [(row["path"], row["reason"]) for row in data["unclear"]]
+        self.assertEqual(found, [("b.mp4", "damaged labels")])
+
+    def test_filter_that_can_miss_damaged_labels_is_said(self):
+        """The one copy that the collection finds must not look like the only match."""
+        self.tag("a.mp4", "sunset")
+        self.tag("b.mp4", "boat")
+        self.export("a.mp4", "b.mp4")
+        self.move()
+        for path in ("a.mp4", "x/a.mp4"):
+            self.cli("decide", self.target[path], "--keep")
+        self.main("find", "--choice", "keep", "--volume", "MOVED", "--save-as", "best")
+        self.damage_labels("a.mp4")
+        command = ("tags", "import", self.file, "--match-by-content", "--collection", "best")
+        for mode in ("--preview", "--apply"):
+            data = self.cli(*command, "--skip-unclear", mode, code=1)
+            self.assertEqual([item["path"] for item in data["items"]], ["x/a.mp4"])
+            damaged, unclear = data["warnings"]
+            self.assertIn("1 clip has damaged labels: 'a.mp4'. This command", damaged)
+            self.assertIn("1 of 2 rows does not match exactly one clip", unclear)
 
     def test_clip_that_cannot_be_compared_is_named(self):
         for how in ("missing", "changed"):

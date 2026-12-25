@@ -23,13 +23,12 @@ from .review import (
     Session,
     Stale,
     active_marks,
-    damaged_entry,
     intact,
     is_unchanged,
     protection,
 )
 from .scan import describe_unmatched, unmatched
-from .survivors import Survivors, evidence, live_path
+from .survivors import NO_SURVIVOR, Survivors, evidence, live_path
 
 TTL = 300
 # A refusal names this many clips or operations. JSON reports list all of them.
@@ -333,9 +332,9 @@ def check_recordings(index, session, targets, pending, by_path, whole):
             (session.root["name"],),
         )
     }
-    damaged = [p for p in sorted(targets) if catalog.DAMAGED in by_path[p]["protections"]]
+    damaged = [(None, p, kind) for p in sorted(targets) for kind in library.damage(by_path[p])]
     if damaged:
-        raise Stale(damaged_entry(damaged))
+        raise Stale(library.refusal(damaged))
     for path in sorted(targets):
         if not protected[path]:
             continue
@@ -394,11 +393,14 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
     selection = previous["selection"] if previous else sorted(paths or [])
     if unread and (not targets or not targets.issuperset(selection)):
         # The decisions of these clips cannot be found until a scan repairs the entries.
-        raise Stale(damaged_entry([path for _, path in unread]))
+        raise Stale(library.refusal(unread))
     if selection:
         if len(set(selection)) != len(selection) or not set(selection).issubset(targets):
             raise Stale("Use distinct relative paths with pending reviewed decisions.")
         targets = set(selection)
+    # Nobody can tell whether a person rejected these clips. A list of clips leaves them out on
+    # purpose, but a plan for the volume must say so.
+    session.left_out = [] if selection else [c for c in unread if c[2] == library.DAMAGED]
     if not targets:
         raise Stale("No pending reviewed rejects or segment cuts on this volume.")
     if (targets & whole).intersection(set(selected) | set(keep)):
@@ -489,12 +491,16 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
                 p["survivor"] = candidate
                 break
         if shared and not p["survivor"]:
-            raise Stale("No independent live survivor would remain. Restore an exact copy first.")
+            raise survivors.no_survivor(original, NO_SURVIVOR)
         if with_lrf and not p.get("paired_lrf"):
-            raise Stale(
-                "No independent exact master and LRF pair was verified. Leave previews in place."
+            raise survivors.no_survivor(
+                original,
+                "No independent exact master and LRF pair was verified. Leave previews in place.",
             )
         p["last_copy"] = not p["output"] and not p["survivor"]
+        unread_copies = survivors.unread_copies(original) if p["last_copy"] else []
+        if unread_copies:
+            p["unread_copies"] = unread_copies
         p["projected_bytes"] = (
             0 if p["last_copy"] else min(p["original"]["allocated_bytes"], p["potential_bytes"])
         )
@@ -569,6 +575,8 @@ def show(plan):
             print("  Leave companion in place", repr(item["companion"]["path"]))
         if item["last_copy"]:
             print("  LAST COPY · reversible isolation only · no eligible purge")
+            if item.get("unread_copies"):
+                print("  A copy does not count.", library.damaged_labels(item["unread_copies"]))
         elif item["output"]:
             print("  Encode", repr(item["output"]), "retaining", item["retain"])
         if item["survivor"]:
@@ -912,6 +920,11 @@ def restore(index, home, args):
     return result
 
 
+def warned(plan, session):
+    warnings = library.describe_damaged(session.left_out, library.LEFT_OUT)
+    return {**plan, "warnings": warnings} if warnings else plan
+
+
 def execute(index, home, args):
     if args.redact:
         raise Stale("Use itemized local review for cleanup plans.")
@@ -927,12 +940,13 @@ def execute(index, home, args):
             if not args.file or args.out or args.volume or args.goal != "0" or args.with_lrf:
                 raise Stale("Use plan show FILE.")
             stored, _ = load(db, args.file)
-            return freeze(
+            plan, session, _ = freeze(
                 index, home, stored["volume"], stored["goal_bytes"], previous=stored, budget=budget
-            )[0]
+            )
+            return warned(plan, session)
         if not args.volume or not args.out or args.file:
             raise Stale("Use plan --volume NAME --out FILE.")
-        plan, _, _ = freeze(
+        plan, session, _ = freeze(
             index,
             home,
             args.volume,
@@ -942,4 +956,4 @@ def execute(index, home, args):
             with_lrf=args.with_lrf,
         )
         write(index, db, args.out, plan)
-        return plan
+        return warned(plan, session)

@@ -292,6 +292,7 @@ def compare(
         budget,
         samples=redundancy.CHUNK,
         extractor=redundancy.extract,
+        check=redundancy.readable,
         namespace="redundancy:",
         version_prefix="r1:",
         originals=originals,

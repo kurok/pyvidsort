@@ -97,37 +97,39 @@ def candidates(index, db, args, warnings):
 
 def sample_points(index, item, source, frames, proxy):
     targets = [round((i + 0.5) * item["duration"] / frames, 6) for i in range(frames)]
-    try:
-        points = saved_points(index, item, source, targets, proxy)
-        if all(0 <= target <= item["duration"] + 0.1 for target, _ in points):
-            return points
-    except (TypeError, ValueError, LookupError, AttributeError, RecursionError):
-        pass
-    # Damaged saved samples cost new pictures, not the clip or the job.
-    return [(target, None) for target in targets]
+    return saved_points(index, item, source, targets, proxy)
+
+
+def made_from(cache_key, item, preview):
+    """Tell if visual.features() saved a result for this state of the clip and its LRF."""
+    key = catalog.saved(cache_key)
+    return (
+        isinstance(key, list)
+        and len(key) == 5
+        and str(key[0]).startswith("2:")
+        and key[2:] == [item["stamp"], preview, item["duration"]]
+    )
 
 
 def saved_points(index, item, source, targets, proxy):
+    """Choose times with a saved picture. Damaged samples cost new pictures, not the clip."""
     # Keep each checksum paired with its exact decoded time and source.
     frames = len(targets)
     time_only = None
     for cached in index.execute(
-        """SELECT mode,cache_key,features FROM signatures WHERE root=? AND path=?
-           AND mode IN ('auto','original') ORDER BY mode""",
+        # SQLite refuses a text with a damaged character, so read the bytes.
+        """SELECT mode,CAST(cache_key AS BLOB) cache_key,CAST(features AS BLOB) features
+           FROM signatures WHERE root=? AND path=? AND mode IN ('auto','original') ORDER BY mode""",
         (item["volume"], item["path"]),
     ):
-        version, _, stamp, preview, duration = json.loads(cached["cache_key"])
-        data = json.loads(cached["features"])
-        if (
-            version.startswith("2:")
-            and stamp == item["stamp"]
-            and duration == item["duration"]
-            and preview == (proxy if cached["mode"] == "auto" else None)
-            and source == data["source"]
-        ):
-            points = data["frames"]["usable"]
-            key = (item["volume"], item["path"], cached["mode"], cached["cache_key"])
-            digests = previews.checksums(index, key, cached["features"])
+        cache_key, features = (
+            cached[name].decode(errors="replace") for name in ("cache_key", "features")
+        )
+        entry = visual.saved_entry(features, {source}, visual.readable, item["duration"])
+        if entry and made_from(cache_key, item, proxy if cached["mode"] == "auto" else None):
+            points = entry["frames"]["usable"]
+            key = (item["volume"], item["path"], cached["mode"], cache_key)
+            digests = previews.checksums(index, key, features)
             if len(digests) != len(points):
                 digests = [None] * len(points)
             if len(points) >= frames:
@@ -291,10 +293,36 @@ def clip_proxy(index, item):
     return catalog.saved_lrf(catalog_entry(index, item)["lrf"])
 
 
+def saved_evidence(text):
+    """Return the model, the prompt and the moments behind a suggestion, or None if damaged."""
+    evidence = catalog.saved(text)
+    try:
+        # A damaged character can still be in valid JSON. Nothing can print it.
+        json.dumps(evidence, ensure_ascii=False).encode()
+        good = (
+            all(isinstance(evidence[name], str) for name in ("model", "digest", "prompt"))
+            and isinstance(evidence["moments"], list)
+            and all(
+                isinstance(moment["source"], str)
+                and isinstance(moment.get("prompt", ""), str)
+                and catalog.number(moment["at"])
+                for moment in evidence["moments"]
+            )
+        )
+    except (TypeError, ValueError, LookupError):
+        return None
+    return evidence if good else None
+
+
+def pending(db, uid):
+    """Return the ID and the evidence of each pending suggestion of a clip."""
+    sql = "SELECT id,evidence FROM suggestions WHERE clip=? AND state='pending'"
+    return [(row["id"], saved_evidence(row["evidence"])) for row in db.execute(sql, (uid,))]
+
+
 def use_run(db, uid, key):
-    return db.execute(
-        "SELECT 1 FROM model_runs WHERE clip=? AND signature=?", (uid, key)
-    ).fetchone()
+    run = db.execute("SELECT 1 FROM model_runs WHERE clip=? AND signature=?", (uid, key)).fetchone()
+    return run is not None and all(evidence for _, evidence in pending(db, uid))
 
 
 def use_auto_run(db, uid, inputs):
@@ -304,10 +332,8 @@ def use_auto_run(db, uid, inputs):
         (uid, inputs + ":%"),
     ).fetchone()
     return row is not None and all(
-        json.loads(proposal["evidence"]).get("signature") == row["signature"]
-        for proposal in db.execute(
-            "SELECT evidence FROM suggestions WHERE clip=? AND state='pending'", (uid,)
-        )
+        evidence and evidence.get("signature") == row["signature"]
+        for _, evidence in pending(db, uid)
     )
 
 
@@ -377,7 +403,11 @@ def publish(db, item, key, found, evidence, check):
             db.execute("DELETE FROM suggestions WHERE clip=? AND state='pending'", (uid,))
             db.execute("DELETE FROM model_runs WHERE clip=?", (uid,))
         else:
-            db.execute("DELETE FROM model_runs WHERE clip=? AND signature LIKE 'auto:%'", (uid,))
+            damaged = [(number,) for number, saved in pending(db, uid) if saved is None]
+            db.executemany("DELETE FROM suggestions WHERE id=?", damaged)
+            # Another model can have made a damaged one. Then it must analyze the clip again too.
+            runs = "" if damaged else " AND signature LIKE 'auto:%'"
+            db.execute("DELETE FROM model_runs WHERE clip=?" + runs, (uid,))
         for (label, category), moments in found.items():
             if library.key(label) in words:
                 continue
@@ -776,11 +806,22 @@ def review(index, db, home, args, *, expected=None, place=()):
             {
                 **dict(row),
                 "path": items[row["clip"]]["path"],
-                "evidence": json.loads(row["evidence"]),
+                "evidence": saved_evidence(row["evidence"]),
             }
         )
     if args.ids and len(rows) != len(args.ids):
         raise ValueError(" ".join(["Unknown, repeated or already reviewed suggestion.", *damaged]))
+    unread = sorted({row["path"] for row in rows if row["evidence"] is None})
+    names = ", ".join(map(repr, unread[:5])) + (" and more" if len(unread) > 5 else "")
+    if unread and action in ("accept", "rename"):
+        raise Stale(f"Damaged suggestion of {names}. Run suggest-tags again for this clip first.")
+    if unread:
+        count = "1 clip has" if len(unread) == 1 else f"{len(unread)} clips have"
+        damaged.append(
+            f"{count} a damaged suggestion: {names}. The list shows it without the model and the "
+            "moments. Run suggest-tags again to replace a pending one."
+        )
+        warnings = {"warnings": damaged}
     result = {"proposals": rows, "applied": False}
     if action == "list":
         if args.apply:

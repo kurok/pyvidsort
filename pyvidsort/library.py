@@ -5,6 +5,7 @@ import datetime
 import hashlib
 import json
 import math
+import re
 import secrets
 import sqlite3
 import unicodedata
@@ -41,6 +42,12 @@ EMPTY = {
     "remind": "",
     **dict.fromkeys(FIELDS, ""),
 }
+# Shown as a protection. Damaged labels can hide a hold, so nothing changes them or moves the clip.
+DAMAGED = "damaged labels, put back review.sqlite from your backup"
+RESTORE = "Put back review.sqlite from your backup"
+# Reports show this instead of damaged labels. No choice has this name, so none can be saved.
+UNKNOWN = "unknown"
+UNREAD = {**EMPTY, "choice": UNKNOWN}
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS library (
   id TEXT PRIMARY KEY, volume TEXT NOT NULL, path TEXT NOT NULL, revision INTEGER NOT NULL,
@@ -86,6 +93,8 @@ class Later(Stale):
 def connect(home):
     with closing(flush.connect(home / "review.sqlite", stored=True)) as db:
         db.row_factory = sqlite3.Row
+        # SQLite refuses a whole search if one text has a damaged character.
+        db.text_factory = decoded
         db.executescript(SCHEMA)
         yield db
 
@@ -98,6 +107,27 @@ def text(value, limit=250):
     if not isinstance(value, str) or len(value) > limit or any(ord(c) < 32 for c in value):
         raise ValueError(f"Expected a single line up to {limit} characters.")
     return unicodedata.normalize("NFC", value.strip())
+
+
+DAY = re.compile(
+    r"(\d{4})(?:-(\d\d)-(\d\d)|(\d\d)(\d\d)|-W(\d\d)(?:-(\d))?|W(\d\d)(\d)?)", re.ASCII
+)
+
+
+def day(value):
+    """Return a date as YYYY-MM-DD.
+
+    An earlier version saved each form that its Python accepts, such as 20261224 or 2026-W52-4.
+    Python before 3.11 knows only one of them.
+    """
+    match = DAY.fullmatch(value)
+    if not match:
+        raise ValueError(f"Invalid date {value!r}. Use YYYY-MM-DD.")
+    year, *parts = (int(part) for part in match.groups() if part)
+    if "W" in value:
+        week, weekday = parts if len(parts) == 2 else (*parts, 1)
+        return datetime.date.fromisocalendar(year, week, weekday).isoformat()
+    return datetime.date(year, *parts).isoformat()
 
 
 def keyword(value):
@@ -131,6 +161,44 @@ def typed(value):
     return word
 
 
+def decoded(raw):
+    return raw.decode(errors="surrogateescape")
+
+
+def saved_labels(text):
+    """Return the saved labels, choice and holds of a clip, or None if they are damaged."""
+    text = decoded(text) if isinstance(text, bytes) else text
+    data = catalog.saved(text)
+    try:
+        # Each version saved all fields within the same limits. Here nobody knows the duration.
+        check_fields(data, math.inf)
+        # A damaged character can still be in valid JSON. Nothing can print or export it.
+        if not text.isascii() or "\\u" in text:
+            json.dumps(data, ensure_ascii=False).encode()
+    except (ValueError, OverflowError):
+        return None
+    return data
+
+
+def saved_path(raw):
+    """Return the path of saved labels as text, also if damage changed its type."""
+    return decoded(raw) if isinstance(raw, bytes) else str(raw)
+
+
+def is_path(value):
+    """Check for text without a damaged character. No other path can lead to a clip in the list."""
+    return isinstance(value, str) and not re.search("[\ud800-\udfff]", value)
+
+
+def saved_row(row):
+    """Return the labels of a row with its path and data, or None if one of them is damaged."""
+    return saved_labels(row["data"]) if is_path(row["path"]) else None
+
+
+def saved_choice(text):
+    return (saved_labels(text) or UNREAD)["choice"]
+
+
 def keyword_origins(db, item):
     """Recover whole-clip keyword sources on demand, including across undo."""
     from .versions import follow
@@ -156,7 +224,9 @@ def keyword_origins(db, item):
     ).fetchall()
     _, taken = follow(changes)
     for change in changes:
-        number = change["revision"]
+        number, labels = change["revision"], saved_labels(change["data"])
+        if labels is None:
+            continue  # Like a missing edit.
         if number != last + 1:
             # Missing edits could have introduced or restored any existing label.
             current, previous, saved = {}, {}, {}
@@ -168,7 +238,7 @@ def keyword_origins(db, item):
         base = previous if change["origin"] == "undo" else current
         if number in taken:
             base = saved.get(taken[number] - 1, {})
-        keys = map(key, json.loads(change["data"])["keywords"])
+        keys = map(key, labels["keywords"])
         previous, current = current, {k: base.get(k, added) for k in keys}
         saved[number] = current
         last = number
@@ -183,16 +253,18 @@ def keyword_origins(db, item):
 
 def held(data):
     return bool(
-        data["choice"] in ("keep", "protected", "later")
+        data["choice"] not in ("undecided", "reject")
         or data["favorite"]
         or data["project_hold"]
         or data["range_hold"]
     )
 
 
-def held_rows(db, volume):
+def held_rows(db, volume, name=None, *, damaged=False):
     """Return the path and clip ID of every hold, with the scanned folder and stamp if saved.
 
+    Damaged labels count as a hold. With damaged, return only these. A name from side_key() limits
+    the result to paths with it.
     Before the first decision there is no table. An earlier pyvidsort saved only the ID.
     """
     tables = {name for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -201,9 +273,23 @@ def held_rows(db, volume):
     saved = (
         "versions" if "versions" in tables else "(SELECT NULL AS id,NULL AS folder,NULL AS stamp)"
     )
-    sql = f"""SELECT l.path, l.id, v.folder, v.stamp FROM library l LEFT JOIN {saved} v ON v.id=l.id
-        WHERE l.volume=? AND l.held=1"""
-    return db.execute(sql, (volume,)).fetchall()
+    sql = f"""SELECT CAST(l.path AS BLOB), l.id, v.folder, v.stamp, l.held, CAST(l.data AS BLOB),
+        typeof(l.path) FROM library l LEFT JOIN {saved} v ON v.id=l.id WHERE l.volume=?"""
+    if name is not None:
+        # A plan asks for each of its clips. SQLite then reads the labels of the found rows only.
+        db.create_function("is_named", 1, lambda raw: catalog.side_key(decoded(raw)) == name)
+        sql += " AND is_named(CAST(l.path AS BLOB))"
+    found = []
+    for path, *row, mark, data, kind in db.execute(sql, (volume,)):
+        path = decoded(path)
+        # The mark alone is enough, and most rows of a library have none.
+        if not damaged and mark == 1:
+            found.append([path, *row])
+            continue
+        labels = saved_labels(data) if kind == "text" and is_path(path) else None
+        if labels is None or not damaged and held(labels):
+            found.append([path, *row])
+    return found
 
 
 def held_paths(home, volume, target=None):
@@ -214,18 +300,26 @@ def held_paths(home, volume, target=None):
     store = home / "review.sqlite"
     if not store.exists():
         return set()
-    with closing(sqlite3.connect(store.as_uri() + "?mode=ro", uri=True)) as db:
-        paths = {path for path, *_ in held_rows(db, volume)}
-    if target is None:
-        return paths
     # A drive reformatted since the decision can return accents in another form. A drive that
     # ignores case finds the file under both names.
-    key = catalog.side_key(str(target))
-    paths = {path for path in paths if catalog.side_key(path) == key}
+    key = None if target is None else catalog.side_key(str(target))
+    with closing(sqlite3.connect(store.as_uri() + "?mode=ro", uri=True)) as db:
+        paths = {path for path, *_ in held_rows(db, volume, key)}
+    if target is None:
+        return paths
     folder = volume_folder(home, volume) if paths else None
     if folder is None:
         return paths
     return {path for path in paths if catalog.same_place(folder, str(target), path)}
+
+
+def damaged_paths(home, volume):
+    """Return the paths with damaged labels. Each is a held path too."""
+    store = home / "review.sqlite"
+    if not store.exists():
+        return set()
+    with closing(sqlite3.connect(store.as_uri() + "?mode=ro", uri=True)) as db:
+        return {path for path, *_ in held_rows(db, volume, damaged=True)}
 
 
 def volume_folder(home, volume):
@@ -251,11 +345,11 @@ def labeled(home, root, rows):
         ).fetchone():
             return set()
         saved = {
-            clip: path
+            clip: saved_path(path)
             for clip, path, data in db.execute(
-                "SELECT id,path,data FROM library WHERE volume=?", (root["name"],)
+                "SELECT id,path,CAST(data AS BLOB) FROM library WHERE volume=?", (root["name"],)
             )
-            if {**EMPTY, **json.loads(data)} != EMPTY
+            if saved_labels(data) != EMPTY
         }
     paths = set(saved.values())
     return {
@@ -380,34 +474,69 @@ def playback_target(ranges, query):
     return start, None if no_text and neg_hits == 0 else index
 
 
-MISSED = (
-    "This search can miss them, or show them without their labels, choices and holds. "
-    "Those are still saved."
-)
-LEFT_OUT = (
-    "This command leaves out such a clip, also if it belongs to the selection. "
-    "Its labels, choices and holds are still saved."
-)
+MISSED = "This search can miss them, or show them without their labels, choices and holds."
+LEFT_OUT = "This command leaves out such a clip, also if it belongs to the selection."
+NO_COPY = "This report never counts such a clip as a copy."
+# Only the catalog entry is damaged then.
+STILL_SAVED = {
+    MISSED: "Those are still saved.",
+    LEFT_OUT: "Its labels, choices and holds are still saved.",
+    NO_COPY: "Its labels, choices and holds are still saved.",
+}
 
 
 def describe_damaged(clips, result=MISSED):
-    """Name clips with a damaged entry from records(). Empty when there are none."""
-    if not clips:
-        return []
-    count = "1 clip has" if len(clips) == 1 else f"{len(clips)} clips have"
-    names = ", ".join(repr(path) for _, path in clips[:5])
-    more = f" and {len(clips) - 5} more" if len(clips) > 5 else ""
-    volumes = ", ".join(map(repr, sorted({volume for volume, _ in clips})))
-    repeat = ", then repeat this command" if result == LEFT_OUT else ""
-    return [
-        f"{count} a damaged catalog entry: {names}{more}. {result} Scan {volumes} again{repeat}."
-    ]
+    """Name the damaged clips from records(), in one line for each kind. Empty without any."""
+    lines = []
+    for kind in (catalog.DAMAGED, DAMAGED):
+        found = list(dict.fromkeys(clip[:2] for clip in clips if clip[2] == kind))
+        if not found:
+            continue
+        count = "1 clip has" if len(found) == 1 else f"{len(found)} clips have"
+        names = ", ".join(repr(path) for _, path in found[:5])
+        more = f" and {len(found) - 5} more" if len(found) > 5 else ""
+        if kind == DAMAGED:
+            what, state, step = "damaged labels", "Such a clip counts as protected.", RESTORE
+        else:
+            volumes = ", ".join(map(repr, sorted({volume for volume, _ in found})))
+            what, state = "a damaged catalog entry", STILL_SAVED[result]
+            step = f"Scan {volumes} again"
+        repeat = ", then repeat this command" if result == LEFT_OUT else ""
+        lines.append(f"{count} {what}: {names}{more}. {result} {state} {step}{repeat}.")
+    return lines
+
+
+def damaged_labels(paths):
+    names = ", ".join(map(repr, paths))
+    return f"Damaged labels of {names}. Such a clip counts as protected. {RESTORE} first."
+
+
+def damaged_history(paths, advice=BY_HAND):
+    names = ", ".join(map(repr, paths))
+    return (
+        f"Damaged history entry of {names}, so this change cannot be undone. Only review.sqlite from "
+        f"your backup can bring it back. {advice}"
+    )
+
+
+def refusal(clips):
+    """Say why a command cannot go on without the damaged clips from records()."""
+    kinds = (catalog.DAMAGED, damaged_entry), (DAMAGED, damaged_labels)
+    found = [(say, [path for _, path, what in clips if what == kind]) for kind, say in kinds]
+    return " ".join(say(paths) for say, paths in found if paths)
+
+
+def check_readable(item):
+    """Refuse a clip with damaged labels. Every command that uses or changes labels calls this."""
+    if DAMAGED in item["protections"]:
+        raise Stale(damaged_labels([item["path"]]))
 
 
 def records(catalog_db, db, filters=None, ids=None, *, include_match=False, damaged=None):
     """Check each root once. Text queries never open a recording.
 
-    Add the volume and path of clips with a damaged catalog entry to the given list.
+    Add the volume and path of clips with a damaged catalog entry or damaged labels to the given
+    list, and which of both it is.
     """
     q = filters or {}
     for date in ("since", "until"):
@@ -437,7 +566,9 @@ def records(catalog_db, db, filters=None, ids=None, *, include_match=False, dama
             continue
         state = {r["id"]: r for r in db.execute("SELECT * FROM library WHERE volume=?", (volume,))}
         if q.get("tag"):
-            candidates = sorted({r["path"] for uid, r in state.items() if uid in include})
+            candidates = sorted(
+                {saved_path(r["path"]) for uid, r in state.items() if uid in include}
+            )
             rows = (
                 catalog_db.execute(
                     "SELECT * FROM clips WHERE root=? AND path=?", (volume, p)
@@ -454,21 +585,28 @@ def records(catalog_db, db, filters=None, ids=None, *, include_match=False, dama
                 continue
             uid = clip_id(root, row["path"], row["stamp"])
             if (include is not None and uid not in include) or uid in exclude:
-                if damaged is not None and catalog.saved_stamp(row["stamp"]) is None:
-                    damaged.append((volume, row["path"]))
+                # Without a stamp, nobody knows the ID. A named clip is one with a known ID.
+                if ids is None and damaged is not None and not catalog.saved_stamp(row["stamp"]):
+                    damaged.append((volume, row["path"], catalog.DAMAGED))
                 continue
             item = clip_info(row, root, online, uid)
-            if damaged is not None and catalog.DAMAGED in item["protections"]:
-                damaged.append((volume, row["path"]))
             if uid in state:
                 item["revision"] = state[uid]["revision"]
-                item["data"] = json.loads(state[uid]["data"])
+                item["data"] = saved_row(state[uid]) or copy.deepcopy(UNREAD)
+                if item["data"]["choice"] == UNKNOWN:
+                    item["protections"].append(DAMAGED)
+            if damaged is not None:
+                damaged += [(volume, row["path"], kind) for kind in damage(item)]
             if selection_query(item, q):
                 item["seek"], matched = playback_target(item["data"]["ranges"], q)
                 if include_match and matched is not None:
                     item["matched_range"] = matched
                 result.append(item)
     return result
+
+
+def damage(item):
+    return [kind for kind in (catalog.DAMAGED, DAMAGED) if kind in item["protections"]]
 
 
 def selection(catalog_db, db, filters, ids=None):
@@ -478,18 +616,18 @@ def selection(catalog_db, db, filters, ids=None):
     it if it was named, and refuse an empty result.
     """
     damaged = []
-    items = records(catalog_db, db, filters, ids, damaged=damaged if ids is None else None)
-    unread = [i for i in items if catalog.DAMAGED in i["protections"]]
-    if unread and ids is not None:
-        raise Stale(damaged_entry([i["path"] for i in unread]))
-    items = [i for i in items if catalog.DAMAGED not in i["protections"]]
+    items = records(catalog_db, db, filters, ids, damaged=damaged)
+    if damaged and ids is not None:
+        raise Stale(refusal(damaged))
+    items = [i for i in items if not damage(i)]
     warnings = describe_damaged(damaged, LEFT_OUT)
     if warnings and not items:
         raise Stale("Nothing else matched the selection. " + warnings[0])
     return items, warnings
 
 
-def checked(catalog_db, item):
+def reachable(catalog_db, item):
+    """Check the drive, the scan and the file of a clip. Its labels can be damaged."""
     root = catalog_db.execute("SELECT * FROM roots WHERE name=?", (item["volume"],)).fetchone()
     if not item["complete"] or not root or not root["complete"] or not catalog.online(root):
         raise Stale("Reconnect the same volume and finish a scan first.")
@@ -498,7 +636,12 @@ def checked(catalog_db, item):
     return root
 
 
-def validate(d, duration):
+def checked(catalog_db, item):
+    check_readable(item)
+    return reachable(catalog_db, item)
+
+
+def check_fields(d, duration):
     if not isinstance(d, dict) or set(d) != set(EMPTY) or d["choice"] not in CHOICES:
         raise ValueError("Unknown clip state.")
     for field in FIELDS:
@@ -508,7 +651,7 @@ def validate(d, duration):
     if any(type(d[k]) is not bool for k in ("favorite", "project_hold", "range_hold")):
         raise ValueError("Expected a boolean.")
     if d["remind"]:
-        datetime.date.fromisoformat(text(d["remind"], 10))
+        d["remind"] = day(text(d["remind"], 10))
     d["keywords"] = keywords(d["keywords"])
     if not isinstance(d["ranges"], list) or len(d["ranges"]) > 500:
         raise ValueError("Use up to 500 selects per clip.")
@@ -533,6 +676,11 @@ def validate(d, duration):
         s["keywords"] = keywords(s["keywords"])
         s["notes"] = text(s["notes"], 2000)
         s["origin"] = text(s["origin"])
+
+
+def validate(d, duration):
+    check_fields(d, duration)
+    # A scan that joins two versions can leave both on an earlier one, so this is no damage.
     if d["choice"] == "reject" and held(d):
         raise ValueError("Release the favorite, project hold or saved ranges before rejecting.")
 
@@ -625,24 +773,31 @@ def guard_rejections(catalog_db, home, db, changes, acknowledge):
             if json.loads(row["stamp"])[:2] == json.loads(item["stamp"])[:2]:
                 continue
             if catalog.DAMAGED in reasons:
-                damaged.append(row["path"])
+                damaged.append((item["volume"], row["path"], catalog.DAMAGED))
                 continue
-            matched = True
             uid = clip_id(root, row["path"], row["stamp"])
             prior = db.execute("SELECT data FROM library WHERE id=?", (uid,)).fetchone()
-            current = pending.get(uid) or (json.loads(prior[0]) if prior else EMPTY)
+            current = pending.get(uid) or (saved_labels(prior[0]) if prior else EMPTY)
+            if current is None:
+                damaged.append((item["volume"], row["path"], DAMAGED))
+                continue
+            matched = True
             if current["choice"] != "reject":
                 break
         else:
             if damaged:
                 # One of these can be a copy that is rejected too.
-                raise Stale("Keep an exact survivor. " + damaged_entry(damaged))
+                raise Stale("Keep an exact survivor. " + refusal(damaged))
             if matched or not acknowledge:
                 raise Unacknowledged(item["path"])
 
 
 def write(db, uid, volume, path, revision, before, data, batch, origin):
     """Add one revision of a clip version. The caller owns the transaction."""
+    row = db.execute("SELECT data FROM library WHERE id=?", (uid,)).fetchone()
+    if row and saved_labels(row[0]) is None:
+        # The last check. The labels can be damaged after the caller read them.
+        raise Stale(damaged_labels([path]))
     saved = json.dumps(data, ensure_ascii=False)
     db.execute(
         "INSERT INTO changes(id,revision,batch,before_data,data,origin) VALUES(?,?,?,?,?,?)",
@@ -780,6 +935,10 @@ def missing_clip(catalog_db, db, clip, row):
         return f"{path} is not in the list of the last scan, so this batch cannot be undone."
     if catalog.saved_stamp(stamp) is None:
         return damaged_entry([clip["path"]])
+    listed = db.execute("SELECT data FROM library WHERE id=?", (current,)).fetchone()
+    if listed and saved_labels(listed["data"]) is None:
+        # Nobody can change them by hand.
+        return damaged_labels([spelled])
     known = history(db, [clip["id"]])[0]
     if current in known:
         # A scan has checked the recording. It moves labels only to the same one.
@@ -846,7 +1005,7 @@ def later_change(db, clip, row):
         # Nobody should undo the newest change in vain. So first name one that must stay.
         stuck = next((change for change in later if lasting(change, clip)), later[-1])
         return f"{path} was changed after this batch.", stuck
-    if split(clip["data"]) != split(json.loads(row["data"])):
+    if split(clip["data"]) != split(saved_labels(row["data"])):
         return f"The history of {path} does not lead from this batch to its labels. {BY_HAND}", None
     return "", None
 
@@ -862,15 +1021,38 @@ def release_step(catalog_db, home, db, uid, place):
     return hint(catalog_db, db, [uid], place)
 
 
+def blind(change, clip):
+    """Say whether damage prevents the undo of a change.
+
+    An undo saves the labels from before the change again. After a later change, those from after
+    it must show that the history leads to the present ones. A batch ID that nobody can type is
+    damaged too.
+    """
+    from .versions import both
+
+    before, after = both(change)
+    batch = change["batch"]
+    return (
+        before is None
+        or after is None
+        and change["revision"] != clip["revision"]
+        or not (isinstance(batch, str) and batch.isprintable())
+    )
+
+
 def lasting(change, clip):
     """Say why a change stays even if a person undoes all later ones. Empty if it need not."""
     from .holds import brief
-    from .versions import RELEASED
+    from .versions import RELEASED, both
 
+    if blind(change, clip):
+        return damaged_history([clip["path"]])
     if change["origin"] == RELEASED:
         newest = change["revision"] == clip["revision"]
         return "" if newest else "It ended a hold, and the clip was changed after that."
-    if json.loads(change["before_data"])["choice"] == "reject" and held(json.loads(change["data"])):
+    before, after = both(change)
+    # After the newest change, the clip has these labels.
+    if before["choice"] == "reject" and held(after or clip["data"]):
         return AGAIN.format(brief(clip["path"])) + HELD
     return ""
 
@@ -927,13 +1109,20 @@ def take_back(catalog_db, home, db, batch, apply, restore, place):
     empty = {
         uid for uid, row in rows.items() if not (differs(row) or accepted or others(db, clips[uid]))
     }
-    items = records(catalog_db, db, ids=rows.keys() - empty or empty)
+    wanted = sorted(rows.keys() - empty or empty, key=lambda uid: saved_path(clips[uid]["path"]))
+    whole = f" An undo needs all {len(wanted)} clips of the batch." if len(wanted) > 1 else ""
+    # The undo of a later change cannot repair a clip, so name the damage first.
+    for say, damaged in (
+        (damaged_labels, [uid for uid in wanted if saved_row(clips[uid]) is None]),
+        (damaged_history, [uid for uid in wanted if blind(rows[uid], clips[uid])]),
+    ):
+        if damaged:
+            raise Stale(say([saved_path(clips[uid]["path"]) for uid in damaged]) + whole)
+    items = records(catalog_db, db, ids=wanted)
     if len(empty) == len(rows):
         return outcome([(i, i["data"]) for i in items], None, empty)
     found = {i["id"]: i for i in items}
-    count = len(rows) - len(empty)
-    whole = f" An undo needs all {count} clips of the batch." if count > 1 else ""
-    for uid in sorted(rows.keys() - empty, key=lambda uid: clips[uid]["path"]):
+    for uid in wanted:
         if uid not in found:
             reason = missing_clip(catalog_db, db, clips[uid], rows[uid])
             raise Stale(reason + whole + release_step(catalog_db, home, db, uid, place))
@@ -942,11 +1131,18 @@ def take_back(catalog_db, home, db, batch, apply, restore, place):
             raise Later(reason + whole, later["batch"], lasting(later, found[uid]))
         if reason:
             raise Stale(reason + whole)
-    changes = [(i, json.loads(rows[i["id"]]["before_data"])) for i in items]
+    changes = [(i, saved_labels(rows[i["id"]]["before_data"])) for i in items]
     again = [i for i, d in changes if d["choice"] == "reject" != i["data"]["choice"]]
     holds = {volume: held_paths(home, volume) for volume in {i["volume"] for i in again}}
     for item in again:
         if item["path"] in holds[item["volume"]]:
+            at = item["volume"], item["path"]
+            sql = "SELECT data FROM library WHERE volume=? AND path=?"
+            if any(saved_labels(data) is None for (data,) in db.execute(sql, at)):
+                # An earlier version at this path. Nobody can reject the clip by hand either.
+                raise Stale(
+                    f"{AGAIN.format(brief(item['path']))}. {damaged_labels([item['path']])}"
+                )
             raise Stale(f"{AGAIN.format(brief(item['path']))}{HELD} {BY_HAND}")
 
     def reset(review, _):

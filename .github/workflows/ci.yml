@@ -113,6 +113,8 @@ jobs:
             tests.test_audio \
             tests.test_cleanup_page \
             tests.test_damaged_journal \
+            tests.test_damaged_labels \
+            tests.test_damaged_results \
             tests.test_evidence \
             tests.test_label_player \
             tests.test_library \

@@ -256,6 +256,10 @@ function groupReview() {
           summary.append(node("p", "Checked clips without this suggestion will stay unchanged."));
         }
         for (const row of plan.proposals) {
+          if (!row.evidence) {
+            summary.append(node("div", row.path + "\nDamaged suggestion"));
+            continue;
+          }
           const { model, prompt, digest, moments } = row.evidence;
           const times = moments.map((moment) => momentLabel(moment, " "));
           summary.append(
@@ -274,6 +278,12 @@ function showProposals(item, proposals) {
   for (const p of proposals || []) {
     const line = node("div", "");
     line.className = "proposal";
+    if (!p.evidence) {
+      const advice = "Damaged suggestion. Run suggest-tags again for this clip.";
+      line.append(node("strong", p.label), node("small", advice));
+      $("proposals").append(line);
+      continue;
+    }
     const { model, prompt, digest, moments } = p.evidence;
     const heading = node("strong", p.label);
     line.append(heading, node("small", [p.category, model, prompt, digest.slice(0, 12)].join(" · ")));
@@ -532,6 +542,8 @@ async function choose(item, reconnecting = false) {
   $("reconnect").hidden = !canReconnect;
   $("offline").textContent = !item
     ? "Change your search to see more clips."
+    : item.data.choice === "unknown"
+      ? "Damaged labels. Put back review.sqlite from your backup to play or edit this clip."
     : !item.complete
       ? "Reconnect " + item.volume + ", finish a scan and restart its library session to play or edit."
       : canReconnect

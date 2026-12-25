@@ -36,6 +36,9 @@ def earlier_holds(found, where="by an earlier file with this name"):
     found = [hold for hold in found if hold["is"] != "listed"]
     if not found:
         return ""
+    unread = [holder["path"] for holder in found if holder["is"] == "unread"]
+    if unread:
+        return f"Held {where}. {library.damaged_labels(unread[:1])}"
     what = ", ".join(map(told, found[0]["holds"]))
     more = f" This is 1 of {len(found):,} such holds." if len(found) > 1 else ""
     command = release_command(found[0]["id"])
@@ -83,7 +86,8 @@ def reviewed(index, review, session, records):
     filters = {"volume": volume, "include_offline": True}
     for item in library.records(index, review, filters):
         path = item["path"]
-        reject = item["data"]["choice"] == "reject"
+        # A clip with damaged labels can be a rejected one, so the list names it too.
+        reject = item["data"]["choice"] in ("reject", library.UNKNOWN)
         # A drive that ignores case finds the clip under the held name too, as check_hold does.
         same = held.get(catalog.side_key(path), ())
         same = [name for name in same if catalog.same_place(session.directory, path, name)]
@@ -102,6 +106,8 @@ def reviewed(index, review, session, records):
         if catalog.DAMAGED in item["protections"]:
             # Nobody can change the decision before the scan, and the scan can change the ID.
             blocked = "Damaged catalog entry. Scan again."
+        elif library.DAMAGED in item["protections"]:
+            blocked = library.damaged_labels([path])
         elif item["protections"]:
             reasons = ", ".join(item["protections"])
             blocked = f"Protected: {reasons}. If the cause is gone, scan again. {undo}"
@@ -159,7 +165,7 @@ def overview(service):
             if not root["complete"]:
                 report["trouble"].append(INCOMPLETE)
             damage = cleanup.damaged_entries(index, review, root["name"])
-            if damage.paths:
+            if damage.paths or damage.labels:
                 report["trouble"].append(cleanup.describe_blocked(damage))
             try:
                 done = cleanup.carried_out(records)
@@ -302,6 +308,8 @@ class Basket:
                 companion=item["companion"]["path"] if item["companion"] else None,
                 survivor=item["survivor"]["path"] if item["survivor"] else None,
             )
+            if item.get("unread_copies"):
+                row["unread_copies"] = library.damaged_labels(item["unread_copies"])
             if item.get("paired_lrf"):
                 pair = item["paired_lrf"]
                 row["paired_lrf"] = {

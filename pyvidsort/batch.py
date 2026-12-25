@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import catalog, duplicates, edit_windows, flush, visual
 from .exchange import read_file
-from .library import held_paths
+from .library import damaged_paths, held_paths
 from .resources import BudgetReached, usage
 
 STAGES = {
@@ -31,6 +31,7 @@ STAGES = {
     "rank": ["rank"],
     "tags": ["find"],
 }
+STATES = ("running", "skipped", "partial", "ok", "error", "interrupted")
 BUDGETS = {"max_bytes", "max_seconds", "min_free_mib", "duty", "cache_mib"}
 
 
@@ -148,6 +149,9 @@ def stamp(home, volume):
             if row["lrf"] and catalog.coarse_stamp(json.loads(row["lrf"])["stamp"]):
                 return None
     h.update(json.dumps(sorted(held_paths(home, volume))).encode())
+    if damaged := damaged_paths(home, volume):
+        # A hold can have been readable before. The reports name the damage.
+        h.update(json.dumps(sorted(damaged)).encode())
     return h.hexdigest()
 
 
@@ -159,13 +163,30 @@ def save(db, job, name, stage, version, result):
         )
 
 
+def saved_step(payload, root, stage):
+    """Return the saved result of one stage, or None if it is damaged. Then the stage runs again."""
+    try:
+        result = catalog.saved(zlib.decompress(payload).decode())
+        good = (
+            (result["volume"], result["stage"]) == (root, stage)
+            and result["state"] in STATES
+            # A finished stage has a report. Another one can lack it.
+            and isinstance(result["report"] if result["state"] in ("ok", "partial") else {}, dict)
+        )
+    except (TypeError, ValueError, LookupError, zlib.error):
+        return None
+    return result if good else None
+
+
 def status(db, job):
     current = {}
     decoder_request = edit_windows.adaptive_decoder_request()
     for root, stage, version, payload in db.execute(
         "SELECT root,stage,version,data FROM steps WHERE job=? ORDER BY rowid", (job,)
     ):
-        result = json.loads(zlib.decompress(payload))
+        result = saved_step(payload, root, stage)
+        if result is None:
+            continue
         # Match policy can change independently of the stored frame fingerprints. An older exact
         # report could list a clip with a hold as a copy.
         if (
@@ -176,7 +197,8 @@ def status(db, job):
         ):
             continue
         if stage == "adaptive" and "report" in result:
-            checks = result["report"].get("edit_checks", {})
+            checks = result["report"].get("edit_checks")
+            checks = checks if isinstance(checks, dict) else {}
             if checks.get("decoder_request", edit_windows.SOFTWARE) != decoder_request:
                 continue
         current[root, stage] = (version, result)

@@ -347,6 +347,7 @@ def execute(index, db, home, args):
     if len(items) != 1:
         raise Stale("Choose one current online clip.")
     item = items[0]
+    library.check_readable(item)
     words = library.keywords(item["data"]["keywords"])
     if (
         not words

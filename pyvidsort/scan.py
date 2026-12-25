@@ -827,6 +827,8 @@ def scan(
                 labels, stopped = versions.carry(
                     budget.home, db, name, budget, profile != "inventory", unstored
                 )
+                damaged = labels.pop("damaged")
+                warnings += library.describe_damaged(damaged, versions.UNTOUCHED)
                 result.update(labels)
             except UNREADABLE:
                 if replacements:

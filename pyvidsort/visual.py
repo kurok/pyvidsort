@@ -194,6 +194,48 @@ def extract(
     return {"usable": frames, "coverage": attempts}
 
 
+def complete(attempt):
+    return (
+        (attempt["state"] == "used" or attempt["state"] in CAUSES)
+        and catalog.number(attempt["target"])
+        # A first picture can have a time just below zero.
+        and catalog.number(attempt["time"], -1e12)
+        and catalog.number(attempt.get("keyframe", 0), -1e12)
+        and attempt.get("accurate", True) is True
+        and isinstance(attempt.get("retry_error", ""), str)
+    )
+
+
+def readable(frames, duration):
+    """Check what extract() saves: each used time with a fingerprint, and all attempts."""
+    usable, attempts = frames["usable"], frames["coverage"]
+    times = [at for at, _ in usable]
+    return (
+        all(catalog.number(at, 0, duration + 0.1) for at in times)
+        and times == sorted(set(times))
+        and times == [a["time"] for a in attempts if a["state"] == "used"]
+        and all(re.fullmatch("[0-9a-f]{64}", code) for _, code in usable)
+        and all(map(complete, attempts))
+    )
+
+
+def saved_entry(text, sources, check, duration):
+    """Return a saved analysis result, or None if it is damaged. Then analyze the clip again.
+
+    Each kind of analysis has its own check, next to the code that makes the result.
+    """
+    entry = catalog.saved(text)
+    try:
+        good = (
+            entry["source"] in sources
+            and entry["fallback"] is None
+            and check(entry["frames"], duration)
+        )
+    except (TypeError, ValueError, LookupError):
+        return None
+    return entry if good else None
+
+
 def features(
     db,
     directory,
@@ -206,6 +248,7 @@ def features(
     force,
     *,
     extractor=extract,
+    check=readable,
     namespace="",
     secondary=None,
     sample_cache=None,
@@ -218,7 +261,7 @@ def features(
     proxy = catalog.saved_lrf(row["lrf"]) if mode in ("auto", "lrf") else None
     if mode == "lrf" and not proxy:
         raise OSError("Missing LRF from the aligned pass")
-    specs = [(namespace, samples, version)]
+    specs = [(namespace, samples, version, check)]
     if secondary:
         specs.append(secondary)
     keys = [
@@ -228,20 +271,18 @@ def features(
             prefix + mode,
             json.dumps([ver, count, row["stamp"], proxy, duration], default=repr),
         )
-        for prefix, count, ver in specs
+        for prefix, count, ver, _ in specs
     ]
+    sources = {"lrf"} if mode == "lrf" else {"original", "lrf"} if proxy else {"original"}
     existing = []
     if not force:
-        for key in keys:
-            old = db.execute(
-                "SELECT features FROM signatures WHERE root=? AND path=? AND mode=? AND cache_key=?",
-                key,
-            ).fetchone()
-            if not old:
+        for key, (*_, usable) in zip(keys, specs):
+            text = catalog.saved_result(db, key)
+            entry = saved_entry(text, sources, usable, duration)
+            if entry is None:
                 break
-            entry = json.loads(old["features"])
             if sample_cache is not None:
-                entry["frames"]["previews"] = previews.checksums(db, key, old["features"])
+                entry["frames"]["previews"] = previews.checksums(db, key, text)
                 if not sample_cache.available(entry["frames"]):
                     break
             existing.append(entry)
@@ -401,7 +442,7 @@ def shortage(samples, duration, rate, needed, *, aligned):
     used = states.pop("used", 0)
     try:
         pictures = duration * Fraction(rate or 0)
-    except (ValueError, ZeroDivisionError):
+    except (TypeError, ValueError, ArithmeticError):
         pictures = 0
     # Exact positions find another picture only if the clip has one after each position.
     more = states["repeated timestamp"] if pictures >= 2 * len(samples) else 0
@@ -512,6 +553,7 @@ def collect_features(
     extractor,
     namespace,
     version_prefix,
+    check=readable,
     secondary=None,
     sample_cache=None,
     originals=False,
@@ -529,8 +571,8 @@ def collect_features(
         raise ValueError("FFmpeg with fd support is required")
     mode = "original" if originals else "auto"
     if secondary:
-        prefix, count, revision = secondary
-        secondary = (prefix, count, revision + version)
+        prefix, count, revision, usable = secondary
+        secondary = (prefix, count, revision + version, usable)
     result = {
         "volume": name,
         "mode": mode,
@@ -584,6 +626,7 @@ def collect_features(
                     version_prefix + version,
                     force,
                     extractor=extractor,
+                    check=check,
                     namespace=namespace,
                     secondary=secondary,
                     sample_cache=sample_cache,

@@ -250,6 +250,22 @@ def saved(text):
         return None
 
 
+def number(value, low=0, high=1e12):
+    """Tell if a saved value is a number within these limits. NaN is outside of all limits."""
+    return type(value) in (int, float) and low <= value <= high
+
+
+def saved_result(db, key):
+    """Return the text of one saved analysis result, or None. The caller must check the text.
+
+    SQLite refuses a text with a damaged character, so read the bytes.
+    """
+    sql = """SELECT CAST(features AS BLOB) FROM signatures
+        WHERE root=? AND path=? AND mode=? AND cache_key=?"""
+    row = db.execute(sql, key).fetchone()
+    return row and row[0].decode(errors="replace")
+
+
 def saved_stamp(text):
     """Return the six numbers of a saved stamp, or None if it is damaged."""
     state = saved(text)

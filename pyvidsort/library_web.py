@@ -2,7 +2,6 @@
 
 import copy
 import fcntl
-import json
 import re
 import secrets
 import time
@@ -383,7 +382,10 @@ class Library:
         for item in page:
             item.pop("stamp")
             item["editable"] = bool(
-                item["online"] and item["complete"] and item["volume"] == self.session.root["name"]
+                item["online"]
+                and item["complete"]
+                and library.DAMAGED not in item["protections"]
+                and item["volume"] == self.session.root["name"]
             )
         return {
             "items": page,
@@ -447,6 +449,9 @@ class Library:
         if damaged:
             effect = f"this queue can miss copies of {'it' if len(damaged) == 1 else 'them'}"
             warnings.insert(0, cleanup.describe_damage(damaged, effect))
+        damaged = [p for p, r in sorted(report["excluded"].items()) if library.DAMAGED in r]
+        damaged = [(volume, path, library.DAMAGED) for path in damaged]
+        warnings[:0] = library.describe_damaged(damaged, "This queue leaves them out.")
         return {
             **report,
             "errors": shortened(errors),
@@ -461,6 +466,8 @@ class Library:
         items = library.records(index, db, {"volume": self.session.root["name"]}, ids)
         if len(items) != len(ids):
             raise Stale("Missing or changed clip. Refresh the library.")
+        for item in items:
+            library.check_readable(item)
         return items
 
     def open(self, index, db, uid, *, revision=None):
@@ -489,7 +496,8 @@ class Library:
                 "SELECT id,label,category,evidence FROM suggestions WHERE clip=? AND state='pending' ORDER BY label",
                 (uid,),
             ):
-                proposals.append({**dict(row), "evidence": json.loads(row["evidence"])})
+                evidence = suggestions.saved_evidence(row["evidence"])
+                proposals.append({**dict(row), "evidence": evidence})
         return {"media": token, "proposals": proposals, "card": card}
 
     def check_suggestions(self, index, db, targets):

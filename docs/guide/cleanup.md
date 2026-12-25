@@ -582,7 +582,9 @@ in quarantine. That space becomes free only after a purge.
 1. Select up to 32 recordings. You cannot select a clip that is protected, held, missing
    or changed since the scan, or that has conflicting decisions. The list shows the
    reason and the next step. If the last scan is incomplete, or if the page names a
-   [damaged catalog entry](troubleshooting.md#scanning), scan again first. Then choose
+   [damaged catalog entry](troubleshooting.md#scanning), scan again first. A clip with
+   [damaged labels](troubleshooting.md#decisions-and-tags) is in the list, but you cannot
+   select it. Then choose
    **Verify selected**. Full reads can take time. If one check fails, you get no
    approval. The list does not check everything, so this can happen to a clip without a
    reason. Examples are a Keep mark under another path, a hold on another volume, an

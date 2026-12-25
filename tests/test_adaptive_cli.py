@@ -184,7 +184,8 @@ class AdaptiveCliTests(unittest.TestCase):
                     "comparison_version": visual.COMPARISON_VERSION,
                     "edit_checks": {"decoder_request": request} if request else {},
                 }
-                batch.save(db, "job", root, "adaptive", "stamp", {"state": "ok", "report": report})
+                step = {"volume": root, "stage": "adaptive", "state": "ok", "report": report}
+                batch.save(db, "job", root, "adaptive", "stamp", step)
             os.environ.pop("PYVIDSORT_VIDEOTOOLBOX", None)
             self.assertEqual(
                 set(batch.status(db, "job")), {("legacy", "adaptive"), ("software", "adaptive")}
@@ -199,7 +200,8 @@ class AdaptiveCliTests(unittest.TestCase):
             patch.dict(os.environ, PYVIDSORT_VIDEOTOOLBOX="1"),
         ):
             db.execute("CREATE TABLE steps(job,root,stage,version,data, UNIQUE(job,root,stage))")
-            failure = {"state": "error", "error": "Volume offline"}
+            failure = {"volume": "Fixture", "stage": "adaptive", "state": "error"}
+            failure["error"] = "Volume offline"
             batch.save(db, "job", "Fixture", "adaptive", "stamp", failure)
             self.assertEqual(
                 batch.status(db, "job").get(("Fixture", "adaptive")), ("stamp", failure)
@@ -225,7 +227,8 @@ class AdaptiveCliTests(unittest.TestCase):
 
         with closing(sqlite3.connect(":memory:")) as db:
             db.execute("CREATE TABLE steps(job,root,stage,version,data, UNIQUE(job,root,stage))")
-            batch.save(db, "job", "Fixture", "adaptive", "stamp", {"report": self.report})
+            step = {"volume": "Fixture", "stage": "adaptive", "state": "ok", "report": self.report}
+            batch.save(db, "job", "Fixture", "adaptive", "stamp", step)
             self.assertIn(("Fixture", "adaptive"), batch.status(db, "job"))
             with patch.object(visual, "COMPARISON_VERSION", visual.COMPARISON_VERSION + 1):
                 self.assertNotIn(("Fixture", "adaptive"), batch.status(db, "job"))

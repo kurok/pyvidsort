@@ -1,7 +1,6 @@
 """Drive-scoped browser workflow. Filesystem authority comes only from launch options."""
 
 import copy
-import json
 import secrets
 import shutil
 import sqlite3
@@ -139,10 +138,10 @@ class Workspace:
                 records = Journal(session).records()
                 done = cleanup.carried_out(records)
                 damage = cleanup.damaged_entries(index, review, self.volume)
-                damaged = set(damage.paths)
+                damaged = {*damage.paths, *damage.labels}
                 # Stream metadata only. No video opens, thumbnails or measurements.
                 decisions = {
-                    row["id"]: (json.loads(row["data"])["choice"], row["held"])
+                    row["id"]: (library.saved_choice(row["data"]), row["held"])
                     for row in review.execute(
                         "SELECT id,data,held FROM library WHERE volume=?", (self.volume,)
                     )
