@@ -140,9 +140,12 @@ class Listing:
 
     def __init__(self, names):
         self.names = names
+        self.held = False
         self.companions = defaultdict(list)
         self.videos = defaultdict(list)
         for name in names:
+            if name.casefold() in catalog.HOLD_MARKERS:
+                self.held = True
             suffix = catalog.suffix(name).casefold()
             if suffix in COMPANIONS or suffix == ".lrf":
                 for key in catalog.companion_keys(name):
@@ -189,13 +192,17 @@ def members(index, item, layout="source", folders=None, listings=None, live=True
     ).fetchone()
     expected = set(json.loads(row["companions"]))
     proxy = json.loads(row["lrf"]) if row["lrf"] else None
+    keys = {catalog.side_key(catalog.stem(path)), catalog.side_key(path.name)}
     if proxy:
-        expected.add(Path(proxy["path"]).name)
+        proxy_name = Path(proxy["path"]).name
+        expected.add(proxy_name)
+        keys.add(catalog.side_key(proxy_name))
     files = []
     with storage.directory(source, path.parent) as folder:
         place = Path(item["volume"]) / path.parent
         listing = listed(folder, place, {} if listings is None else listings, live)
-        keys = {catalog.side_key(catalog.stem(path)), catalog.side_key(path.name)}
+        if listing.held:
+            raise Stale("Folder is marked as protected media. Inspect and rescan.")
         found = {s for key in keys for s in listing.companions.get(key, ()) if s != path.name}
         wrong = found ^ expected | {
             s for s in found if catalog.suffix(s).casefold() not in SUPPORTED
@@ -449,6 +456,11 @@ def transfer(db, index, home, dest, entry, resume):
                 proof = copy_stream(src, out, done)
                 if proof[2] != entry["size"]:
                     raise Stale("Unexpected archive length.")
+                # On macOS fsync alone can leave the contents in the drive's cache.
+                # Store them before the final name can survive a power loss. Linux
+                # already waited for the file in copy_stream.
+                if flush.whole_volume():
+                    synced = flush.store(out.fileno()) and synced
         if not catalog.online(root):
             raise Stale("Source disconnected during transfer.")
         record["verified"] = proof

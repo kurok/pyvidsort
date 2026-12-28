@@ -39,6 +39,14 @@ recovery and the trial tools. The [applicability
 log](../decisions/applicability-log.md) lists each change with the decisions it
 follows.
 
+### File protection follow-up
+
+The [safety work in #293](https://github.com/kurok/pyvidsort/issues/293) covers
+[late markers](../guide/scanning.md#hold-a-recording), Keep ranges under another
+path, conflicts between damaged journal entries, recovery without overwriting
+and [archive copies](../guide/batch-and-exchange.md#verified-keeper-archives)
+interrupted before their final rename. The other findings in #293 remain separate.
+
 ## Remaining release checks
 
 No creator has completed the timed review or the tagging trial. Nobody has shown

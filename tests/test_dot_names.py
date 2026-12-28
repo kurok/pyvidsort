@@ -113,8 +113,10 @@ class Folders(refusals.Commands, unittest.TestCase):
     def test_scan_finds_the_same_clips_companions_and_protections(self):
         folder = self.root / "x"
         files = ("..mp4", "..LRF", "..keep", "..LRF.lock", "...mov", "....MP4", "....xmp")
-        for name in (*files, ".mp4", ".keep", "a..mp4", "a.keep", "a.", "b.tar.mp4", "b.tar.srt"):
+        for name in (*files, ".mp4", "a..mp4", "a.keep", "a.", "b.tar.mp4", "b.tar.srt"):
             (folder / name).write_bytes(name.encode())
+        (folder / "other").mkdir()
+        (folder / "other/.keep").touch()
         held = ["companion", "hold marker", "possible active recording"]
         for split in SPLITS:
             with self.subTest(split=split.__name__), python_names(split):

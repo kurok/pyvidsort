@@ -360,7 +360,10 @@ verified 'SHOOT/Camera/clip.mp4'
 A preview prints `new`, `resume` or `verify` and has not checked any copy. Only `verified` or
 `reverified` after `--apply` means that pyvidsort read the copy back and compared it.
 
-Before it reports a file, pyvidsort asks the drive to store it. On Linux, the system waits
+Before copying, pyvidsort checks for new [hold markers](scanning.md#hold-a-recording).
+On macOS it asks the destination drive to store the verified contents before giving the
+copy its final name. A write error at this step leaves a hidden part file for `--resume`.
+After the rename, pyvidsort asks the drive to store the name. On Linux, the system waits
 for the drive to store each file and its folder. Some drives ignore such a request, on macOS
 and on Linux. If the drive or your system refuses it, the message is `pyvidsort could not
 confirm that the destination drive has stored every file.` The status does not change.
@@ -484,7 +487,10 @@ collection, or if you replaced or deleted the collection, resume with `--clip`. 
 outside the selection is not resumed and not reported.
 
 An interrupted copy can leave a hidden part file at the destination. Look yourself at any
-copy that is missing, changed or unknown. pyvidsort does not replace it. After a power loss,
+copy that is missing, changed or unknown. pyvidsort does not replace it. If a previous
+power loss left an empty or truncated file under its final name, keep the original and
+use a new empty archive destination. Verify the new copy before deciding what to do
+with the damaged one. After a power loss,
 a part file can stay without a message. Its name starts with `.pyvidsort-` and ends with
 `.part`. You can delete it when every archive to this destination is complete.
 

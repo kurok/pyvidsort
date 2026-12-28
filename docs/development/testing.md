@@ -122,6 +122,15 @@ Start a tool with `python -m`, for example `python -m tools.check_web`. The
 [tools overview](../../tools/README.md) describes each one. The
 [test history](../results/test-history.md#on-this-page) lists by topic what each check must show.
 
+To check file protection with generated files, run the following from the repository root.
+These tests add markers after scanning, change a recording through a second path, interrupt
+an archive copy and give two journal entries the same quarantine folder.
+
+```sh
+python -m unittest -v tests.test_late_markers tests.test_purge_other_path \
+    tests.test_archive tests.test_flush.ArchiveTests tests.test_retire
+```
+
 For the rules that a new test must follow, see [Contributing](../../CONTRIBUTING.md).
 
 ## Optional parts

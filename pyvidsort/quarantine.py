@@ -713,8 +713,6 @@ class Journal:
 
 def check_neighbors(parent, path, lrf):
     """Refuse a file that can belong to the clip but was not beside it at the last scan."""
-    from .scan import COMPANIONS
-
     clip = str(path)
 
     def refuse(cause, name, reason, advice):
@@ -725,12 +723,21 @@ def check_neighbors(parent, path, lrf):
     # Companions and recording locks can appear after the initial inventory.
     names = sorted(os.listdir(parent))
     for name in names:
+        if name.casefold() in catalog.HOLD_MARKERS:
+            refuse(
+                "companion",
+                name,
+                "Hold marker present",
+                "This marker protects every recording in this folder. Leave it in place and take "
+                "back your decision on the clip. To end the folder protection, remove the marker "
+                "and make a new plan.",
+            )
         entry = Path(name)
         keys = catalog.companion_keys(name)
         if (
             lrf
             and catalog.side_key(Path(lrf).name) in keys
-            and catalog.suffix(entry).casefold() in COMPANIONS
+            and catalog.suffix(entry).casefold() in catalog.COMPANIONS
         ):
             kind, advice = protects(entry, "Hold or companion")
             shown = str(path.with_name(Path(lrf).name))
@@ -747,7 +754,7 @@ def check_neighbors(parent, path, lrf):
                 "folder. Its labels, choices and holds stay with the old path. Then scan the volume "
                 f"again and make a new plan. {TAKES} {UNSURE}",
             )
-        if name != path.name and catalog.suffix(entry).casefold() in COMPANIONS:
+        if name != path.name and catalog.suffix(entry).casefold() in catalog.COMPANIONS:
             kind, advice = protects(entry, "Companion file or recording lock")
             refuse("companion", name, f"{kind} present", advice)
         if catalog.suffix(entry).casefold() == ".lrf" and (not lrf or name != Path(lrf).name):
@@ -764,14 +771,12 @@ UNSURE = "If you are not sure, leave all of them in place and take back your dec
 
 def protects(entry, other):
     """Say what a new companion is, and that the clip has no protection without it."""
-    from .scan import HOLD_MARKERS, SIDECARS
-
     kind, suffix = other, catalog.suffix(entry).casefold()
     advice = "Leave both in place and take back your decision on the clip."
-    if suffix in HOLD_MARKERS:
+    if suffix in catalog.HOLD_MARKERS:
         kind = "Hold marker"
         advice = f"This marker protects the clip. {advice}"
-    elif suffix in SIDECARS:
+    elif suffix in catalog.SIDECARS:
         advice = f"It can hold data of the clip, so it protects the clip. {advice}"
     else:
         advice = (
@@ -1035,6 +1040,7 @@ def execute_recording(session, plan, journal, recheck, progress):
         check_locations(session, path, parent, entry, vault, applying=True)
         if plan["output"]:
             check_staged_edit(vault, edit_stamp)
+        check_neighbors(parent, path, plan["lrf"])
         current = info_at(parent, path.name)
         if not current or catalog.stamp(current) != session.sources[plan["source"]]["stamp"]:
             raise Stale(f"Original {str(path)!r} changed before the move. Check recovery history.")
@@ -1083,6 +1089,14 @@ def restore(session, record, journal, progress, *, preview=False, keep_both=Fals
         return reconcile(session, record, journal, progress, preview, keep_both)
 
 
+def missing_file_advice(path):
+    return (
+        f"Check the destination {str(path)!r}. Never replace another file. "
+        "If it is occupied, back up both files and move the other file to a new empty folder. "
+        "Move the missing file back only if the destination is empty. Then restore it."
+    )
+
+
 def check_restore_target(session, record, parent, path, original, keep_both):
     in_place = info_at(parent, path.name)
     if keep_both and not record.get("restore_target"):
@@ -1098,8 +1112,8 @@ def check_restore_target(session, record, parent, path, original, keep_both):
             )
     if not original and not in_place:
         raise Stale(
-            f"{record['path']!r} is not in its quarantine folder. Find the file and move it to "
-            f"{str(path)!r}. Then restore it."
+            f"{record['path']!r} is not in its quarantine folder. Find the file. "
+            + missing_file_advice(path)
         )
     if original and in_place:
         text = (

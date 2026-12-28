@@ -302,6 +302,14 @@ and scan again. For `clip.mp4` you can use any of these names:
 - `clip.keep` or `clip.protect`
 - `clip.mp4.keep` or `clip.mp4.protect`
 - `clip.LRF.keep` or `clip.LRF.protect`, if the clip has an LRF preview
+- `clip.xmp.keep` or `clip.mp4.xmp.protect` to hold the clip through a sidecar name.
+  The [matching rules](#sony-metadata-files) also apply to camera sidecars.
+  The sidecar itself can be absent.
+
+A file or folder named exactly `.keep` or `.protect` holds every clip directly in that
+folder. The hold does not extend to subfolders. Names match regardless of letter case.
+Cleanup checks again before moving a clip and before permanent removal, even when
+the marker appeared after the last scan. Rescan to update the catalog and estimates.
 
 The part before the last dot counts, also if it has only dots. So `..keep` protects `..mp4`.
 
