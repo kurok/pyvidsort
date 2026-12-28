@@ -351,10 +351,17 @@ The read-only stage of `python -m tools.benchmark_scan_disconnect` also
 remounts each image at a different path. It starts a confirmed light scan,
 unmounts just before opening the first video and reconnects the image.
 On `4859dbc` the APFS test lost the earlier tag in offline search.
-With the change, both images retained the old ID, tag and mapping.
-An unconfirmed retry failed. Confirming again published both files
-under new IDs with no inherited tags. Contents and modification times
-were unchanged.
+In that earlier trial, both images retained the old ID, tag and mapping
+during the interruption. An unconfirmed retry failed. Confirming again
+published both files under new IDs with no inherited tags. Contents and
+modification times were unchanged.
+
+[ADR 0055](../decisions/0055-labels-and-versions.md) later changed how labels
+follow a recording. The current check requires the old ID and tag to remain
+searchable offline during the interruption. After a successful confirmed scan,
+only the new ID of the same recording may carry the tag. A second copy with
+identical bytes at another path must stay untagged. The separate replacement
+check still requires a changed recording to start without the old tag.
 
 We repeated the interruption on a physical 32 GB FAT32 USB drive
 mounted read-only. In a disposable catalog we first tagged one of

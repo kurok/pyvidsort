@@ -20,6 +20,9 @@ entries can differ from the current state.
   before detaching its images and reports an invalid response by command name
   ([#293](https://github.com/kurok/pyvidsort/issues/293)). The checks cover
   timeout, cancellation, malformed replies and cleanup without touching a physical drive.
+  Under record 0055 the remount check now expects a label only on the new ID of
+  the same recording. Replacement footage and identical copies at another path
+  must not receive it.
 - 25 December 2026 · No command prints a raw control character or a line break from a name, for
   [#201](https://github.com/kurok/pyvidsort/issues/201). No decision record changes.
   - `wording.safe` decides this for all commands. A name that can be printed stays as it is. Any
