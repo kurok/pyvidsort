@@ -208,6 +208,34 @@ def child():
     json.dump(result, output)
 
 
+def valid_report(command, report):
+    """Validate the parts of each command's report that the check reads."""
+    if not isinstance(report, dict):
+        return False
+    if command == "scan":
+        return isinstance(report.get("complete"), bool) and isinstance(report.get("errors"), list)
+    if command == "restore":
+        if not isinstance(report.get("applied"), bool) or not isinstance(
+            report.get("errors"), list
+        ):
+            return False
+        # The check only reads entries after a successful restore.
+        if not report["applied"] or report["errors"]:
+            return True
+    field = {"find": "items", "plan": "recordings", "restore": "entries"}.get(command)
+    if field is None:
+        return True
+    rows = report.get(field)
+    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+        return False
+    (row,) = rows
+    if command == "restore":
+        return isinstance(row.get("device_changed", False), bool)
+    return isinstance(row.get("id"), str) and (
+        command != "plan" or isinstance(row.get("path"), str)
+    )
+
+
 def ask(args, confirm, stop):
     """Run one command in its own process. The files that it has open on an image end with it."""
     command = [sys.executable, *["-B"] * sys.dont_write_bytecode, "-c", CHILD]
@@ -249,7 +277,9 @@ def ask(args, confirm, stop):
     if (
         not isinstance(result, dict)
         or len(result) != 1
-        or not (isinstance(result.get("report"), dict) or isinstance(result.get("refused"), str))
+        or not (
+            valid_report(args[0], result.get("report")) or isinstance(result.get("refused"), str)
+        )
     ):
         raise Failed(invalid)
     return result

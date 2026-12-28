@@ -766,6 +766,27 @@ class CleanupTests(CheckCase):
         self.assertEqual(len(self.mac.detached()), 1)
         self.assert_clean()
 
+    def test_malformed_report_fields_name_the_command(self):
+        for command, report in (
+            ("scan", {}),
+            ("scan", {"complete": "true", "errors": []}),
+            ("scan", {"complete": True, "errors": None}),
+            ("find", {"items": []}),
+            ("find", {"items": [{"id": None}]}),
+            ("plan", {"recordings": [{"id": "ID"}]}),
+            ("restore", {"applied": True, "errors": [], "entries": [None]}),
+            ("restore", {"applied": True, "errors": [], "entries": [{"device_changed": "yes"}]}),
+        ):
+            response = json.dumps({"report": report})
+            with (
+                self.subTest(command=command, report=report),
+                patch.object(tool, "CHILD", f"print({response!r})"),
+                self.assertRaisesRegex(
+                    tool.Failed, f"pyvidsort {command} returned an invalid response"
+                ),
+            ):
+                tool.ask([command], False, tool.Stop())
+
     def test_ctrl_c_ends_the_running_process_before_the_images_are_detached(self):
         code = "import time; print('started', flush=True); time.sleep(60)"
         for number in SIGNALS:
