@@ -41,10 +41,10 @@ five creator observations missing. See [ADR 0049](../decisions/0049-creator-rehe
 
 At the [earlier verification](#verification-snapshot), 23 of 30
 implementation issues had all acceptance items checked. The follow-up
-[MLX run for #29](https://github.com/kurok/pyvidsort/blob/51ed18c290eedd370d958b45b82d001846440a32/TESTING.md#live-mlx-check)
+[MLX run for #29](https://github.com/kurok/pyvidsort/blob/c4b6aeefabf685733025cf69523975d643a1504a/TESTING.md#live-mlx-check)
 verified both Gemma 4 models, memory admission, cancellation, retry
 and worker exit in [PR #45](https://github.com/kurok/pyvidsort/pull/45).
-The [matched worksheet run](https://github.com/kurok/pyvidsort/blob/17dd2dcadaf3fcfcdbcff621b2de86f6a3649547/docs/walkthrough.md#matching-the-worksheet-to-the-benchmark)
+The [matched worksheet run](https://github.com/kurok/pyvidsort/blob/d225d07d288a0866ef0309510da74df784e899ef/docs/walkthrough.md#matching-the-worksheet-to-the-benchmark)
 in [PR #47](https://github.com/kurok/pyvidsort/pull/47) verified all six
 scans against the same 16 recordings on internal storage. Only aggregate
 numbers are published. The [physical USB benchmark](walkthrough.md#read-only-fat32-usb-results)
@@ -387,7 +387,7 @@ had none by majority vote.
 ## Latest merge verification
 
 On 23 December 2026 we verified the merge parents and file trees through
-[`7b5d67e`](https://github.com/kurok/pyvidsort/commit/7b5d67e31030c1d3f82f51cba7d82bc8b1000033).
+[`71ab3f7`](https://github.com/kurok/pyvidsort/commit/71ab3f71248ddbc6ccbf432bff76f83aea20829c).
 The [roadmap check](../development/testing.md#verify-the-github-roadmap) counted
 27 of 30 implementation issues complete and 114 of 119 criteria checked.
 Two criteria were unchecked on #2, one on #30 and two on #31. Scripted reviews
@@ -444,9 +444,9 @@ and on both cached repeats. Docker Desktop's ARM64 Python suite
 passed 543 of 568 with 25 skips and the metadata image passed all
 eight tests. The Linux checks exercise the software path.
 
-### Earlier verification at c6727b5
+### Earlier verification at 4aa4678
 
-On 2026-12-22, [`c6727b5`](https://github.com/kurok/pyvidsort/commit/c6727b51bca1b2f5e6eda7f6b55735024311b293)
+On 2026-12-22, [`4aa4678`](https://github.com/kurok/pyvidsort/commit/4aa467843bd309386e89b2ffaf89ba09e47c2b04)
 on `main` matched the files tested together. We verified the source and
 target commits for each merge.
 
@@ -490,9 +490,9 @@ passes. A separate purge on a disposable APFS image freed 9,388,032
 bytes. The [remaining checks](#remaining-release-checks) require
 independent creator observations.
 
-## Historical verification · 958b512
+## Historical verification · ee06b75
 
-On 2026-12-22 the merged files on [`958b512`](https://github.com/kurok/pyvidsort/commit/958b512a84995888abe91b31eb13a7bb85c4f3f7)
+On 2026-12-22 the merged files on [`ee06b75`](https://github.com/kurok/pyvidsort/commit/ee06b750440621d924a50127f866265189379d72)
 matched the tested integration. Each merge retained the expected source
 and target commits. The stacked changes landed together.
 
@@ -519,7 +519,7 @@ image refused staging. This earlier run used no physical disconnect.
 
 ## Verification snapshot
 
-The post-merge run used [`b94e300`](https://github.com/kurok/pyvidsort/commit/b94e3007975a770619e9b6282cb97b7c2daff474)
+The post-merge run used [`a388a23`](https://github.com/kurok/pyvidsort/commit/a388a23c847a6286feb2387ea16d27bb607452cb)
 on `main`. Each merge produced the same files as the pre-merge integration
 test. [#33](https://github.com/kurok/pyvidsort/pull/33) supplied the shared
 samples used by [#37](https://github.com/kurok/pyvidsort/pull/37).

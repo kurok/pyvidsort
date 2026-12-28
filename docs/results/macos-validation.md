@@ -48,7 +48,7 @@ Keep a separate backup.
 ## Nearly full physical USB volume
 
 On macOS 27.2.1 arm64 at
-[`47dc0a6`](https://github.com/kurok/pyvidsort/commit/47dc0a67af0bf0033efcd3682aebed951817e342),
+[`d451497`](https://github.com/kurok/pyvidsort/commit/d4514979e370fc874c0ef78d8c26f58a06976527),
 the test used a fresh folder on a 31,610,642,432-byte FAT32 USB volume.
 All clips were generated. The catalog and journal stayed on internal
 storage. The test reserved blocks in 24 exclusive temporary files,
@@ -139,7 +139,7 @@ unknown. The test checked only its own files.
 
 ## Post-merge recovery check
 
-At [`b94e300`](https://github.com/kurok/pyvidsort/commit/b94e3007975a770619e9b6282cb97b7c2daff474),
+At [`a388a23`](https://github.com/kurok/pyvidsort/commit/a388a23c847a6286feb2387ea16d27bb607452cb),
 the local folder and two disposable disk images passed the native
 rehearsal. On APFS the low-space edit stopped with 12,079,104 bytes free.
 Recovery from interrupted apply used 0.00901 CPU seconds and recovery
@@ -320,7 +320,7 @@ exercised an open traversal with no write in flight.
 The read-only stage of `python -m tools.benchmark_scan_disconnect` also
 remounts each image at a different path. It starts a confirmed light scan,
 unmounts just before opening the first video and reconnects the image.
-On `3a2f5c7` the APFS test lost the earlier tag in offline search.
+On `4859dbc` the APFS test lost the earlier tag in offline search.
 With the change, both images retained the old ID, tag and mapping.
 An unconfirmed retry failed. Confirming again published both files
 under new IDs with no inherited tags. Contents and modification times

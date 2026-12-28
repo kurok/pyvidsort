@@ -82,9 +82,9 @@ each milestone and issue, and these snapshots:
 
 - [Latest merge verification](../results/release-checks.md#latest-merge-verification),
   pull requests #74 to #102
-- [Verification at c6727b5](../results/release-checks.md#earlier-verification-at-c6727b5)
-- [Verification at 958b512](../results/release-checks.md#historical-verification--958b512)
-- [Verification at b94e300](../results/release-checks.md#verification-snapshot)
+- [Verification at 4aa4678](../results/release-checks.md#earlier-verification-at-4aa4678)
+- [Verification at ee06b75](../results/release-checks.md#historical-verification--ee06b75)
+- [Verification at a388a23](../results/release-checks.md#verification-snapshot)
 
 Other measurements are listed in the [results index](../results/README.md).
 

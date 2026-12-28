@@ -5,6 +5,15 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 28 December 2026 · The documents name commits by the IDs of the present history. No decision
+  record changes.
+  - The history was rewritten on 26 December 2026, so every commit got a new ID. Files, dates and
+    titles of the commits stayed the same.
+  - 14 old IDs on 25 lines were replaced, 9 of them in links that no longer opened. Two headings in
+    the [release checks](../results/release-checks.md) contain such an ID, so links to them changed too.
+  - 13 of the new IDs come from the saved list of old and new IDs. The last one replaces a commit of a
+    pull request that was never on `main`: `db8a432` has the same change and the same program code.
+  - Each new ID belongs to a commit on `main`.
 - 25 December 2026 · No command prints a raw control character or a line break from a name, for
   [#201](https://github.com/kurok/pyvidsort/issues/201). No decision record changes.
   - `wording.safe` decides this for all commands. A name that can be printed stays as it is. Any
@@ -1555,7 +1564,7 @@ entries can differ from the current state.
   the [0009](0009-reversible-cleanup.md) recovery path on a USB-backed
   APFS image. Neither result changes which drivers can move files.
 
-- The [integration tests at `c6727b5`](../results/release-checks.md#latest-merge-verification)
+- The [integration tests at `4aa4678`](../results/release-checks.md#latest-merge-verification)
   exercise the inventory transaction in [0001](0001-local-catalog.md)
   and the paired recovery checks in [0025](0025-paired-recovery.md).
   The metadata container verifies the copy-only export rules in
@@ -1589,14 +1598,14 @@ entries can differ from the current state.
   cover APFS, exFAT and a FAT32 USB drive. Records 0024 and 0025 still
   require immediate cache invalidation and recovery before reassignment.
 - [Post-merge verification](../results/release-checks.md#verification-snapshot) at
-  `b94e300`. Records 0009–0011 and 0025 still require separate purge
+  `a388a23`. Records 0009–0011 and 0025 still require separate purge
   approval, survivor verification and filesystem capability checks.
   The [disposable recovery run](../results/macos-validation.md#post-merge-recovery-check)
   exercised those rules. Records 0033–0035 keep sample reuse optional,
   model resource limits explicit and visual matches advisory.
-- The [live MLX follow-up](https://github.com/kurok/pyvidsort/blob/51ed18c290eedd370d958b45b82d001846440a32/TESTING.md#live-mlx-check)
+- The [live MLX follow-up](https://github.com/kurok/pyvidsort/blob/c4b6aeefabf685733025cf69523975d643a1504a/TESTING.md#live-mlx-check)
   verified admission, process shutdown and cached picture reuse on
-  generated footage. The [matched sample](https://github.com/kurok/pyvidsort/blob/17dd2dcadaf3fcfcdbcff621b2de86f6a3649547/docs/walkthrough.md#matching-the-worksheet-to-the-benchmark)
+  generated footage. The [matched sample](https://github.com/kurok/pyvidsort/blob/d225d07d288a0866ef0309510da74df784e899ef/docs/walkthrough.md#matching-the-worksheet-to-the-benchmark)
   ties performance measurements to a blank worksheet. Neither trial
   authorizes cleanup or establishes human review accuracy.
 

@@ -288,7 +288,7 @@ local tree. Medians below use scanner metrics on macOS with Python 3.14.
 
 | Version | First wall / CPU ms | Repeat wall / CPU ms | Catalog bytes first / repeat |
 | --- | ---: | ---: | ---: |
-| `3bd2448` | 206.60 / 203.55 | 229.45 / 226.35 | 1,597,440 / 1,613,824 |
+| `86be7d9` | 206.60 / 203.55 | 229.45 / 226.35 | 1,597,440 / 1,613,824 |
 | With directory checks | 211.55 / 208.75 | 232.95 / 230.05 | 1,597,440 / 1,613,824 |
 
 Median CPU time increased by 5.20 ms on the first pass and 3.70 ms on
@@ -335,7 +335,7 @@ to two bytes, scan, then grow all files to three bytes and scan again.
 Both versions see the same inputs at each stage. Repeat five times with
 fresh directories, alternating which version runs first.
 
-| Stage | CPU ms at `f5146b9` | CPU ms with staging | Wall ms with staging | Catalog bytes in both |
+| Stage | CPU ms at `f44ec83` | CPU ms with staging | Wall ms with staging | Catalog bytes in both |
 | --- | ---: | ---: | ---: | ---: |
 | First inventory | 142.1 | 142.8 | 145.7 | 1,540,096 |
 | Unchanged | 160.1 | 160.6 | 164.1 | 1,556,480 |
@@ -719,7 +719,7 @@ guide](../guide/batch-and-exchange.md#verified-keeper-archives).
 
 On 24 December 2026, the archive of 3,000 clips in one folder was measured
 for [#194](https://github.com/kurok/pyvidsort/issues/194), before the change
-(commit 3fc37fd) and after it. Each generated file had a few bytes, so the
+(commit db8a432) and after it. Each generated file had a few bytes, so the
 time is that of the checks. The clips were scanned, saved with `find --save-as`
 and marked with `decide --collection NAME --keep --apply`. Then `archive
 --collection NAME --dest FOLDER --preview --json` ran twice. The check before
