@@ -545,7 +545,8 @@ class RetireTests(damage.Damage, unittest.TestCase):
         bad, _ = self.two(purging=False)
         entry = self.saved(bad)
         self.write(bad, {**entry, "state": 5})
-        self.take_out(bad)
+        self.take_out(bad, "x/recovered.mp4")
+        (self.root / "x/a.mp4").write_bytes(b"another clip at the former path")
         other = {"PYVIDSORT_HOME": str(self.home.parent / "other")}
         with patch.dict(os.environ, other), redirect_stdout(io.StringIO()):
             self.assertEqual(main(["scan", str(self.root), "-r", "--volume", "Test"]), 0)
@@ -554,11 +555,11 @@ class RetireTests(damage.Damage, unittest.TestCase):
         self.assertIn("again.\n", text)
         self.scan()
         shown = self.terminal(*shlex.split(find)[1:], printed=True)
-        uid = self.item("x/a.mp4")["id"]
+        uid = self.item("x/recovered.mp4")["id"]
         self.assertIn(uid, shown)
         words = [uid if w == "CLIP_ID" else w for w in shlex.split(protect)[1:]]
         self.terminal(*words, printed=True)
-        self.assertEqual(self.item("x/a.mp4")["data"]["choice"], "protected")
+        self.assertEqual(self.item("x/recovered.mp4")["data"]["choice"], "protected")
 
     def moved_drive(self, renumber=False):
         """Give the drive another path, or a catalog that knows another device number."""

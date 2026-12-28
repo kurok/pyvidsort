@@ -380,9 +380,9 @@ def terminal(session, args):
         save(session, journal, record, exact, reason)
     again = " with --confirm-root, at its folder now" if moved(session) else ""
     print(f"Retired. No file was moved or removed. Now scan the volume again{again}.")
-    print("If the clip needs protection, find its clip ID and use it in place of CLIP_ID:")
-    words = [f"--path={record['path']}"] if record["path"] else []
-    print("  " + told(session, "find", *words))
+    print("Find the recovered clip by its current path. Another file may have its old name.")
+    print("To protect the recovered clip, use its ID in place of CLIP_ID.")
+    print("  " + told(session, "find"))
     print("  " + told(session, "decide", "CLIP_ID", "--protect"))
     print("After that, review the clips again before you plan a cleanup.")
     return 0

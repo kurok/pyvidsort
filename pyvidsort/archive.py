@@ -192,15 +192,17 @@ def members(index, item, layout="source", folders=None, listings=None, live=True
     ).fetchone()
     expected = set(json.loads(row["companions"]))
     proxy = json.loads(row["lrf"]) if row["lrf"] else None
+    keys = {catalog.side_key(catalog.stem(path)), catalog.side_key(path.name)}
     if proxy:
-        expected.add(Path(proxy["path"]).name)
+        proxy_name = Path(proxy["path"]).name
+        expected.add(proxy_name)
+        keys.add(catalog.side_key(proxy_name))
     files = []
     with storage.directory(source, path.parent) as folder:
         place = Path(item["volume"]) / path.parent
         listing = listed(folder, place, {} if listings is None else listings, live)
         if listing.held:
             raise Stale("Folder is marked as protected media. Inspect and rescan.")
-        keys = {catalog.side_key(catalog.stem(path)), catalog.side_key(path.name)}
         found = {s for key in keys for s in listing.companions.get(key, ()) if s != path.name}
         wrong = found ^ expected | {
             s for s in found if catalog.suffix(s).casefold() not in SUPPORTED

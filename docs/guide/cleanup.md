@@ -290,11 +290,28 @@ If you cut the clip, its edited copy is `edit.mp4` in the quarantine folder, or 
 This ends the block. **pyvidsort can never restore the file of this entry after that**, so
 first make sure that you have the file. No file is moved or removed by this command.
 
-If another journal entry claims the same quarantine folder, stop. Leave both entries
-and their files in place. Check the [journal backup](#use-a-backup-of-the-journal) before
-trying to recover either one. A matching `recovery.json` alone cannot resolve this conflict.
+1. Preview before moving any file. It shows what pyvidsort still knows about the entry and what
+   retiring changes. It changes nothing. For an entry without a readable ID, the message
+   about the entry prints this command with a name such as `entry-7`.
 
-1. Move each file out of the quarantine folder of the entry to a new empty folder.
+   ```sh
+   pyvidsort purge --volume SHOOT OPERATION_ID --retire --preview
+   ```
+
+   If another journal entry claims or names the same quarantine folder, stop.
+   Leave both entries and their files in place. Check the
+   [journal backup](#use-a-backup-of-the-journal) before trying to recover either one.
+   A matching `recovery.json` alone cannot resolve this conflict.
+
+   If it names damaged labels, first put back `review.sqlite` from your
+   [backup](library.md#back-up-and-upgrade-the-catalog). Such a clip counts as protected.
+   If it says `Not possible yet`, do what the text after it says. The reason can be a file in
+   the folder, a missing or unreadable folder, a file in another folder that no entry names,
+   a clip or LRF of the same recording that is still in quarantine, or a drive that can be
+   another one.
+
+2. Only when the preview asks you to move the remaining files, move them to a new
+   empty folder outside quarantine.
    **Leave `recovery.json` in the folder**, because it shows that this is the right drive.
    With `-n`, `mv` does not replace another file. Then list the
    folder to see that the file is gone from there.
@@ -304,29 +321,18 @@ trying to recover either one. A matching `recovery.json` alone cannot resolve th
    ls -lA /Volumes/SHOOT/.pyvidsort-quarantine/OPERATION_ID
    ```
 
-2. Look at the preview. It shows what pyvidsort still knows about the entry and what
-   retiring changes. It changes nothing. For an entry without a readable ID, the message
-   about the entry prints this command with a name such as `entry-7`.
+   Repeat the preview from step 1. Continue only when it lists no blockers.
 
-   ```sh
-   pyvidsort purge --volume SHOOT OPERATION_ID --retire --preview
-   ```
-
-   If it names damaged labels, first put back `review.sqlite` from your
-   [backup](library.md#back-up-and-upgrade-the-catalog). Such a clip counts as protected.
-   If it says `Not possible yet`, do what the text after it says. The reason can be a file in
-   the folder, a missing or unreadable folder, a file in another folder that no entry names,
-   a clip or LRF of the same recording that is still in quarantine, or a drive that can be
-   another one.
 3. Run the command with `--apply` in place of `--preview`. Type a note that says where the file
    is now, then the phrase that the command shows. The journal keeps your note, the time and
    the old text of the entry.
 4. Scan the volume again. Only decisions from after this scan count.
 5. **Protect the clip again if you want to keep it.** pyvidsort cannot tell all protections that
-   it had. Find its clip ID, and use it in place of `CLIP_ID`:
+   it had. Find the file at its **current** path and use its ID in place of `CLIP_ID`.
+   The old path might now name another file.
 
    ```sh
-   pyvidsort find --volume SHOOT --path clip.mp4
+   pyvidsort find --volume SHOOT --path Recovered/clip.mp4
    pyvidsort decide CLIP_ID --protect
    ```
 
@@ -339,7 +345,7 @@ Files that were already in quarantine can then only be restored, not purged. Res
 and review them again.
 
 **If the same drive has another path or device number now**, add `--at-root` and its folder to
-the commands of steps 2 and 3. Disconnect a copy or clone of the drive first, because it can
+the preview and apply commands in steps 1 to 3. Disconnect a copy or clone of the drive first, because it can
 look the same. [Restore the other clips](#restore-after-the-device-number-changed) in the same way,
 then scan with `--confirm-root`.
 
