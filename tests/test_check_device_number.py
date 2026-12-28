@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from contextlib import closing, redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -733,13 +734,58 @@ class CleanupTests(CheckCase):
         for code, message in (
             ("import sys; sys.exit('broken')", "broken"),
             ("import os, sys; print('{}', flush=True); os._exit(3)", "ended early"),
-            ("print('no report')", "JSONDecodeError"),
         ):
             with self.subTest(code=code), patch.object(tool, "CHILD", code):
                 self.mac = FakeMac(Path(tempfile.mkdtemp(dir=self.folder)))
                 self.assertEqual(self.run_tool(), FAILED)
                 self.assertIn(message, self.err.getvalue())
                 self.assert_clean()
+
+    def test_malformed_process_response_has_a_plain_diagnostic(self):
+        for response in (b"no report", b"\xff", b"[]", b"{}", b'{"report":null}', b'{"refused":0}'):
+            code = f"import sys; sys.stdout.buffer.write({response!r})"
+            with self.subTest(response=response), patch.object(tool, "CHILD", code):
+                self.mac = FakeMac(Path(tempfile.mkdtemp(dir=self.folder)))
+                self.assertEqual(self.run_tool(), FAILED)
+                self.assertIn("pyvidsort scan returned an invalid response", self.err.getvalue())
+                self.assertNotIn("Traceback", self.err.getvalue())
+                self.assert_clean()
+
+    def test_command_deadline_ends_the_process_before_the_images_are_detached(self):
+        code = "import time; time.sleep(0.7); print('{\"report\":{}}')"
+        with (
+            patch.object(tool, "CHILD", code),
+            patch.object(tool, "COMMAND_SECONDS", 0.2, create=True),
+            patch.object(tool.time, "monotonic", time.monotonic),
+        ):
+            self.assertEqual(self.run_tool(), FAILED)
+        self.assertIn("pyvidsort scan did not finish", self.err.getvalue())
+        self.assertNotIn("Traceback", self.err.getvalue())
+        (process,) = self.mac.children
+        self.assertEqual(process.returncode, -signal.SIGKILL)
+        self.assertEqual(len(self.mac.detached()), 1)
+        self.assert_clean()
+
+    def test_malformed_report_fields_name_the_command(self):
+        for command, report in (
+            ("scan", {}),
+            ("scan", {"complete": "true", "errors": []}),
+            ("scan", {"complete": True, "errors": None}),
+            ("find", {"items": []}),
+            ("find", {"items": [{"id": None}]}),
+            ("plan", {"recordings": [{"id": "ID"}]}),
+            ("restore", {"applied": True, "errors": [], "entries": [None]}),
+            ("restore", {"applied": True, "errors": [], "entries": [{"device_changed": "yes"}]}),
+        ):
+            response = json.dumps({"report": report})
+            with (
+                self.subTest(command=command, report=report),
+                patch.object(tool, "CHILD", f"print({response!r})"),
+                self.assertRaisesRegex(
+                    tool.Failed, f"pyvidsort {command} returned an invalid response"
+                ),
+            ):
+                tool.ask([command], False, tool.Stop())
 
     def test_ctrl_c_ends_the_running_process_before_the_images_are_detached(self):
         code = "import time; print('started', flush=True); time.sleep(60)"

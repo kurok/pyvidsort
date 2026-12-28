@@ -94,7 +94,11 @@ def check_remap(image, home, uid, before):
     result = call(home, *args, "--confirm-root")
     assert result["complete"] and not result["errors"] and result["metrics"]["probes"] == 2
     assert mapping() == str(image.mount)
-    assert not call(home, "find", "--include-offline", "--tag", "coast")["files"]
+    # The remount changed the clip ID. Only the same recording may carry the tag.
+    (current,) = call(home, "find", "--path", "b/take.mp4")["items"]
+    (tagged,) = call(home, "find", "--include-offline", "--tag", "coast")["items"]
+    assert current["id"] != uid and tagged["id"] == current["id"]
+    assert tagged["online"] and tagged["complete"] and result["labels"]["moved"] == 1
     assert not image.verify()["WritableVolume"]
     paths = [image.mount / name / "take.mp4" for name in ("a", "b")]
     assert before == [(p.stat().st_mtime_ns, p.read_bytes()) for p in paths]
@@ -102,7 +106,7 @@ def check_remap(image, home, uid, before):
         remap=image.fs,
         earlier_id_preserved=True,
         retry_required_confirmation=True,
-        inherited_tags=0,
+        inherited_tags=result["labels"]["moved"],
         stopped_cpu_seconds=stopped["metrics"]["cpu_seconds"],
         confirmed_cpu_seconds=result["metrics"]["cpu_seconds"],
         catalog_bytes=(home / "catalog.sqlite").stat().st_size,

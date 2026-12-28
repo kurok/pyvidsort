@@ -113,6 +113,12 @@ separate backup.
 
 ### Fixed
 
+- The macOS reconnect check now stops a stalled pyvidsort command after 60 seconds.
+  It identifies a command that returns an unreadable report. The remount check
+  now verifies that tags follow the same recording after a successful rescan. See the
+  [device number check](docs/development/testing.md#check-a-changed-device-number)
+  for [#162](https://github.com/kurok/pyvidsort/issues/162).
+
 Cleanup and protection:
 
 - A folder marker such as `.keep` holds the clips directly in that folder. A marker on a

@@ -16,7 +16,7 @@ import sys
 import tempfile
 import time
 import traceback
-from contextlib import redirect_stdout
+from contextlib import redirect_stdout, suppress
 from pathlib import Path
 
 from pyvidsort import catalog
@@ -29,6 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TEMP = "/private/tmp"
 CHILD = "from tools.check_device_number import child; child()"
 SECONDS = 60  # for one hdiutil command
+COMMAND_SECONDS = 60  # for one pyvidsort command
 SETTLE = 5  # seconds for the helper of macOS to finish after hdiutil itself was cut off
 PAUSES = (0, 0.2, 1, 2, 4)  # seconds before each attempt to detach
 PASSED, FAILED, UNSUPPORTED, NOT_POSSIBLE, STOPPED = 0, 1, 2, 3, 130
@@ -207,6 +208,34 @@ def child():
     json.dump(result, output)
 
 
+def valid_report(command, report):
+    """Validate the parts of each command's report that the check reads."""
+    if not isinstance(report, dict):
+        return False
+    if command == "scan":
+        return isinstance(report.get("complete"), bool) and isinstance(report.get("errors"), list)
+    if command == "restore":
+        if not isinstance(report.get("applied"), bool) or not isinstance(
+            report.get("errors"), list
+        ):
+            return False
+        # The check only reads entries after a successful restore.
+        if not report["applied"] or report["errors"]:
+            return True
+    field = {"find": "items", "plan": "recordings", "restore": "entries"}.get(command)
+    if field is None:
+        return True
+    rows = report.get(field)
+    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+        return False
+    (row,) = rows
+    if command == "restore":
+        return isinstance(row.get("device_changed", False), bool)
+    return isinstance(row.get("id"), str) and (
+        command != "plan" or isinstance(row.get("path"), str)
+    )
+
+
 def ask(args, confirm, stop):
     """Run one command in its own process. The files that it has open on an image end with it."""
     command = [sys.executable, *["-B"] * sys.dont_write_bytecode, "-c", CHILD]
@@ -218,19 +247,42 @@ def ask(args, confirm, stop):
         stderr=subprocess.PIPE,
         start_new_session=True,
     ) as process:
+        end = time.monotonic() + COMMAND_SECONDS
         try:
             while True:
+                stop.check()
+                remaining = end - time.monotonic()
+                if remaining <= 0:
+                    raise Failed(
+                        f"pyvidsort {args[0]} did not finish within {COMMAND_SECONDS:g} seconds. "
+                        "Run the check again."
+                    )
                 try:
-                    output, errors = process.communicate(timeout=0.1)
+                    output, errors = process.communicate(timeout=min(0.1, remaining))
                     break
                 except subprocess.TimeoutExpired:
-                    stop.check()
+                    continue
         except BaseException:
-            process.kill()  # The with statement waits for its end.
+            # A probe can also hold the image open. The with statement reaps the command.
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
             raise
     if process.returncode:
         raise Failed(f"pyvidsort {args[0]} ended early:\n{errors.decode(errors='replace')}")
-    return json.loads(output)
+    invalid = f"pyvidsort {args[0]} returned an invalid response. Run the check again."
+    try:
+        result = json.loads(output)
+    except (ValueError, RecursionError) as error:
+        raise Failed(invalid) from error
+    if (
+        not isinstance(result, dict)
+        or len(result) != 1
+        or not (
+            valid_report(args[0], result.get("report")) or isinstance(result.get("refused"), str)
+        )
+    ):
+        raise Failed(invalid)
+    return result
 
 
 def expect(condition, message):
@@ -363,12 +415,15 @@ def main():
             f"The check was not possible. The image returned with the same device number {same}. "
             "Run the command again."
         )
-    except Exception:  # noqa: BLE001 - the cleanup follows, then the status reports it
+    except Exception as error:  # noqa: BLE001 - the cleanup follows, then the status reports it
         if stop.seen:
             result = STOPPED
             message = "Stopped. The check is not complete."
         else:
-            traceback.print_exc()
+            if isinstance(error, Failed):
+                print(error, file=sys.stderr)
+            else:
+                traceback.print_exc()
             message = "Failed. The reason is above."
     finally:
         left = clean_up(base, drives)
