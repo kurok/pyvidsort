@@ -182,7 +182,7 @@ after warmup. All versions returned the same complete reports, including
 50 known pairs and 935 clips limited by the 64-neighbor cap. Times are
 median **CPU milliseconds** for matching existing fingerprints.
 
-| Samples per clip | [Previous Python](https://github.com/kurok/pyvidsort/commit/f86f98e3b6e6ea79c78c2fba89ec60056a8dd3d7) | Optimized Python | Rust |
+| Samples per clip | [Previous Python](https://github.com/kurok/pyvidsort/commit/4d94ae795b3189cb29f8e0dbd7f0c59c8969a584) | Optimized Python | Rust |
 | --- | ---: | ---: | ---: |
 | 3 | 109.208 | 16.817 | 1.263 |
 | 5 | 221.105 | 35.677 | 1.835 |
@@ -405,7 +405,7 @@ used camera frames with known changes. Their counts describe those
 changes only. Independent labels on unmodified footage are missing.
 
 On 22 December 2026 we used the [same Mac](walkthrough.md#preparing-a-second-camera-sample-for-gemma),
-FFmpeg 9.0.2 and pyvidsort at `280a041`. We sorted 98 local LRFs of
+FFmpeg 9.0.2 and pyvidsort at `9615181`. We sorted 98 local LRFs of
 18–60 MB by size and selected a middle recording in each of eight
 groups of 12 or 13. Disposable files used internal storage. All original
 file stamps were unchanged. Cold and repeat runs gave identical counts.
@@ -701,7 +701,7 @@ pairs without false matches. Each set had seven positive flags across
 The selected catalog occupied 77,824 bytes per run. A separate check
 verified temporary file contents before and after scoring.
 
-At [acd800f](https://github.com/kurok/pyvidsort/commit/acd800f83522e69a156bb03ce87aa634ff52b281)
+At [618c442](https://github.com/kurok/pyvidsort/commit/618c4421039adbe127535bc4f19969b00c48f0bb)
 the [16 generated examples](walkthrough.md#generated-signal-trial)
 exposed a limitation. Both seek methods found all five visual pairs
 but also flagged two different takes with a common backdrop. That
@@ -752,7 +752,7 @@ On Docker Desktop, the Linux amd64 full test image reproduced the
 three-sample counts for the new rule on both seeds. It ran with two
 virtual CPUs, 2 GiB RAM and no network or host volumes.
 
-The baseline used the matcher at acd800f with the same generator.
+The baseline used the matcher at 618c442 with the same generator.
 CPU times are for the updated visual pass on macOS including children.
 The earlier default pass on seed 771 used 1.186 CPU seconds cold and
 0.043 on repeat. These single runs can vary with concurrent workloads.
