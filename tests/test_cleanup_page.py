@@ -8,10 +8,10 @@ import unittest
 from contextlib import closing
 from unittest.mock import patch
 
-from pyvidsort import catalog, library, quarantine
+from pyvidsort import catalog, cleanup, library, quarantine, web_plans
 from pyvidsort.cli import parser, run
 from pyvidsort.commands import shell
-from pyvidsort.review import Session
+from pyvidsort.review import Session, Stale
 from tests import test_plan_refusals as refusals
 from tests.test_damaged_state import DAMAGED
 from tests.test_inventory import snapshot
@@ -516,6 +516,76 @@ class RejectedClips(Pages, unittest.TestCase):
         self.assertEqual(report["rejected"]["blocked_files"], 1)
         self.assertIn("in quarantine needs", report["rejected"]["blocked"][0]["blocked"])
 
+    def test_plan_names_a_rejected_replacement_and_can_plan_other_clips(self):
+        self.clips("a.mp4", "b.mp4")
+        self.reject("a.mp4")
+        run_id = self.quarantine()["x/a.mp4"]
+        self.reject("b.mp4")
+        self.assertEqual([r["path"] for r in self.plan()["recordings"]], ["x/b.mp4"])
+        replacement = self.root / "x/a.mp4"
+        data = (self.root / "a.mp4").read_bytes()
+        replacement.write_bytes(data)
+        self.scan()
+        self.reject("a.mp4")
+
+        for args in ((), ("--clip", "x/a.mp4")):
+            text, error = self.refused(*args)
+            self.assertEqual(error["cause"], "reserved_path")
+            self.assertEqual([r["path"] for r in error["blocked"]], ["x/a.mp4"])
+            self.assertIn(run_id, text)
+        self.assertEqual(
+            [r["path"] for r in self.plan("--clip", "x/b.mp4")["recordings"]], ["x/b.mp4"]
+        )
+        self.assertEqual(replacement.read_bytes(), data)
+
+    def test_survivor_for_a_quarantined_clip_cannot_be_selected(self):
+        self.clips("a.mp4")
+        self.reject("a.mp4")
+        self.quarantine()
+        self.scan()
+        (keeper,) = self.report("find")["items"]
+        self.terminal("decide", keeper["id"], "--reject", "--acknowledge-unique")
+        self.assertEqual(self.refused()[1]["cause"], "survivor")
+
+        with closing(catalog.connect(self.home)) as index:
+            service = cleanup.Cleanup(Session.recovery(index, self.home, "Test"), enabled=True)
+            report = web_plans.overview(service)
+            (blocked,) = report["rejected"]["blocked"]
+            self.assertEqual(blocked["path"], "a.mp4")
+            self.assertIn("a survivor for an earlier quarantine", blocked["blocked"])
+            basket = web_plans.Basket(service)
+            (row,) = basket.listing(index)["rows"]
+            self.assertEqual(row["blocked"], blocked["blocked"])
+            self.assertEqual(basket.offer[1], {})
+
+    def test_other_volume_blocks_the_recording_before_batch_selection(self):
+        self.clips("a.mp4")
+        self.reject("a.mp4")
+        self.terminal("scan", self.root / "x", "--volume", "INBOX")
+        _, error = self.refused_plan()
+        with closing(catalog.connect(self.home)) as index:
+            service = cleanup.Cleanup(Session.recovery(index, self.home, "Test"), enabled=True)
+            (blocked,) = web_plans.overview(service)["rejected"]["blocked"]
+            self.assertEqual(blocked["blocked"], error["error"])
+            basket = web_plans.Basket(service)
+            (row,) = basket.listing(index)["rows"]
+            self.assertEqual(row["blocked"], blocked["blocked"])
+            self.assertEqual(basket.offer[1], {})
+
+    def test_interrupted_recovery_refuses_the_batch_list(self):
+        self.clips("a.mp4", "b.mp4")
+        self.reject("a.mp4", "b.mp4")
+        with patch.object(quarantine, "move", side_effect=OSError("unplug")):
+            self.quarantine(code=1)
+        _, error = self.refused()
+        with closing(catalog.connect(self.home)) as index:
+            service = cleanup.Cleanup(Session.recovery(index, self.home, "Test"), enabled=True)
+            basket = web_plans.Basket(service)
+            with self.assertRaises(Stale) as refused:
+                basket.listing(index)
+            self.assertEqual(str(refused.exception), error["error"])
+            self.assertIsNone(basket.offer)
+
     def test_clip_that_no_scan_could_read_names_the_option(self):
         self.clips("a.mp4", "b.mp4")
         self.reject("a.mp4", "b.mp4")
@@ -695,11 +765,10 @@ class RejectedClips(Pages, unittest.TestCase):
         self.terminal("scan", self.root / "x", "--volume", "INBOX")
         page = self.open("--allow-cleanup")
         page.get_by_role("button", name=BATCH).click()
-        page.locator(".batchEntry input").first.check()
-        page.get_by_role("button", name="Verify selected").click()
-        note = page.locator("#planNotice").filter(has_text="ambiguous")
-        note.wait_for()
-        self.check_commands(page, note, self.overlap("INBOX", self.root / "x").rstrip("\n"))
+        row = page.locator(".batchEntry").filter(has_text="ambiguous")
+        row.wait_for()
+        self.assertTrue(row.locator("input").is_disabled())
+        self.assertIn(self.overlap("INBOX", self.root / "x").rstrip("\n"), row.inner_text())
 
     @browser_only
     def test_other_volume_that_blocks_a_purge(self):

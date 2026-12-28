@@ -786,7 +786,11 @@ def scan(
                 and catalog.saved_stamp(prev["stamp"]) is None
             )
             state = [info.st_ino, info.st_size, info.st_mtime_ns]
-            if old and not unchanged:
+            if old and not old["complete"] and unchanged:
+                # An interrupted scan can already have checkpointed the new name.
+                # It leaves the old path in the catalog until a complete scan.
+                arrived.append((path, state))
+            elif old and not unchanged:
                 before = prev and catalog.saved_stamp(prev["stamp"])
                 if not before or before[1:4] != state:
                     arrived.append((path, state))

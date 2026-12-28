@@ -113,6 +113,18 @@ separate backup.
 
 ### Fixed
 
+- [#293](https://github.com/kurok/pyvidsort/issues/293) · Cleanup names rejected
+  replacements at reserved paths. The browser identifies more blockers before
+  selection. Keep decisions now exclude a clip from redundancy savings.
+- The terminal waits briefly for a busy catalog. Analysis checks a separate drive
+  for a response before opening its files. A rescan can recognize a rename that
+  the interrupted scan already saw.
+- Decision imports show the reason they will replace. Tag commands accept IDs
+  after options on older Python parsers. Search errors name an overlong field.
+  A first label that fails for lack of space now tells you why.
+- The workspace can still open with damaged size data. Archive and cleanup
+  refuse damaged transfer records or mark evidence before changing files.
+
 - The macOS reconnect check now stops a stalled pyvidsort command after 60 seconds.
   It identifies a command that returns an unreadable report. The remount check
   now verifies that tags follow the same recording after a successful rescan. See the

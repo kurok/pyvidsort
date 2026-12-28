@@ -9,6 +9,7 @@ from unittest.mock import patch
 from pyvidsort import archive, library, suggestions
 from pyvidsort.cleanup import Cleanup
 from pyvidsort.cli import main, parser, run
+from pyvidsort.library_web import Library
 from pyvidsort.review import Session, Stale
 from tests.test_web import ReviewFixture
 
@@ -179,6 +180,14 @@ class LibraryTests(ReviewFixture):
         self.assertEqual(self.invoke("review", "--resume")["files"], 0)
         self.assertEqual(self.target.read_bytes(), b"0123456789")
 
+    def test_tag_ids_can_follow_and_surround_options(self):
+        first, second = self.ids
+        saved = self.invoke("tag", "add", "--tag", "wide", first)
+        self.assertTrue(saved["applied"])
+        saved = self.invoke("tag", "add", first, "--tag", "coast", second, "--apply")
+        self.assertTrue(saved["applied"])
+        self.assertEqual(self.invoke("find", "--tag", "coast")["files"], 2)
+
     def test_interactive_pause_and_resume(self):
         with (
             patch("sys.stdin.isatty", return_value=True),
@@ -190,6 +199,15 @@ class LibraryTests(ReviewFixture):
         self.assertEqual(
             self.invoke("find", "--choice", "keep")["items"][0]["data"]["reason"], "select"
         )
+
+    def test_browser_reports_which_search_text_is_too_long(self):
+        page = Library(self.session)
+        for field, label in (("search", "Search text"), ("project", "Project filter")):
+            with self.subTest(field=field):
+                page.request({"action": "find", field: "é" * 250})
+                message = f"{label} can have up to 250 characters, not 251."
+                with self.assertRaisesRegex(Stale, message):
+                    page.request({"action": "find", field: "é" * 251})
 
     def test_browser_revisions_and_session_limits(self):
         self.launch(library_only=True)

@@ -467,6 +467,10 @@ need the audio extra.
 pyvidsort compare 'Camera/clip.mp4' 'Exports/clip-short.mp4' --volume SHOOT --overlap
 ```
 
+The report reviews up to eight matching ranges per pair. If the warning says
+more matches remain unchecked, watch both clips before trimming. A gap in the
+report can still contain repeated footage.
+
 The generated `clip-short.mp4` contains 14 seconds of `clip.mp4`, from 4 seconds
 on:
 

@@ -387,6 +387,29 @@ def unusable(session, selection, targets, by_path, active):
     return refusal(session, "selection", title, rows, [advice, "  " + suggested(session, "find")])
 
 
+def reserved_refusal(session, targets, by_path, reserved, pending):
+    """Name the reviewed recordings whose places are still needed for recovery."""
+    rows = [
+        {
+            "id": by_path[path]["id"],
+            "path": path,
+            "reason": "file name needed by a clip in quarantine",
+            "command": suggested(session, "restore", reserved[path]["id"], "--preview"),
+        }
+        for path in sorted(targets)
+    ]
+    advice = ["Restore or purge the earlier entry first, then scan and review again."]
+    if pending:
+        advice.append(ONLY_OTHERS)
+    return refusal(
+        session,
+        "reserved_path",
+        "A clip in quarantine needs these file names.",
+        rows,
+        advice,
+    )
+
+
 def conflicting(session, by_path, conflicts):
     """Refuse clips with a reject and a mark that wants something else."""
     names = ", ".join(map(repr, sorted(conflicts)[:LISTED]))
@@ -401,6 +424,27 @@ def conflicting(session, by_path, conflicts):
     text = Lines(*lines) + named_marks(session, conflicts)
     rows = [{"id": by_path[path]["id"], "path": path} for path in sorted(conflicts)]
     return Blocked(text, cause="conflict", blocked=rows)
+
+
+def referenced_recordings(session):
+    """Find files that another recording's marks still use."""
+    return {
+        side["path"]
+        for item in session.items.values()
+        for side in item["cards"][1:]
+        if side["path"] != item["cards"][0]["path"]
+    }
+
+
+def reference_refusal(session, by_path, needed):
+    rows = [{"id": by_path[path]["id"], "path": path} for path in sorted(needed)]
+    text = (
+        "A referenced recording must remain available. Marks on other passages use "
+        f"{', '.join(repr(row['path']) for row in rows[:LISTED])}. End these marks first. "
+        f"{UNPROTECTED}"
+    )
+    text += named_marks(session, needed, first=1)
+    return Blocked(text, cause="reference", blocked=rows)
 
 
 def outdated(session, previous, plan):
@@ -539,13 +583,9 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
     if not root["complete"]:
         raise Stale("Incomplete scan. Finish scanning before cleanup.")
     history = storage.Journal(session).records()
-    damaged = storage.damaged_dependencies(history)
-    stopped = [
-        r for r in history if r["state"] in {"prepared", "restoring", "purging"} or r in damaged
-    ]
-    if stopped:
+    if stopped := cleanup.recovery_blockers(history):
         raise interrupted(session, stopped)
-    active = {p for r in history if r["state"] == "applied" for p in (r["path"], r["output"]) if p}
+    reserved = cleanup.reserved_paths(history)
     with library.connect(home) as review:
         bind_marks(index, session, review)
         version = snapshot(index, session, review)
@@ -555,38 +595,31 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
     by_path = {i["path"]: i for i in items}
     whole = {i["path"] for i in items if i["data"]["choice"] == "reject"}
     reviewed = whole | set(selected)
-    targets = reviewed - active
+    waiting = {
+        path
+        for path in reviewed
+        if not cleanup.quarantined_version(by_path[path], reserved.get(path))
+    }
+    targets = waiting
     selection = previous["selection"] if previous else sorted(paths or [])
     if unread and (not targets or not targets.issuperset(selection)):
         # The decisions of these clips cannot be found until a scan repairs the entries.
         raise Stale(library.refusal(unread))
     if selection:
         if len(set(selection)) != len(selection) or not set(selection).issubset(targets):
-            raise unusable(session, selection, targets, by_path, active)
+            raise unusable(session, selection, targets, by_path, reserved)
         targets = set(selection)
     # Nobody can tell whether a person rejected these clips. A list of clips leaves them out on
     # purpose, but a plan for the volume must say so.
     session.left_out = [] if selection else [c for c in unread if c[2] == library.DAMAGED]
     if not targets:
         raise Stale("No pending reviewed rejects or segment cuts on this volume.")
+    if blocked := targets.intersection(reserved):
+        raise reserved_refusal(session, blocked, by_path, reserved, waiting - reserved.keys())
     if conflicts := (targets & whole).intersection(set(selected) | set(keep)):
         raise conflicting(session, by_path, conflicts)
-    if needed := targets.intersection(
-        {
-            side["path"]
-            for i in session.items.values()
-            for side in i["cards"][1:]
-            if side["path"] != i["cards"][0]["path"]
-        }
-    ):
-        rows = [{"id": by_path[path]["id"], "path": path} for path in sorted(needed)]
-        text = (
-            "A referenced recording must remain available. Marks on other passages use "
-            f"{', '.join(repr(row['path']) for row in rows[:LISTED])}. End these marks first. "
-            f"{UNPROTECTED}"
-        )
-        text += named_marks(session, needed, first=1)
-        raise Blocked(text, cause="reference", blocked=rows)
+    if needed := targets.intersection(referenced_recordings(session)):
+        raise reference_refusal(session, by_path, needed)
     if len(targets) > 32:
         raise Stale("Select up to 32 recordings per confirmation with repeated --clip paths.")
     revision = previous["revision"] if previous else secrets.token_hex(16)
@@ -611,7 +644,7 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
             with storage.directory(session, storage.VAULT):
                 pass
     retire.check_decisions(session, [(path, by_path[path]["stamp"]) for path in sorted(targets)])
-    check_recordings(index, session, targets, reviewed - active, by_path, whole)
+    check_recordings(index, session, targets, waiting - reserved.keys(), by_path, whole)
     guards = CleanupGuards(session)
     for path in sorted(targets):
         item = by_path[path]

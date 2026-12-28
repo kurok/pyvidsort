@@ -205,7 +205,11 @@ pyvidsort decisions import choices.csv --apply
    keeps IDs as text and saves UTF-8.
    If you change `choice`, write a new `reason` too. An unchanged reason belongs to the
    earlier choice, so the import clears it and says so.
-3. Preview, then apply. To take an import back, use
+3. Preview the changes. A different reason can replace one you wrote locally,
+   even when the choice stays the same. The preview names the old reason.
+   JSON lists it under `replaced_reasons` or `cleared_reasons`. Redacted reports
+   give counts only.
+4. Apply the changes. To take an import back, use
    `pyvidsort tag undo BATCH_ID --apply` with the batch ID that the import printed.
 
 **An import cannot take back a Keep, Protected or Later decision, and it cannot create a

@@ -16,6 +16,52 @@ from tests.test_web import ReviewFixture
 
 
 class WorkerTests(unittest.TestCase):
+    def test_case_sensitive_answer_is_checked_against_file_names(self):
+        from pyvidsort import catalog
+
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            (folder / "Clip").touch()
+            with (
+                patch.object(sys, "platform", "darwin"),
+                patch.object(os, "pathconf", return_value=1),
+                patch.object(Path, "lstat", return_value=(folder / "Clip").stat()) as lookup,
+            ):
+                self.assertTrue(catalog.ignores_case(folder))
+                self.assertEqual(lookup.call_count, 2)
+
+    def test_catalog_waits_for_a_page_and_reports_a_long_job(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            args = parser().parse_args(["find", "--work-dir", temp])
+            with (home / "worker.lock").open("a") as lock:
+                resources.fcntl.flock(lock, resources.fcntl.LOCK_EX)
+                with patch.object(resources.time, "sleep", side_effect=lambda _: lock.close()):
+                    self.assertEqual(run(args)["files"], 0)
+            with (home / "worker.lock").open("a") as lock:
+                resources.fcntl.flock(lock, resources.fcntl.LOCK_EX)
+                with self.assertRaisesRegex(ValueError, "catalog is busy.*browser"):
+                    run(args)
+
+    def test_catalog_unlock_does_not_wait_for_a_copied_descriptor(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            original = resources.fcntl.flock
+            copies = []
+
+            def copied(file, how):
+                original(file, how)
+                if how & resources.fcntl.LOCK_EX:
+                    copies.append(os.dup(file.fileno()))
+                    self.addCleanup(os.close, copies[-1])
+
+            args = parser().parse_args(["find", "--work-dir", temp])
+            with patch.object(resources.fcntl, "flock", copied):
+                run(args)
+            self.assertTrue(copies)
+            with (home / "worker.lock").open("a") as probe:
+                original(probe, resources.fcntl.LOCK_EX | resources.fcntl.LOCK_NB)
+
     def test_separate_process_and_directory_cannot_overlap(self):
         with tempfile.TemporaryDirectory() as temp:
             base = Path(temp).resolve()

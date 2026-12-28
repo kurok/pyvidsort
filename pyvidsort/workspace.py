@@ -148,7 +148,12 @@ class Workspace:
                     "SELECT path,stamp,size,protections FROM clips WHERE root=?", (self.volume,)
                 ):
                     files += 1
-                    size += row["size"]
+                    if size is not None:
+                        clip_size = row["size"]
+                        if type(clip_size) is not int or clip_size < 0:
+                            stamp = catalog.saved_stamp(row["stamp"])
+                            clip_size = stamp[2] if stamp and stamp[2] >= 0 else None
+                        size = None if clip_size is None else size + clip_size
                     uid = library.clip_id(root, row["path"], row["stamp"])
                     choice, hold = decisions.get(uid, ("undecided", False))
                     choices[choice] += 1

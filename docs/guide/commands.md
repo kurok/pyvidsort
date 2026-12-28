@@ -212,7 +212,7 @@ with `--max-mib`.
 | Option | What it does |
 | --- | --- |
 | `--unused-frames` | Lists these frames and deletes nothing. |
-| `--same-recording` | Shows only frames [without a warning](library.md#clips-that-can-still-exist): the listed file has the same file number, size and modification time, or a scan moved the labels to it. The content is not compared. |
+| `--same-recording` | Shows only frames [without a warning](library.md#clips-that-can-still-exist): the listed file has the same file number, size and modification time, or a scan moved the labels to it. A scan can use a sample to check this. Pruning does not reread the video. |
 | `--preview` | The same as `--unused-frames` alone. This is the default. |
 | `--apply` | Deletes the frames from the preview. Needs `--approved-revision`. |
 | `--approved-revision REVISION` | The value from the preview. If the frames are not the same any more, nothing is deleted. |

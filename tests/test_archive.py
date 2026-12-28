@@ -997,6 +997,36 @@ class ArchiveTests(ReviewFixture):
         self.assertEqual([m["status"] for m in data["members"]], ["reverified"] * 2)
         self.assertEqual(records(), before)
 
+    def test_resume_reports_damaged_transfer_records_without_writing(self):
+        self.keep()
+        self.invoke(*self.args, "--apply")
+        with closing(archive.journal(self.home)) as db:
+            target, saved = next(
+                (key, data)
+                for key, data in db.execute("SELECT target,data FROM transfers")
+                if json.loads(data)["entry"]["source"] == self.target.name
+            )
+            before = snapshot(self.dest)
+            for damage in ("{", "null", "[]", {"temp": 42}, {"verified": {"wrong": 1}}):
+                with self.subTest(damage=damage):
+                    data = (
+                        json.dumps({**json.loads(saved), **damage})
+                        if isinstance(damage, dict)
+                        else damage
+                    )
+                    with db:
+                        db.execute("UPDATE transfers SET data=? WHERE target=?", (data, target))
+                    (error,) = self.invoke(*self.args, "--resume", "--apply", code=1)["errors"]
+                    self.assertIn("damaged archive transfer record", error["error"])
+                    self.assertIn(self.output.name, error["error"])
+                    self.assertEqual(snapshot(self.dest), before)
+                    self.assertEqual(
+                        db.execute(
+                            "SELECT data FROM transfers WHERE target=?", (target,)
+                        ).fetchone()[0],
+                        data,
+                    )
+
     def interrupted(self, *args):
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):

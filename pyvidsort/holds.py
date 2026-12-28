@@ -307,11 +307,13 @@ def quarantined(index, home, root, path):
     holds also block a file that they name exactly, for example after its folder was renamed.
     """
     from .purge import is_held_elsewhere, purge_target
-    from .quarantine import FINISHED, journal_volume, operations
+    from .quarantine import FINISHED, damaged_dependencies, journal_volume, operations
 
     found, damaged = [], None
     try:
         records = list(operations(home / "cleanup.sqlite", journal_volume(root)))
+        if damaged_dependencies(records):
+            damaged = JOURNAL
         guards = CleanupGuards(Session.recovery(index, home, root["name"]))
         guards.refresh()
         masters = {r["id"]: r for r in records if not r.get("damaged")}
@@ -334,7 +336,7 @@ def quarantined(index, home, root, path):
                     held = is_held_elsewhere(guards, record, path, master)
                 except Stale:
                     damaged = damaged or "A saved state"
-            if held and record["id"]:
+            if held and record["id"] and not record.get("damaged"):
                 found.append({"id": record["id"], "path": target, "here": here})
             elif held is None or record.get("damaged"):
                 damaged = JOURNAL
@@ -346,6 +348,50 @@ def quarantined(index, home, root, path):
             ) from exc
         return [], JOURNAL
     return found, damaged
+
+
+def range_quarantine(index, home, changes):
+    """Find journal entries blocked at the paths of listed clips ending a saved-range hold."""
+    from .purge import purge_target
+    from .quarantine import FINISHED, damaged_dependencies, journal_volume, operations
+
+    paths = defaultdict(lambda: defaultdict(set))
+    for item, data in changes:
+        if item["data"]["range_hold"] and not data["range_hold"]:
+            paths[item["volume"]][catalog.side_key(item["path"])].add(item["path"])
+    if not paths:
+        return {}
+
+    found, checked = [], True
+    for volume, names in sorted(paths.items()):
+        root = index.execute("SELECT * FROM roots WHERE name=?", (volume,)).fetchone()
+        if not root:
+            checked = False
+            continue
+        try:
+            entries = list(operations(home / "cleanup.sqlite", journal_volume(root)))
+        except sqlite3.Error:
+            checked = False
+            continue
+        if damaged_dependencies(entries):
+            checked = False
+        folder = Path(root["path"])
+        for entry in entries:
+            if (
+                entry.get("damaged")
+                or entry["state"] in FINISHED
+                and not (entry["state"] == "restored" and entry["output"])
+            ):
+                continue
+            state, target, _ = purge_target(entry)
+            if any(
+                catalog.same_place(folder, path, saved)
+                for path in (target, entry.get("master_path"))
+                if path
+                for saved in names.get(catalog.side_key(path), ())
+            ):
+                found.append({"id": entry["id"], "volume": volume, "path": target, "state": state})
+    return {"quarantine": found, "quarantine_checked": checked}
 
 
 def is_held(db, uid):

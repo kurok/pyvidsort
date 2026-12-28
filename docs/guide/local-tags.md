@@ -180,10 +180,10 @@ the model, the next job looks at all clips again. It also looks again at a clip 
 [damaged suggestion](troubleshooting.md#decisions-and-tags).
 
 **Changes during the job.** A clip gets no suggestions if it changes, disappears, leaves the
-catalog, becomes protected or loses its Keep mark while the job runs, or if its labels are damaged. This also applies if you change
-its tags or notes. The clip is listed in `errors`, and the job goes on with the next clip. `left_out`
-counts these clips and all others that failed, for each reason. Read the reason, correct the cause
-and repeat the job.
+catalog, becomes protected or loses its Keep mark while the job runs, or if its labels
+are damaged. This also applies if you change its tags or notes. The clip is listed in
+`errors`, and the job continues with the next clip. The `left_out` field counts failures by
+reason. Correct the cause and repeat the job.
 
 | Report shows | Meaning | What to do |
 | --- | --- | --- |
@@ -196,7 +196,9 @@ and repeat the job.
 
 After `--apply`, `analyzed_clips` and `reused_clips` list the IDs of the finished clips.
 `unfinished_clips` lists those that the job did not reach or finish. A clip that failed is only in
-`errors`. Clips over `--limit` are in none of these lists.
+`errors`. Clips over `--limit` are in none of these lists. If the database saved a
+clip but the drive did not confirm the write, that clip stays in `analyzed_clips`.
+Check the warning and review the saved suggestions before retrying.
 
 `runtime_memory.peak_rss_bytes` and `mlx_peak_bytes` can count the same memory. Do not add them. The
 use of the GPU is not measured.

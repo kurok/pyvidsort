@@ -478,6 +478,18 @@ class OrderTests(Losing, unittest.TestCase):
         self.assertEqual([e[1] for e in label_file.history(self.home)], ["first label"])
         self.terminal("find")
 
+    def test_full_disk_is_named_only_when_saving_the_first_label(self):
+        uid = self.uid("a.mp4")
+        self.labels.unlink()
+        fault = sqlite3.OperationalError("database or disk is full")
+        with patch.object(label_file, "identify", side_effect=fault):
+            self.terminal("find")
+            text = self.terminal("decide", uid, "--keep", code=2)
+            self.assertIn("drive is full", text)
+            self.assertIn("Nothing was saved", text)
+        self.assertEqual(label_file.history(self.home), [])
+        self.terminal("decide", uid, "--keep")
+
     def test_an_id_that_was_not_saved_is_not_recorded(self):
         """Else the record names an ID that no file has after a stop, and nothing works."""
         uid = self.uid("a.mp4")

@@ -1178,6 +1178,21 @@ def incoming(index, db, home, args, items, volume=None):
         result = lib.outcome([], None)
     for entry, fields in zip(result["items"], extra):
         entry.update(fields)
+    if args.command == "decisions":
+        for item, data in batch:
+            previous = item["data"]
+            if not previous["reason"] or previous["reason"] == data["reason"]:
+                continue
+            if data["reason"]:
+                field = "replaced_reasons"
+            elif previous["choice"] == data["choice"]:
+                field = "cleared_reasons"
+            else:
+                # lib.save already reported that the change of choice cleared the reason.
+                continue
+            result.setdefault(field, []).append(
+                {"id": item["id"], "path": item["path"], "reason": previous["reason"]}
+            )
     if args.command == "tags" and args.merge:
         result["not_taken"] = losing
     if hidden:

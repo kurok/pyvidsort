@@ -503,6 +503,12 @@ one hold and leave the others:
 | Favorite | `pyvidsort tag add CLIP_ID --no-favorite` |
 | Project hold | `pyvidsort tag add CLIP_ID --no-project-hold` |
 
+Before ending a saved-range hold, run `pyvidsort tag release CLIP_ID` without
+`--apply`. Check the quarantine entries it names. A replacement can have a range
+at a path that still protects an earlier original. If the journal cannot be
+checked, inspect recovery history before proceeding. Releasing a hold does not
+change the files or approve a purge.
+
 The browser can only undo the last choice, so use these commands for older ones.
 All ranges of a clip share one hold, so a range that you released is held again when the
 clip gets another range with a hold, from you or from an earlier version of the clip.

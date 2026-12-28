@@ -103,6 +103,15 @@ class ShareCase(Share, unittest.TestCase):
 
 
 class SilentVolumeTests(ShareCase):
+    def test_analysis_checks_the_requested_volume_before_reading(self):
+        for words in (
+            ("analyze", "--volume", "NAS"),
+            ("duplicates", "--volume", "NAS"),
+            ("duplicates", "--volume", "T", "--keeper-volume", "NAS"),
+        ):
+            with self.subTest(words=words), self.mounted(), redirect_stderr(io.StringIO()):
+                self.refused(*words)
+
     def test_stats(self):
         def states(answer):
             with self.mounted(answer), redirect_stderr(io.StringIO()):

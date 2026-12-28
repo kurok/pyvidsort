@@ -16,6 +16,31 @@ from pathlib import Path
 WORKER = Path("/tmp") / f".pyvidsort-worker-{os.getuid()}"
 
 
+@contextmanager
+def catalog_job(home, error=ValueError, *, wait=0):
+    """Give brief page requests time to finish, then name both sources of contention."""
+    with (home / "worker.lock").open("a") as lock:
+        deadline = time.monotonic() + wait
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError as exc:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise error(
+                        "This catalog is busy. Another command or an open browser page is using "
+                        "it. Wait for the job to finish and try again."
+                    ) from exc
+                time.sleep(min(0.05, left))
+        try:
+            yield
+        finally:
+            # A decoder starting on another thread can briefly inherit the open file.
+            # Closing just our descriptor would leave the lock with that process.
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
 class MediaBusy(ValueError):
     """A separate command or browser session already has the media slot."""
 

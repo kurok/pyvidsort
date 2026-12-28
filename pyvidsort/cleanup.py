@@ -1,6 +1,5 @@
 """Plan from reviewed decisions only. Bind each single-use approval to one recording."""
 
-import fcntl
 import json
 import math
 import os
@@ -18,7 +17,7 @@ from . import quarantine as storage
 from .commands import UNPROTECTED, VOLUME_NAME, command, option
 from .library import check_hold
 from .marks import blockers
-from .resources import media_job
+from .resources import catalog_job, media_job
 from .review import Blocked, CleanupGuards, Stale, active_marks, reading
 from .survivors import Survivors
 
@@ -39,11 +38,7 @@ class Overlap(Stale):
 
 @contextmanager
 def exclusive(session):
-    with media_job(wait=1), (session.home / "worker.lock").open("a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise Stale("A catalog job is running. Wait and refresh the preview.") from exc
+    with media_job(wait=1), catalog_job(session.home, Stale):
         session.check_volume()
         yield
 
@@ -229,6 +224,37 @@ def groups(session):
         for ref in item["cards"][1:]:
             keep[ref["path"]].append(ref["interval"])
     return selected, keep, revisions
+
+
+def reserved_paths(records):
+    """Find the source and edit names still needed to recover an operation."""
+    return {
+        path: record
+        for record in records
+        if not record.get("damaged") and record["state"] not in storage.FINISHED
+        for path in (record["path"], record["output"])
+        if path
+    }
+
+
+def quarantined_version(item, record):
+    """Tell a stale catalog row for a moved original from a new file at that path."""
+    if not record or item["path"] != record["path"]:
+        return False
+    if (record.get("whole") or {}).get("id") == item["id"]:
+        return True
+    saved = catalog.saved_stamp(record.get("stamp"))
+    return saved is not None and saved == catalog.saved_stamp(item["stamp"])
+
+
+def recovery_blockers(records):
+    """Find the interruptions and damaged dependencies that stop a new plan."""
+    damaged = {record["id"] for record in storage.damaged_dependencies(records)}
+    return [
+        record
+        for record in records
+        if record["state"] in {"prepared", "restoring", "purging"} or record["id"] in damaged
+    ]
 
 
 def carried_out(records):

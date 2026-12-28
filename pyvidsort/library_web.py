@@ -1,7 +1,6 @@
 """A separate searchable metadata view with private, checked playback."""
 
 import copy
-import fcntl
 import re
 import secrets
 import time
@@ -26,7 +25,7 @@ from . import (
 )
 from .commands import Lines
 from .mounts import Drives
-from .resources import Budget, media_job
+from .resources import Budget, catalog_job, media_job
 from .review import RECONNECT, Stale, no_answer, still_waiting
 
 
@@ -100,13 +99,9 @@ class Library:
             "copy",
             "storage",
         )
-        with media_job(enabled=analysis, wait=1), (self.home / "worker.lock").open("a") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as exc:
-                raise Stale("Catalog busy. Try again.") from exc
+        with media_job(enabled=analysis, wait=1), catalog_job(self.home, Stale):
+            action = body["action"]
             with closing(catalog.connect(self.home)) as index, library.connect(self.home) as db:
-                action = body.get("action")
                 if action in ("reference", "origins"):
                     uid = library.text(body["id"], 32)
                     # Both lookups use local data even if the drive is offline.
@@ -321,9 +316,15 @@ class Library:
                 if type(value) not in (float, int) or not 0 <= value <= 1_000_000_000:
                     raise Stale("Invalid dimension or duration.")
                 q[key] = value
-        for key in ("search", "camera", "project", "since", "until"):
+        for key, label in (
+            ("search", "Search text"),
+            ("camera", "Camera filter"),
+            ("project", "Project filter"),
+            ("since", "Start date"),
+            ("until", "End date"),
+        ):
             # The page sends every field. One with only spaces is no filter either.
-            value = library.text(body.get(key) or "")
+            value = library.text(body.get(key) or "", label=label)
             if value:
                 q[key] = value
         if body.get("offline") is True:

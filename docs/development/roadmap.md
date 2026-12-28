@@ -45,7 +45,20 @@ The [safety work in #293](https://github.com/kurok/pyvidsort/issues/293) covers
 [late markers](../guide/scanning.md#hold-a-recording), Keep ranges under another
 path, conflicts between damaged journal entries, recovery without overwriting
 and [archive copies](../guide/batch-and-exchange.md#verified-keeper-archives)
-interrupted before their final rename. The other findings in #293 remain separate.
+interrupted before their final rename. These changes landed in [#300](https://github.com/kurok/pyvidsort/pull/300).
+
+### Review and reliability follow-up
+
+The next part of [#293](https://github.com/kurok/pyvidsort/issues/293) covers
+[batch readiness](../guide/cleanup.md#review-a-batch-in-the-browser), Keep decisions in
+[space estimates](../guide/finding-moments.md#find-repeated-footage-and-long-holds),
+[decision import previews](../guide/batch-and-exchange.md#review-decisions) and
+clearer refusals for damaged data, unavailable volumes and a busy catalog.
+
+The device-number rehearsal now has a timeout and validates responses
+([#301](https://github.com/kurok/pyvidsort/pull/301)). A physical drive trial is
+still needed for #162. The reported loss of a failure reason during a light scan
+needs a reproducible case. A successful probe can legitimately end that protection.
 
 ## Remaining release checks
 

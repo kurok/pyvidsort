@@ -4,6 +4,7 @@ import errno
 import hashlib
 import json
 import os
+import re
 import secrets
 import sqlite3
 import stat
@@ -269,8 +270,41 @@ def save(db, dest, entry, record):
 
 
 def load(db, dest, entry):
-    row = db.execute("SELECT data FROM transfers WHERE target=?", (key(dest, entry),)).fetchone()
-    return json.loads(row[0]) if row else None
+    row = db.execute(
+        "SELECT CAST(data AS BLOB) FROM transfers WHERE target=?", (key(dest, entry),)
+    ).fetchone()
+    if row is None:
+        return None
+    try:
+        record = json.loads(row[0])
+        identity, temp = record["identity"], record["temp"]
+        good = (
+            isinstance(record["entry"], dict)
+            and isinstance(temp, str)
+            and re.fullmatch(r"\.pyvidsort-[0-9a-f]{32}\.part", temp)
+            and isinstance(identity, list)
+            and len(identity) == 2
+            and all(type(n) is int and n >= 0 for n in identity)
+        )
+        if good and "verified" in record:
+            proof = record["verified"]
+            good = (
+                isinstance(proof, list)
+                and len(proof) == 5
+                and all(type(n) is int for n in proof[:4])
+                and proof[:2] == identity
+                and proof[2] >= 0
+                and isinstance(proof[4], str)
+                and re.fullmatch("[0-9a-f]{64}", proof[4])
+            )
+        if good:
+            return record
+    except (ValueError, TypeError, LookupError, RecursionError):
+        pass
+    raise Stale(
+        f"Found a damaged archive transfer record for {entry['output']!r}. "
+        "Inspect the destination and archive.sqlite."
+    )
 
 
 def same_transfer(saved, entry):

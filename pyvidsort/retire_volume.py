@@ -6,7 +6,6 @@ this file on every other volume. One that a cleanup would find only through the 
 volume must move to the other clip first. Decision record 0061 has the reasons.
 """
 
-import fcntl
 import hashlib
 import json
 import os
@@ -24,6 +23,7 @@ from .commands import Lines
 from .failures import Failures
 from .holds import blockers, brief, own
 from .mounts import Drives, Unanswered
+from .resources import catalog_job
 from .review import (
     Blocked,
     CleanupGuards,
@@ -243,13 +243,8 @@ class Kept:
 @contextmanager
 def locked(home):
     """Keep every other job out. The caller gets the open catalog."""
-    with (home / "worker.lock").open("a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise Stale("This catalog is busy. Wait for the current job.") from exc
-        with closing(catalog.connect(home)) as index:
-            yield index
+    with catalog_job(home, Stale, wait=1), closing(catalog.connect(home)) as index:
+        yield index
 
 
 def check_databases(home):
