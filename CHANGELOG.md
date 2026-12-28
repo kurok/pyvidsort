@@ -70,6 +70,9 @@ separate backup.
 
 ### Changed
 
+- When you interrupt a disposable macOS rehearsal, the image helpers finish
+  the active disk command before handling Ctrl-C. They verify the backing
+  image before detaching and keep it if release is uncertain.
 - `doctor` names each missing program and extra, and what needs it. It ends with
   status 1 if FFmpeg or ffprobe is missing or cannot read an open file. Before, it
   reported `ok` ([#189](https://github.com/kurok/pyvidsort/issues/189)).
@@ -113,9 +116,6 @@ separate backup.
 
 ### Fixed
 
-- When you interrupt a disposable macOS rehearsal, the image helpers finish
-  the active disk command before handling Ctrl-C. They verify the backing
-  image before detaching and keep it if release is uncertain.
 - The macOS reconnect check now stops a stalled pyvidsort command after 60 seconds.
   It identifies a command that returns an unreadable report. The remount check
   now verifies that tags follow the same recording after a successful rescan. See the
