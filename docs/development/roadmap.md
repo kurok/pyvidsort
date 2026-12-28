@@ -59,6 +59,12 @@ trial](creator-trial.md). Scripted runs and agent labels are rehearsals. They do
 not count as creator evidence, see [ADR
 0049](../decisions/0049-creator-rehearsals.md).
 
+### Physical drive follow-up
+
+The [USB checklist](../results/macos-validation.md#usb-recovery-checks-still-open)
+tracks [#162](https://github.com/kurok/pyvidsort/issues/162). The changed device number
+and nested volume checks passed with APFS images. The physical cases remain open.
+
 ## Known limits
 
 | Area | Limit |

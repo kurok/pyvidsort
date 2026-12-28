@@ -14,6 +14,12 @@ entries can differ from the current state.
   - 13 of the new IDs come from the saved list of old and new IDs. The last one replaces a commit of a
     pull request that was never on `main`: `db8a432` has the same change and the same program code.
   - Each new ID belongs to a commit on `main`.
+- 28 December 2026 · [#162](https://github.com/kurok/pyvidsort/issues/162) separates
+  [image results from physical USB checks](../results/macos-validation.md#usb-recovery-checks-still-open).
+  Records 0009, 0010 and 0011 still apply. The rehearsal stops a stalled command
+  before detaching its images and reports an invalid response by command name
+  ([#293](https://github.com/kurok/pyvidsort/issues/293)). The checks cover
+  timeout, cancellation, malformed replies and cleanup without touching a physical drive.
 - 25 December 2026 · No command prints a raw control character or a line break from a name, for
   [#201](https://github.com/kurok/pyvidsort/issues/201). No decision record changes.
   - `wording.safe` decides this for all commands. A name that can be printed stays as it is. Any

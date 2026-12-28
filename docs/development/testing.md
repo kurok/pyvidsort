@@ -257,6 +257,11 @@ checks with generated clips what pyvidsort does then:
 python -m tools.check_device_number
 ```
 
+Each pyvidsort command has 60 seconds to finish. On timeout the tool stops that
+command and its helpers before detaching its images. An unreadable response names
+the command that failed. Stop other media jobs before retrying. See the
+[separate hardware checklist](../results/macos-validation.md#usb-recovery-checks-still-open).
+
 It creates two 256 MiB APFS images, A and B, and mounts them only inside its own new folder under
 `/private/tmp`. It needs FFmpeg, accepts no folder, drive or image, and does not use
 `~/.pyvidsort`. It prints one line for each step:

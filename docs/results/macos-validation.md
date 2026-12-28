@@ -18,6 +18,7 @@ anything.
 
 - Get help: [recovery runbook](#recovery-runbook) and
   [a missing private catalog](#when-the-private-catalog-is-missing)
+- [USB recovery checks still open](#usb-recovery-checks-still-open)
 - USB drive: [nearly full drive](#nearly-full-physical-usb-volume),
   [reconnect during recovery](#recovery-across-a-physical-usb-reconnect),
   [unplugged during a scan](#physical-usb-disconnect-during-inventory) and
@@ -44,6 +45,35 @@ The tested macOS exFAT and FAT32 drivers rejected exclusive rename. Use
 these volumes for inventory, comparison and review. APFS tests used
 disposable copies. Power loss during an active write remains untested.
 Keep a separate backup.
+
+## USB recovery checks still open
+
+[Issue #162](https://github.com/kurok/pyvidsort/issues/162) covers changes made after the
+physical tests below. No physical USB result is available for the five cases in this table.
+The earlier cable pull tested inventory. It did not compare an unreadable file with a lost drive.
+
+On 28 December 2026 the [device number check](../development/testing.md#check-a-changed-device-number)
+passed on macOS 27.2.1 with two disposable 256 MiB APFS images and four generated files.
+The first image returned at the same path with a different device number. A plain scan,
+a scan with `--confirm-root` and a plain restore stopped. Restore with `--at-root` returned
+the original bytes. The next scan succeeded. A plan through the parent stopped at the
+nested volume and a plan outside that volume worked. This run did not use a USB cable.
+
+Use only generated duplicates and a spare drive that supports
+[exclusive moves](../guide/cleanup.md#supported-drives). Keep the work directory on the Mac.
+Start each case with fresh copies. Record the macOS version, filesystem, whether the device
+number changed, and the outcome for each step. Keep identifiers and paths private.
+
+| Physical check still needed | What to verify |
+| --- | --- |
+| New device number | Quarantine one duplicate, eject normally, disconnect it, connect a second device first, then reconnect the test drive. Compare device numbers. If unchanged, record that this case was not exercised. Otherwise [restore with `--at-root`](../guide/cleanup.md#restore-after-the-device-number-changed) and compare all bytes. |
+| Nested volume | Protect a clip in a separately cataloged subfolder. After reconnect, verify that cleanup through the parent refuses the clip and leaves it intact. |
+| Interrupted purge | With an independent verified survivor, stop the test process immediately after removal and before the journal records completion. Reconnect at the original identity. [Preview closure](../guide/cleanup.md#close-a-purge-whose-file-is-missing), check the survivor, confirm closure and verify zero savings credit. |
+| Finder Trash | In a separate interrupted purge, put the still-existing staged file in Finder Trash. Keep the Trash intact. The closure preview must refuse. Recover the file before ending the trial. |
+| Unreadable file and disconnect | Check that the test account genuinely lacks read access to one generated clip. Inventory must finish with the clip protected. In a separate read-only scan, disconnect the drive during inventory. Only this scan should be incomplete. |
+
+Do not disconnect during a write. Stopping a process is different from losing power.
+Power failure during a write and macOS privacy restrictions remain untested.
 
 ## Nearly full physical USB volume
 
