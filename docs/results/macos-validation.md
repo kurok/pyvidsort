@@ -363,6 +363,18 @@ only the new ID of the same recording may carry the tag. A second copy with
 identical bytes at another path must stay untagged. The separate replacement
 check still requires a changed recording to start without the old tag.
 
+On 28 December 2026 both disposable images passed the updated check on macOS
+27.2.1. The old tag remained searchable offline. Confirmation moved it only to
+the new ID of the tagged recording. Neither the bytes nor the modification time
+of either recording changed. Each catalog occupied 36,864 bytes.
+
+| Read-only image | Interrupted scan CPU seconds | Confirmed retry CPU seconds |
+| --- | ---: | ---: |
+| APFS | 0.1992 | 0.0937 |
+| exFAT | 0.1724 | 0.0956 |
+
+### Earlier physical remount trial
+
 We repeated the interruption on a physical 32 GB FAT32 USB drive
 mounted read-only. In a disposable catalog we first tagged one of
 two generated copies. We then used the same volume name for a different
