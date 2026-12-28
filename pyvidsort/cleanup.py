@@ -227,19 +227,31 @@ def groups(session):
 
 
 def reserved_paths(records):
-    """Find the source and edit names still needed to recover an operation."""
-    return {
-        path: record
-        for record in records
-        if not record.get("damaged") and record["state"] not in storage.FINISHED
-        for path in (record["path"], record["output"])
-        if path
-    }
+    """Index the source and edit names still needed to recover an operation."""
+    names = defaultdict(dict)
+    for record in records:
+        if record.get("damaged") or record["state"] in storage.FINISHED:
+            continue
+        for path in (record["path"], record["output"]):
+            if path:
+                names[catalog.side_key(path)][path] = record
+    return names
+
+
+def reservation(folder, names, path):
+    """Find the operation reserving this path, using the folder's name rules."""
+    matching = names.get(catalog.side_key(path), {})
+    if path in matching:
+        return matching[path]
+    return next(
+        (record for name, record in matching.items() if catalog.same_place(folder, path, name)),
+        None,
+    )
 
 
 def quarantined_version(item, record):
     """Tell a stale catalog row for a moved original from a new file at that path."""
-    if not record or item["path"] != record["path"]:
+    if not record or catalog.side_key(item["path"]) != catalog.side_key(record["path"]):
         return False
     if (record.get("whole") or {}).get("id") == item["id"]:
         return True

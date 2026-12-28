@@ -53,7 +53,8 @@ KNOWN = {
     """,
     OWN: """
         adaptive.check archive.transfer audio.review batch.execute batch.load batch.stamp
-        catalog.begin cli.run duplicates.check_copies duplicates.checked_roots duplicates.finish
+        catalog.begin cleanup.reservation cli.run duplicates.check_copies duplicates.checked_roots
+        duplicates.finish
         duplicates.hold_check incomplete.usable overlap.compare plans.RemountedRecovery.attach
         plans.RemountedRecovery.check_volume retire.terminal quality.quality
         review.CleanupGuards.find review.Session.check_volume review.Session.opened

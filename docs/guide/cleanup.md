@@ -158,8 +158,9 @@ The guaranteed number is always 0.
 
 ### Why a plan is blocked
 
-A new recording can reuse the path of an original still in quarantine. If you
-reject that replacement, the plan names the reserved path and the earlier
+A new recording can reuse the path of an original still in quarantine. On a
+drive that ignores case, changing only the capitalization still uses that
+path. If you reject the replacement, the plan names the reserved path and the earlier
 operation. Preview recovery first. Keep both files safe and never replace one
 with the other. To work on unrelated clips, select them explicitly with
 `--clip`. Scan and review the replacement again after resolving recovery.

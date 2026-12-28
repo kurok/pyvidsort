@@ -505,8 +505,9 @@ one hold and leave the others:
 
 Before ending a saved-range hold, run `pyvidsort tag release CLIP_ID` without
 `--apply`. Check the quarantine entries it names. A replacement can have a range
-at a path that still protects an earlier original. If the journal cannot be
-checked, inspect recovery history before proceeding. Releasing a hold does not
+at a path that still protects an earlier original. The same file can also appear
+under a second mount. If the preview cannot check every dependency, inspect
+recovery history before proceeding. Releasing a hold does not
 change the files or approve a purge.
 
 The browser can only undo the last choice, so use these commands for older ones.
@@ -857,12 +858,15 @@ A command with a warning ends with exit code 1, and one that stopped with 2. If 
 connect the share again and repeat the command. "Did not answer" does not mean that a clip is
 missing.
 
-A command that reads the files of its own volume still waits for as long as the share does not
-answer. These are `scan`, `analyze`, `rank`, `quality`, the comparisons, the review pages and the
-cleanup of that volume, also `purge --retire`, a volume in `--keeper-volume`, and `archive` while
-it copies. Only
-`review --volume NAME --list` stops after about 10 seconds. Connect the share again, then the
-command goes on or stops.
+Before opening recordings, `duplicates`, `analyze`, `compare`, `quality`,
+`redundancy` and `rank` check whether each requested volume answers. The check
+includes drives named by `--keeper-volume`. It can take about ten seconds per
+separate drive. An unanswered check stops the command. Connect the drive again
+and retry.
+
+The check cannot limit an operating system read that stalls after the drive
+responds. A scan, playback, cleanup or archive copy can still wait for a drive.
+The list view of `review --volume NAME --list` stops after about ten seconds.
 
 ## Reconnect at a changed mount point
 

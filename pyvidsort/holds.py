@@ -351,14 +351,18 @@ def quarantined(index, home, root, path):
 
 
 def range_quarantine(index, home, changes):
-    """Find journal entries blocked at the paths of listed clips ending a saved-range hold."""
-    from .purge import purge_target
+    """Find quarantine entries protected by the listed clips ending a saved-range hold."""
+    from .purge import is_held_elsewhere, purge_target
     from .quarantine import FINISHED, damaged_dependencies, journal_volume, operations
 
     paths = defaultdict(lambda: defaultdict(set))
+    numbers = defaultdict(lambda: defaultdict(set))
     for item, data in changes:
         if item["data"]["range_hold"] and not data["range_hold"]:
-            paths[item["volume"]][catalog.side_key(item["path"])].add(item["path"])
+            volume, path = item["volume"], item["path"]
+            paths[volume][catalog.side_key(path)].add(path)
+            if stamp := catalog.saved_stamp(item["stamp"]):
+                numbers[volume][tuple(stamp[:2])].add(path)
     if not paths:
         return {}
 
@@ -376,6 +380,8 @@ def range_quarantine(index, home, changes):
         if damaged_dependencies(entries):
             checked = False
         folder = Path(root["path"])
+        masters = {entry["id"]: entry for entry in entries if not entry.get("damaged")}
+        guards = None
         for entry in entries:
             if (
                 entry.get("damaged")
@@ -383,13 +389,31 @@ def range_quarantine(index, home, changes):
                 and not (entry["state"] == "restored" and entry["output"])
             ):
                 continue
-            state, target, _ = purge_target(entry)
-            if any(
+            state, target, identity = purge_target(entry)
+            held = any(
                 catalog.same_place(folder, path, saved)
                 for path in (target, entry.get("master_path"))
                 if path
                 for saved in names.get(catalog.side_key(path), ())
-            ):
+            )
+            if not held:
+                master = masters.get(entry.get("master_id"))
+                aliases = numbers[volume].get(tuple(identity[:2]), set())
+                if master:
+                    aliases = aliases | numbers[volume].get(tuple(master["original"][:2]), set())
+                for path in sorted(aliases):
+                    try:
+                        if guards is None:
+                            guards = CleanupGuards(Session.recovery(index, home, volume))
+                            guards.refresh()
+                        held = is_held_elsewhere(guards, entry, path, master)
+                    except (sqlite3.Error, Stale):
+                        held = None
+                    if held:
+                        break
+                    if held is None:
+                        checked = False
+            if held:
                 found.append({"id": entry["id"], "volume": volume, "path": target, "state": state})
     return {"quarantine": found, "quarantine_checked": checked}
 

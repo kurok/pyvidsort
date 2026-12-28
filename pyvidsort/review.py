@@ -184,14 +184,19 @@ def saved_evidence(text):
         or set(root) - {"path"} != {"name", "device", "inode"}
         or not isinstance(root["name"], str)
         or type(root["device"]) is not int
-        or type(root["inode"]) not in (str, int)
+        or not isinstance(root["inode"], str)
+        or str(int(root["inode"])) != root["inode"]
         or not isinstance(root.get("path", ""), str)
     ):
         raise ValueError("Damaged evidence.")
-    int(root["inode"])
     for card in cards:
         source = data["sources"][card["id"]]
-        saved_file(source)
+        path, _ = saved_file(source)
+        if (
+            card.get("path", path) != path
+            or source.get("interval", card["interval"]) != card["interval"]
+        ):
+            raise ValueError("Inconsistent review evidence.")
         for label in ("companion", "lrf"):
             if source.get(label) is not None:
                 saved_file(source[label])

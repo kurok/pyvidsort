@@ -50,6 +50,23 @@ class ReleasePreviewTests(unittest.TestCase):
         self.assertFalse(result["quarantine_checked"])
         self.assertEqual(result["quarantine"], [])
 
+    def test_saved_range_on_listed_alias_of_quarantined_clip(self):
+        clips = self.fixture()
+        uid = clips.plain()
+        clips.show(clips.stored(uid))
+        clips.scan(linked="other.mp4")
+        clips.set_duration()
+        with clips.readable(clips.stored(uid)):
+            clips.kinds("w/other.mp4")["saved range"]()
+        (clip,) = clips.invoke("find", "--path=w/other.mp4")["items"]
+        with clips.readable(clips.stored(uid)):
+            report = clips.invoke("tag", "release", clip["id"])
+        self.assertTrue(report["quarantine_checked"])
+        self.assertEqual(
+            report["quarantine"],
+            [{"id": uid, "volume": "T", "path": "v/b.mp4", "state": "applied"}],
+        )
+
     def test_mark_of_archived_edit_at_second_path(self):
         clips = self.fixture()
         clips.start()

@@ -116,6 +116,8 @@ separate backup.
 - [#293](https://github.com/kurok/pyvidsort/issues/293) · Cleanup names rejected
   replacements at reserved paths. The browser identifies more blockers before
   selection. Keep decisions now exclude a clip from redundancy savings.
+- A saved-range release preview reports quarantine entries protected through
+  another mount or a reused file name.
 - The terminal waits briefly for a busy catalog. Analysis checks a separate drive
   for a response before opening its files. A rescan can recognize a rename that
   the interrupted scan already saw.

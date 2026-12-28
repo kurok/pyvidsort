@@ -829,7 +829,17 @@ class MarkTests(unittest.TestCase):
     def test_active_marks_refuse_a_damaged_choice_or_protection(self):
         self.mark("keep", A)
         ((saved,),) = self.sql("SELECT evidence FROM mark_context")
-        for part in ("choice", "range", "number", "volume", "companion"):
+        for part in (
+            "choice",
+            "range",
+            "number",
+            "volume",
+            "companion",
+            "inode",
+            "spelling",
+            "path",
+            "interval",
+        ):
             with self.subTest(part=part):
                 data = json.loads(saved)
                 card = data["item"]["cards"][0]
@@ -839,6 +849,14 @@ class MarkTests(unittest.TestCase):
                     card["interval"] = [0, 10**400]
                 elif part == "volume":
                     data["root"]["name"] = "elsewhere"
+                elif part == "inode":
+                    data["root"]["inode"] = int(data["root"]["inode"])
+                elif part == "spelling":
+                    data["root"]["inode"] = "0" + data["root"]["inode"]
+                elif part == "path":
+                    card["path"] = "other.mp4"
+                elif part == "interval":
+                    data["sources"][card["id"]]["interval"] = [123, 124]
                 elif part == "companion":
                     data["sources"][card["id"]]["companion"] = {"stamp": "null"}
                 self.sql("UPDATE marks SET choice=?", "?" if part == "choice" else "keep")

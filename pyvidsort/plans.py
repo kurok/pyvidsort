@@ -585,7 +585,7 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
     history = storage.Journal(session).records()
     if stopped := cleanup.recovery_blockers(history):
         raise interrupted(session, stopped)
-    reserved = cleanup.reserved_paths(history)
+    reserved_names = cleanup.reserved_paths(history)
     with library.connect(home) as review:
         bind_marks(index, session, review)
         version = snapshot(index, session, review)
@@ -595,13 +595,18 @@ def freeze(index, home, volume, goal, *, previous=None, budget=None, paths=None,
     by_path = {i["path"]: i for i in items}
     whole = {i["path"] for i in items if i["data"]["choice"] == "reject"}
     reviewed = whole | set(selected)
+    selection = previous["selection"] if previous else sorted(paths or [])
+    reserved = {
+        path: entry
+        for path in reviewed.union(selection)
+        if (entry := cleanup.reservation(session.directory, reserved_names, path))
+    }
     waiting = {
         path
         for path in reviewed
         if not cleanup.quarantined_version(by_path[path], reserved.get(path))
     }
     targets = waiting
-    selection = previous["selection"] if previous else sorted(paths or [])
     if unread and (not targets or not targets.issuperset(selection)):
         # The decisions of these clips cannot be found until a scan repairs the entries.
         raise Stale(library.refusal(unread))

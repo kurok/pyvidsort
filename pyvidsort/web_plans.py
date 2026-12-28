@@ -107,7 +107,10 @@ def reviewed(index, review, session, records, *, whole_only=False):
         same = held.get(catalog.side_key(path), ())
         same = [name for name in same if catalog.same_place(session.directory, path, name)]
         used = {item["id"]} if reject else {mark["key"] for mark in selected.get(path, ())}
-        if not used or used & done or cleanup.quarantined_version(item, reserved.get(path)):
+        if not used or used & done:
+            continue
+        reservation = cleanup.reservation(session.directory, reserved, path)
+        if cleanup.quarantined_version(item, reservation):
             continue
         live = session.directory / path
         blocked = ""
@@ -142,7 +145,7 @@ def reviewed(index, review, session, records, *, whole_only=False):
             )
         elif path in damaged:
             blocked = "Recovery history has a damaged entry for this file name. Follow its note."
-        elif path in reserved:
+        elif reservation:
             blocked = "A clip in quarantine needs this file name. Restore or purge that clip first."
         elif not is_unchanged(live, catalog.saved_stamp(item["stamp"])[1:5]):
             blocked = (

@@ -538,6 +538,35 @@ class RejectedClips(Pages, unittest.TestCase):
         )
         self.assertEqual(replacement.read_bytes(), data)
 
+    def test_reserved_source_at_different_case(self):
+        self.clips("take.mp4")
+        self.reject("take.mp4")
+        run_id = self.quarantine()["x/take.mp4"]
+        (self.root / "x/TAKE.MP4").write_bytes((self.root / "take.mp4").read_bytes())
+        self.scan()
+        self.reject("TAKE.MP4")
+
+        for ignores_case in (True, False):
+            with (
+                self.subTest(ignores_case=ignores_case),
+                patch.object(catalog, "ignores_case", return_value=ignores_case),
+                closing(catalog.connect(self.home)) as index,
+            ):
+                session = Session.recovery(index, self.home, "Test")
+                service = cleanup.Cleanup(session, enabled=True)
+                report = web_plans.overview(service)["rejected"]
+                self.assertEqual(report["files"], 1)
+                self.assertEqual(report["blocked_files"], int(ignores_case))
+                if ignores_case:
+                    self.assertIn("in quarantine needs", report["blocked"][0]["blocked"])
+                    text, error = self.refused("--clip", "x/TAKE.MP4")
+                    self.assertEqual(error["cause"], "reserved_path")
+                    self.assertIn(run_id, text)
+                else:
+                    self.assertEqual(
+                        self.plan("--clip", "x/TAKE.MP4")["recordings"][0]["path"], "x/TAKE.MP4"
+                    )
+
     def test_survivor_for_a_quarantined_clip_cannot_be_selected(self):
         self.clips("a.mp4")
         self.reject("a.mp4")
