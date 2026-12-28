@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from tools import benchmark_macos as macos
-from tools import check_flush
+from tools import check_flush, check_labels
 
 
 class LegacyImageInterruptTests(unittest.TestCase):
@@ -165,3 +165,39 @@ class LegacyImageInterruptTests(unittest.TestCase):
         ):
             check_flush.main()
         self.assertEqual(set(removed), {self.image.path.parent, self.image.path.parent / "journal"})
+
+    def test_labels_attaches_before_changes_and_detaches_on_interrupt(self):
+        def interrupt_during(stop_during):
+            steps = []
+
+            def attach(image):
+                steps.append("attach")
+                image.attached = True
+                if stop_during == "attach":
+                    raise KeyboardInterrupt
+
+            def changes(drive, clips):
+                steps.append("changes")
+                raise KeyboardInterrupt
+
+            with (
+                patch.object(check_labels.sys, "platform", "darwin"),
+                patch.object(check_labels.sys, "argv", ["check_labels"]),
+                patch.object(
+                    check_labels.tempfile, "mkdtemp", return_value=str(self.image.path.parent)
+                ),
+                patch.object(check_labels, "generate"),
+                patch.object(check_labels, "copy_pair"),
+                patch.object(check_labels, "changes", changes),
+                patch.object(check_labels.shutil, "rmtree") as remove,
+                patch.object(macos.Image, "create"),
+                patch.object(macos.Image, "attach", attach),
+                patch.object(macos.Image, "detach", lambda image: steps.append("detach")),
+                self.assertRaises(KeyboardInterrupt),
+            ):
+                check_labels.main()
+            remove.assert_not_called()
+            return steps
+
+        self.assertEqual(interrupt_during("attach"), ["attach", "detach"])
+        self.assertEqual(interrupt_during("changes"), ["attach", "changes", "detach"])
