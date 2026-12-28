@@ -115,6 +115,15 @@ separate backup.
 
 Cleanup and protection:
 
+- A folder marker such as `.keep` holds the clips directly in that folder. A marker on a
+  sidecar name such as `clip.xmp.keep` protects its clip. Cleanup and archives check for new
+  markers after the scan. Purge checks Keep ranges saved through another path even when
+  the file was edited in place and the other path still shows it.
+- A damaged journal entry cannot be retired using a folder another entry claims.
+  Recovery messages explain how to keep both files if the original path is occupied.
+- On macOS, archive copies now ask the drive to store their contents before the final
+  rename. A failed write leaves the temporary copy available for `--resume`
+  ([#293](https://github.com/kurok/pyvidsort/issues/293)).
 - If you use `--work-dir`, every command that pyvidsort prints or shows on a page now names this
   folder, so you can copy it as it is. Before, many of them used your normal catalog and failed
   with `Unknown, offline, replaced or superseded batch.`, or pages and reports asked you to add

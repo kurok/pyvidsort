@@ -527,9 +527,37 @@ class ArchiveTests(ReviewFixture):
 
         return patch.multiple(archive, save=saved, note=noted), patch.object(flush, "store", store)
 
+    def test_failed_full_store_leaves_verified_bytes_under_the_temporary_name(self):
+        """A power loss must not expose a final name before the drive gets the contents."""
+
+        def fail_for_file(fd):
+            if stat.S_ISREG(os.fstat(fd).st_mode):
+                raise OSError(errno.EIO, "staging flush failed")
+            return True
+
+        with drive(), patch.object(flush, "store", fail_for_file):
+            status, data = self.run_main(*self.args)
+        self.assertEqual((status, data["verified"]), (1, 0))
+        self.assertIn("staging flush failed", data["errors"][0]["error"])
+        self.assertFalse((self.dest / data["members"][0]["output"]).exists())
+        (part,) = self.dest.rglob("*.part")
+        self.assertEqual(part.read_bytes(), self.target.read_bytes())
+        status, resumed = self.run_main(*self.args, "--resume")
+        self.assertEqual((status, resumed["verified"]), (0, 2))
+
+    def test_refused_content_store_cannot_be_hidden_by_a_confirmed_rename(self):
+        def refuse_file(fd):
+            return not stat.S_ISREG(os.fstat(fd).st_mode)
+
+        with drive(), patch.object(flush, "store", refuse_file):
+            status, data = self.run_main(*self.args)
+        self.assertEqual((status, data["verified"]), (0, 2))
+        self.assertEqual(data.get("unconfirmed"), flush.UNCONFIRMED)
+        self.assertFalse(any(m["drive_confirmed"] for m in data["members"]))
+
     def test_drive_is_asked_before_each_record(self):
         records, stores = self.watch()
-        with records, stores:
+        with drive(), records, stores:
             status, data = self.run_main(*self.args)
         self.assertEqual((status, data["verified"]), (0, 2))
         first, second = self.names
@@ -538,12 +566,14 @@ class ArchiveTests(ReviewFixture):
             [
                 ("store", ["part"]),
                 ("save", []),
+                ("store", ["part"]),
                 ("save", ["verified"]),
                 ("store", "log"),
                 ("store", [first]),
                 ("note", "verified"),
                 ("store", sorted([first, "part"])),
                 ("save", []),
+                ("store", sorted([first, "part"])),
                 ("save", ["verified"]),
                 ("store", "log"),
                 ("store", sorted([first, second])),
@@ -554,7 +584,7 @@ class ArchiveTests(ReviewFixture):
         # A run that finds earlier copies cannot know if the drive stored them.
         self.events.clear()
         records, stores = self.watch()
-        with records, stores:
+        with drive(), records, stores:
             status, data = self.run_main(*self.args, "--resume")
         self.assertEqual([m["status"] for m in data["members"]], ["reverified"] * 2)
         self.assertEqual([name for name, _ in self.events], ["store", "note"] * 2)
@@ -569,17 +599,17 @@ class ArchiveTests(ReviewFixture):
                 places.setdefault(len(self.events), set()).add(os.fstat(fd).st_ino)
                 real(fd)
 
-            with self.subTest(run), records, stores, patch.object(os, "fsync", fsync):
+            with self.subTest(run), drive(), records, stores, patch.object(os, "fsync", fsync):
                 status, data = self.run_main(*self.args, "--resume")
                 self.assertEqual((status, data["verified"]), (0, 2))
                 copy = self.dest / data["members"][0]["output"]
                 # The number is the count of the events before it.
                 self.assertLessEqual(inodes(self.dest, copy.parent), places[0])
                 if run == "copy":
-                    self.assertEqual(self.events[2], ("save", ["verified"]))
+                    self.assertEqual(self.events[3], ("save", ["verified"]))
                     self.assertLessEqual(inodes(copy), places[2])
-                    self.assertLessEqual(inodes(self.home), places[3])
-                    self.assertLessEqual(inodes(copy.parent), places[4])
+                    self.assertLessEqual(inodes(self.home), places[4])
+                    self.assertLessEqual(inodes(copy.parent), places[5])
 
     def test_log_writes_keep_their_order(self):
         with closing(archive.journal(self.home)) as db:
@@ -692,12 +722,12 @@ class ArchiveTests(ReviewFixture):
                 self.assertEqual(len(answers), 6)
 
     def test_error_of_the_drive_is_not_verified_and_can_be_resumed(self):
-        # The part file, the log on the computer's own drive, and the final name.
-        for number in (1, 4, 5):
+        # The part name, its contents, the transfer log and the final name.
+        for number in (1, 3, 5, 6):
             with self.subTest(event=number):
                 self.events.clear()
                 records, stores = self.watch(OSError(errno.EIO, "drive lost", number))
-                with records, stores:
+                with drive(), records, stores:
                     status, data = self.run_main(*self.args, "--resume")
                 self.assertEqual((status, data["verified"]), (1, 0))
                 self.assertIn("drive lost", data["errors"][0]["error"])

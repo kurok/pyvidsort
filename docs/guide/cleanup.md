@@ -290,13 +290,17 @@ If you cut the clip, its edited copy is `edit.mp4` in the quarantine folder, or 
 This ends the block. **pyvidsort can never restore the file of this entry after that**, so
 first make sure that you have the file. No file is moved or removed by this command.
 
-1. Move each file out of the quarantine folder of the entry, for example back to its old
-   path. **Leave `recovery.json` in the folder**, because it shows that this is the right drive.
+If another journal entry claims the same quarantine folder, stop. Leave both entries
+and their files in place. Check the [journal backup](#use-a-backup-of-the-journal) before
+trying to recover either one. A matching `recovery.json` alone cannot resolve this conflict.
+
+1. Move each file out of the quarantine folder of the entry to a new empty folder.
+   **Leave `recovery.json` in the folder**, because it shows that this is the right drive.
    With `-n`, `mv` does not replace another file. Then list the
    folder to see that the file is gone from there.
 
    ```sh
-   mv -n /Volumes/SHOOT/.pyvidsort-quarantine/OPERATION_ID/original.mp4 /Volumes/SHOOT/clip.mp4
+   mkdir /Volumes/SHOOT/Recovered && mv -n /Volumes/SHOOT/.pyvidsort-quarantine/OPERATION_ID/original.mp4 /Volumes/SHOOT/Recovered/clip.mp4
    ls -lA /Volumes/SHOOT/.pyvidsort-quarantine/OPERATION_ID
    ```
 
@@ -579,10 +583,11 @@ and compare the files by hand.
 
 ### If a file is not in its quarantine folder any more
 
-If you move a clip out of quarantine by hand, purge and restore stop and say so. Move the
-file back to its old path, with its old name. Then restore the operation ID. This checks the
-file and ends the entry. If the last scan found the clip at a new place, the message of the
-purge names that place.
+If you move a clip out of quarantine by hand, purge and restore stop. The purge message
+names the new location if the last scan found it. **Never replace a file to recover another.**
+If another file occupies the recovery path, back up both files and move the other file
+to a new empty folder first. Return the missing file only when the destination is empty.
+Then restore the operation ID. This checks the file and ends the entry.
 
 ### Close a purge whose file is missing
 
@@ -1050,7 +1055,9 @@ left out, [take back the hold](library.md#what-blocks-cleanup) or
 or clip is no longer mounted at the path that you left out, the message names the command that
 [ends the hold](library.md#end-a-hold-of-an-earlier-file). For a mark on a passage, the message
 always names [the command that ends it](browser-review.md#end-a-mark-of-an-earlier-version). After
-a change, the mark stops cleanup only while the clip is still mounted at the other path.
+a change, purge checks whether the other path still points to this file, even if its size
+or modification time changed. A mark that matches the saved state when the file entered
+quarantine can still stop purge after a later change to permissions or Finder tags.
 
 **A renamed folder has the same effect.** pyvidsort cannot tell it from a mount that is
 gone. If you protected a clip and then renamed its folder, the message names the hold under
@@ -1068,8 +1075,8 @@ one of these things happened:
   Finder tag also counts as a change. A restore does not, if this version moved the clip to
   quarantine. It does count if you set the hold while a quarantine or purge of the clip was
   interrupted, or after the clip had changed inside the quarantine folder.
-- The clip changed after you marked a passage as Keep, or as the reference of a match. A
-  restore and a new Finder tag count as a change here. A later scan does not help, because it
+- The clip changed after you marked a passage as Keep or as the reference of a match, and
+  the journal has no matching state. A restore or a new Finder tag can cause this. A later scan does not help, because it
   moves holds to the changed clip, but not marks. If the clip still has the same size and
   modification time, the purge preview names the mark after `Check first.`
 - An earlier version moved the clip to quarantine after you had protected it under the other

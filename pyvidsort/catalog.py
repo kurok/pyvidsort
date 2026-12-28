@@ -63,6 +63,11 @@ def suffix(path):
 # Sony writes more files for C0001.MP4 or C0001.MXF: C0001M01.XML, C0001R01.BIM, C0001I01.PPN
 # and C0001M02.KLV. Add only names from a public source, and write it to the applicability log.
 SONY = {".xml": "m01", ".bim": "r01", ".ppn": "i01", ".klv": "m02"}
+HOLD_MARKERS = {".keep", ".protect"}
+# These companions carry recording data. LRF previews have separate pairing rules.
+SIDECARS = {*SONY, ".xmp", ".srt", ".thm", ".wav", ".aac", ".lrv", ".smi", ".cpi", ".json", ".lrf"}
+MARKED_SIDECARS = SIDECARS - {".lrf"}
+COMPANIONS = MARKED_SIDECARS | HOLD_MARKERS | {".lock", ".tmp", ".part"}
 # Finder names a copy "clip 2", "clip copy" or "clip copy 2".
 COPIED = re.compile(r"(?: copy| [0-9]+)*$")
 
@@ -72,8 +77,12 @@ def companion_keys(name):
 
     The scan, archives, quarantine and purge must all use this rule.
     """
-    key = side_key(stem(name))
-    tag = SONY.get(suffix(name).casefold())
+    base, ext = split_name(os.path.basename(name))
+    key, ext = side_key(base), ext.casefold()
+    tag = SONY.get(ext)
+    if ext in HOLD_MARKERS and suffix(base).casefold() in MARKED_SIDECARS:
+        # A marker can name a companion even when the companion is absent.
+        return {key} | companion_keys(base)
     end = COPIED.search(key).start()
     if tag and key[:end].endswith(tag):
         # C0001M01 2.XML belongs to C0001 2.MP4, never to C0001.MP4.

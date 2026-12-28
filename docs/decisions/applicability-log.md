@@ -5,6 +5,19 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 28 December 2026 · The [file protection fixes](https://github.com/kurok/pyvidsort/issues/293)
+  keep the existing decisions in force.
+  - Records 0009 and 0010 apply to markers added after a scan, including folder and
+    sidecar markers. Live file identity and the saved state in quarantine can link a
+    Keep mark to another path. A copied file with the same size alone does not qualify.
+  - Record 0014 requires verified copies. The macOS archive asks the drive to store
+    file contents before the rename. Linux already waits in `fsync`. A failed request
+    leaves the temporary name. An unsupported request keeps the unconfirmed warning.
+  - Record 0057 requires an unambiguous folder before a damaged entry can be retired.
+    The checks include missing IDs, a claim from another volume and a claim that
+    appears during confirmation.
+  - Generated checks cover blocked moves and purges, original bytes after recovery,
+    interrupted archive copies and safe retries. No physical power failure was tested.
 - 28 December 2026 · The documents name commits by the IDs of the present history. No decision
   record changes.
   - The history was rewritten on 26 December 2026, so every commit got a new ID. Files, dates and

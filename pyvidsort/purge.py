@@ -182,8 +182,8 @@ def archived_state(session, record, prior):
     found = CleanupGuards(session).find(record["path"], target)
     if found == record["path"]:
         raise Stale(f"{text}. It is back at its old path. Restore it to end this entry.")
-    place = f". It is now {found!r}. Move it" if found else ". Find the file and move it"
-    raise Stale(f"{text}{place} back to its old path. Then restore it.")
+    place = f". It is now {found!r}." if found else ". Find the file."
+    raise Stale(f"{text}{place} " + storage.missing_file_advice(storage.restore_path(record)))
 
 
 def purge_target(record):
@@ -195,7 +195,7 @@ def purge_target(record):
 
 
 def earlier_states(record, now):
-    """Return the states of a file in quarantine that a hold at another path can name.
+    """Return the earlier states that a hold or mark under another path can name.
 
     Its state now is another one, because each move changes the change time. A state without
     this time stands for all of them. None is a damaged state.
@@ -204,11 +204,17 @@ def earlier_states(record, now):
     if state == "restored":
         # A restore refuses an edit with a new name, so only a second mount gives it another path.
         return [identity[:4]]
-    found = [next(moved_states(record))] if "stamp" in record else []
+    found = list(moved_states(record))
+    # The stored state can name an alias marked in quarantine before a metadata change.
+    # When it is still current, passing it twice would look like a move kept the change time.
+    stored = found[-1] if "stored_stamp" in record else None
+    if stored == now:
+        found.pop()
     if record["state"] == "purging":
         # An earlier version did not save this one before it gave the file a hidden name.
         before = catalog.saved_stamp(record["purge"].get("stamp")) or identity[:4]
-        found += [before] if before != now else []
+        if before != now and before != stored:
+            found.append(before)
     return found
 
 
@@ -357,6 +363,8 @@ def check_holds(session, record, prior, db):
         if record.get("preview_id"):
             names.add(catalog.side_key(Path(record["companion"]["path"]).name))
         for name in os.listdir(folder):
+            if name.casefold() in catalog.HOLD_MARKERS:
+                raise Stale(f"Folder hold at the former path: {str(path.with_name(name))!r}.")
             if names.isdisjoint(catalog.companion_keys(name)):
                 continue
             if catalog.suffix(name).casefold() in COMPANIONS:

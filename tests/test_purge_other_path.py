@@ -180,6 +180,43 @@ class OtherPathTests(unittest.TestCase):
                     self.restore(uid)
                     self.assertEqual(self.clip.read_bytes(), b"0123456789")
 
+    def test_keep_from_the_stored_state_after_a_metadata_change(self):
+        uid = self.protect_in_quarantine("Keep segment", "other.mp4")
+        stored = self.stored(uid)
+        before = stored.stat().st_ctime_ns
+        stored.chmod(0o600)
+        if stored.stat().st_ctime_ns == before:
+            self.skipTest("This drive keeps the change time after chmod.")
+
+        service = Purge(Session.recovery(self.db, self.home, "T"))
+        preview = service.preview({"ids": [uid], "goal_bytes": 0})
+        self.assertEqual(len(preview["blocked"]), 1)
+        self.assertIn("under its other path 'w/other.mp4'", preview["blocked"][0]["error"])
+        self.assertNotIn("ticket", preview)
+        self.assertEqual(stored.read_bytes(), b"0123456789")
+
+    def test_keep_on_a_remounted_clip_edited_in_place(self):
+        self.show(self.clip)
+        self.scan("--exclude", "v/b.mp4", linked="other.mp4")
+        with self.readable(self.clip):
+            self.mark("keep", "w/other.mp4")
+        content = b"edited in place"
+        self.clip.write_bytes(content)
+        self.clip.with_name("a.mp4").write_bytes(content)
+        self.hide()
+        uid = self.rejected()
+        stored = self.stored(uid)
+        self.show(stored)
+        self.scan("--exclude", "w")
+
+        service = Purge(Session.recovery(self.db, self.home, "T"))
+        preview = service.preview({"ids": [uid], "goal_bytes": 0})
+        self.assertEqual(len(preview["blocked"]), 1)
+        self.assertIn("under its other path 'w/other.mp4'", preview["blocked"][0]["error"])
+        self.hide()
+        self.scan()
+        self.assertIsNone(self.purge(uid))
+
     def damage_labels(self, path, value="{", column="data"):
         """Damage the labels that a person saved, and the mark that says that they are a hold."""
         with closing(sqlite3.connect(self.home / "review.sqlite")) as review, review:
@@ -1459,6 +1496,17 @@ class OtherPathTests(unittest.TestCase):
         with self.assertRaisesRegex(Stale, "'v/b.mp4'"):
             guards.check("w/b.mp4", [*state[:4], "sha"], [], purge=True, gone=True)
 
+    def test_old_path_reused_after_original_was_dragged_out(self):
+        uid = self.plain()
+        moved = self.stored(uid).rename(self.root / "moved.mp4")
+        self.clip.write_bytes(b"another recording")
+        error = self.purge(uid)
+        self.assertIn("Never replace another file.", error)
+        self.assertIn("new empty folder", error)
+        self.assertNotIn("Move it back", error)
+        self.assertEqual(self.clip.read_bytes(), b"another recording")
+        self.assertEqual(moved.read_bytes(), b"0123456789")
+
     def test_clip_that_was_dragged_out_of_quarantine(self):
         for place, scanned in (("x/b.mp4", True), ("x/b.mp4", False), ("../away.mp4", True)):
             with self.subTest(place, scanned=scanned):
@@ -1471,11 +1519,12 @@ class OtherPathTests(unittest.TestCase):
                 self.assertIn("'v/b.mp4' is not in its quarantine folder any more.", error)
                 found = scanned and place in self.protections()
                 self.assertEqual("It is now 'x/b.mp4'." in error, found)
-                self.assertIn("back to its old path. Then restore it.", error)
+                self.assertIn("Move the missing file back only if the destination is empty.", error)
+                self.assertIn("Never replace another file.", error)
                 self.assertNotIn("Restore it first", error)
                 with patch("sys.stderr", io.StringIO()) as text:
                     self.restore(uid, code=2)
-                advice = "Find the file and move it to 'v/b.mp4'. Then restore it."
+                advice = "Never replace another file."
                 self.assertIn(advice, text.getvalue())
                 self.assertTrue(moved.exists())
                 # Do what both messages say.

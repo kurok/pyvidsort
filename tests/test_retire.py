@@ -85,6 +85,7 @@ class RetireTests(damage.Damage, unittest.TestCase):
         (command,) = re.findall("^  (pyvidsort purge .+--retire --preview .+)$", text, re.MULTILINE)
         text = self.terminal(*shlex.split(command)[1:], code=1, printed=True)
         self.assertIn("still has 'original.mp4'. Copy each file to a safe place", text)
+        self.assertIn("into a new empty folder outside quarantine", text)
         self.take_out(bad)
         files, journal = snapshot(self.root), self.tables()
         for _ in range(2):
@@ -894,6 +895,70 @@ class RetireTests(damage.Damage, unittest.TestCase):
         self.journal("UPDATE operations SET id=NULL WHERE id=?", good)
         self.assertNotIn("No journal entry names", self.retire(bad))
         self.assertTrue((self.folder(good) / "original.mp4").exists())
+
+    def test_cannot_retire_into_the_folder_of_another_entry(self):
+        bad, good = self.damaged()
+        self.take_out(bad)
+        self.take_out(good, "x/b.mp4")
+        self.write(bad, {"archive": f"{quarantine.VAULT}/{good}"})
+        self.journal("UPDATE operations SET id=NULL WHERE id=?", bad)
+        (number,) = self.journal("SELECT rowid FROM operations WHERE id IS NULL")[0]
+        handle = f"entry-{number}"
+        self.untouched(handle, "the ID of another journal entry")
+        (self.root / "x/b.mp4").rename(self.folder(good) / "original.mp4")
+        message = self.untouched(handle, "the ID of another journal entry")
+        self.assertNotIn("Copy each file", message)
+
+    def test_cannot_retire_when_two_unreadable_ids_name_the_same_folder(self):
+        bad, good = self.damaged()
+        self.take_out(bad)
+        self.write(bad, {"archive": f"{quarantine.VAULT}/{good}"})
+        self.journal("UPDATE operations SET id=NULL WHERE id IN (?,?)", bad, good)
+        for (number,) in self.journal("SELECT rowid FROM operations WHERE id IS NULL"):
+            with self.subTest(number=number):
+                message = self.untouched(f"entry-{number}", "another journal entry")
+                self.assertNotIn("Copy each file", message)
+
+    def test_folder_id_with_another_case_claims_only_the_same_folder(self):
+        bad, good = self.damaged()
+        self.take_out(bad)
+        self.take_out(good, "x/b.mp4")
+        run = "a" * 32
+        archive = f"{quarantine.VAULT}/{run}"
+        self.folder(run).mkdir()
+        (self.folder(run) / "recovery.json").write_text(json.dumps({"id": run, "archive": archive}))
+        self.write(bad, {"archive": archive})
+        self.journal("UPDATE operations SET id=NULL WHERE id=?", bad)
+        self.journal("UPDATE operations SET id=? WHERE id=?", run.upper(), good)
+        (number,) = self.journal("SELECT rowid FROM operations WHERE id IS NULL")[0]
+        handle = f"entry-{number}"
+        if self.folder(run.upper()).exists():
+            self.untouched(handle, "the ID of another journal entry")
+        else:
+            self.folder(run.upper()).mkdir()
+            self.retire(handle)
+
+    def test_folder_claimed_by_another_entry_during_confirmation(self):
+        bad, good = self.damaged()
+        self.take_out(bad)
+        self.take_out(good, "x/b.mp4")
+        self.write(bad, {"archive": f"{quarantine.VAULT}/{good}"})
+        self.journal("UPDATE operations SET id=NULL WHERE id=?", bad)
+        self.journal(
+            "UPDATE operations SET id=?,volume=? WHERE id=?", bad, '["Else","/x",1,"2"]', good
+        )
+        (number,) = self.journal("SELECT rowid FROM operations WHERE id IS NULL")[0]
+        files = snapshot(self.root)
+
+        def note(value, limit, real=library.text):
+            # The claim comes from another volume, so the local entry and its files do not change.
+            self.journal("UPDATE operations SET id=? WHERE id=?", good, bad)
+            return real(value, limit)
+
+        with patch.object(library, "text", note):
+            self.assertIn("changed. Preview again", self.retire(f"entry-{number}", code=2))
+        self.assertNotIn("CREATE TABLE retired", self.tables())
+        self.assertEqual(snapshot(self.root), files)
 
     def test_file_at_the_old_path_with_an_unknown_size(self):
         bad, _ = self.damaged(json.dumps({"path": "x/a.mp4"}))
