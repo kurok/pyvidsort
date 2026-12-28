@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from pyvidsort import catalog, media
 
-from .benchmark_macos import Image, call, command, show
+from .benchmark_macos import Image, call, show
 from .fixtures import generate
 
 
@@ -217,17 +217,7 @@ def main():
     source = base / "fixture/a/001.mp4"
     for fs in ("APFS", "ExFAT"):
         image = Image(base, fs)
-        command(
-            "/usr/bin/hdiutil",
-            "create",
-            "-size",
-            "256m",
-            "-fs",
-            fs,
-            "-volname",
-            image.name,
-            image.path,
-        )
+        image.create()
         try:
             image.attach()
             for name in ("a", "b"):

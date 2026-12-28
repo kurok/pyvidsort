@@ -73,6 +73,11 @@ The [USB checklist](../results/macos-validation.md#usb-recovery-checks-still-ope
 tracks [#162](https://github.com/kurok/pyvidsort/issues/162). The changed device number
 and nested volume checks passed with APFS images. The physical cases remain open.
 
+The [macOS image helpers](testing.md#use-disposable-disk-images) now handle
+Ctrl-C during attach, remount and detach. Replacing deprecated `hdiutil`
+operations remains open under [#293](https://github.com/kurok/pyvidsort/issues/293).
+A replacement needs to cover the HFS+ and partition layouts used by the flush check.
+
 ## Known limits
 
 | Area | Limit |
