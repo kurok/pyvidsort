@@ -116,6 +116,10 @@ separate backup.
 
 ### Fixed
 
+- A light scan keeps a failed recording protected even if the catalog lists
+  zero bytes alongside stale video details for a nonempty file. A successful
+  probe clears the protection. See [#293](https://github.com/kurok/pyvidsort/issues/293).
+
 - [#293](https://github.com/kurok/pyvidsort/issues/293) · Cleanup names rejected
   replacements at reserved paths. The browser identifies more blockers before
   selection. Keep decisions now exclude a clip from redundancy savings.

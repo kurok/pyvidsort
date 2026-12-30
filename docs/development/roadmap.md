@@ -49,7 +49,7 @@ interrupted before their final rename. These changes landed in [#300](https://gi
 
 ### Review and reliability follow-up
 
-The next part of [#293](https://github.com/kurok/pyvidsort/issues/293) covers
+[PR #302](https://github.com/kurok/pyvidsort/pull/302) delivered
 [batch readiness](../guide/cleanup.md#review-a-batch-in-the-browser), Keep decisions in
 [space estimates](../guide/finding-moments.md#find-repeated-footage-and-long-holds),
 [decision import previews](../guide/batch-and-exchange.md#review-decisions) and
@@ -57,8 +57,12 @@ clearer refusals for damaged data, unavailable volumes and a busy catalog.
 
 The device-number rehearsal now has a timeout and validates responses
 ([#301](https://github.com/kurok/pyvidsort/pull/301)). A physical drive trial is
-still needed for #162. The reported loss of a failure reason during a light scan
-needs a reproducible case. A successful probe can legitimately end that protection.
+still needed for #162. The tag argument order check passed on Python 3.9.6.
+
+A [light scan](../guide/scanning.md#a-clip-that-could-not-be-read) now retries
+a failed recording when stale video metadata conflicts with the error and the
+catalog size is incorrectly zero. Reject stays blocked if that retry fails.
+The regression uses a damaged catalog and a simulated probe.
 
 ## Remaining release checks
 

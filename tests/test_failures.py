@@ -604,6 +604,20 @@ class FailureTests(Helpers, unittest.TestCase):
         self.assertEqual(self.unreadable(self.read(code=1)), {"a.mp4", "b.mp4"})
         self.assertEqual(self.probed, [self.clip.stat().st_ino])
 
+    def test_damaged_size_does_not_hide_a_failed_probe(self):
+        self.read(code=1)
+        sql = "UPDATE clips SET size=0, protections='[]', metadata=? WHERE path='a.mp4'"
+        self.sql(sql, json.dumps(META), name="catalog.sqlite")
+        self.probed.clear()
+        report = self.read(code=1)
+        self.assertEqual(self.unreadable(report), {"a.mp4", "b.mp4"})
+        self.assertEqual(report["recording_issues"]["a.mp4"], UNREADABLE)
+        self.assertEqual(self.probed, [self.clip.stat().st_ino])
+        self.refused()
+        self.broken.clear()
+        self.assertEqual(self.unreadable(self.read("--force")), set())
+        self.decide("a.mp4", "--reject")
+
     def test_damaged_result_without_a_video_stream_is_no_proof(self):
         self.read(code=1)
         ready = (self.home / "catalog.sqlite").read_bytes()
