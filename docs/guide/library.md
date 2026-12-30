@@ -252,6 +252,28 @@ or delete it. It proves nothing about the source file and allows no cleanup.
 - If a preview changes while it is being pruned, the command stops. Look at the
   work directory before you try again.
 
+### Compare two saved frames offline
+
+Use this when two takes have similar names or share the same keywords.
+Before disconnecting the drive, [save a frame](#save-a-private-reference-frame)
+from each take.
+
+1. In the library, look for **Saved frame** in the results. Select a
+   clip and choose **View saved frame**.
+2. Choose **Pin saved frame**. The picture stays visible as you browse
+   other clips or run another search.
+3. Select another result and choose **View saved frame**. Compare the
+   two pictures and check each drive name and clip path before
+   [reconnecting the selected clip](#reconnect-a-selected-clip).
+4. Choose **Replace pinned frame** to use the current picture as the
+   new reference, or **Unpin frame** to clear the pin. Both saved frames
+   remain available for another search.
+
+Only one picture can be pinned. The pin is a private snapshot in this
+tab. It can remain visible even if you replace or prune the saved frame.
+Clear it before sharing your screen. Reloading the page also clears the
+pin. There is no need to reconnect either drive to compare the pictures.
+
 ### Delete frames that no clip uses
 
 If a clip changes, gets a new ID or leaves the list, you can no longer view its saved

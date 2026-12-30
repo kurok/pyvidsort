@@ -772,6 +772,13 @@ def check_reconnect(browser, original, *, pick_range=False):
         for clip in invoke("find")["items"]:
             invoke("tag", "add", clip["id"], "--tag", "sun", "--in", "1", "--out", "2")
             invoke("tag", "add", clip["id"], "--tag", "sea", "--in", "4", "--out", "6")
+            if not pick_range:
+                at = "1" if clip["path"] == "first.mp4" else "4"
+                run(
+                    parser().parse_args(
+                        ["reference", clip["id"], "--at", at, "--work-dir", str(base / "db")]
+                    )
+                )
         with Server(invoke("web", "--library"), library_only=True) as server:
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -790,6 +797,50 @@ def check_reconnect(browser, original, *, pick_range=False):
                 expect(page.locator(".clip button").last).to_contain_text("Match · 4–6 s · sea")
                 page.locator(".clip button").last.click()
                 expect(page.locator("#title")).to_have_text("selected.mp4")
+                if not pick_range:
+                    expect(page.locator(".clip button").last).to_contain_text("Saved frame")
+                    pin = page.locator("#pinStill")
+                    unpin = page.get_by_role("button", name="Unpin frame", exact=True)
+                    still = page.locator("#still")
+                    pinned = page.get_by_label("Pinned saved frame", exact=True)
+                    caption = page.locator("#pinnedFrame").get_by_text(
+                        "Trial · selected.mp4", exact=True
+                    )
+                    expect(pin).to_be_hidden()
+                    page.click("#readStill")
+                    expect(still).to_be_visible()
+                    expect(pin).to_have_text("Pin saved frame")
+                    pin.click()
+                    expect(pinned).to_be_visible()
+                    expect(caption).to_be_visible()
+                    snapshot = still.evaluate("(canvas) => canvas.toDataURL()")
+                    assert pinned.evaluate("(canvas) => canvas.toDataURL()") == snapshot
+
+                    page.fill("#search", "first.mp4")
+                    page.click("#searchForm .primary")
+                    expect(page.locator(".clip button")).to_have_count(1)
+                    expect(page.locator("#title")).to_have_text("first.mp4")
+                    expect(caption).to_be_visible()
+                    expect(pin).to_be_hidden()
+                    page.click("#readStill")
+                    expect(still).to_be_visible()
+                    expect(pin).to_have_text("Replace pinned frame")
+                    second_frame = still.evaluate("(canvas) => canvas.toDataURL()")
+                    assert second_frame != snapshot
+                    assert pinned.evaluate("(canvas) => canvas.toDataURL()") == snapshot
+                    pin.click()
+                    expect(page.locator("#pinnedName")).to_have_text("Trial · first.mp4")
+                    assert pinned.evaluate("(canvas) => canvas.toDataURL()") == second_frame
+                    unpin.click()
+                    expect(pinned).to_be_hidden()
+                    expect(pinned).to_have_js_property("width", 0)
+                    expect(page.locator("#pinnedName")).to_be_empty()
+                    expect(still).to_be_visible()
+                    assert not opened
+                    page.fill("#search", "")
+                    page.click("#searchForm .primary")
+                    expect(page.locator(".clip button")).to_have_count(2)
+                    page.locator(".clip button").last.click()
                 reconnect = page.locator("#reconnect")
                 expect(reconnect).to_be_visible(timeout=2000)
                 position = page.locator("#reconnectRange")

@@ -13,6 +13,10 @@ separate backup.
 
 ### Added
 
+- [Compare two saved frames offline](docs/guide/library.md#compare-two-saved-frames-offline).
+  Pin one picture in the library while you search for a similar take.
+  Clip rows show which recordings have a saved frame.
+
 - The [review debrief](docs/development/creator-trial.md#ask-the-reviewer-about-cost)
   explains incomplete storage goals and shows rescues, reviewer ratings
   and coverage of important moments alongside time and resource costs.

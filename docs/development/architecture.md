@@ -652,6 +652,12 @@ include its private path in Find results. The catalog and storage monitor share 
 rules](../decisions/0029-preview-eviction.md). Viewing an image refreshes the
 access time on the open local descriptor.
 
+The library shows saved-frame availability from the existing search
+response. [Pinning](../decisions/0023-offline-reference.md#compare-two-saved-frames-in-the-library)
+copies the open canvas and its clip label in the browser. The pin
+requires no server request, catalog field or additional JPEG. Only
+the current selection participates in reconnect.
+
 The shared library query sets a playback offset from matching range text,
 matched tags and start time. It reads no media for this step. A spelling merge
 uses the existing revision store. Ambiguous reconnects use the content-verified

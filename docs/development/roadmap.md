@@ -329,6 +329,24 @@ valid time and resource differences after both timers stop.
 keeps these results separate from the reviewer's judgment. No change
 to the default follows from a rehearsal.
 
+[PR #331](https://github.com/kurok/pyvidsort/pull/331) merged at
+[`80ddb95`](https://github.com/kurok/pyvidsort/commit/80ddb95835e00f045c553287cd120bdd98814c47)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52826273186).
+[PR #332](https://github.com/kurok/pyvidsort/pull/332) followed at
+[`3c8eb6c`](https://github.com/kurok/pyvidsort/commit/3c8eb6ca905da5b1ab08d27507b9c27b020a7428)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52826287928).
+Both merged trees matched the reviewed changes on their respective bases.
+
+### Compare saved frames while the drive is away
+
+For [#2](https://github.com/kurok/pyvidsort/issues/2) and
+[#31](https://github.com/kurok/pyvidsort/issues/31), reviewers can
+[pin a frame](../guide/library.md#compare-two-saved-frames-offline)
+and compare similar takes across searches in the library.
+[ADR 0023](../decisions/0023-offline-reference.md#compare-two-saved-frames-in-the-library)
+limits the pin to one browser snapshot. The guided lookup retains
+its own reference. The previous creator result remains unchanged.
+
 ### Physical drive follow-up
 
 The four direct recovery tests of [#162](https://github.com/kurok/pyvidsort/issues/162)
