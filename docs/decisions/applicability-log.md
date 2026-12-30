@@ -4,6 +4,12 @@ This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
 go at the top. Counts in earlier entries reflect the project on the date shown.
 
+- 30 December 2026 · Records 0009, 0010 and 0011 still govern recovery and
+  filesystem capabilities. [ADR 0062](0062-generated-image-layouts.md) covers
+  only the generated images used to test them. A flushed sample survived
+  cloning and remount on APFS, journaled HFS+, exFAT and FAT32. A physical
+  power loss remains untested.
+
 - 30 December 2026 · [Disk image commands](https://github.com/kurok/pyvidsort/issues/293)
   retain records 0009, 0010 and 0011. Choose the available commands before
   creating a fixture. Match the generated image path to its whole disk before

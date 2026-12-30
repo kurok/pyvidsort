@@ -265,10 +265,17 @@ Ctrl-C, allow the active disk command to finish and the helper to check the moun
 Formatting can also attach an image temporarily. If creation fails and the
 tool cannot confirm detachment, keep the folder until you verify the image.
 
-Older systems use `hdiutil`. The flush and label tests also use `hdiutil create`
-for journaled HFS+ or a specific GPT or MBR layout. A deprecation warning is
-expected for these fixtures on macOS 27.2. A failed disk operation never
-triggers a second attempt with a different utility.
+For a rehearsal of writes, run `python -m tools.check_flush` or
+`python -m tools.check_labels`. Both create their own images. The flush
+check covers APFS and journaled HFS+ on GPT, plus exFAT and FAT32 on MBR.
+The label check uses the two GPT layouts. macOS may briefly mount an empty
+volume during formatting. Let the helper eject it. It uses the generated
+partition UUID after checking the image identity. Only detached image files
+receive a new partition map. See [ADR 0062](../decisions/0062-generated-image-layouts.md).
+
+Older systems use `hdiutil`. A failed operation never triggers a retry with
+a different utility. For a quick check without mounting any images, run
+`python -m unittest tests.test_fixture_images tests.test_fixture_maps`.
 
 ### Check a changed device number
 

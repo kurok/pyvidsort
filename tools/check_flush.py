@@ -18,10 +18,11 @@ from pyvidsort import quarantine
 from pyvidsort.cli import main as cli
 from pyvidsort.purge import Purge
 
+from . import fixture_images
 from .benchmark_macos import Image, copy_pair, show
 from .benchmark_purge import apply, generate, marked
 
-# Each name for hdiutil and the type that macOS reports for it.
+# Each fixture name and the mounted filesystem type macOS reports.
 DRIVES = {"APFS": "apfs", "HFS+J": "hfs", "ExFAT": "exfat", "MS-DOS FAT32": "msdos"}
 CLEANUP = ("APFS", "HFS+J")
 CLIPS = 40
@@ -54,8 +55,7 @@ class Drive:
         self.prefix = prefix
         base.mkdir(exist_ok=True)
         self.image = Image(base, fs)
-        layout = "GPTSPUD" if fs in CLEANUP else "MBRSPUD"
-        self.image.create("-layout", layout)
+        fixture_images.create(self.image)
         self.fs, self.image.fs = fs, DRIVES[fs]
         self.root = self.image.mount
         self.clones, self.expected = {}, {}

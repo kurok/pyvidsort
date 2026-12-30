@@ -59,8 +59,9 @@ The device-number rehearsal now has a timeout and validates responses
 ([#301](https://github.com/kurok/pyvidsort/pull/301)). A physical drive trial is
 still needed for #162. The tag argument order check passed on Python 3.9.6.
 
-A [light scan](../guide/scanning.md#a-clip-that-could-not-be-read) now retries
-a failed recording when stale video metadata conflicts with the error and the
+After [PR #304](https://github.com/kurok/pyvidsort/pull/304), a
+[light scan](../guide/scanning.md#a-clip-that-could-not-be-read) retries a
+failed recording when stale video metadata conflicts with the error and the
 catalog size is incorrectly zero. Reject stays blocked if that retry fails.
 The regression uses a damaged catalog and a simulated probe.
 
@@ -90,12 +91,16 @@ The [USB checklist](../results/macos-validation.md#usb-recovery-checks-still-ope
 tracks [#162](https://github.com/kurok/pyvidsort/issues/162). The changed device number
 and nested volume checks passed with APFS images. The physical cases remain open.
 
-[PR #303](https://github.com/kurok/pyvidsort/pull/303) protects interrupted
-[macOS image rehearsals](testing.md#use-disposable-disk-images). On a Mac with
-the required `diskutil image` options, the helpers now use them for ordinary
-APFS and exFAT images. The flush and label tests still need `hdiutil create`
-for journaled HFS+ or a specific partition map. Those layouts remain open in
-[#293](https://github.com/kurok/pyvidsort/issues/293).
+[PR #303](https://github.com/kurok/pyvidsort/pull/303) covers interrupted
+[macOS image rehearsals](testing.md#use-disposable-disk-images).
+[PR #305](https://github.com/kurok/pyvidsort/pull/305) moved ordinary APFS
+and exFAT images to `diskutil` on supported Macs. The flush and label checks
+now cover the remaining layouts under [ADR 0062](../decisions/0062-generated-image-layouts.md).
+A flushed sample survived cloning and remount on all four filesystems.
+
+The remaining checks in [#293](https://github.com/kurok/pyvidsort/issues/293)
+are the physical trials in #162 and a hosted CI run on `main` when GitHub
+Actions is available again.
 
 ## Known limits
 

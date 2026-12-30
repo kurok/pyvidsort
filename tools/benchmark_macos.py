@@ -77,7 +77,7 @@ def supports_diskutil_images():
     """Select a command set before creating anything. Never retry a failed operation with another tool."""
     for verbs, flags in (
         (("create", "blank"), ("--volumeName", "--fs", "ExFAT", "APFS")),
-        (("attach",), ("--nobrowse", "--readOnly", "--mountPoint", "--plist")),
+        (("attach",), ("--nobrowse", "--readOnly", "--mountPoint", "--plist", "--noMount")),
     ):
         try:
             help_text = subprocess.check_output(
