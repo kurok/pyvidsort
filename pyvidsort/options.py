@@ -16,12 +16,11 @@ from .commands import command
 HELP = {
     "volume": "name of the volume, as in the scan",
     "only_volume": "only clips of this volume",
-    "search_volume": "With a saved search, this replaces the volume saved in it",
+    "search_volume": "A saved search with another volume is refused",
     "clip": "only this clip, by its path in the scanned folder. Repeatable",
     "clip_id": "only this clip, by its ID from find. Repeatable",
     "one_clip_id": "clip ID from find",
-    "search": "only clips that the saved search with this name finds. --volume replaces the volume "
-    "saved in it",
+    "search": "only clips that the saved search with this name finds",
     "unknown": "Clips without this detail are left out, for example before a light scan",
     "originals": "read the recordings and not their LRF previews",
     "force": "measure again and replace the saved measurements",

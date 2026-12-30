@@ -14,6 +14,19 @@ go at the top. Earlier counts describe the project on the date shown.
   confirmed that a file in Trash still blocks closure and remains recoverable
   after Put Back. The four direct USB tests remain open.
 
+- 30 December 2026 · All three [hosted jobs on main after #311](https://github.com/kurok/pyvidsort/actions/runs/52730823606)
+  passed at `e0cc3bb`. This verifies the fixes under [0018](0018-local-proposals.md),
+  [0021](0021-browser-batches.md) and [0050](0050-drive-workspace.md).
+  The Linux jobs provide no evidence about macOS USB capabilities under
+  [0011](0011-volume-capabilities.md).
+
+- 30 December 2026 · The [volume of a saved search](../guide/commands.md#decide-tag-and-history)
+  keeps record [0014](0014-verified-archives.md) in force. A command that changes,
+  exports or copies clips refuses a volume that differs from the saved one. Tests
+  cover the refusal for every such command. For a search without a volume and for
+  the same volume, they cover `tag`. `find` and `review` can still replace the
+  saved volume. No saved data changes.
+
 - 30 December 2026 · The [hosted CI findings](https://github.com/kurok/pyvidsort/actions/runs/52720735993)
   retain [0018](0018-local-proposals.md). If Python can decode suggestion
   evidence but cannot safely encode it again, the pending suggestion

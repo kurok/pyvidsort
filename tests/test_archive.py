@@ -743,6 +743,14 @@ class ArchiveTests(ReviewFixture):
             "errors"
         ]
         self.assertIn("No clip on the volume 'Trip' is marked as a favorite", error["error"])
+        with library.connect(self.home) as db, db:
+            saved = {"fav": {"favorite": True}, "here": {"favorite": True, "volume": "Trip"}}
+            rows = [(name, json.dumps(filters)) for name, filters in saved.items()]
+            db.executemany("INSERT INTO collections VALUES(?,?)", rows)
+        for words in (("fav", *volume), ("here",), ("here", *volume)):
+            report = self.invoke("archive", "--dest", self.dest, "--saved-search", *words, code=2)
+            text = report["errors"][0]["error"]
+            self.assertIn("No clip on the volume 'Trip' is marked as a favorite", text)
         self.invoke("tag", "add", clips["a.mp4"], "--favorite")
         self.invoke("archive", "--favorite", "--dest", self.dest, *volume)
 

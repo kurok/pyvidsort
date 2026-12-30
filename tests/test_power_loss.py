@@ -53,6 +53,9 @@ def request_site():
 class Recorder:
     """Note what one drive with files and one database go through."""
 
+    # Make the requests that only a Mac needs, on every system. Both kinds of drives are checked.
+    mac = True
+
     def __init__(self, root, database):
         self.root, self.database = root, database
         self.limbo = root.with_name("limbo")
@@ -125,6 +128,7 @@ class Recorder:
             patch.object(os, "fsync", lambda fd: self.note("sync", os.fstat(fd).st_ino)),
             patch.object(os, "unlink", remove),
             patch.object(flush, "store", store),
+            patch.object(flush, "whole_volume", lambda: self.mac),
             patch.multiple(archive, save=saved, note=noted),
         ):
             yield
@@ -685,11 +689,8 @@ class ArchiveTests(PowerLoss):
     def recover(self):
         copies = [self.dest / name for name in self.copies]
         if any(copy.exists() and not copy.read_bytes() for copy in copies):
-            # Its name was stored before its content. Nothing reported it, the source is still
-            # there, and a resume refuses this file.
-            (error,) = self.invoke(*self.args, code=1)["errors"]
-            self.assertIn("File identity or contents changed", error["error"])
-            return None
+            # A resume refuses such a file, so its content must be stored before its final name.
+            return "A final name was stored before its content."
         data = self.invoke(*self.args)
         files = {f.relative_to(self.dest).as_posix(): f for f in self.dest.rglob("*")}
         for name, content in self.copies.items():
@@ -721,3 +722,15 @@ class ArchiveTests(PowerLoss):
     def interrupted(self):
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             return main([*map(str, self.args), "--work-dir", str(self.home)])
+
+
+class LinuxArchiveTests(ArchiveTests):
+    """Linux skips the requests that only a Mac needs, so they must not hide a missing one."""
+
+    def setUp(self):
+        super().setUp()
+        self.recorder.mac = False
+
+    def check(self):
+        self.checked = {}
+        self.assertEqual(list(self.problems(self.recorder.states(mac=False))), [])

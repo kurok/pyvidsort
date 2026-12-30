@@ -585,6 +585,24 @@ class SelectionTests(ShareCase):
             report = self.invoke(*add, "--volume", "T")
             self.assertEqual((report["changed"], self.started), (1, []))
 
+    def test_saved_volume_gets_no_advice_that_is_refused(self):
+        """Another --volume is refused for this search, so the text must not ask for one."""
+        self.collect("nas", ("volume", "NAS"))
+        exported = self.home / "t.json"
+        self.invoke("tags", "export", "--volume", "T", "--output", exported)
+        for words, nothing in {
+            ("tag", "add", "--tag", "q", "--apply", "--collection", "nas"): "Nothing was changed.",
+            ("decide", "--later", "--apply", "--collection", "nas"): "Nothing was changed.",
+            ("tags", "import", exported, "--apply", "--collection", "nas"): "Connect it again",
+            ("archive", "--dest", self.dest, "--saved-search", "nas"): "Nothing was copied.",
+            ("archive", "--dest", self.dest, "--collection", "nas"): "Nothing was copied.",
+        }.items():
+            for more in ((), ("--volume", "NAS")):
+                with self.subTest(words, more=more), self.mounted():
+                    text = self.refused(*words, *more)
+                    self.assertIn(nothing, text)
+                    self.assertNotIn("--volume with its name", text)
+
     def test_empty_result_names_every_reason(self):
         self.collect("sea")
         self.collect("z", ("search", "z.mp4"))

@@ -135,13 +135,16 @@ on `main` after #310.
 | Browser and audio tests | Failed with six errors in 440 tests. Four involved deeply nested suggestion evidence. Two tests expected the old drive and cleanup checks. |
 | Tests (Python 3.14) | Cancelled at the 20-minute limit before the full suite and lint finished. The partial log also showed failures in the lookup and volume tests. |
 
-The follow-up handles damaged suggestion evidence, updates the test
+[PR #311](https://github.com/kurok/pyvidsort/pull/311) handles damaged suggestion evidence, updates the test
 fixtures and allows 35 minutes for the Python job. All three jobs keep
 their existing checks. The browser tests cover refusals during selection
 and when a journal changes before preview.
 
-[#293](https://github.com/kurok/pyvidsort/issues/293) still needs a passing
-run on `main` after the fixes land, plus the four direct USB trials above.
+The [push run on `main`](https://github.com/kurok/pyvidsort/actions/runs/52730823606)
+at [`e0cc3bb`](https://github.com/kurok/pyvidsort/commit/e0cc3bbc55401c886f732138a64f66b6db9930aa)
+passed all three jobs on 30 December 2026. This completes hosted verification
+for [#293](https://github.com/kurok/pyvidsort/issues/293). Only the
+[four direct USB trials](#physical-drive-follow-up) remain open.
 
 ## Known limits
 

@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from . import catalog, library_cli, media, needs, wording
+from . import catalog, library_cli, media, needs, searches, wording
 from . import library as lib
 from .commands import Lines, command, option, work_dir
 from .holds import brief
@@ -1242,7 +1242,7 @@ def execute(index, home, args):
             from . import embed
 
             return embed.execute(index, db, home, args)
-        filters = collection(db, args.collection) if args.collection else {}
+        filters = collection(db, args.collection, args.volume) if args.collection else {}
         if args.volume:
             filters["volume"] = args.volume
         warnings = []
@@ -1250,9 +1250,8 @@ def execute(index, home, args):
             # Every row names its clip. A clip that cannot be read refuses the import. A filter can
             # miss it, so name it then.
             damaged = []
-            items = lib.records(
-                index, db, filters, args.clip, damaged=damaged, unanswered=RECONNECT + OTHERS
-            )
+            step = RECONNECT + ("" if searches.has_volume(args, filters) else OTHERS)
+            items = lib.records(index, db, filters, args.clip, damaged=damaged, unanswered=step)
             shown = {(i["volume"], i["path"]) for i in items}
             missed = [clip for clip in damaged if clip[:2] not in shown]
             warnings = lib.describe_damaged(missed, lib.LEFT_OUT)

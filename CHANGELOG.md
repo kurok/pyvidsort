@@ -76,6 +76,11 @@ separate backup.
 
 ### Changed
 
+- **A saved search keeps its volume.** `decide`, `tag`, `tags`, `decisions`, `export` and
+  `archive` refuse `--volume` if the saved search has another one. Before, the option replaced
+  the saved volume, so `decide --reject --apply` could reject clips that the search does not
+  find. `find` and `review` still replace it, because they change and copy no clips. See the
+  [`decide` and `tag` options](docs/guide/commands.md#decide-tag-and-history)
 - On supported Macs, the [disk image checks](docs/development/testing.md#use-disposable-disk-images)
   use `diskutil` to create ordinary APFS and exFAT images, attach them and
   eject the verified disk. The flush and label checks now also create

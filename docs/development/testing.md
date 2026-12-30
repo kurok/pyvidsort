@@ -625,9 +625,11 @@ gh workflow run ci.yml --repo kurok/pyvidsort --ref main
 ```
 
 Open that run and compare its commit with the intended revision of `main`.
-For [#293](https://github.com/kurok/pyvidsort/issues/293), record the exact commit,
-run URL and conclusion of each job. A queued run or an older result leaves this
-check open.
+Record the exact commit, run URL and conclusion of each job. For example,
+the [push run after #311](https://github.com/kurok/pyvidsort/actions/runs/52730823606)
+passed all three jobs at `e0cc3bb` and completed the
+[hosted check for #293](roadmap.md#hosted-verification). Each later revision
+has its own run.
 
 The three jobs run in parallel. A new push to a pull request cancels the older run of that pull
 request. A new push does not cancel a run on `main`. The Python suite has
