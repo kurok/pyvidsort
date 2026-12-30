@@ -993,13 +993,15 @@ class MessageTests(Commands, unittest.TestCase):
     def test_browser_gets_the_same_text(self):
         self.register("INBOX", self.root / "x")
         self.browse("web", "--volume", "Test", "--workspace", "--allow-cleanup")
-        rows = self.post("/api/batch", {"action": "list"})[1]["rows"]
-        ids = [row["id"] for row in rows if not row["blocked"]]
-        code, answer = self.post("/api/batch", {"action": "preview", "ids": ids})
-        self.assertEqual(code, 409)
+        code, answer = self.post("/api/batch", {"action": "list"})
+        self.assertEqual(code, 200)
+        (row,) = answer["rows"]
+        self.assertEqual(row["path"], "x/a.mp4")
         text = self.message("INBOX", self.root / "x", "a.mp4")
         # Its lines have a mark that no file name can hold.
-        self.assertEqual(answer["error"], text.replace("\n", "\0"))
+        self.assertEqual(row["blocked"], text.replace("\n", "\0"))
+        code, _ = self.post("/api/batch", {"action": "preview", "ids": [row["id"]]})
+        self.assertEqual(code, 409)
 
     def test_guide_quotes_the_texts(self):
         guide = GUIDE.read_text(encoding="utf-8")

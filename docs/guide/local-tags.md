@@ -177,7 +177,10 @@ already saved for finished clips stay. You get no report, and the exit status is
 
 **Running again.** Unchanged, finished clips are skipped and counted as `reused`. After a change of
 the model, the next job looks at all clips again. It also looks again at a clip with a
-[damaged suggestion](troubleshooting.md#decisions-and-tags).
+[damaged suggestion](troubleshooting.md#decisions-and-tags). If the saved
+evidence is nested too deeply to display, pyvidsort flags that suggestion
+and continues listing the others. Rerun `suggest-tags` for the affected clip
+to replace unreviewed suggestions. Your own labels stay in place.
 
 **Changes during the job.** A clip gets no suggestions if it changes, disappears, leaves the
 catalog, becomes protected or loses its Keep mark while the job runs, or if its labels

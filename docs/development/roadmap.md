@@ -118,11 +118,26 @@ now cover the remaining layouts in [PR #306](https://github.com/kurok/pyvidsort/
 under [ADR 0062](../decisions/0062-generated-image-layouts.md).
 A flushed sample survived cloning and remount on all four filesystems.
 
-The remaining checks in [#293](https://github.com/kurok/pyvidsort/issues/293)
-are those four trials and one hosted CI run on `main`. GitHub Actions was
-disabled on 30 December 2026. Once enabled, a maintainer can use the
-[manual trigger](testing.md#what-ci-does) from [#307](https://github.com/kurok/pyvidsort/pull/307)
-and record the commit, run URL and three job results in #293.
+### Hosted verification
+
+On 30 December 2026 GitHub Actions was enabled and the [manual CI
+run](https://github.com/kurok/pyvidsort/actions/runs/52720735993) tested
+[`99c03b2`](https://github.com/kurok/pyvidsort/commit/99c03b2e7fad3f50d0ffffc3c3d01857c940ced2)
+on `main` after #310.
+
+| Job | Result |
+| --- | --- |
+| Install and check wheel | Passed |
+| Browser and audio tests | Failed with six errors in 440 tests. Four involved deeply nested suggestion evidence. Two tests expected the old drive and cleanup checks. |
+| Tests (Python 3.14) | Cancelled at the 20-minute limit before the full suite and lint finished. The partial log also showed failures in the lookup and volume tests. |
+
+The follow-up handles damaged suggestion evidence, updates the test
+fixtures and allows 35 minutes for the Python job. All three jobs keep
+their existing checks. The browser tests cover refusals during selection
+and when a journal changes before preview.
+
+[#293](https://github.com/kurok/pyvidsort/issues/293) still needs a passing
+run on `main` after the fixes land, plus the four direct USB trials above.
 
 ## Known limits
 

@@ -137,10 +137,13 @@ class ObservationTests(unittest.TestCase):
             base = Path(folder) / "trial"
             base.mkdir()
             backing_file = base / "APFS.dmg"
-            backing_file.touch()
             playwright = SimpleNamespace(sync_playwright=MagicMock())
             image = SimpleNamespace(
-                name="test", path=backing_file, mount=base / "APFS", attached=False
+                name="test",
+                path=backing_file,
+                mount=base / "APFS",
+                attached=False,
+                create=backing_file.touch,
             )
 
             def attach():
