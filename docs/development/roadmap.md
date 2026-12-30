@@ -91,11 +91,18 @@ The [USB checklist](../results/macos-validation.md#usb-recovery-checks-still-ope
 tracks [#162](https://github.com/kurok/pyvidsort/issues/162). The changed device number
 and nested volume checks passed with APFS images. The physical cases remain open.
 
+[Prepare the two interrupted purge trials](testing.md#prepare-an-interrupted-purge-on-usb)
+with fresh generated copies. The helper stops just before removal for Finder
+Trash, or just before the journal records completion for missing-file
+closure. Both stops were exercised in local temporary folders. The five
+physical checks in #162 still need hardware.
+
 [PR #303](https://github.com/kurok/pyvidsort/pull/303) covers interrupted
 [macOS image rehearsals](testing.md#use-disposable-disk-images).
 [PR #305](https://github.com/kurok/pyvidsort/pull/305) moved ordinary APFS
 and exFAT images to `diskutil` on supported Macs. The flush and label checks
-now cover the remaining layouts under [ADR 0062](../decisions/0062-generated-image-layouts.md).
+now cover the remaining layouts in [PR #306](https://github.com/kurok/pyvidsort/pull/306)
+under [ADR 0062](../decisions/0062-generated-image-layouts.md).
 A flushed sample survived cloning and remount on all four filesystems.
 
 The remaining checks in [#293](https://github.com/kurok/pyvidsort/issues/293)

@@ -72,6 +72,12 @@ number changed, and the outcome for each step. Keep identifiers and paths privat
 | Finder Trash | In a separate interrupted purge, put the still-existing staged file in Finder Trash. Keep the Trash intact. The closure preview must refuse. Recover the file before ending the trial. |
 | Unreadable file and disconnect | Check that the test account genuinely lacks read access to one generated clip. Inventory must finish with the clip protected. In a separate read-only scan, disconnect the drive during inventory. Only this scan should be incomplete. |
 
+The [interrupted purge helper](../development/testing.md#prepare-an-interrupted-purge-on-usb)
+prepares the third and fourth cases without timing a process kill. On 30 December
+2026 the two stop points were checked in local temporary folders with generated
+files. The moved-file test simulated a positive macOS file-ID lookup outside the
+scanned folder. No physical reconnect or Finder Trash action was tested.
+
 Do not disconnect during a write. Stopping a process is different from losing power.
 Power failure during a write and macOS privacy restrictions remain untested.
 

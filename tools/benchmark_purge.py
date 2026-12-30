@@ -96,7 +96,7 @@ def generate(path):
     )
 
 
-def reviewed(file, home, trim=False):
+def reviewed(file, home, trim=False, *, duration=16):
     """Stand in for a reviewer on the disposable recording only."""
     args = parser().parse_args(
         [
@@ -112,7 +112,7 @@ def reviewed(file, home, trim=False):
     )
     scan = run(args)
     assert scan["complete"] and not scan["errors"]
-    session = queue(file, home, scan["files"], [0, 16])
+    session = queue(file, home, scan["files"], [0, duration])
     session.mark(
         {
             "key": next(iter(session.items)),
