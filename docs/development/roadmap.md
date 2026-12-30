@@ -212,9 +212,10 @@ two passes handle unequal coverage. The comparison is opt-in.
 
 ### Physical drive follow-up
 
-The four direct recovery tests are deferred. They stay on
-[#162](https://github.com/kurok/pyvidsort/issues/162) and are separate from the
-milestone counts above.
+The four direct recovery tests of [#162](https://github.com/kurok/pyvidsort/issues/162)
+[passed on 30 December 2026](../results/macos-validation.md#direct-usb-recovery-trials)
+on a USB drive with Mac OS Extended (Journaled). They are separate from the milestone
+counts above. The earlier trials below prepared them.
 
 On 30 December 2026 the [physical scan comparison](../results/macos-validation.md#one-denied-read-and-a-disconnected-drive)
 passed on a FAT32 USB drive. A light scan protected one unreadable clip and
@@ -230,18 +231,16 @@ A [separate Finder trial](../results/macos-validation.md#finder-trash-and-put-ba
 verified Move to Trash, refusal of closure, Put Back and byte-for-byte
 restore on a local APFS image.
 
-Four [recovery checks](../results/macos-validation.md#usb-recovery-checks-still-open)
-remain in [#162](https://github.com/kurok/pyvidsort/issues/162). They need
-a direct test on a disposable USB volume that supports exclusive moves.
-[Check the candidate drive](testing.md#check-a-usb-drive-before-recovery-trials)
-before preparing any files. The tested FAT32 driver refused that operation.
+To repeat the direct trials, [check the candidate drive](testing.md#check-a-usb-drive-before-recovery-trials)
+before you prepare any files. The tested FAT32 driver refused exclusive moves.
 
 - [Restore after a device number change and check a nested volume](testing.md#check-a-returned-drive-and-scan-errors).
-  These cases passed on APFS images only.
 - [Prepare the interrupted purge trials](testing.md#prepare-an-interrupted-purge-on-usb)
   with the helper from [#308](https://github.com/kurok/pyvidsort/pull/308).
   It stops before removal for Finder Trash or before the journal update for
-  missing-file closure. Local tests covered both stops.
+  missing-file closure.
+
+Power loss during a write is still untested.
 
 [PR #303](https://github.com/kurok/pyvidsort/pull/303) covers interrupted
 [macOS image rehearsals](testing.md#use-disposable-disk-images).
@@ -274,8 +273,8 @@ at [`e0cc3bb`](https://github.com/kurok/pyvidsort/commit/e0cc3bbc55401c886f73213
 passed all three jobs on 30 December 2026. This completes hosted verification
 for [#293](https://github.com/kurok/pyvidsort/issues/293). The [push run after
 #312](https://github.com/kurok/pyvidsort/actions/runs/52742026445) also passed
-all three jobs at `794a472`. Only the [four deferred USB trials](#physical-drive-follow-up)
-remain in that handover.
+all three jobs at `794a472`. The [four USB trials](#physical-drive-follow-up)
+passed later that day.
 
 ## Known limits
 

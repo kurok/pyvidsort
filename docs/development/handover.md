@@ -20,7 +20,7 @@ Use the [local trial options](roadmap.md#creator-trials-without-usb) to verify
 an existing tag worksheet, retain a completed lookup or ask about costs after
 both timed passes. A rehearsal or an input check leaves the issue counts
 unchanged. The four hardware checks in [#162](https://github.com/kurok/pyvidsort/issues/162)
-are deferred separately.
+[passed on 30 December 2026](../results/macos-validation.md#direct-usb-recovery-trials).
 
 ## Resume safely
 

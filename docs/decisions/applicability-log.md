@@ -11,6 +11,12 @@ go at the top. Earlier counts describe the project on the date shown.
   five expected visual pairs. The private report matched stdout and the
   sources were unchanged. No creator observation was collected.
 
+- 30 December 2026 · The [direct USB recovery trials](../results/macos-validation.md#direct-usb-recovery-trials)
+  leave [0011](0011-volume-capabilities.md) as it is. The driver for Mac OS
+  Extended (Journaled) reported exclusive rename support on a physical USB drive,
+  and all four recovery cases returned or kept the original bytes. Power loss
+  during a write stays untested.
+
 - 30 December 2026 · [Guided accuracy labels](0069-guided-accuracy-labels.md)
   use the sample and version checks of [0035](0035-aligned-comparison.md)
   and the private file creation rules of [0067](0067-private-trial-reports.md).
@@ -198,7 +204,7 @@ go at the top. Earlier counts describe the project on the date shown.
     pull request that was never on `main`: `db8a432` has the same change and the same program code.
   - Each new ID belongs to a commit on `main`.
 - 28 December 2026 · [#162](https://github.com/kurok/pyvidsort/issues/162) separates
-  [image results from physical USB checks](../results/macos-validation.md#usb-recovery-checks-still-open).
+  [image results from physical USB checks](../results/macos-validation.md#direct-usb-recovery-trials).
   Records 0009, 0010 and 0011 still apply. The rehearsal stops a stalled command
   before detaching its images and reports an invalid response by command name
   ([#293](https://github.com/kurok/pyvidsort/issues/293)). The checks cover

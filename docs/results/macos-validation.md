@@ -7,8 +7,8 @@ If you need to recover files now, go to the [recovery runbook](#recovery-runbook
 | Question | Answer |
 | --- | --- |
 | What was measured | Whether scan, quarantine, restore and permanent removal keep files intact after interruptions, low space, a changed mount and a pulled USB cable, and what each step costs. |
-| On what | Generated clips on Apple silicon with macOS 27.2.1 and 27.3.1, using a local APFS folder, disposable 256 MiB APFS and exFAT images, a 32 GB FAT32 USB drive and an APFS image stored on that drive. |
-| What it means | On APFS every tested recovery returned the original bytes, and a purge freed about the size of the removed files. On the tested exFAT and FAT32 drivers cleanup is blocked before anything is written. A cable pulled during a read-only scan lost no catalog record. |
+| On what | Generated clips on Apple silicon with macOS 27.2.1 and 27.3.1, using a local APFS folder, disposable 256 MiB APFS and exFAT images, a 32 GB FAT32 USB drive, an APFS image stored on that drive and a 32 GB USB drive with Mac OS Extended (Journaled). |
+| What it means | On APFS and Mac OS Extended every tested recovery returned the original bytes, and a purge freed about the size of the removed files. On the tested exFAT and FAT32 drivers cleanup is blocked before anything is written. A cable pulled during a read-only scan lost no catalog record. |
 | What it does not show | Power loss during a write, faults in the drive itself, other drivers or real footage. |
 
 Cleanup is experimental. Keep a separate backup before you move or remove
@@ -18,8 +18,8 @@ anything.
 
 - Get help: [recovery runbook](#recovery-runbook) and
   [a missing private catalog](#when-the-private-catalog-is-missing)
-- [USB recovery checks still open](#usb-recovery-checks-still-open) and
-  [what passed on a USB-backed APFS image](#usb-backed-apfs-recovery-after-ejection)
+- [Direct USB recovery trials](#direct-usb-recovery-trials) and
+  [the same cases on a USB-backed APFS image](#usb-backed-apfs-recovery-after-ejection)
 - USB drive: [nearly full drive](#nearly-full-physical-usb-volume),
   [reconnect during recovery](#recovery-across-a-physical-usb-reconnect),
   [unplugged during a scan](#physical-usb-disconnect-during-inventory) and
@@ -47,53 +47,46 @@ these volumes for inventory, comparison and review. APFS tests used
 disposable copies. Power loss during an active write remains untested.
 Keep a separate backup.
 
-## USB recovery checks still open
+## Direct USB recovery trials
 
-[Issue #162](https://github.com/kurok/pyvidsort/issues/162) covers changes made after the
-physical tests below. The [scan comparison](#one-denied-read-and-a-disconnected-drive) passed on a
-physical USB drive. The [APFS image trial](#usb-backed-apfs-recovery-after-ejection)
-covered all four recovery paths. They still need a direct test on a physical
-USB filesystem that supports exclusive moves. A separate [Finder
-trial](#finder-trash-and-put-back-on-a-local-image) verified the desktop
-steps on a local image. The FAT32 driver refused moves before cleanup.
+On 30 December 2026 at [`e1d2d26`](https://github.com/kurok/pyvidsort/commit/e1d2d26c61116994c57f13f715f62af2b31afb10),
+all four recovery cases of [#162](https://github.com/kurok/pyvidsort/issues/162) passed directly
+on a physical 32 GB USB drive with macOS 27.3.1. The owner had erased the drive as Mac OS
+Extended (Journaled). The [read-only drive check](../development/testing.md#check-a-usb-drive-before-recovery-trials)
+accepted it. Every clip was a generated file of 108,590 bytes. The catalogs and journals
+stayed on the Mac.
 
-On 30 December 2026 the [read-only USB check](../development/testing.md#check-a-usb-drive-before-recovery-trials)
-refused the physical FAT32 drive on macOS 27.3.1 because its driver
-lacked verified exclusive rename support. It also rejected a local APFS
-image as a substitute for a physical USB mount. Neither check created a
-trial folder or started a cleanup.
-
-On 28 December 2026 the [device number check](../development/testing.md#check-a-changed-device-number)
-passed on macOS 27.2.1 with two disposable 256 MiB APFS images and four generated files.
-The first image returned at the same path with a different device number. A plain scan,
-a scan with `--confirm-root` and a plain restore stopped. Restore with `--at-root` returned
-the original bytes. The next scan succeeded. A plan through the parent stopped at the
-nested volume and a plan outside that volume worked. This run did not use a USB cable.
-
-Use only generated duplicates and a spare drive that supports
-[exclusive moves](../guide/cleanup.md#supported-drives). Keep the work directory on the Mac.
-Start each case with fresh copies. Record the macOS version, filesystem, whether the device
-number changed, and the outcome for each step. Keep identifiers and paths private.
-
-| Physical check still needed | What to verify |
+| Case | Observed result |
 | --- | --- |
-| New device number | Quarantine one duplicate, eject normally, disconnect it, connect a second device first, then reconnect the test drive. Compare device numbers. If unchanged, record that this case was not exercised. Otherwise [restore with `--at-root`](../guide/cleanup.md#restore-after-the-device-number-changed) and compare all bytes. |
-| Nested volume | Protect a clip in a separately cataloged subfolder. After reconnect, verify that cleanup through the parent refuses the clip and leaves it intact. |
-| Interrupted purge | With an independent verified survivor, stop the test process immediately after removal and before the journal records completion. Reconnect at the original identity. [Preview closure](../guide/cleanup.md#close-a-purge-whose-file-is-missing), check the survivor, confirm closure and verify zero savings credit. |
-| Finder Trash | In a separate interrupted purge, put the still-existing staged file in Finder Trash. Keep the Trash intact. The closure preview must refuse. Recover the file before ending the trial. |
+| Interrupted purge | The helper stopped after the removal and before the journal recorded it. The drive was unplugged and came back with the same device number. The preview reported the file as missing and verified the exact survivor. A separate confirmation recorded `missing` and credited no space. The survivor still matched the original. |
+| Finder Trash | The helper stopped just before the removal. Finder moved the staged file to the Trash. The closure preview refused because the file still existed on the drive, and closure was never applied. Finder moved the same file back, and restore returned the original bytes. |
+| New device number | After a normal eject and a cable reconnect, the drive had a different device number and the scanned folder kept its inode number. A plain restore and a scan with `--confirm-root` refused. [Restore with `--at-root`](../guide/cleanup.md#restore-after-the-device-number-changed) named the change and returned the original bytes. The next scan with `--confirm-root` succeeded. |
+| Nested volume | The same reconnect covered a second folder with a protected clip in a separately cataloged subfolder. After restore and rescan, a plan through the parent refused that clip and named the nested volume. It wrote no plan. All four files matched their originals. |
 
-Follow the [return and nested volume procedure](../development/testing.md#check-a-returned-drive-and-scan-errors)
-for the first two cases. A refusal because the filesystem lacks exclusive moves
-does not demonstrate nested protection.
+How the trials differed from the [written procedure](../development/testing.md#check-a-returned-drive-and-scan-errors):
 
-The [interrupted purge helper](../development/testing.md#prepare-an-interrupted-purge-on-usb)
-prepares the third and fourth cases without timing a process kill. On 30 December
-2026 the two stop points were checked in local temporary folders with generated
-files. The moved-file test simulated a positive macOS file-ID lookup outside the
-scanned folder. Those local tests used neither a cable nor Finder.
+- In the interrupted purge, the system log showed no eject before the drive was
+  unplugged. The last journal write was eight seconds earlier.
+- The operator confirmed the interrupted purge and its closure. For the other cases
+  a local script typed the phrases after it had checked the listed files.
+- A script asked Finder to move the staged file to the Trash and back. The **Put Back**
+  menu command was used only in the [image trial](#finder-trash-and-put-back-on-a-local-image).
+- Two small disk images took the free device numbers while the drive was away.
+  No second physical device was connected.
+
+Two purge confirmations and one closure were refused on the way, because the phrase
+had expired or came from an earlier preview. Nothing was removed.
+
+Earlier checks prepared these trials. The [scan comparison](#one-denied-read-and-a-disconnected-drive)
+and the [APFS image trial](#usb-backed-apfs-recovery-after-ejection) used a FAT32 USB drive.
+The read-only check refused that drive for cleanup, because its driver lacked verified
+exclusive rename support. On 28 December 2026 the
+[device number check](../development/testing.md#check-a-changed-device-number)
+passed on macOS 27.2.1 with two disposable APFS images.
 
 Do not disconnect during a write. Stopping a process is different from losing power.
-Power failure during a write and macOS privacy restrictions remain untested.
+Power failure during a write and macOS privacy restrictions remain untested. So does
+cleanup directly on a physical APFS USB drive.
 
 ### One denied read and a disconnected drive
 
@@ -167,9 +160,9 @@ subfolder named the nested volume and refused to proceed. It wrote no plan.
 We compared the seven expected remaining recordings with their generated
 originals, detached the image and removed the trial folder. The host drive
 remained writable. The cable cycle involved a closed image. The device
-number changed only in the later remount. Direct recovery on a USB
-filesystem, Finder's **Put Back** action and power loss during a write
-were outside this trial.
+number changed only in the later remount. Finder's **Put Back** action and
+power loss during a write were outside this trial. [Direct recovery on a USB
+filesystem](#direct-usb-recovery-trials) was tested later.
 
 ### Finder Trash and Put Back on a local image
 
@@ -192,8 +185,8 @@ same file ID and bytes were present at the original staging path. Restore
 completed and both recordings matched the generated source byte for byte.
 We detached and removed the test image without emptying Trash.
 
-This verifies Finder interaction on a local image. The direct USB case in
-[#162](https://github.com/kurok/pyvidsort/issues/162) remains open.
+This verifies Finder interaction on a local image. The
+[direct USB trial](#direct-usb-recovery-trials) followed on the same day.
 
 ## Nearly full physical USB volume
 

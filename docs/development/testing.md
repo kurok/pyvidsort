@@ -299,7 +299,7 @@ python -m tools.check_device_number
 Each pyvidsort command has 60 seconds to finish. On timeout the tool stops that
 command and its helpers before detaching its images. An unreadable response names
 the command that failed. Stop other media jobs before retrying. See the
-[separate hardware checklist](../results/macos-validation.md#usb-recovery-checks-still-open).
+[separate hardware trials](../results/macos-validation.md#direct-usb-recovery-trials).
 
 It creates two 256 MiB APFS images, A and B, and mounts them only inside its own new folder under
 `/private/tmp`. It needs FFmpeg, accepts no folder, drive or image, and does not use
@@ -391,7 +391,7 @@ recovery but cannot establish that its host filesystem supports the operation.
 
 ### Check a returned drive and scan errors
 
-Run these [hardware checks](../results/macos-validation.md#usb-recovery-checks-still-open)
+Run these [hardware checks](../results/macos-validation.md#direct-usb-recovery-trials)
 one at a time on a disposable Mac USB drive with no unique files. For quarantine and restore,
 [check the USB drive first](#check-a-usb-drive-before-recovery-trials). Verify the
 mount in Disk Utility before copying or scanning. Start each case with fresh
@@ -478,7 +478,7 @@ pending restore, remove only the generated trial folders and eject normally.
 
 ### Prepare an interrupted purge on USB
 
-These two [physical trials](../results/macos-validation.md#usb-recovery-checks-still-open)
+These two [physical trials](../results/macos-validation.md#direct-usb-recovery-trials)
 need an interactive Mac terminal, FFmpeg, ffprobe and a disposable USB volume
 that [passes the drive check](#check-a-usb-drive-before-recovery-trials).
 Use its direct mount path in place of `/Volumes/SPARE`. Do not use a drive
