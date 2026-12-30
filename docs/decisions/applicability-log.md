@@ -7,6 +7,8 @@ go at the top. Earlier counts describe the project on the date shown.
 - 30 December 2026 · [Firefox for two creator trials](0074-firefox-creator-trials.md)
   retains the [offline lookup](0023-offline-reference.md) request restrictions
   and the [labeling](0069-guided-accuracy-labels.md) worksheet format.
+  The required browser job includes the lookup module because its
+  launch tests exercise the Chromium path override.
   Both [generated checks](../development/testing.md#try-the-two-firefox-workflows)
   passed in a Linux container. The macOS browser could not open its
   temporary profile. No independent observations were collected.

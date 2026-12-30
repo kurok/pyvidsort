@@ -119,6 +119,7 @@ jobs:
             tests.test_evidence \
             tests.test_label_player \
             tests.test_library \
+            tests.test_lookup \
             tests.test_needs \
             tests.test_observe_lookup \
             tests.test_observe_review \

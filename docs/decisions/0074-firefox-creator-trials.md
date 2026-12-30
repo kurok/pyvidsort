@@ -39,3 +39,6 @@ private error handling. The [labeling tests](../../tests/test_label_accuracy.py)
 check that a generated run refuses user inputs and output paths.
 [Run both rehearsals](../development/testing.md#try-the-two-firefox-workflows)
 with four generated clips and no external drive.
+The [required browser job](../development/testing.md#browser-and-audio-tests-in-ci)
+runs the launch tests and checks playback in Chrome. The launch tests
+verify browser selection without installing Firefox on the runner.

@@ -730,6 +730,12 @@ workflow. `tests.test_require_tests` fails until you do, if the module itself na
 `google-chrome` or `silero_vad_lite`, or imports Playwright or `pyvidsort.audio`. It cannot find a
 module that gets these only through a helper in another file.
 
+For example, `tests.test_lookup` sets a temporary `CHROME_PATH` to
+check the Chromium override. The workflow runs this module without
+skips even though the launch tests use a stand-in for Playwright.
+`tests.test_observe_lookup` runs the generated lookup in Chrome.
+The [Firefox checks](#try-the-two-firefox-workflows) remain local.
+
 ### What CI leaves out
 
 Run these yourself when your change affects them, and name in the pull request what you did not test.
