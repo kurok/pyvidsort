@@ -10,7 +10,7 @@ import os
 import shutil
 import sys
 import tempfile
-from contextlib import redirect_stderr, redirect_stdout, suppress
+from contextlib import ExitStack, redirect_stderr, redirect_stdout, suppress
 from pathlib import Path
 from unittest.mock import patch
 
@@ -18,7 +18,7 @@ from pyvidsort import quarantine
 from pyvidsort.cli import main as cli
 from pyvidsort.purge import Purge
 
-from .benchmark_macos import Image, command, copy_pair, show
+from .benchmark_macos import Image, copy_pair, show
 from .benchmark_purge import apply, generate, marked
 
 # Each name for hdiutil and the type that macOS reports for it.
@@ -55,12 +55,8 @@ class Drive:
         base.mkdir(exist_ok=True)
         self.image = Image(base, fs)
         layout = "GPTSPUD" if fs in CLEANUP else "MBRSPUD"
-        command(
-            *("/usr/bin/hdiutil", "create", "-size", "256m", "-layout", layout, "-fs", fs),
-            *("-volname", self.image.name, self.image.path),
-        )
+        self.image.create("-layout", layout)
         self.fs, self.image.fs = fs, DRIVES[fs]
-        self.image.attach()
         self.root = self.image.mount
         self.clones, self.expected = {}, {}
 
@@ -167,19 +163,21 @@ def main():
     base = Path(tempfile.mkdtemp(prefix="pyvidsort-flush-", dir="/private/tmp"))
     generate(base / "fixture.mp4")
     for fs in DRIVES:
-        drives = [Drive(base, fs)]
-        try:
-            copies(drives[0], base)
+        with ExitStack() as images:
+            drive = Drive(base, fs)
+            images.callback(drive.image.detach)
+            drive.image.attach()
+            copies(drive, base)
+            drives = [drive]
             if fs in CLEANUP:
                 # The work folder has its own drive, like the internal drive of a computer.
-                drives.append(Drive(base / "journal", fs, "cleanup.sqlite"))
-                cleanup(*drives, base)
+                journal = Drive(base / "journal", fs, "cleanup.sqlite")
+                images.callback(journal.image.detach)
+                journal.image.attach()
+                cleanup(drive, journal, base)
+                drives.append(journal)
             for drive in drives:
                 drive.compare()
-        finally:
-            for drive in drives:
-                if drive.image.attached:
-                    drive.image.detach()
     # Only remove the generated directory after every image has been detached.
     shutil.rmtree(base)
 

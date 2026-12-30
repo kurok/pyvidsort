@@ -36,6 +36,12 @@ entries can differ from the current state.
     appears during confirmation.
   - Generated checks cover blocked moves and purges, original bytes after recovery,
     interrupted archive copies and safe retries. No physical power failure was tested.
+- 28 December 2026 · The [macOS rehearsal helpers](https://github.com/kurok/pyvidsort/issues/293)
+  still follow records 0009, 0010 and 0011. Ctrl-C waits for an image command
+  to finish and for the helper to record the mount state. Detach targets the
+  device that belongs to the exact generated image. If ownership or release
+  is unclear the helper keeps the image. Tests simulate interrupted operations
+  and a device that stays attached. No physical drive was involved.
 - 28 December 2026 · The documents name commits by the IDs of the present history. No decision
   record changes.
   - The history was rewritten on 26 December 2026, so every commit got a new ID. Files, dates and

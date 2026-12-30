@@ -257,6 +257,12 @@ scans. The third one needs the browser setup. If an image cannot be detached, it
 `/private/tmp`. Find the mount with `hdiutil info` and detach that exact path before you delete the
 folder. Compare your run with the [recorded results](../results/macos-validation.md).
 
+The older image helpers run disk management commands in a separate process
+session. After Ctrl-C, let the active image command finish so the tool can
+check what mounted and detach its own image. macOS 27.2 warns about deprecated
+`hdiutil` operations. The helpers still use them for compatibility with the
+image layouts and filesystems in the recovery tests.
+
 ### Check a changed device number
 
 macOS can give a drive another device number when it is connected again. On a Mac, this command
