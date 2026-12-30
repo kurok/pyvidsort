@@ -826,6 +826,9 @@ after each transaction. The [trial scorer](../decisions/0030-tag-trials.md)
 checks those IDs against the two keyword exports and review evidence without
 opening footage. It requires the resolved keywords in the assisted export and
 can score a separate manual baseline without any model report.
+For paired reports, it compares sets of original and final whole-clip
+keywords against the same reference. [ADR 0071](../decisions/0071-tag-review-outcomes.md)
+keeps these counts separate from action totals and range-aware search.
 
 The [guided comparison](../results/tagging.md#guided-browser-trial) uses
 [`tools/observe_tags.py`](../../tools/observe_tags.py) to open fresh library

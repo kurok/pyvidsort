@@ -410,6 +410,76 @@ class TagTrialTests(unittest.TestCase):
         self.assertNotIn("river", json.dumps(report))
         self.assertNotIn("retrieval_comparison", manual_baseline(self.truth, self.export, 5))
 
+    def test_review_outcomes_track_clip_keyword_pairs_through_review(self):
+        from tests.test_tag_retrieval import reports
+
+        run, review = reports(("boat", "dog", "cat"), ("boat", "", ""))
+        lost, renamed, retained, kept = review["proposals"]
+        lost.update(state="dismissed", batch="a" * 24)
+        renamed.update(state="renamed", resolved=" BIRD ", batch="b" * 24)
+        retained.update(state="dismissed", batch="c" * 24)
+        kept.update(state="accepted", resolved="boat", batch="d" * 24)
+        self.row.update(id=lost["clip"], path=lost["path"])
+        second = {**self.row, "id": kept["clip"], "path": kept["path"]}
+        self.export["rows"].append(second)
+        self.truth["clips"] = {
+            "a": {"path": self.row["path"], "tags": ["ＢＯＡＴ", "bird", "café"]},
+            "b": {"path": second["path"], "tags": ["boat", "ＢＯＡＴ"]},
+        }
+        final = {
+            **self.row,
+            "keywords": ["Bird", "ＣＡＴ", "fox", "FOX"],
+            "ranges": [{"keywords": ["boat", "dog", "CAFE\u0301", "seal"]}],
+        }
+        assisted = {**self.export, "rows": [final, {**second, "keywords": [" ＢＯＡＴ "]}]}
+
+        report = score(self.truth, self.export, assisted, review, run, 5, 7)
+        self.assertEqual(
+            report.get("review_outcomes"),
+            {
+                "correct_kept": 1,
+                "correct_lost": 1,
+                "missed_recovered": 1,
+                "missed_remaining": 1,
+                "incorrect_removed": 1,
+                "incorrect_remaining": 1,
+                "new_incorrect": 1,
+            },
+        )
+        self.assertEqual((report["accepted"], report["edited"], report["dismissed"]), (1, 1, 2))
+        self.assertEqual(report["incorrect_proposals"], report["assisted"]["wrong"])
+        self.assertEqual(report["missed_proposals"], report["assisted"]["missed"])
+        self.assertEqual((report["incorrect_proposals"], report["missed_proposals"]), (2, 2))
+        serialized = json.dumps(report)
+        for private in (
+            "boat",
+            "bird",
+            "fox",
+            lost["path"],
+            kept["path"],
+            lost["clip"],
+            kept["id"],
+        ):
+            self.assertNotIn(private, serialized)
+        self.assertNotIn("review_outcomes", manual_baseline(self.truth, self.export, 5))
+        self.assertNotIn("review_outcomes", inference_cost(run))
+
+        # Further changes affect the final membership without changing the logged decisions.
+        final["keywords"] = ["boat", "BIRD", "Cafe\u0301", "fox", "owl"]
+        updated = score(self.truth, self.export, assisted, review, run, 5, 7)
+        self.assertEqual(
+            updated["review_outcomes"],
+            {
+                "correct_kept": 2,
+                "correct_lost": 0,
+                "missed_recovered": 2,
+                "missed_remaining": 0,
+                "incorrect_removed": 2,
+                "incorrect_remaining": 0,
+                "new_incorrect": 2,
+            },
+        )
+
     def test_optional_ranges_and_repeated_normalized_keywords(self):
         before = manual_baseline(self.truth, self.export, 5)["manual"]
         self.assertEqual(before["exact_retrievals"], 0)

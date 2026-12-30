@@ -210,6 +210,15 @@ and compares CPU time, elapsed time and storage costs.
 [ADR 0070](../decisions/0070-paired-source-accuracy.md) explains how the
 two passes handle unequal coverage. The comparison is opt-in.
 
+### Check which tag errors survived review
+
+For [#30](https://github.com/kurok/pyvidsort/issues/30), [compare initial
+suggestions with final tags](../results/tagging.md#check-which-tag-errors-remain)
+using the same reference. The scorer counts recovered misses, lost correct
+tags and wrong tags that remain or appear during review. [ADR 0071](../decisions/0071-tag-review-outcomes.md)
+keeps whole-clip accuracy separate from offline search. No timed creator
+comparison has been completed.
+
 ### Physical drive follow-up
 
 The four direct recovery tests are deferred. They stay on

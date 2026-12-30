@@ -204,6 +204,38 @@ bucket holds one, assistance gained one successful search and lost another.
 The counts reveal that exchange without publishing any keyword or clip name.
 A manual-only report and a scripted tagging check omit this comparison.
 
+### Check which tag errors remain
+
+In a paired `tools.evaluate_tags` report or a completed
+`tools.observe_tags --compare` trial, read `review_outcomes` alongside
+`accepted`, `edited` and `dismissed`. Actions tell you what the reviewer
+did. Outcomes compare the original suggestions with the final whole-clip
+keywords, using the same reference throughout.
+
+| Original suggestion relative to the reference | Present after review | Absent after review |
+| --- | --- | --- |
+| Expected and suggested | `correct_kept` | `correct_lost` |
+| Expected and missing | `missed_recovered` | `missed_remaining` |
+| Suggested but unexpected | `incorrect_remaining` | `incorrect_removed` |
+| Neither expected nor suggested | `new_incorrect` | Outside the comparison |
+
+Suppose a clip needs **trail** and **water**. The model suggests **trail**
+and **road**. The final export contains **water** and **sky**. The wrong
+and missed totals are still one each. The report shows that **road**
+disappeared, **water** was recovered, **trail** was lost and **sky** was
+added outside the reference vocabulary.
+
+Each normalized keyword counts once per clip. A rename can remove one
+wrong word and recover a missed one. A dismissed word that appears again
+in the final export still counts as present. Keywords on saved ranges
+affect [offline retrieval](#compare-the-same-searches) only. A synonym
+missing from the reference can still be useful. Review the vocabulary
+before drawing conclusions about the model.
+
+The comparison publishes counts only and requires no additional inference
+or media reads. Manual baselines, inference-only reports and scripted
+browser checks omit it.
+
 ## Can tags find the source clip?
 
 This test asks whether the words from the middle sample distinguish

@@ -429,11 +429,11 @@ def score(truth, manual, assisted, review, run, manual_s, assisted_s):
     assisted_matches = matching_hashes(reference_hashes, assisted_hashes)
     export_matches = matching_hashes(manual_hashes, assisted_hashes)
     rows = checked_proposals(review, run, identities, assisted_labels)
-    suggested = defaultdict(set)
+    suggested = set()
     accepted = edited = dismissed = 0
     for row in rows:
         term = key(row["label"])
-        suggested[row["path"]].add(term)
+        suggested.add((row["path"], term))
         if row["state"] == "dismissed":
             dismissed += 1
         elif key(row["resolved"]) == term:
@@ -447,6 +447,11 @@ def score(truth, manual, assisted, review, run, manual_s, assisted_s):
     after, assisted_hits = score_pass(
         gold, assisted_labels, assisted_search, assisted_s, assisted_matches
     )
+    expected = {(path, term) for path, terms in gold.items() for term in terms}
+    final = {(path, term) for path, terms in assisted_labels.items() for term in terms}
+    correct = suggested & expected
+    missing = expected - suggested
+    incorrect = suggested - expected
     return {
         **usage,
         "manual": before,
@@ -462,8 +467,17 @@ def score(truth, manual, assisted, review, run, manual_s, assisted_s):
         "accepted": accepted,
         "edited": edited,
         "dismissed": dismissed,
-        "incorrect_proposals": sum(key(r["label"]) not in gold[r["path"]] for r in rows),
-        "missed_proposals": sum(len(tags - suggested[path]) for path, tags in gold.items()),
+        "incorrect_proposals": len(incorrect),
+        "missed_proposals": len(missing),
+        "review_outcomes": {
+            "correct_kept": len(correct & final),
+            "correct_lost": len(correct - final),
+            "missed_recovered": len(missing & final),
+            "missed_remaining": len(missing - final),
+            "incorrect_removed": len(incorrect - final),
+            "incorrect_remaining": len(incorrect & final),
+            "new_incorrect": len(final - expected - suggested),
+        },
     }
 
 

@@ -12,6 +12,8 @@ new prompt while preserving the two earlier auto combinations.
 individual search terms on disconnected copies.
 [ADR 0047](0047-gemma-combined.md) checks v5 prompt provenance for
 each moment and category counts per request.
+[ADR 0071](0071-tag-review-outcomes.md) counts changes between the
+original proposals and the final whole-clip export after validation.
 
 ## Context
 
