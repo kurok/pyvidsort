@@ -75,6 +75,8 @@ success.
   assisted tagging on the same set. Publish accepted, edited, wrong and missed
   terms, retrieval success, elapsed time, CPU, GPU where measurable, peak memory
   and disk cost. Identify the model and effective policy.
+  [Check which errors survived review](../results/tagging.md#check-which-tag-errors-remain)
+  even if the total number of errors stayed the same.
 
 ## 3. Compare like-for-like reviews · [#2](https://github.com/kurok/pyvidsort/issues/2)
 

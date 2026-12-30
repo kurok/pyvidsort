@@ -232,6 +232,10 @@ private comparison.
 
 ### Optional local vision model
 
+Run `python -m unittest tests.test_tag_workflow.TagTrialTests` to check
+[review outcomes](../results/tagging.md#check-which-tag-errors-remain)
+with in-memory exports, including corrections at equal error totals.
+
 The unit tests use simulated replies and need no model. To test an installed MLX model on one
 generated clip, use a Mac with Apple silicon and the setup in
 [Gemma 4 with MLX](../guide/local-tags.md#gemma-4-with-mlx). The first command loads no model.

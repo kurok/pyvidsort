@@ -13,6 +13,10 @@ separate backup.
 
 ### Added
 
+- [Tag review outcomes](docs/results/tagging.md#check-which-tag-errors-remain)
+  show which model errors survived review, which missed keywords were
+  recovered and whether the final export introduced other errors.
+
 - [Compare automatic preview selection with originals](docs/results/accuracy.md#compare-previews-with-originals)
   on the same labeled clips with `--compare-sources`. See which matches
   and false alarms changed and what each pass cost. Use `--report` to

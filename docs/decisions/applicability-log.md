@@ -4,6 +4,12 @@ This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
 go at the top. Earlier counts describe the project on the date shown.
 
+- 30 December 2026 · [Tag review outcomes](0071-tag-review-outcomes.md)
+  keep the evidence checks of [0030](0030-tag-trials.md) and the search
+  rules of [0064](0064-measuring-trial-passes.md). Synthetic tests tracked
+  exchanged errors at equal totals, normalized spelling and range-only
+  keywords. No private labels or model calls were needed.
+
 - 30 December 2026 · [Paired source accuracy](0070-paired-source-accuracy.md)
   builds on [0035](0035-aligned-comparison.md), [0067](0067-private-trial-reports.md)
   and [0069](0069-guided-accuracy-labels.md). With five generated clips,
