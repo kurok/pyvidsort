@@ -92,9 +92,15 @@ passed on a FAT32 USB drive. A light scan protected one unreadable clip and
 finished. Unplugging the read-only drive interrupted a second scan. Both
 clip IDs remained available offline.
 
+After [#309](https://github.com/kurok/pyvidsort/pull/309), the
+[USB-backed APFS trial](../results/macos-validation.md#usb-backed-apfs-recovery-after-ejection)
+covered all four recovery paths. A physical cable cycle preserved the detached
+image. A file in macOS Trash blocked closure. A separate image remount
+changed the device number and exercised restore and nested protection.
+
 Four [recovery checks](../results/macos-validation.md#usb-recovery-checks-still-open)
 remain in [#162](https://github.com/kurok/pyvidsort/issues/162). They need
-a disposable USB volume that supports exclusive moves. The tested FAT32
+a direct test on a disposable USB volume that supports exclusive moves. The tested FAT32
 driver refused that operation.
 
 - [Restore after a device number change and check a nested volume](testing.md#check-a-returned-drive-and-scan-errors).
