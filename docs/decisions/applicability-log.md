@@ -4,6 +4,12 @@ This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
 go at the top. Counts in earlier entries reflect the project on the date shown.
 
+- 30 December 2026 · [Manual CI runs](../development/testing.md#what-ci-does)
+  follow [ADR 0048](0048-community-triage.md). The manual trigger reuses
+  the same three jobs, read-only permissions and synthetic inputs as push
+  and pull request runs. Physical tests stay local. The trigger does not
+  enable Actions or supply a hosted test result.
+
 - 30 December 2026 · Records 0009, 0010 and 0011 still govern recovery and
   filesystem capabilities. [ADR 0062](0062-generated-image-layouts.md) covers
   only the generated images used to test them. A flushed sample survived
