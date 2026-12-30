@@ -99,3 +99,4 @@ came with the segment feature.
 | [0067](0067-private-trial-reports.md) | Accepted | Save aggregate results of completed local creator trials without overwriting earlier reports |
 | [0068](0068-benchmark-system-info.md) | Accepted | Include optional, limited system details after the measured benchmark stages |
 | [0069](0069-guided-accuracy-labels.md) | Accepted | Review clips in a local player and save independent accuracy labels separately from scoring |
+| [0070](0070-paired-source-accuracy.md) | Accepted | Compare automatic previews and originals against the same independent labels |

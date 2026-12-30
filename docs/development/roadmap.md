@@ -195,6 +195,21 @@ The generated rehearsal confirmed three clips and skipped one. That
 checks the workflow only. The five independent observations remain
 outstanding.
 
+[PR #321](https://github.com/kurok/pyvidsort/pull/321) merged at
+[`c45bff2`](https://github.com/kurok/pyvidsort/commit/c45bff23262ce71261910751651dd56d3ed87766)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52782613047).
+The merged tree matched the reviewed revision.
+
+### Compare preview and original detection
+
+For [#31](https://github.com/kurok/pyvidsort/issues/31), [compare both
+sources](../results/accuracy.md#compare-previews-with-originals) on one
+worksheet. The report separates full byte verification from picture
+matches and technical false alarms. It shows which detections changed
+and compares CPU time, elapsed time and storage costs.
+[ADR 0070](../decisions/0070-paired-source-accuracy.md) explains how the
+two passes handle unequal coverage. The comparison is opt-in.
+
 ### Physical drive follow-up
 
 The four direct recovery tests are deferred. They stay on

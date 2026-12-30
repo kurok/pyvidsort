@@ -40,7 +40,8 @@ A match is a reason to look at both recordings. It never approves a cleanup.
   [similar backgrounds](#similar-backgrounds)
 - For your own check, [label clips in the browser](#label-clips-in-the-browser)
   or [edit a private worksheet](#make-a-private-worksheet), then
-  [run and interpret the check](#run-and-interpret-the-check)
+  [run and interpret the check](#run-and-interpret-the-check) or
+  [compare previews with originals](#compare-previews-with-originals)
 
 ## When to use this procedure
 
@@ -668,6 +669,67 @@ A missing, changed, malformed or incomplete trial stops without a score.
 Check the connected volume, free space, decoder support and per-stage
 limits. If a recording changed, prepare a fresh worksheet and recheck the
 labels. Never edit version tokens to make a mismatch disappear.
+
+## Compare previews with originals
+
+Choose a small labeled sample that includes recordings with LRF companions.
+Use the same `root` and `sheet` as above. The second pass decodes originals
+and can be slow. For a quick score, leave out `--compare-sources`.
+
+```sh
+python -m tools.evaluate_accuracy "$root" "$sheet" --compare-sources \
+  --max-seconds 240 --report "$HOME/pyvidsort-private/source-comparison.json"
+```
+
+The evaluator checks exact copies once. It runs automatic selection first,
+then originals only, with a fresh catalog each time. Any sampling option
+such as `--adaptive` applies to both passes. The stage budget starts over
+for each stage. An incomplete stage or a changed source stops the comparison
+without publishing a partial score.
+
+1. Read `exact` and `exact_agreement` first. Investigate any exact error
+   even if the two visual passes agree.
+2. Check `automatic.sources` and `automatic.fallbacks` for each stage.
+   Automatic selection can mix LRFs with originals. If neither stage used
+   an LRF, this was a repeat on originals. Timing differences alone cannot
+   establish a preview benefit.
+3. In `comparison.visual`, read `matches` and `false_positives` separately.
+   Each counts pairs under `both`, `automatic_only`, `originals_only` and
+   `neither`. For example, one true pair in each of the two “only” buckets
+   means the passes found the same number of matches but disagreed on
+   two pairs. A true pair in `neither` was missed twice. A negative pair
+   in `neither` raised no false alarm.
+4. In `comparison.signals`, look at `coverage` before comparing a condition.
+   Only clips with a known label and a usable measurement in **both**
+   passes contribute to the paired outcomes. Each pass also reports its
+   own scores, which can cover different clips.
+5. Read `comparison.automatic_minus_originals` for visual and quality CPU
+   and elapsed seconds, catalog bytes and cache bytes. Negative values mean
+   automatic selection used less. The exact check has its own cost in
+   `exact_metrics`. OS caches can favor the second pass. These numbers
+   measure the trial and say nothing about physical USB reads or space
+   recovered by cleanup.
+   The `peak_rss_bytes` value can include an earlier stage or pass.
+   It cannot tell you which source required more memory.
+
+Use `--report` with any scoring run, including a single pass. Choose a new
+filename outside the checkout and footage. Keep the aggregate file private
+and separate from your worksheet. The [private report rules](../development/creator-trial.md#save-a-private-trial-report)
+also apply here. If publication fails after scoring, retain the JSON on
+stdout. Worksheet preparation uses `--prepare` alone.
+
+### Generated comparison check
+
+On 30 December 2026 the [five-clip fixture](../../tests/test_accuracy.py)
+included a byte copy and one LRF. Automatic selection used four originals
+and one preview in each stage. Originals-only used all five originals.
+Both passes found all five expected picture pairs and raised no false
+alarm on the other four eligible pairs. The exact check found the copy.
+
+In one macOS run, automatic selection used 0.0506 more CPU seconds for
+visual matching and 0.0646 more for quality. The two catalogs were the
+same size and cache bytes were equal. This tiny mixed-source run checks
+the reporting workflow. Use your own sample to judge the trade-off.
 
 ## Camera preview trials
 

@@ -13,6 +13,11 @@ separate backup.
 
 ### Added
 
+- [Compare automatic preview selection with originals](docs/results/accuracy.md#compare-previews-with-originals)
+  on the same labeled clips with `--compare-sources`. See which matches
+  and false alarms changed and what each pass cost. Use `--report` to
+  keep an aggregate score in a new private file.
+
 - [Label a small video sample in a local browser](docs/results/accuracy.md#label-clips-in-the-browser)
   before testing detection accuracy. Pin a reference, assign byte and
   picture groups, mark technical conditions and skip uncertain clips.
