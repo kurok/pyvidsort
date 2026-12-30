@@ -749,6 +749,9 @@ reference answers before scoring. The browser returns labels in sample order.
 Python supplies the file identities, validates the answers and rechecks
 the source before saving the worksheet. See
 [ADR 0069](../decisions/0069-guided-accuracy-labels.md).
+[ADR 0074](../decisions/0074-firefox-creator-trials.md) limits browser
+selection to the accuracy player and guided offline lookup. The same
+local sessions and media access checks apply in either browser.
 
 For [paired source checks](../results/accuracy.md#compare-previews-with-originals),
 the evaluator shares one exact comparison and gives each visual and

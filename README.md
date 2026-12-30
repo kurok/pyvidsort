@@ -94,9 +94,8 @@ pyvidsort web --workspace --volume SHOOT
 4. `duplicates --similar` lists clips that look alike. Check both before you
    decide.
 5. `web` prints a private link. Open it in Chrome or Chromium on the same computer to
-   browse, compare and tag clips. Safari and Firefox are
-   [not tested](docs/guide/getting-started.md#which-browser-to-use). The terminal stays
-   busy while the page is open. Press Ctrl-C there to stop.
+   browse, compare and tag clips. See [browser coverage](docs/guide/getting-started.md#which-browser-to-use).
+   The terminal stays busy while the page is open. Press Ctrl-C there to stop.
 
 Your list and decisions are in `~/.pyvidsort`, not on the drive.
 
@@ -133,7 +132,8 @@ pyvidsort is alpha software, version 0.1.0. The planned features are built, and 
 - **Similar is not identical.** Picture matches and scores can be wrong, and they do
   not compare the sound. Watch and listen before you decide.
 - **Test coverage.** Automatic checks run on Linux with Python 3.14 and Google Chrome.
-  macOS and Python 3.9 are only checked locally. Safari and Firefox are not tested.
+  macOS and Python 3.9 are checked locally. Firefox coverage is limited to two
+  [generated checks](docs/development/testing.md#try-the-two-firefox-workflows). Safari is untested.
 
 [Measurements](docs/results/README.md) show the accuracy and the cost of each step.
 

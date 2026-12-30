@@ -29,8 +29,8 @@ pyvidsort web --volume SHOOT
 
 The second command builds the queue, or reuses the results of an earlier `rank`.
 Then it prints a private link. Open the full link in Chrome or Chromium on the same
-computer and leave the terminal open. Safari and Firefox are
-[not tested](getting-started.md#which-browser-to-use).
+computer and leave the terminal open. The full review queue remains
+[untested in Safari and Firefox](getting-started.md#which-browser-to-use).
 
 - Press Ctrl-C in the terminal to stop. A session ends by itself after eight
   hours. Run the command again to continue, and also after a new scan.

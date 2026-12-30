@@ -151,7 +151,7 @@ limits keep the time and the memory small, and no option raises them.
 | --- | --- | --- |
 | `Open the private workspace link.` or `Open the private link printed by pyvidsort.` | The address has no access key. | Copy the full link from the terminal, including the part after `#`. |
 | `Local session only` | You typed `localhost`, or opened the page through another address. | Use the link as printed. It starts with `http://127.0.0.1`. |
-| A button, a dialog, a key or playback does not work in Safari or Firefox | The pages are only tested in Chrome and Chromium. | Open the same link in Chrome or Chromium. See [which browser to use](getting-started.md#which-browser-to-use). |
+| A button, a dialog, a key or playback does not work in Safari or Firefox | Only Chrome and Chromium have full workflow checks. | Open the same link in Chrome or Chromium. See [which browser to use](getting-started.md#which-browser-to-use). |
 | The page does not open on another computer or phone | The page is only for the computer that runs pyvidsort. | Open it on that computer. |
 | `Address already in use` | Another program uses the port that you set with `--port`. | Leave out `--port`, or choose another number. |
 | `Session expired. Restart review.` | A session ends after eight hours. | Run the `web` command again and open the new link. Your marks are saved. |

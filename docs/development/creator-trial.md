@@ -84,6 +84,9 @@ python -m tools.observe_lookup --report "$trial/lookup.json" clip1.LRF clip2.LRF
 ```
 
 On macOS, add `--apfs` before the clip names for a disposable image.
+For [Playwright Firefox](testing.md#try-the-two-firefox-workflows), add
+`--browser firefox` before the clip names. Rehearse with `--check` first.
+Use the same browser across comparable sessions.
 
 The tool makes numbered copies and an isolated catalog, saves a
 midpoint reference for each clip and labels a range from halfway to

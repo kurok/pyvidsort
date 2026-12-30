@@ -33,6 +33,8 @@ existing scorer and recheck the source roster before publishing a new
 paths and labels. Keep it off GitHub. Scoring remains a separate command.
 [0070](0070-paired-source-accuracy.md) uses that same worksheet to
 compare preview selection with original decoding.
+[0074](0074-firefox-creator-trials.md) adds Firefox as an optional player
+for the same worksheet.
 No label changes a library decision or authorizes a file operation.
 
 ## Alternatives and consequences

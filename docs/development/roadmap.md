@@ -249,6 +249,29 @@ report shows signed differences for visual and quality analysis.
 readings include. The four-clip generated check verifies the measurement
 path only.
 
+[PR #325](https://github.com/kurok/pyvidsort/pull/325) merged at
+[`c1c8339`](https://github.com/kurok/pyvidsort/commit/c1c8339eefd2f4979d853f19dcefc37544f8d2c8)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52799212576).
+[PR #326](https://github.com/kurok/pyvidsort/pull/326) followed at
+[`ce339fb`](https://github.com/kurok/pyvidsort/commit/ce339fb10018c97dc6a8bf115dc18f8c7cb4e81c)
+after [all three checks passed on the updated base](https://github.com/kurok/pyvidsort/actions/runs/52808960019).
+The [initial browser job](https://github.com/kurok/pyvidsort/actions/runs/52808960019/job/163465449397)
+failed during temporary catalog removal. It [passed on retry](https://github.com/kurok/pyvidsort/actions/runs/52808960019/job/163476740098)
+with the same files. [PR #327](https://github.com/kurok/pyvidsort/pull/327) addresses the test server shutdown race.
+Both merged trees matched the reviewed files.
+
+### Rehearse offline lookup and labeling in Firefox
+
+For [#2](https://github.com/kurok/pyvidsort/issues/2) and
+[#31](https://github.com/kurok/pyvidsort/issues/31), an organizer can
+[try Firefox](testing.md#try-the-two-firefox-workflows) before a session.
+Both generated checks passed in Linux on Docker Desktop. Lookup found
+the right clip, made zero offline media requests and replayed it in range
+after reconnect. Labeling confirmed three clips and skipped one. Firefox
+could not open its temporary profile in the local macOS run.
+[ADR 0074](../decisions/0074-firefox-creator-trials.md) keeps Chromium
+as the default. All five creator criteria remain unverified.
+
 ### Physical drive follow-up
 
 The four direct recovery tests of [#162](https://github.com/kurok/pyvidsort/issues/162)
@@ -323,7 +346,7 @@ passed later that day.
 | Drives | On the tested exFAT and FAT32 drivers you can review and scan, but cleanup is blocked. They do not report the [exclusive rename](../decisions/0011-volume-capabilities.md) that safe moves need. |
 | Systems | macOS and Linux are tested. Native Windows is unsupported. |
 | Python versions | Python 3.9 and newer are supported. Continuous integration runs Python 3.14 on Ubuntu. Python 3.9 and macOS need a [local run](testing.md#verify-the-python-distribution). |
-| Browsers | The web pages are tested in Chrome and Chromium only. [Safari and Firefox are not tested](../guide/getting-started.md#which-browser-to-use). |
+| Browsers | Use Chrome or Chromium for the full workflow. [Firefox coverage](../guide/getting-started.md#which-browser-to-use) is limited to two guided trials. Safari is untested. |
 | Camera files | Only a recording and its paired LRF preview can move together. Other companion groups and camera card folders are protected from cleanup, and archives refuse card layouts they do not support. |
 | Suggestions | Similar takes, technical flags and tags are hints. Look at both originals before you decide. |
 | Metadata | Some [export formats lose range data](../guide/batch-and-exchange.md#tags-sidecars-and-editor-ranges). Use sidecar files for camera masters, because embedded keywords go into new copies only. |

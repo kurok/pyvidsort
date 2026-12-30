@@ -19,6 +19,9 @@ command, see the [command reference](../docs/guide/commands.md).
    anything that uses clips, and the
    [browser environment](../docs/development/testing.md#local-browser-review)
    for scripts marked "browser".
+   For the [Firefox checks](../docs/development/testing.md#try-the-two-firefox-workflows),
+   run `python -m tools.observe_lookup --check --browser firefox` and
+   `python -m tools.label_accuracy --check --browser firefox`.
 
 Run one media job at a time. Scripts marked "Your recordings" open your files
 read-only and print aggregate results. Private worksheets go only where you
@@ -78,6 +81,7 @@ You do not run these directly.
 | File | Used for |
 | --- | --- |
 | [accuracy_comparison.py](accuracy_comparison.py) | Counts detections and false alarms common to both passes or unique to one, and compares costs |
+| [trial_browser.py](trial_browser.py) | Selects Chromium or [Playwright Firefox](../docs/development/testing.md#try-the-two-firefox-workflows) for offline lookup and accuracy labeling |
 | [trial_report.py](trial_report.py) | Saves the organizer worksheet and [private trial results](../docs/development/creator-trial.md#save-a-private-trial-report) using a new filename |
 | [trial_memory.py](trial_memory.py) | Samples resident memory for [`--sample-memory`](../docs/results/test-history.md#sample-memory-for-each-stage) in the read-only benchmark and timed review and tagging tools |
 | [device_reads.py](device_reads.py) | Reads whole-disk counters for the options `--device-reads` and `--usb-reads`, see [whole-disk reads](../docs/results/test-history.md#whole-disk-read-measurements) |

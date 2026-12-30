@@ -178,6 +178,42 @@ For a check by hand and for CPU measurements, follow the
 [longer procedure](../results/test-history.md#local-browser-review). Never share the private link,
 screenshots of private clips or browser logs.
 
+### Try the two Firefox workflows
+
+In the [browser environment](#local-browser-review), install Playwright's
+Firefox build once. This does not change your default browser. Run
+these two short checks in sequence.
+
+```sh
+python -m playwright install firefox
+python -m tools.observe_lookup --check --browser firefox
+python -m tools.label_accuracy --check --browser firefox
+```
+
+Each command uses a fresh browser profile and generated clips. No external
+drive or personal media is required. The lookup compares saved frames
+offline, reconnects a temporary folder and checks playback in the selected
+range. The labeling check pins a frame, compares clips and exercises
+confirmation, correction and skipping without saving a worksheet.
+
+Omit `--browser` to keep the Chromium default. Only Chromium uses
+`CHROME_PATH`. The commands do not download a browser during a run or
+switch engines after a failure. If an original will not play, check
+the codec and browser locally before starting a timed trial.
+
+On 30 December 2026, both checks passed on Ubuntu 24.04 arm64 in
+Docker Desktop with networking disabled and the checkout mounted
+read-only. Playwright 1.66.1 ran Firefox 162.0.1 headlessly. Lookup
+selected the correct clip from four, made zero offline media requests
+and replayed the chosen range after a folder rename. Labeling pinned
+a reference at two seconds, corrected a label, confirmed three clips
+and skipped one. These scripted results provide no creator measurements.
+
+On the macOS host, Firefox stopped before either page opened because it
+could not find its temporary profile. If you see this message, check
+temporary directory access or choose `--browser chromium`. The Firefox
+checks do not cover the full workspace, cleanup or arbitrary codecs.
+
 ### Docker Desktop
 
 The containers use generated clips only. They get no network, no host folder and no Docker socket.
@@ -703,7 +739,7 @@ Run these yourself when your change affects them, and name in the pull request w
 | The longer browser check `tools.check_web` | [Local browser review](#local-browser-review) |
 | The browser rehearsals `tools.observe_lookup --check`, `tools.observe_review --check`, `tools.observe_tags --check` and `tools.label_review --check` | [Offline lookup](../results/test-history.md#timed-offline-lookup), [timed review](../results/test-history.md#timed-browser-review), [guided tagging](../results/test-history.md#guided-tagging-checks), [review labels](../results/test-history.md#independent-review-labels) |
 | The browser check of offline replay `tools.benchmark_reconnect` | [Offline replay](../results/test-history.md#offline-replay-in-a-browser) |
-| Safari, Firefox and other browsers | Nobody has tested the pages there. There is no script for it. |
+| Firefox, Safari and other browsers | Run the [two Firefox trials](#try-the-two-firefox-workflows) locally. The full Firefox workflow and Safari remain untested. |
 | The test suite without the extras | Install only `.` in a clean virtual environment, then run `python -m unittest` |
 | The Docker images | [Docker Desktop](#docker-desktop) |
 | Metadata tests that need ExifTool, MKVToolNix and MediaInfo | The `metadata` target in [Docker Desktop](#docker-desktop), [what it checks](../results/test-history.md#embedded-keyword-compatibility) |
