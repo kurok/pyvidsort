@@ -2,8 +2,7 @@
 
 This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
-go at the top. An entry describes the project on its date, so numbers in older
-entries can differ from the current state.
+go at the top. Counts in earlier entries reflect the project on the date shown.
 
 - 30 December 2026 · [Disk image commands](https://github.com/kurok/pyvidsort/issues/293)
   retain records 0009, 0010 and 0011. Choose the available commands before
@@ -13,6 +12,7 @@ entries can differ from the current state.
   27.2.1. A changed-device rehearsal restored the original bytes. A mocked
   formatting failure left the image marked as possibly attached. Physical
   power loss remains untested.
+
 - 28 December 2026 · [Review and reliability fixes](https://github.com/kurok/pyvidsort/issues/293)
   keep the existing decisions in force. No catalog migration is needed.
   - Records 0005, 0007, 0013 and 0019 keep estimates advisory. Apply current creator
