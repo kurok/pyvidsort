@@ -515,9 +515,45 @@ dialog::backdrop {
 #referenceState {
   color: var(--hint);
 }
-#still {
+#referenceFrames {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 12px;
+}
+#referenceFrames:has(> figure:not([hidden])) {
+  margin-bottom: 12px;
+}
+#referenceFrames figure {
+  margin: 0;
+  min-width: 0;
+  max-width: 100%;
+  width: fit-content;
+  padding: 8px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--surface);
+}
+#referenceFrames canvas {
+  display: block;
+  height: auto;
+}
+#still,
+#pinnedStill {
   max-width: 100%;
   border-radius: 8px;
+}
+#referenceFrames figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#unpinStill {
+  padding: 4px 8px;
 }
 #mergePanel .line {
   flex-wrap: wrap;

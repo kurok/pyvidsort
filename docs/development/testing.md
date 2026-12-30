@@ -176,6 +176,16 @@ The reconnect check hides a folder of generated copies and searches for
 `sea`. It checks that no video is requested while offline, including after
 a failed reconnect. Once the folder returns, the player must pause at the
 4-second match or the chosen 1-second range. Both runs keep the same match label.
+The default run also [pins a saved frame](../guide/library.md#compare-two-saved-frames-offline)
+before changing clips. The pinned pixels must stay the same while
+the selected frame changes. Unpinning must clear the snapshot and
+its label while leaving the current frame visible.
+
+On 30 December 2026 both reconnect variants passed in headless Chrome
+on macOS with generated copies. The browser requested no video while
+offline. The pinned picture matched the selected frame pixel for pixel
+and stayed unchanged while viewing the other clip. This check measures
+neither creator accuracy nor the time needed to identify a shot.
 
 Run `python -m tools.observe_lookup --check` for a generated
 [offline lookup](creator-trial.md#read-the-lookup-timings). Check for

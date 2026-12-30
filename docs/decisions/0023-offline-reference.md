@@ -25,6 +25,23 @@ metadata from [0013](0013-batches-and-exchange.md). Require one
 content-verified target and human selection for ambiguous matches.
 No stale-path remapping or transfer of destructive authority is allowed.
 
+### Compare two saved frames in the library
+
+The [library comparison](../guide/library.md#compare-two-saved-frames-offline)
+uses one snapshot of a frame the reviewer has already opened. A result
+can advertise a saved frame using the existing page metadata. That
+label does not establish that the picture will still be readable.
+
+Copy displayed pixels into a second canvas only on request. Keep the
+drive and path with the snapshot when selection changes. The selected
+clip remains the sole target for reconnect. Clear the snapshot and
+its label on unpin. Do not write a bookmark, create another cache
+entry, or open a video for the comparison. Replacing a file in the
+cache cannot change pixels already displayed in a tab.
+
+The guided lookup already supplies a fixed reference. Keep the pin
+out of that task so the reference and scoring rules stay the same.
+
 ### Observing an offline lookup
 
 The [private task](../development/creator-trial.md#try-an-offline-lookup-by-itself)

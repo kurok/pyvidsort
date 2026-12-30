@@ -14,6 +14,7 @@ let active,
   ticket,
   seq = 0,
   opening = 0,
+  referenceRequest = 0,
   reconnectingAt;
 const selected = new Set();
 const fields = {
@@ -123,6 +124,7 @@ function list() {
       b = node("button", visibleText(item.path));
     card.className = "clip";
     card.dataset.active = item.id === active?.id;
+    card.dataset.clipId = item.id;
     check.type = "checkbox";
     check.disabled = !item.editable;
     check.checked = selected.has(item.id);
@@ -158,6 +160,10 @@ function list() {
           .join(" · "),
       ),
     );
+    const savedFrame = node("span", " · Saved frame");
+    savedFrame.className = "savedFrame";
+    savedFrame.hidden = !item.frame;
+    b.firstElementChild.append(savedFrame);
     const hit = item.data.ranges[item.matched_range];
     if (hit) {
       const span = hit.start + "–" + hit.end + " s";
@@ -356,10 +362,50 @@ function promptLabel(word, text = word, refusal = "") {
     else return text;
   }
 }
+function clearReference() {
+  const canvas = $("still");
+  canvas.hidden = true;
+  canvas.width = canvas.height = 0;
+  $("currentFrame").hidden = true;
+  $("currentFrameName").textContent = "";
+  $("pinStill").hidden = true;
+}
+function updateSavedFrame(id, available) {
+  const item = items.find((entry) => entry.id === id);
+  if (item) item.frame = available;
+  const badge = $("clips").querySelector(`[data-clip-id="${CSS.escape(id)}"] .savedFrame`);
+  if (badge) badge.hidden = !available;
+  if (active?.id === id) {
+    active.frame = available;
+    $("readStill").hidden = !available;
+  }
+}
+$("pinStill").onclick = () => {
+  const canvas = $("still");
+  if (!active || canvas.hidden || !$("currentFrame").contains(canvas)) return;
+  const pinned = $("pinnedStill");
+  pinned.width = canvas.width;
+  pinned.height = canvas.height;
+  pinned.getContext("2d").drawImage(canvas, 0, 0);
+  $("pinnedName").textContent = $("currentFrameName").textContent;
+  $("pinnedFrame").hidden = false;
+  $("pinStill").textContent = "Replace pinned frame";
+};
+$("unpinStill").onclick = () => {
+  const pinned = $("pinnedStill");
+  pinned.width = pinned.height = 0;
+  $("pinnedName").textContent = "";
+  $("pinnedFrame").hidden = true;
+  $("pinStill").textContent = "Pin saved frame";
+  if (!$("pinStill").hidden) $("pinStill").focus();
+};
 async function showReference(save = false) {
   const item = active,
-    version = opening;
+    version = opening,
+    attempt = ++referenceRequest;
   if (!item) return;
+  const current = () => version === opening && attempt === referenceRequest;
+  clearReference();
   const label = $("referenceState");
   label.textContent = save ? "Decoding one original frame…" : "Opening the saved frame…";
   try {
@@ -367,40 +413,46 @@ async function showReference(save = false) {
     if (save) {
       const at = video.currentTime;
       const result = await request("save-reference", { id: item.id, at });
-      if (version !== opening) return;
+      updateSavedFrame(item.id, true);
+      if (!current()) return;
       message =
         "Saved at " +
         result.at.toFixed(3) +
         " s · the picture cache uses " +
         formatSize(result.cache_bytes);
-      item.frame = true;
-      if (active === item) $("readStill").hidden = false;
     }
     const r = await request("reference", { id: item.id });
-    if (version !== opening) return;
-    const canvas = $("still");
-    canvas.hidden = true;
-    if (!r.image) {
-      // Somebody can remove it while this page is open.
-      item.frame = false;
-      $("readStill").hidden = true;
-      label.textContent = "The saved frame is gone or damaged. Save it again.";
-      return;
+    if (!current()) return;
+    let image;
+    if (r.image) {
+      const raw = Uint8Array.from(atob(r.image), (c) => c.charCodeAt(0));
+      image = await createImageBitmap(new Blob([raw], { type: "image/jpeg" })).catch(() => null);
     }
-    const raw = Uint8Array.from(atob(r.image), (c) => c.charCodeAt(0));
-    const image = await createImageBitmap(new Blob([raw], { type: "image/jpeg" }));
     try {
-      if (version !== opening) return;
+      if (!current()) return;
+      if (!image) {
+        // Somebody can remove it while this page is open.
+        updateSavedFrame(item.id, false);
+        label.textContent = "The saved frame is gone or damaged. Save it again.";
+        return;
+      }
+      updateSavedFrame(item.id, true);
+      const canvas = $("still");
       canvas.width = image.width;
       canvas.height = image.height;
       canvas.getContext("2d").drawImage(image, 0, 0);
       canvas.hidden = false;
+      // The guided lookup moves this canvas into its own comparison.
+      if ($("currentFrame").contains(canvas)) {
+        $("currentFrameName").textContent = visibleText(item.volume + " · " + item.path);
+        $("pinStill").hidden = $("currentFrame").hidden = false;
+      }
       label.textContent = message;
     } finally {
-      image.close();
+      image?.close();
     }
   } catch (e) {
-    if (version === opening) showMessage(label, e.message);
+    if (current()) showMessage(label, e.message);
   }
 }
 $("storeStill").onclick = () => showReference(true);
@@ -535,8 +587,7 @@ async function choose(item, reconnecting = false) {
   $("storeStill").disabled = true;
   $("readStill").hidden = !item?.frame;
   $("referenceState").textContent = "";
-  $("still").hidden = true;
-  $("still").width = 0;
+  clearReference();
   const id = ++opening;
   active = item;
   video.pause();

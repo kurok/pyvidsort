@@ -4,6 +4,11 @@ This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
 go at the top. Earlier counts describe the project on the date shown.
 
+- 30 December 2026 · [Pinned frame comparison](0023-offline-reference.md#compare-two-saved-frames-in-the-library)
+  keeps a single browser snapshot and leaves [cache eviction](0029-preview-eviction.md)
+  unchanged. The [reconnect check](../development/testing.md#local-browser-review)
+  compares pixels from two generated frames while the media is offline.
+
 - 30 December 2026 · [Review outcomes before feedback](0063-creator-trial-evidence.md#review-outcomes-before-feedback)
   reuse [timed review scores](0037-timed-review.md) and [moment coverage](0072-review-moment-coverage.md).
   [Debrief tests](../../tests/test_observe_review.py) check incomplete

@@ -183,9 +183,24 @@
           <button id="openPlayer" hidden>Inspect clip</button>
           <button id="storeStill" hidden>Save offline frame</button>
           <button id="readStill" hidden>View saved frame</button>
+          <button id="pinStill" type="button" hidden>Pin saved frame</button>
           <span id="referenceState" role="status"></span>
         </div>
-        <canvas id="still" aria-label="Private reference frame" hidden></canvas>
+        <div id="referenceFrames">
+          <figure id="currentFrame" hidden>
+            <canvas id="still" width="0" height="0" aria-label="Private reference frame" hidden></canvas>
+            <figcaption>
+              <div><strong>Current saved frame</strong><p id="currentFrameName" dir="auto"></p></div>
+            </figcaption>
+          </figure>
+          <figure id="pinnedFrame" hidden>
+            <canvas id="pinnedStill" width="0" height="0" aria-label="Pinned saved frame"></canvas>
+            <figcaption>
+              <div><strong>Pinned frame</strong><p id="pinnedName" dir="auto"></p></div>
+              <button id="unpinStill" type="button">Unpin frame</button>
+            </figcaption>
+          </figure>
+        </div>
         <div class="line" id="facts"></div>
         <div id="tags" class="line"></div>
         <details id="keywordSources" hidden>
