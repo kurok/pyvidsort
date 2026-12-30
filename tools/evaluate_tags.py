@@ -309,12 +309,32 @@ def score_pass(gold, whole, searchable, seconds, reference_hash_matches):
                 index[term].add(path)
         return index
 
-    def exact(index):
-        return {term for term, paths in expected.items() if index.get(term) == paths}
-
     expected = by_term(gold)
     observed = by_term(whole)
-    hits = exact(by_term(searchable))
+    search = by_term(searchable)
+    hits = set()
+    retrieval_errors = {
+        "missing_only": 0,
+        "extra_only": 0,
+        "mixed": 0,
+        "missing_matches": 0,
+        "extra_matches": 0,
+    }
+    for term, paths in expected.items():
+        matches = search.get(term, set())
+        if matches == paths:
+            hits.add(term)
+            continue
+        missing = paths - matches
+        extra = matches - paths
+        retrieval_errors["missing_matches"] += len(missing)
+        retrieval_errors["extra_matches"] += len(extra)
+        if missing and extra:
+            retrieval_errors["mixed"] += 1
+        elif missing:
+            retrieval_errors["missing_only"] += 1
+        else:
+            retrieval_errors["extra_only"] += 1
     correct = sum(len(paths & observed.get(term, set())) for term, paths in expected.items())
     return {
         "elapsed_seconds": measured(seconds),
@@ -324,7 +344,10 @@ def score_pass(gold, whole, searchable, seconds, reference_hash_matches):
         "missed": sum(map(len, gold.values())) - correct,
         "queries": len(expected),
         "exact_retrievals": len(hits),
-        "whole_clip_exact_retrievals": len(exact(observed)),
+        "whole_clip_exact_retrievals": sum(
+            observed.get(term) == paths for term, paths in expected.items()
+        ),
+        "retrieval_errors": retrieval_errors,
     }, hits
 
 

@@ -1,0 +1,40 @@
+# 0075 · Count missing and extra clips in offline keyword searches
+
+Status — Accepted
+
+## Context
+
+[Issue #30](https://github.com/kurok/pyvidsort/issues/30) asks whether
+reviewed tags help a creator retrieve footage. A single unexpected clip
+and a completely empty result both fail an exact search. The
+[paired comparison](0064-measuring-trial-passes.md) shows which pass
+succeeded but gives no reason for an unsuccessful search.
+
+## Decision
+
+In each scored pass, compare the expected and searchable sets of clips
+for each distinct normalized reference keyword. Use the [existing search
+rules](0030-tag-trials.md), including saved ranges. Classify each failed
+query once according to whether it lost expected matches, added unexpected
+matches or did both. Sum the missing and extra keyword–clip pairs
+separately. Keep the exact counts and whole-clip scores unchanged.
+
+Publish only [aggregate counts](../results/tagging.md#why-an-offline-search-failed).
+A manual baseline needs no assisted export. The scripted browser check
+and inference-only report provide no measures of creator accuracy.
+
+## Alternatives and consequences
+
+A change in result count alone would hide one clip replacing another.
+Listing failures by name would reveal private tags and paths. Comparing
+sets already built from the exports requires no additional catalog,
+footage reads or inference. The result depends on the reference
+vocabulary and covers only the labeled clips. The guided comparison
+also verifies the actual offline result sets.
+
+## Verification
+
+Run the [tag workflow tests](../../tests/test_tag_workflow.py). Check
+empty and mixed results, repeated range tags and the sum of exact and
+failed searches. The [two-catalog fixture](../development/testing.md#choose-the-checks-for-your-change)
+uses generated media and an extra match on a saved range.

@@ -221,6 +221,7 @@ class InferenceCostTests(unittest.TestCase):
                 "assisted",
                 "seconds_saved",
                 "missed",
+                "retrieval_errors",
                 "analyzed_clips",
             ):
                 self.assertNotIn(name, data)
@@ -480,12 +481,68 @@ class TagTrialTests(unittest.TestCase):
             },
         )
 
+    def test_retrieval_errors_classify_reference_queries_and_count_clip_matches(self):
+        entries = {
+            "a.mp4": (
+                ["canyon", "forest", "river", "summit", "trail"],
+                ["forest", "river", "unlisted"],
+            ),
+            "b.mp4": (["canyon", "forest", "trail"], ["forest", "river", "trail"]),
+            "c.mp4": (["forest"], ["river", "summit"]),
+            "d.mp4": (["meadow"], ["meadow", "trail"]),
+        }
+        truth = {
+            "clips": {path: {"path": path, "tags": gold} for path, (gold, _) in entries.items()}
+        }
+        export = {
+            **self.export,
+            "rows": [
+                {**self.row, "id": f"{i:032x}", "path": path, "keywords": observed}
+                for i, (path, (_, observed)) in enumerate(entries.items())
+            ],
+        }
+        export["rows"][2]["ranges"] = [{"keywords": ["ＲＩＶＥＲ", "Summit"]}]
+
+        report = manual_baseline(truth, export, 5)["manual"]
+
+        self.assertEqual((report["queries"], report["exact_retrievals"]), (6, 1))
+        self.assertEqual(
+            report.get("retrieval_errors"),
+            {
+                "missing_only": 2,
+                "extra_only": 1,
+                "mixed": 2,
+                "missing_matches": 5,
+                "extra_matches": 4,
+            },
+        )
+        serialized = json.dumps(report)
+        for private in (*entries, "canyon", "river", "summit", "unlisted"):
+            self.assertNotIn(private, serialized)
+
     def test_optional_ranges_and_repeated_normalized_keywords(self):
         before = manual_baseline(self.truth, self.export, 5)["manual"]
         self.assertEqual(before["exact_retrievals"], 0)
+        self.assertEqual(
+            before.get("retrieval_errors"),
+            {
+                "missing_only": 1,
+                "extra_only": 0,
+                "mixed": 0,
+                "missing_matches": 1,
+                "extra_matches": 0,
+            },
+        )
         self.row["ranges"] = [{"keywords": ["CAFE\u0301"]}, {"keywords": ["Cafe\u0301"]}]
         after = manual_baseline(self.truth, self.export, 5)["manual"]
-        self.assertEqual(after, {**before, "exact_retrievals": 1})
+        self.assertEqual(
+            after,
+            {
+                **before,
+                "exact_retrievals": 1,
+                "retrieval_errors": dict.fromkeys(before["retrieval_errors"], 0),
+            },
+        )
         self.assertEqual(after["whole_clip_exact_retrievals"], 0)
         self.assertEqual(after["missed"], 1)
 
@@ -733,13 +790,29 @@ class TagWorkflowTests(unittest.TestCase):
             self.assertEqual(trial["assisted"]["correct"], 3)
             self.assertEqual(trial["assisted"]["wrong"], 0)
             self.assertEqual(trial["assisted"]["whole_clip_exact_retrievals"], 2)
+            no_errors = {
+                "missing_only": 0,
+                "extra_only": 0,
+                "mixed": 0,
+                "missing_matches": 0,
+                "extra_matches": 0,
+            }
+            self.assertEqual(trial["manual"].get("retrieval_errors"), no_errors)
+            self.assertEqual(
+                trial["assisted"].get("retrieval_errors"),
+                {**no_errors, "extra_only": 1, "extra_matches": 1},
+            )
             drive.rename(folder / "offline")
             for home in (manual, assisted):
                 exact = set()
                 for term in ("boat", "coast"):
                     expected = {p for p in gold if term in gold[p]}
                     found = self.invoke(home, "find", "--tag", term, "--offline-only")
-                    if {row["path"] for row in found["items"]} == expected:
+                    observed = {row["path"] for row in found["items"]}
+                    if home == assisted and term == "coast":
+                        self.assertEqual(observed - expected, {"b/001.mp4"})
+                        self.assertEqual(expected - observed, set())
+                    if observed == expected:
                         exact.add(term)
                 self.assertEqual(exact, {"boat", "coast"} if home == manual else {"boat"})
                 self.assertEqual(trial[home.name]["exact_retrievals"], len(exact))

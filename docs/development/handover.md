@@ -84,6 +84,8 @@ success.
   and disk cost. Identify the model and effective policy.
   [Check which errors survived review](../results/tagging.md#check-which-tag-errors-remain)
   even if the total number of errors stayed the same.
+  For each pass, [count missing and extra search results](../results/tagging.md#why-an-offline-search-failed)
+  separately. Include matches on saved ranges.
 
 ## 3. Compare like-for-like reviews · [#2](https://github.com/kurok/pyvidsort/issues/2)
 

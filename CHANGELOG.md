@@ -13,6 +13,10 @@ separate backup.
 
 ### Added
 
+- [Tagging reports](docs/results/tagging.md#why-an-offline-search-failed)
+  show how often offline searches miss clips, return extras or do both.
+  Each pass also counts the missing and extra matches.
+
 - [Offline lookup and accuracy labeling](docs/development/testing.md#try-the-two-firefox-workflows)
   accept `--browser firefox` with Playwright's Firefox build. Both
   checkout tools still use Chromium by default.

@@ -137,6 +137,12 @@ Run `python -m unittest tests.test_review_trial` for the
 [moment coverage checks](creator-trial.md#check-coverage-of-important-moments).
 These use synthetic labels and decision exports.
 
+Run `python -m unittest tests.test_tag_workflow.TagWorkflowTests` to
+[check offline search errors](../results/tagging.md#why-an-offline-search-failed).
+The fixture uses two generated clips with the same filename in different
+folders, a simulated model and two temporary catalogs. It compares the
+exports with actual offline searches after renaming the temporary folder.
+
 The [accuracy memory tests](../results/accuracy.md#sample-memory-during-accuracy-checks)
 in `tests.test_accuracy` and `tests.test_accuracy_comparison` use simulated
 readings. For real samples, install psutil and enable `--sample-memory`.

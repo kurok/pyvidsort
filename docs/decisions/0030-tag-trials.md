@@ -56,6 +56,8 @@ Treat an omitted `ranges` field as an empty list. Keep the original
 whole-clip count as `whole_clip_exact_retrievals`. A range can change
 search results without changing correct, wrong or missed keyword counts
 or proving that a proposal was applied.
+[ADR 0075](0075-offline-search-errors.md) breaks down the failed
+searches for each pass using the same reference and clip sets.
 
 ### File identity in exported tag trials
 
