@@ -284,6 +284,7 @@ class CheckCase(unittest.TestCase):
             patch.object(tool, "TEMP", str(self.temp)),
             patch.object(tool, "subprocess", fake),
             patch.object(tool, "sys", Instead(sys, platform="darwin")),
+            patch.object(benchmark_macos, "supports_diskutil_images", return_value=False),
             patch.object(
                 tool,
                 "time",
@@ -563,6 +564,56 @@ class CleanupTests(CheckCase):
         self.assertEqual(self.run_tool(check=reconnect_only), PASSED)
         # A, B and A again got these devices, in this order.
         self.assertEqual(self.mac.detached(), ["/dev/disk8s1", "/dev/disk12s1", "/dev/disk10s1"])
+        self.assert_clean()
+
+    def test_diskutil_ejects_the_backing_disk_of_the_reported_mount(self):
+        run_legacy = self.mac.run
+        entries_legacy = self.mac.entries
+        image_commands = []
+
+        def entries(path):
+            whole, mounted = entries_legacy(path)
+            if path != FOREIGN:
+                whole["dev-entry"] = "/dev/disk4"
+                mounted["dev-entry"] = "/dev/disk5s1"
+            return [whole, mounted]
+
+        def run(command, **options):
+            if command[0] == "/usr/bin/hdiutil":
+                self.assertEqual(command[1:], ["info", "-plist"])
+                image_commands.append("info")
+                return run_legacy(command, **options)
+            self.assertEqual(command[0], "/usr/sbin/diskutil")
+            self.assertTrue(options["start_new_session"] and options["timeout"])
+            args = command[1:]
+            image_commands.append(args[1] if args[0] == "image" else args[0])
+            out = b""
+            if args[:3] == ["image", "create", "blank"]:
+                path = Path(args[-1])
+                name = args[args.index("--volumeName") + 1]
+                self.assertEqual(
+                    args[3:-1], ["--size", "268435456", "--fs", "APFS", "--volumeName", name]
+                )
+                self.mac.create(path, name)
+            elif args[:2] == ["image", "attach"]:
+                self.assertEqual(args[2:-2], ["--plist", "--nobrowse", "--mountPoint"])
+                mount, path = map(Path, args[-2:])
+                self.mac.mount(path, mount)
+                report = [
+                    {**entry, "dev-entry": entry["dev-entry"].removeprefix("/dev/")}
+                    for entry in entries(str(path))
+                ]
+                out = plistlib.dumps({"system-entities": report})
+            else:
+                self.assertEqual(args, ["eject", "/dev/disk4"])
+                self.assertTrue(self.mac.detach(args))
+            return SimpleNamespace(returncode=0, stdout=out, stderr=b"")
+
+        self.mac.run = run
+        self.mac.entries = entries
+        with patch.object(benchmark_macos, "supports_diskutil_images", return_value=True):
+            self.assertEqual(self.run_tool(check=attach_one), PASSED, self.err.getvalue())
+        self.assertEqual(image_commands, ["create", "attach", "info", "eject", "info", "info"])
         self.assert_clean()
 
     def test_commands_get_a_private_home(self):

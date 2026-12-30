@@ -14,6 +14,9 @@ class LegacyImageInterruptTests(unittest.TestCase):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.image = macos.Image(Path(folder.name), "APFS")
+        probe = patch.object(macos, "supports_diskutil_images", return_value=False)
+        self.modern = probe.start()
+        self.addCleanup(probe.stop)
         self.mounted = False
         self.devices = []
         self.calls = []
@@ -47,6 +50,60 @@ class LegacyImageInterruptTests(unittest.TestCase):
                 ]
             }
         )
+
+    def test_diskutil_uses_private_mount_read_only_and_exact_whole_device(self):
+        self.modern.return_value = True
+        with (
+            patch.object(macos.subprocess, "run") as run,
+            patch.object(self.image, "verify", return_value={"WritableVolume": False}),
+            patch.object(self.image, "image_device", side_effect=["/dev/disk9", None]),
+        ):
+            self.image.create()
+            self.image.attach(readonly=True)
+            self.image.detach()
+        create, attach, eject = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(create[:4], ("/usr/sbin/diskutil", "image", "create", "blank"))
+        self.assertEqual(create[-1], self.image.path)
+        self.assertEqual(
+            attach,
+            (
+                "/usr/sbin/diskutil",
+                "image",
+                "attach",
+                "--nobrowse",
+                "--readOnly",
+                "--mountPoint",
+                self.image.mount,
+                self.image.path,
+            ),
+        )
+        self.assertEqual(eject, ("/usr/sbin/diskutil", "eject", "/dev/disk9"))
+
+    def test_explicit_layout_and_journaled_hfs_keep_their_format(self):
+        self.modern.return_value = True
+        for fs, layout in (("HFS+J", "GPTSPUD"), ("ExFAT", "MBRSPUD")):
+            image = macos.Image(self.image.path.parent, fs)
+            with patch.object(macos, "command") as run:
+                image.create("-layout", layout)
+            args = run.call_args.args
+            self.assertEqual(args[:2], ("/usr/bin/hdiutil", "create"))
+            self.assertEqual(args[args.index("-fs") + 1], fs)
+            self.assertEqual(args[-3:], ("-layout", layout, image.path))
+
+    def test_failed_creation_preserves_the_folder_if_attachment_is_uncertain(self):
+        self.modern.return_value = True
+        with (
+            patch.object(macos, "command", side_effect=OSError("format failed")) as run,
+            patch.object(self.image, "image_device", return_value=None),
+            patch.object(Path, "is_mount", return_value=False),
+        ):
+            with self.assertRaisesRegex(OSError, "format failed"):
+                self.image.create()
+            self.assertTrue(self.image.attached)
+            with self.assertRaisesRegex(RuntimeError, "Cannot confirm detachment"):
+                self.image.detach()
+            self.assertTrue(self.image.attached)
+            run.assert_called_once()
 
     def test_attach_finishes_and_verifies_before_delivering_interrupt(self):
         with (

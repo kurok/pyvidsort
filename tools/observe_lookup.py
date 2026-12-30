@@ -48,21 +48,11 @@ def drive(base, apfs, *, image=None):
         yield root, lambda: missing(root)
         return
 
-    from tools.benchmark_macos import Image, command
+    from tools.benchmark_macos import Image
 
     if image is None:
         image = Image(base, "APFS")
-    command(
-        "/usr/bin/hdiutil",
-        "create",
-        "-size",
-        "256m",
-        "-fs",
-        "APFS",
-        "-volname",
-        image.name,
-        image.path,
-    )
+    image.create()
     try:
         image.attach()
         yield image.mount / "clips", image.offline
