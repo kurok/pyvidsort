@@ -754,7 +754,7 @@ def check_workspace(browser, original):
                 thread.join()
 
 
-def check_reconnect(browser, original):
+def check_reconnect(browser, original, *, pick_range=False):
     """Restore the selected range without opening an unrelated result."""
     with tempfile.TemporaryDirectory() as folder:
         base = Path(folder).resolve()
@@ -792,14 +792,29 @@ def check_reconnect(browser, original):
                 expect(page.locator("#title")).to_have_text("selected.mp4")
                 reconnect = page.locator("#reconnect")
                 expect(reconnect).to_be_visible(timeout=2000)
+                position = page.locator("#reconnectRange")
+                if pick_range:
+                    expect(position).to_be_visible(timeout=2000)
+                    expect(position.locator('option[value="0"]')).to_contain_text("1–2 s · sun")
+                    position.select_option("0")
+                    page.locator(".clip button").first.click()
+                    expect(position).to_have_value("")
+                    page.locator(".clip button").last.click()
+                    position.select_option("0")
                 reconnect.click()
                 expect(page.locator("#status")).to_be_visible()
                 expect(reconnect).to_be_enabled()
+                expect(position).to_have_value("0" if pick_range else "")
                 assert not opened
                 away.rename(root)
                 page.fill("#filterTags", "an unsubmitted edit")
                 reconnect.click()
-                expect(page.locator("video")).to_have_js_property("currentTime", 4)
+                expect(page.locator("video")).to_have_js_property(
+                    "currentTime", 1 if pick_range else 4
+                )
+                expect(page.locator("video")).to_have_js_property("paused", True)
+                expect(position).to_be_hidden()
+                expect(page.locator(".clip button").last).to_contain_text("Match · 4–6 s · sea")
                 expect(page.locator("#title")).to_have_text("selected.mp4")
                 expect(page.locator("#offlineOnly")).not_to_be_checked()
                 expect(reconnect).to_be_hidden()
@@ -1051,6 +1066,7 @@ def main():
                 check_takes(browser, root / "master.mp4")
                 check_incomplete_scan(browser, root / "master.mp4")
                 check_reconnect(browser, root / "master.mp4")
+                check_reconnect(browser, root / "master.mp4", pick_range=True)
                 check_workspace(browser, root / "master.mp4")
                 check_library(browser, args)
                 check(browser.new_page(), server)

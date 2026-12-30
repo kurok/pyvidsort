@@ -205,7 +205,11 @@ pyvidsort decisions import choices.csv --apply
    keeps IDs as text and saves UTF-8.
    If you change `choice`, write a new `reason` too. An unchanged reason belongs to the
    earlier choice, so the import clears it and says so.
-3. Preview, then apply. To take an import back, use
+3. Preview the changes. A different reason can replace one you wrote locally,
+   even when the choice stays the same. The preview names the old reason.
+   JSON lists it under `replaced_reasons` or `cleared_reasons`. Redacted reports
+   give counts only.
+4. Apply the changes. To take an import back, use
    `pyvidsort tag undo BATCH_ID --apply` with the batch ID that the import printed.
 
 **An import cannot take back a Keep, Protected or Later decision, and it cannot create a
@@ -360,7 +364,10 @@ verified 'SHOOT/Camera/clip.mp4'
 A preview prints `new`, `resume` or `verify` and has not checked any copy. Only `verified` or
 `reverified` after `--apply` means that pyvidsort read the copy back and compared it.
 
-Before it reports a file, pyvidsort asks the drive to store it. On Linux, the system waits
+Before copying, pyvidsort checks for new [hold markers](scanning.md#hold-a-recording).
+On macOS it asks the destination drive to store the verified contents before giving the
+copy its final name. A write error at this step leaves a hidden part file for `--resume`.
+After the rename, pyvidsort asks the drive to store the name. On Linux, the system waits
 for the drive to store each file and its folder. Some drives ignore such a request, on macOS
 and on Linux. If the drive or your system refuses it, the message is `pyvidsort could not
 confirm that the destination drive has stored every file.` The status does not change.
@@ -484,7 +491,10 @@ collection, or if you replaced or deleted the collection, resume with `--clip`. 
 outside the selection is not resumed and not reported.
 
 An interrupted copy can leave a hidden part file at the destination. Look yourself at any
-copy that is missing, changed or unknown. pyvidsort does not replace it. After a power loss,
+copy that is missing, changed or unknown. pyvidsort does not replace it. If a previous
+power loss left an empty or truncated file under its final name, keep the original and
+use a new empty archive destination. Verify the new copy before deciding what to do
+with the damaged one. After a power loss,
 a part file can stay without a message. Its name starts with `.pyvidsort-` and ends with
 `.part`. You can delete it when every archive to this destination is complete.
 

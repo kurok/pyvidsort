@@ -1539,7 +1539,7 @@ class Messages(unittest.TestCase):
             root = {"path": name, "complete": False}
             db.execute.return_value.fetchone.return_value = root
             with (
-                patch.object(catalog, "online", return_value=online),
+                patch("pyvidsort.review.need", return_value={"V": online}),
                 patch.object(incomplete, "saved", return_value=report),
                 self.assertRaises(incomplete.Unusable) as caught,
             ):

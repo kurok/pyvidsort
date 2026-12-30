@@ -49,6 +49,9 @@ label the clips that incurred the reported cost without seeing the model
 or detector output. Check the source roster again before writing a new
 worksheet. A change to the input between runs can alter a later sample.
 
+[0069](0069-guided-accuracy-labels.md) adds a browser option for preparing
+the same worksheet on a small sample. Both routes leave scoring separate.
+
 Resolve the temporary parent before opening any scratch file. Python's
 default temporary directory discovery can create and unlink a probe
 file even when the caller then rejects the path. An end-of-run file

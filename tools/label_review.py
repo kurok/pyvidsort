@@ -3,23 +3,28 @@
 import argparse
 import bisect
 import itertools
-import json
 import os
-import secrets
-from contextlib import closing, contextmanager, nullcontext
+from contextlib import closing, nullcontext
 from pathlib import Path
 
 from pyvidsort import catalog, duplicates, library
-from pyvidsort.exchange import MAX_FILE
 from tools import observe_review
 from tools.benchmark_readonly import (
     PrivateFileError,
-    private_target,
     roster,
     trial_directory,
     within_source,
 )
-from tools.evaluate_review import count, matched_media, minimum_to_goal, require, score, span
+from tools.evaluate_review import (
+    count,
+    matched_media,
+    minimum_to_goal,
+    reaching_goal_alone,
+    require,
+    score,
+    span,
+)
+from tools.trial_report import destination
 
 MODES = observe_review.MODES
 LIMIT = 1800
@@ -30,9 +35,17 @@ COUNTS = {
     "eligible_copies_per_group": "Copies that can go in each group, highest first",
     "minimum_copies_to_goal": "Fewest copies that reach the goal",
     "minimum_keepers_to_goal": "Fewest groups that reach the goal",
+    "copies_reaching_goal_alone": "Copies that reach the goal on their own",
+    "groups_reaching_goal_alone": "Groups that reach the goal on their own",
     "eligible_logical_bytes": "Bytes in copies that can go",
 }
-SIZES = {"minimum_copies_to_goal", "minimum_keepers_to_goal", "eligible_logical_bytes"}
+SIZES = {
+    "minimum_copies_to_goal",
+    "minimum_keepers_to_goal",
+    "copies_reaching_goal_alone",
+    "groups_reaching_goal_alone",
+    "eligible_logical_bytes",
+}
 CLOSED = "The labeling window was closed or the browser stopped. Nothing was saved."
 
 
@@ -185,7 +198,13 @@ def profile(copies, sizes, goal):
     """Return what the matching rules compare for the removable copies of each group."""
     single = [size for n, size in zip(copies, sizes) for _ in range(n)]
     groups = [n * size for n, size in zip(copies, sizes)]
-    key = tuple(sorted(copies)), minimum_to_goal(single, goal), minimum_to_goal(groups, goal)
+    key = (
+        tuple(sorted(copies)),
+        minimum_to_goal(single, goal),
+        minimum_to_goal(groups, goal),
+        reaching_goal_alone(single, goal),
+        reaching_goal_alone(groups, goal),
+    )
     return key, sum(groups)
 
 
@@ -371,68 +390,6 @@ def trial(
     recheck(home, roots, sets)
     require(all(roster(roots[mode]) == before[mode] for mode in MODES))
     return labels
-
-
-def output_path(output, roots):
-    return private_target(output, *roots.values())
-
-
-@contextmanager
-def destination(output, roots):
-    output = output.absolute()
-    target = output_path(output, roots)
-    directory = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        identity = os.fstat(directory)
-
-        def check():
-            current = output_path(output, roots)
-            require(current == target and os.path.samestat(identity, current.parent.stat()))
-
-        def publish(labels):
-            check()
-            save(target.name, labels, directory=directory, check=check)
-
-        check()
-        yield publish
-    finally:
-        os.close(directory)
-
-
-def save(path, labels, *, directory, check):
-    raw = json.dumps(labels, indent=2, allow_nan=False).encode() + b"\n"
-    require(len(raw) <= MAX_FILE)
-    staging = f".worksheet-{secrets.token_hex(16)}.tmp"
-    fd = os.open(staging, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory)
-    try:
-        identity = os.fstat(fd)
-
-        def owned():
-            try:
-                current = os.stat(staging, dir_fd=directory, follow_symlinks=False)
-            except FileNotFoundError:
-                return False
-            return os.path.samestat(identity, current)
-
-        try:
-            with os.fdopen(fd, "wb", closefd=False) as file:
-                if file.write(raw) != len(raw):
-                    raise OSError("Incomplete worksheet write.")
-                file.flush()
-                os.fsync(fd)
-            check()
-            require(owned())
-            os.link(
-                staging, path, src_dir_fd=directory, dst_dir_fd=directory, follow_symlinks=False
-            )
-        finally:
-            if owned():
-                try:
-                    os.unlink(staging, dir_fd=directory)
-                except FileNotFoundError:
-                    pass
-    finally:
-        os.close(fd)
 
 
 def main():

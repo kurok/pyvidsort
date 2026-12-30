@@ -180,8 +180,11 @@ def empty(filters):
     ]
 
 
-def collection(db, name):
-    """Return the filters of a saved search."""
+def collection(db, name, volume=None):
+    """Return the filters of a saved search, for one volume if it is given.
+
+    Another volume than the saved one would select clips that the search never shows.
+    """
     row = known(load(db), name)
     if row.filters is None:
         raise Stale(
@@ -194,7 +197,21 @@ def collection(db, name):
             f"The collection {brief(row.name)} has no value for {' and '.join(names)}, so nothing "
             f"used it. {correct('it')}"
         )
-    return row.filters
+    if not volume:
+        return row.filters
+    saved = row.filters.get("volume", volume)
+    if saved != volume:
+        raise Stale(
+            f"The collection {brief(row.name)} is saved for the volume {brief(saved)}, not for "
+            f"{brief(volume)}, so nothing used it. Leave out --volume, or use a collection that is "
+            "saved without a volume."
+        )
+    return {**row.filters, "volume": volume}
+
+
+def has_volume(args, filters):
+    """Tell if --volume cannot choose another volume, because a saved search has one."""
+    return bool(getattr(args, "saved_search", None) or args.collection) and "volume" in filters
 
 
 def new_name(value):

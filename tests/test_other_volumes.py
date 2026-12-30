@@ -211,7 +211,9 @@ class MountTests(Share, unittest.TestCase):
     def test_device_numbers_of_macos(self):
         for path in ("/System/Volumes/Data", "/dev"):
             mount = mounts.table().way(path)[1][-1]
-            self.assertEqual((mount.point, mount.device), (path, os.stat(path).st_dev), path)
+            # The list has 32-bit numbers without a sign. After some starts, the highest bit is set.
+            device = os.stat(path).st_dev & 0xFFFFFFFF
+            self.assertEqual((mount.point, mount.device), (path, device), path)
         # Both paths show the data volume, but the files of / have another number than its mount.
         drives = mounts.Drives(Path("/Users"))
         with patch.object(mounts, "Reader", side_effect=AssertionError):
@@ -993,13 +995,15 @@ class MessageTests(Commands, unittest.TestCase):
     def test_browser_gets_the_same_text(self):
         self.register("INBOX", self.root / "x")
         self.browse("web", "--volume", "Test", "--workspace", "--allow-cleanup")
-        rows = self.post("/api/batch", {"action": "list"})[1]["rows"]
-        ids = [row["id"] for row in rows if not row["blocked"]]
-        code, answer = self.post("/api/batch", {"action": "preview", "ids": ids})
-        self.assertEqual(code, 409)
+        code, answer = self.post("/api/batch", {"action": "list"})
+        self.assertEqual(code, 200)
+        (row,) = answer["rows"]
+        self.assertEqual(row["path"], "x/a.mp4")
         text = self.message("INBOX", self.root / "x", "a.mp4")
         # Its lines have a mark that no file name can hold.
-        self.assertEqual(answer["error"], text.replace("\n", "\0"))
+        self.assertEqual(row["blocked"], text.replace("\n", "\0"))
+        code, _ = self.post("/api/batch", {"action": "preview", "ids": [row["id"]]})
+        self.assertEqual(code, 409)
 
     def test_guide_quotes_the_texts(self):
         guide = GUIDE.read_text(encoding="utf-8")

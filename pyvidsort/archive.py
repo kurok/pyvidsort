@@ -4,6 +4,7 @@ import errno
 import hashlib
 import json
 import os
+import re
 import secrets
 import sqlite3
 import stat
@@ -27,9 +28,8 @@ FAVORITES = {"favorite": True}
 SUPPORTED = SIDECARS - {".lrv", ".smi", ".cpi"}
 BLOCK = 1024 * 1024
 OVERLAP = "Volume {} can overlap the archive folder."
-OTHERS = (
-    " Nothing was copied. To copy only the clips of another volume, use --volume with its name."
-)
+UNCHANGED = " Nothing was copied."
+OTHERS = " To copy only the clips of another volume, use --volume with its name."
 UNMATCHED = (
     " To copy such a file with its clip, give it the matching name, scan again and repeat the "
     "archive, in the terminal with --resume. A file that you copy by hand is reported again."
@@ -140,9 +140,12 @@ class Listing:
 
     def __init__(self, names):
         self.names = names
+        self.held = False
         self.companions = defaultdict(list)
         self.videos = defaultdict(list)
         for name in names:
+            if name.casefold() in catalog.HOLD_MARKERS:
+                self.held = True
             suffix = catalog.suffix(name).casefold()
             if suffix in COMPANIONS or suffix == ".lrf":
                 for key in catalog.companion_keys(name):
@@ -189,13 +192,17 @@ def members(index, item, layout="source", folders=None, listings=None, live=True
     ).fetchone()
     expected = set(json.loads(row["companions"]))
     proxy = json.loads(row["lrf"]) if row["lrf"] else None
+    keys = {catalog.side_key(catalog.stem(path)), catalog.side_key(path.name)}
     if proxy:
-        expected.add(Path(proxy["path"]).name)
+        proxy_name = Path(proxy["path"]).name
+        expected.add(proxy_name)
+        keys.add(catalog.side_key(proxy_name))
     files = []
     with storage.directory(source, path.parent) as folder:
         place = Path(item["volume"]) / path.parent
         listing = listed(folder, place, {} if listings is None else listings, live)
-        keys = {catalog.side_key(catalog.stem(path)), catalog.side_key(path.name)}
+        if listing.held:
+            raise Stale("Folder is marked as protected media. Inspect and rescan.")
         found = {s for key in keys for s in listing.companions.get(key, ()) if s != path.name}
         wrong = found ^ expected | {
             s for s in found if catalog.suffix(s).casefold() not in SUPPORTED
@@ -262,8 +269,41 @@ def save(db, dest, entry, record):
 
 
 def load(db, dest, entry):
-    row = db.execute("SELECT data FROM transfers WHERE target=?", (key(dest, entry),)).fetchone()
-    return json.loads(row[0]) if row else None
+    row = db.execute(
+        "SELECT CAST(data AS BLOB) FROM transfers WHERE target=?", (key(dest, entry),)
+    ).fetchone()
+    if row is None:
+        return None
+    try:
+        record = json.loads(row[0])
+        identity, temp = record["identity"], record["temp"]
+        good = (
+            isinstance(record["entry"], dict)
+            and isinstance(temp, str)
+            and re.fullmatch(r"\.pyvidsort-[0-9a-f]{32}\.part", temp)
+            and isinstance(identity, list)
+            and len(identity) == 2
+            and all(type(n) is int and n >= 0 for n in identity)
+        )
+        if good and "verified" in record:
+            proof = record["verified"]
+            good = (
+                isinstance(proof, list)
+                and len(proof) == 5
+                and all(type(n) is int for n in proof[:4])
+                and proof[:2] == identity
+                and proof[2] >= 0
+                and isinstance(proof[4], str)
+                and re.fullmatch("[0-9a-f]{64}", proof[4])
+            )
+        if good:
+            return record
+    except (ValueError, TypeError, LookupError, RecursionError):
+        pass
+    raise Stale(
+        f"Found a damaged archive transfer record for {entry['output']!r}. "
+        "Inspect the destination and archive.sqlite."
+    )
 
 
 def same_transfer(saved, entry):
@@ -449,6 +489,11 @@ def transfer(db, index, home, dest, entry, resume):
                 proof = copy_stream(src, out, done)
                 if proof[2] != entry["size"]:
                     raise Stale("Unexpected archive length.")
+                # On macOS fsync alone can leave the contents in the drive's cache.
+                # Store them before the final name can survive a power loss. Linux
+                # already waited for the file in copy_stream.
+                if flush.whole_volume():
+                    synced = flush.store(out.fileno()) and synced
         if not catalog.online(root):
             raise Stale("Source disconnected during transfer.")
         record["verified"] = proof
@@ -537,11 +582,11 @@ def selected(db, args):
     if args.clip:
         return {}
     if args.saved_search is not None:
-        return searches.collection(db, args.saved_search)
+        return searches.collection(db, args.saved_search, args.volume)
     if not args.favorite:
         # Upper and lower case do not matter in the name of a saved search.
         if library.key(args.collection) != "favorites":
-            return searches.collection(db, args.collection)
+            return searches.collection(db, args.collection, args.volume)
         for row in searches.load(db):
             if library.key(row.name) == "favorites":
                 raise Stale(
@@ -556,18 +601,22 @@ def execute(index, home, args):
     dest = destination(index, home, args.dest)
     with library.connect(home) as db:
         q = selected(db, args)
-        favorites = q == FAVORITES
+        others = "" if searches.has_volume(args, q) else OTHERS
         q["include_offline"] = True
         if args.volume:
             q["volume"] = args.volume
+        volume = q.get("volume")
+        favorites = {**q, "volume": None} == {**FAVORITES, "include_offline": True, "volume": None}
         # Without --resume, a second run stops at the copies of the first one. A copy must not leave
         # out a clip because its volume did not answer.
-        step = library.Step("then repeat this command with --resume", RECONNECT + OTHERS)
+        step = library.Step(
+            "then repeat this command with --resume", RECONNECT + UNCHANGED + others
+        )
         items, damaged = library.selection(index, db, q, args.clip, step=step)
         if args.clip and len(items) != len(args.clip):
             raise Stale("Unknown or repeated keeper." + library.hidden_id(index, args.volume))
         if favorites and not items:
-            where = f" on the volume {args.volume!r}" if args.volume else ""
+            where = f" on the volume {volume!r}" if volume else ""
             raise Stale(
                 f"No clip{where} is marked as a favorite, so there is nothing to copy. To mark one: "
                 + command("decide", "CLIP_ID", "--keep", "--favorite")

@@ -205,6 +205,13 @@ def status(db, job):
             != (duplicates if stage == "exact" else visual).COMPARISON_VERSION
         ):
             continue
+        # Older estimates could include recordings that the creator chose to keep.
+        if (
+            stage in ("redundancy", "audio", "rank")
+            and "report" in result
+            and result["report"].get("creator_holds_checked") is not True
+        ):
+            continue
         if stage == "adaptive" and "report" in result:
             checks = result["report"].get("edit_checks")
             checks = checks if isinstance(checks, dict) else {}

@@ -299,7 +299,9 @@ def checked_proposals(review, run, identities, assisted):
     return rows
 
 
-def results(gold, whole, searchable, seconds, reference_hash_matches):
+def score_pass(gold, whole, searchable, seconds, reference_hash_matches):
+    """Return aggregate scores and private exact query keys for the paired comparison."""
+
     def by_term(data):
         index = defaultdict(set)
         for path, terms in data.items():
@@ -308,10 +310,11 @@ def results(gold, whole, searchable, seconds, reference_hash_matches):
         return index
 
     def exact(index):
-        return sum(index.get(term) == paths for term, paths in expected.items())
+        return {term for term, paths in expected.items() if index.get(term) == paths}
 
     expected = by_term(gold)
     observed = by_term(whole)
+    hits = exact(by_term(searchable))
     correct = sum(len(paths & observed.get(term, set())) for term, paths in expected.items())
     return {
         "elapsed_seconds": measured(seconds),
@@ -320,9 +323,9 @@ def results(gold, whole, searchable, seconds, reference_hash_matches):
         "wrong": sum(map(len, whole.values())) - correct,
         "missed": sum(map(len, gold.values())) - correct,
         "queries": len(expected),
-        "exact_retrievals": exact(by_term(searchable)),
-        "whole_clip_exact_retrievals": exact(observed),
-    }
+        "exact_retrievals": len(hits),
+        "whole_clip_exact_retrievals": len(exact(observed)),
+    }, hits
 
 
 def reference_data(truth):
@@ -346,7 +349,8 @@ def manual_baseline(truth, manual, seconds):
     _, baseline, searchable, manual_hashes = roster(manual, gold)
     matches = matching_hashes(reference_hashes, manual_hashes)
     require(measured(seconds) > 0)
-    return {"clips": len(gold), "manual": results(gold, baseline, searchable, seconds, matches)}
+    summary, _ = score_pass(gold, baseline, searchable, seconds, matches)
+    return {"clips": len(gold), "manual": summary}
 
 
 def inference_cost(run):
@@ -439,10 +443,20 @@ def score(truth, manual, assisted, review, run, manual_s, assisted_s):
     usage = costs(run)
     require(measured(manual_s) > 0 and measured(assisted_s) > 0)
     require(assisted_s >= usage["inference_elapsed_seconds"])
+    before, manual_hits = score_pass(gold, baseline, manual_search, manual_s, manual_matches)
+    after, assisted_hits = score_pass(
+        gold, assisted_labels, assisted_search, assisted_s, assisted_matches
+    )
     return {
         **usage,
-        "manual": results(gold, baseline, manual_search, manual_s, manual_matches),
-        "assisted": results(gold, assisted_labels, assisted_search, assisted_s, assisted_matches),
+        "manual": before,
+        "assisted": after,
+        "retrieval_comparison": {
+            "both": len(manual_hits & assisted_hits),
+            "manual_only": len(manual_hits - assisted_hits),
+            "assisted_only": len(assisted_hits - manual_hits),
+            "neither": before["queries"] - len(manual_hits | assisted_hits),
+        },
         "export_hash_matches": export_matches,
         "seconds_saved": round(manual_s - assisted_s, 4),
         "accepted": accepted,

@@ -31,6 +31,7 @@ from pyvidsort.review import Stale
 from pyvidsort.scan import IGNORE
 from pyvidsort.suggestions import picture
 from tools.device_reads import DeviceReads, Unavailable
+from tools.trial_memory import observe_memory, require_sampler
 
 CHECKOUT = Path(__file__).resolve().parents[1]
 GIB = 1 << 30
@@ -192,6 +193,7 @@ def execute(home, command, *params, sample_storage=False, seconds=90):
 def totals(home, data):
     return {
         **({"storage": data["storage"]} if "storage" in data else {}),
+        **({"sampled_memory": data["sampled_memory"]} if "sampled_memory" in data else {}),
         **({"device_read_bytes": data["device_read_bytes"]} if "device_read_bytes" in data else {}),
         "metrics": data["metrics"],
         "errors": len(data.get("errors", [])),
@@ -323,6 +325,43 @@ class USBTrialError(ValueError):
     """A fixed, path-free diagnostic for a requested USB comparison."""
 
 
+def collect_system_info():
+    """Return only allowlisted labels and valid OS or Python measurements."""
+    os_family = {"darwin": "macos", "linux": "linux", "win32": "windows"}.get(sys.platform)
+    try:
+        machine = os.uname().machine.lower()
+    except (AttributeError, OSError):
+        machine = None
+    cpu_architecture = {
+        "arm64": "arm64",
+        "aarch64": "arm64",
+        "armv7l": "arm",
+        "amd64": "x86_64",
+        "x86_64": "x86_64",
+        "i386": "x86",
+        "i686": "x86",
+        "ppc64le": "ppc64le",
+        "riscv64": "riscv64",
+        "s390x": "s390x",
+    }.get(machine)
+    cpu_count = os.cpu_count()
+    memory = None
+    try:
+        pages = os.sysconf("SC_PHYS_PAGES")
+        page_size = os.sysconf("SC_PAGE_SIZE")
+    except (AttributeError, OSError, ValueError):
+        pass  # Some systems do not report physical memory via sysconf.
+    else:
+        if type(pages) is int and type(page_size) is int and pages > 0 and page_size > 0:
+            memory = pages * page_size
+    return {
+        "os_family": os_family,
+        "cpu_architecture": cpu_architecture,
+        "logical_cpu_count": cpu_count if type(cpu_count) is int and cpu_count > 0 else None,
+        "physical_memory_bytes": memory,
+    }
+
+
 def measure(
     root,
     folder,
@@ -331,11 +370,15 @@ def measure(
     sample_storage=False,
     *,
     device_reads=False,
+    sample_memory=False,
+    system_info=False,
     scans_only=False,
     usb_trial=False,
     exact_gib=EXACT_GIB,
     exact_seconds=EXACT_SECONDS,
 ):
+    if sample_memory:
+        require_sampler()
     if usb_trial:
         scans_only = device_reads = True
     if (
@@ -369,7 +412,15 @@ def measure(
             raise ValueError("Source entries changed.")
 
     def observed(operation):
-        return counter.measure(operation) if counter else operation()
+        def perform():
+            with observe_memory(sample_memory) as memory:
+                result = operation()
+            if result is not None and memory is not None:
+                result["sampled_memory"] = memory
+            return result
+
+        # Leave any subprocesses used to read disk counters outside the memory sample.
+        return counter.measure(perform) if counter else perform()
 
     def stage(home, *args, **options):
         return observed(lambda: execute(home, *args, sample_storage=sample_storage, **options))
@@ -392,6 +443,8 @@ def measure(
         report["source_stat_changes"] = 0
         if counter:
             report["device_reads"] = counter.summary()
+        if system_info:
+            report["system_info"] = collect_system_info()
         return report
 
     scout = execute(folder / "scout", "scan", str(root), "-r", "--details")
@@ -506,7 +559,17 @@ def main():
         help="measure whole-disk read counters around each stage",
     )
     p.add_argument(
+        "--sample-memory",
+        action="store_true",
+        help="sample resident memory of the trial and its descendants per stage (needs psutil)",
+    )
+    p.add_argument(
         "--sample-storage", action="store_true", help="sample private work files every 10 ms"
+    )
+    p.add_argument(
+        "--system-info",
+        action="store_true",
+        help="include reported OS family, architecture, logical CPU count and physical memory",
     )
     p.add_argument(
         "--exact-gib",
@@ -549,6 +612,8 @@ def main():
                 args.rank,
                 args.sample_storage,
                 device_reads=args.device_reads,
+                sample_memory=args.sample_memory,
+                system_info=args.system_info,
                 scans_only=args.scans_only,
                 usb_trial=args.usb_trial,
                 exact_gib=args.exact_gib,

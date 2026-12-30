@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from . import catalog, library_cli, media, needs, wording
+from . import catalog, library_cli, media, needs, searches, wording
 from . import library as lib
 from .commands import Lines, command, option, work_dir
 from .holds import brief
@@ -1178,6 +1178,21 @@ def incoming(index, db, home, args, items, volume=None):
         result = lib.outcome([], None)
     for entry, fields in zip(result["items"], extra):
         entry.update(fields)
+    if args.command == "decisions":
+        for item, data in batch:
+            previous = item["data"]
+            if not previous["reason"] or previous["reason"] == data["reason"]:
+                continue
+            if data["reason"]:
+                field = "replaced_reasons"
+            elif previous["choice"] == data["choice"]:
+                field = "cleared_reasons"
+            else:
+                # lib.save already reported that the change of choice cleared the reason.
+                continue
+            result.setdefault(field, []).append(
+                {"id": item["id"], "path": item["path"], "reason": previous["reason"]}
+            )
     if args.command == "tags" and args.merge:
         result["not_taken"] = losing
     if hidden:
@@ -1227,7 +1242,7 @@ def execute(index, home, args):
             from . import embed
 
             return embed.execute(index, db, home, args)
-        filters = collection(db, args.collection) if args.collection else {}
+        filters = collection(db, args.collection, args.volume) if args.collection else {}
         if args.volume:
             filters["volume"] = args.volume
         warnings = []
@@ -1235,9 +1250,8 @@ def execute(index, home, args):
             # Every row names its clip. A clip that cannot be read refuses the import. A filter can
             # miss it, so name it then.
             damaged = []
-            items = lib.records(
-                index, db, filters, args.clip, damaged=damaged, unanswered=RECONNECT + OTHERS
-            )
+            step = RECONNECT + ("" if searches.has_volume(args, filters) else OTHERS)
+            items = lib.records(index, db, filters, args.clip, damaged=damaged, unanswered=step)
             shown = {(i["volume"], i["path"]) for i in items}
             missed = [clip for clip in damaged if clip[:2] not in shown]
             warnings = lib.describe_damaged(missed, lib.LEFT_OUT)

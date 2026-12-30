@@ -9,7 +9,7 @@ This page shows what is finished, what nobody has verified, and where the tool
 stops. The evidence for each issue, with test runs and measurements, is in the
 [release checks](../results/release-checks.md).
 
-| Measure | Status on 23 December 2026 |
+| Measure | GitHub audit on 30 December 2026 |
 | --- | --- |
 | Implementation issues | 27 of 30 complete |
 | Acceptance items | 114 of 119 verified |
@@ -39,6 +39,32 @@ recovery and the trial tools. The [applicability
 log](../decisions/applicability-log.md) lists each change with the decisions it
 follows.
 
+### File protection follow-up
+
+The [safety work in #293](https://github.com/kurok/pyvidsort/issues/293) covers
+[late markers](../guide/scanning.md#hold-a-recording), Keep ranges under another
+path, conflicts between damaged journal entries, recovery without overwriting
+and [archive copies](../guide/batch-and-exchange.md#verified-keeper-archives)
+interrupted before their final rename. These changes landed in [#300](https://github.com/kurok/pyvidsort/pull/300).
+
+### Review and reliability follow-up
+
+[PR #302](https://github.com/kurok/pyvidsort/pull/302) delivered
+[batch readiness](../guide/cleanup.md#review-a-batch-in-the-browser), Keep decisions in
+[space estimates](../guide/finding-moments.md#find-repeated-footage-and-long-holds),
+[decision import previews](../guide/batch-and-exchange.md#review-decisions) and
+clearer refusals for damaged data, unavailable volumes and a busy catalog.
+
+The device-number rehearsal now has a timeout and validates responses
+([#301](https://github.com/kurok/pyvidsort/pull/301)). The tag argument order check
+passed on Python 3.9.6.
+
+After [PR #304](https://github.com/kurok/pyvidsort/pull/304), a
+[light scan](../guide/scanning.md#a-clip-that-could-not-be-read) retries a
+failed recording when stale video metadata conflicts with the error and the
+catalog size is incorrectly zero. Reject stays blocked if that retry fails.
+The regression uses a damaged catalog and a simulated probe.
+
 ## Remaining release checks
 
 No creator has completed the timed review or the tagging trial. Nobody has shown
@@ -58,6 +84,197 @@ To take up a check, follow the [handover](handover.md) and the [creator
 trial](creator-trial.md). Scripted runs and agent labels are rehearsals. They do
 not count as creator evidence, see [ADR
 0049](../decisions/0049-creator-rehearsals.md).
+
+### Creator trials without USB
+
+The [30 December roadmap audit](testing.md#verify-the-github-roadmap) found five
+unchecked criteria in the three closed issues above. These steps work on local
+copies and leave those criteria open for independent observations.
+
+| Issue | What you can do locally | What remains unknown |
+| --- | --- | --- |
+| [#2](https://github.com/kurok/pyvidsort/issues/2) | [Ask the reviewer about cost](creator-trial.md#ask-the-reviewer-about-cost) after both timers stop with `--debrief`. | Whether assistance is worthwhile for a creator. Local runs leave USB reads unmeasured. |
+| [#30](https://github.com/kurok/pyvidsort/issues/30) | [Check the label file](../results/tagging.md#verify-the-labels-before-review) against the ordered clips with `--verify-labels` before opening a model. | Whether an independent review improves tagging accuracy, retrieval or time. |
+| [#31](https://github.com/kurok/pyvidsort/issues/31) | [Keep an offline lookup result](creator-trial.md#try-an-offline-lookup-by-itself) with `--report`, including a missed shot. | How often a creator finds and replays the right range, and the full cost of the reviewed workflow. |
+
+[ADR 0063](../decisions/0063-creator-trial-evidence.md) describes which results
+can be saved and when. No trial can approve cleanup or change a default.
+
+### Local measurements for the remaining criteria
+
+[PR #315](https://github.com/kurok/pyvidsort/pull/315) merged at
+[`ed3b9c2`](https://github.com/kurok/pyvidsort/commit/ed3b9c2d562631cb7292f4b44c44eb02f606f86b)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52749186319).
+[PR #316](https://github.com/kurok/pyvidsort/pull/316) added the measurements
+below and merged at
+[`ff9e230`](https://github.com/kurok/pyvidsort/commit/ff9e23000cd7c2c20924ded63c07710d5f2f9496)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52759278202).
+Both merged trees match their tested revisions.
+
+- **#2 and #31** — [Sample memory separately for each stage](../results/test-history.md#sample-memory-for-each-stage)
+  of a local benchmark or timed comparison. A generated browser rehearsal
+  recorded different peaks for the two passes even though the earlier
+  high-water mark stayed the same.
+- **#30** — [Compare the same searches](../results/tagging.md#compare-the-same-searches)
+  across manual and assisted tagging. Count queries that work in only one
+  pass even when both have the same total. Optional memory sampling includes
+  live descendants during local inference.
+
+[ADR 0064](../decisions/0064-measuring-trial-passes.md) defines the scope.
+These checks add no independent creator observations. The milestone counts
+are unchanged.
+
+### Offline range selection
+
+For [#31](https://github.com/kurok/pyvidsort/issues/31), the
+[Library](../guide/library.md#reconnect-a-selected-clip) can reopen a
+different saved moment in the selected clip. A generated Chrome check
+replayed the 4-second search match and a 1-second alternative with zero
+offline video requests. [ADR 0065](../decisions/0065-offline-range-choice.md)
+keeps the search result and the temporary playback choice separate.
+The guided creator lookup still needs an independent observation.
+
+### Matching the storage goal
+
+For [#2](https://github.com/kurok/pyvidsort/issues/2), the
+[trial organizer and scorer](creator-trial.md#use-existing-exact-reports)
+compare how many eligible copies and groups can each reach the goal.
+Two generated sets offered the same total and needed only one rejection,
+yet one set had twice as many ways to finish with that rejection. The
+comparison now stops before timing. [ADR 0066](../decisions/0066-review-goal-counts.md)
+explains which results remain available for earlier reviews. No real
+review time or savings can be inferred from these fixtures.
+
+[PR #317](https://github.com/kurok/pyvidsort/pull/317) merged at
+[`e1d2d26`](https://github.com/kurok/pyvidsort/commit/e1d2d26c61116994c57f13f715f62af2b31afb10)
+after [three successful checks](https://github.com/kurok/pyvidsort/actions/runs/52762979699).
+[PR #318](https://github.com/kurok/pyvidsort/pull/318) followed at
+[`2759b52`](https://github.com/kurok/pyvidsort/commit/2759b52538bd6b5ee105079b32f1c371d12449ba)
+after [fresh checks on the new base](https://github.com/kurok/pyvidsort/actions/runs/52766989496).
+Both merged trees matched their reviewed revisions. The follow-up audit
+still found 114 of 119 criteria verified.
+
+### Keep results from local trials
+
+For #2, #30 and #31, [save a private report](creator-trial.md#save-a-private-trial-report)
+from a timed review, a tagging comparison or an offline lookup. A generated
+Chrome review produced an owner-only file identical to stdout. The report
+retained the scripted marker and withheld comparative savings.
+[ADR 0067](../decisions/0067-private-trial-reports.md) describes how to
+preserve a completed result if another file takes the name. The five
+creator observations remain outstanding.
+
+### Record the test environment
+
+For #31, add [`--system-info`](../results/test-history.md#record-the-system-used-for-a-benchmark)
+to the read-only benchmark to keep the reported OS family, architecture,
+logical CPU count and physical memory with the format and sample counts.
+The local smoke check used one generated clip and all six scan passes.
+[ADR 0068](../decisions/0068-benchmark-system-info.md) limits what the
+tool records. Creator timings and physical disk reads remain separate.
+
+[PR #319](https://github.com/kurok/pyvidsort/pull/319) merged at
+[`0ffab8c`](https://github.com/kurok/pyvidsort/commit/0ffab8c4b03e07d20be656e43fa300e8ca696c7d)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52775186525).
+Interrupted browser requests now send their diagnostic to stderr so a
+command's JSON output stays readable. [PR #320](https://github.com/kurok/pyvidsort/pull/320)
+followed at [`6d45111`](https://github.com/kurok/pyvidsort/commit/6d4511137360c943e51e4e9cb419fac49260f9df)
+after [fresh checks on the new base](https://github.com/kurok/pyvidsort/actions/runs/52778868772).
+Both merged trees matched the reviewed revisions.
+
+### Label detection accuracy locally
+
+For [#31](https://github.com/kurok/pyvidsort/issues/31), an independent
+reviewer can [label a benchmark sample in the browser](../results/accuracy.md#label-clips-in-the-browser).
+The player keeps a pinned reference at the chosen time. It records exact
+and picture groups, seven technical conditions and explicit skips. The
+scorer uses the resulting private worksheet. [ADR 0069](../decisions/0069-guided-accuracy-labels.md)
+keeps detector output out of the labeling session.
+
+The generated rehearsal confirmed three clips and skipped one. That
+checks the workflow only. The five independent observations remain
+outstanding.
+
+[PR #321](https://github.com/kurok/pyvidsort/pull/321) merged at
+[`c45bff2`](https://github.com/kurok/pyvidsort/commit/c45bff23262ce71261910751651dd56d3ed87766)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52782613047).
+The merged tree matched the reviewed revision.
+
+### Compare preview and original detection
+
+For [#31](https://github.com/kurok/pyvidsort/issues/31), [compare both
+sources](../results/accuracy.md#compare-previews-with-originals) on one
+worksheet. The report separates full byte verification from picture
+matches and technical false alarms. It shows which detections changed
+and compares CPU time, elapsed time and storage costs.
+[ADR 0070](../decisions/0070-paired-source-accuracy.md) explains how the
+two passes handle unequal coverage. The comparison is opt-in.
+
+### Physical drive follow-up
+
+The four direct recovery tests of [#162](https://github.com/kurok/pyvidsort/issues/162)
+[passed on 30 December 2026](../results/macos-validation.md#direct-usb-recovery-trials)
+on a USB drive with Mac OS Extended (Journaled). They are separate from the milestone
+counts above. The earlier trials below prepared them.
+
+On 30 December 2026 the [physical scan comparison](../results/macos-validation.md#one-denied-read-and-a-disconnected-drive)
+passed on a FAT32 USB drive. A light scan protected one unreadable clip and
+finished. Unplugging the read-only drive interrupted a second scan. Both
+clip IDs remained available offline.
+
+After [#309](https://github.com/kurok/pyvidsort/pull/309), the
+[USB-backed APFS trial](../results/macos-validation.md#usb-backed-apfs-recovery-after-ejection)
+covered all four recovery paths. A physical cable cycle preserved the detached
+image. A file in macOS Trash blocked closure. A separate image remount
+changed the device number and exercised restore and nested protection.
+A [separate Finder trial](../results/macos-validation.md#finder-trash-and-put-back-on-a-local-image)
+verified Move to Trash, refusal of closure, Put Back and byte-for-byte
+restore on a local APFS image.
+
+To repeat the direct trials, [check the candidate drive](testing.md#check-a-usb-drive-before-recovery-trials)
+before you prepare any files. The tested FAT32 driver refused exclusive moves.
+
+- [Restore after a device number change and check a nested volume](testing.md#check-a-returned-drive-and-scan-errors).
+- [Prepare the interrupted purge trials](testing.md#prepare-an-interrupted-purge-on-usb)
+  with the helper from [#308](https://github.com/kurok/pyvidsort/pull/308).
+  It stops before removal for Finder Trash or before the journal update for
+  missing-file closure.
+
+Power loss during a write is still untested.
+
+[PR #303](https://github.com/kurok/pyvidsort/pull/303) covers interrupted
+[macOS image rehearsals](testing.md#use-disposable-disk-images).
+[PR #305](https://github.com/kurok/pyvidsort/pull/305) moved ordinary APFS
+and exFAT images to `diskutil` on supported Macs. The flush and label checks
+now cover the remaining layouts in [PR #306](https://github.com/kurok/pyvidsort/pull/306)
+under [ADR 0062](../decisions/0062-generated-image-layouts.md).
+A flushed sample survived cloning and remount on all four filesystems.
+
+### Hosted verification
+
+On 30 December 2026 GitHub Actions was enabled and the [manual CI
+run](https://github.com/kurok/pyvidsort/actions/runs/52720735993) tested
+[`99c03b2`](https://github.com/kurok/pyvidsort/commit/99c03b2e7fad3f50d0ffffc3c3d01857c940ced2)
+on `main` after #310.
+
+| Job | Result |
+| --- | --- |
+| Install and check wheel | Passed |
+| Browser and audio tests | Failed with six errors in 440 tests. Four involved deeply nested suggestion evidence. Two tests expected the old drive and cleanup checks. |
+| Tests (Python 3.14) | Cancelled at the 20-minute limit before the full suite and lint finished. The partial log also showed failures in the lookup and volume tests. |
+
+[PR #311](https://github.com/kurok/pyvidsort/pull/311) handles damaged suggestion evidence, updates the test
+fixtures and allows 35 minutes for the Python job. All three jobs keep
+their existing checks. The browser tests cover refusals during selection
+and when a journal changes before preview.
+
+The [push run on `main`](https://github.com/kurok/pyvidsort/actions/runs/52730823606)
+at [`e0cc3bb`](https://github.com/kurok/pyvidsort/commit/e0cc3bbc55401c886f732138a64f66b6db9930aa)
+passed all three jobs on 30 December 2026. This completes hosted verification
+for [#293](https://github.com/kurok/pyvidsort/issues/293). The [push run after
+#312](https://github.com/kurok/pyvidsort/actions/runs/52742026445) also passed
+all three jobs at `794a472`. The [four USB trials](#physical-drive-follow-up)
+passed later that day.
 
 ## Known limits
 
@@ -82,9 +299,9 @@ each milestone and issue, and these snapshots:
 
 - [Latest merge verification](../results/release-checks.md#latest-merge-verification),
   pull requests #74 to #102
-- [Verification at c6727b5](../results/release-checks.md#earlier-verification-at-c6727b5)
-- [Verification at 958b512](../results/release-checks.md#historical-verification--958b512)
-- [Verification at b94e300](../results/release-checks.md#verification-snapshot)
+- [Verification at 4aa4678](../results/release-checks.md#earlier-verification-at-4aa4678)
+- [Verification at ee06b75](../results/release-checks.md#historical-verification--ee06b75)
+- [Verification at a388a23](../results/release-checks.md#verification-snapshot)
 
 Other measurements are listed in the [results index](../results/README.md).
 

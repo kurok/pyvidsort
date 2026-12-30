@@ -519,14 +519,20 @@ class RejectedClips(Damage, unittest.TestCase):
         self.assertTrue((self.root / "x/b.mp4").exists())
 
     def test_browser_batch_and_workspace(self):
-        bad, _ = self.two()
-        self.write(bad, "{")
+        bad, _ = self.two(purging=False)
         self.browse("web", "--volume", "Test", "--workspace", "--allow-cleanup")
+        code, reply = self.post("/api/batch", {"action": "list"})
+        self.assertEqual(code, 200, reply)
+        ids = [r["id"] for r in reply["rows"] if r["path"] == "x/c.mp4"]
+        self.assertEqual(len(ids), 1)
+        # Damage blocks both a selection already offered and a new list.
+        self.write(bad, "{")
         self.assertEqual(self.session.request(self.server)["quarantined"], 2)
-        rows = self.post("/api/batch", {"action": "list"})[1]["rows"]
-        ids = [r["id"] for r in rows if r["path"] == "x/c.mp4"]
-        code, reply = self.post("/api/batch", {"action": "preview", "ids": ids})
-        self.assertEqual((code, bad in reply["error"]), (409, True))
+        for body in ({"action": "preview", "ids": ids}, {"action": "list"}):
+            code, reply = self.post("/api/batch", body)
+            self.assertEqual(code, 409, reply)
+            self.assertIn(bad, reply["error"])
+            self.assertIn(quarantine.STAYS_BLOCKED, reply["error"])
 
     def damaged_note(self, run_id):
         """Damage the entry, but keep its state readable. Return the note about it."""

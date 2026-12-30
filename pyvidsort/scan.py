@@ -10,6 +10,7 @@ import sqlite3
 import stat
 from collections import Counter, defaultdict
 from fnmatch import fnmatchcase
+from itertools import chain
 from pathlib import Path
 
 from . import (
@@ -24,6 +25,7 @@ from . import (
     versions,
     wording,
 )
+from .catalog import COMPANIONS, HOLD_MARKERS, SIDECARS
 from .commands import history, place
 from .organize import FORMATS, is_helper
 from .resources import BudgetReached
@@ -31,24 +33,6 @@ from .review import Blocked
 
 RAW = {".braw", ".r3d", ".ari", ".arx", ".crm", ".mxf", ".cine", ".mlv", ".dng"}
 VIDEO = FORMATS | RAW | {".ts", ".m2v", ".vob", ".insv", ".lrv", ".mts", ".m2t", ".m2ts"}
-HOLD_MARKERS = {".keep", ".protect"}
-# The only list of companion types. Archives, quarantine and purge use it too.
-COMPANIONS = {*HOLD_MARKERS, *catalog.SONY} | {
-    ".xmp",
-    ".srt",
-    ".thm",
-    ".wav",
-    ".aac",
-    ".lrv",
-    ".smi",
-    ".cpi",
-    ".json",
-    ".lock",
-    ".tmp",
-    ".part",
-}
-# These files carry data of a recording. The other companions only mark a state.
-SIDECARS = COMPANIONS - HOLD_MARKERS - {".lock", ".tmp", ".part"} | {".lrf"}
 # In a Sony name, this follows the clip name, before the words for a copy: C0001M01 Kopie.XML.
 # An XMP file can have the same name. A sound file such as Room12.wav is something else.
 # Only a PPN file has the letter I, so that mini12.xml is not a part of min.mp4.
@@ -484,6 +468,7 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
         if expected.pop(folder, None) != (opened.st_dev, opened.st_ino):
             raise OSError("Directory identity changed during inventory. Reconnect and rescan.")
         local = folder.relative_to(root)
+        folder_held = any(name.casefold() in HOLD_MARKERS for name in chain(files, dirs))
         if not recursive:
             dirs.clear()
         for d in list(dirs):
@@ -566,7 +551,7 @@ def inventory(root, device, inode, recursive, exclusions, errors, budget, previe
             suffixes = {catalog.suffix(c).casefold() for c in companions}
             if companions:
                 reasons.append("companion")
-            if suffixes & HOLD_MARKERS:
+            if folder_held or suffixes & HOLD_MARKERS:
                 reasons.append("hold marker")
             if suffixes & {".lock", ".tmp", ".part"}:
                 reasons.append(failures.ACTIVE)
@@ -801,7 +786,11 @@ def scan(
                 and catalog.saved_stamp(prev["stamp"]) is None
             )
             state = [info.st_ino, info.st_size, info.st_mtime_ns]
-            if old and not unchanged:
+            if old and not old["complete"] and unchanged:
+                # An interrupted scan can already have checkpointed the new name.
+                # It leaves the old path in the catalog until a complete scan.
+                arrived.append((path, state))
+            elif old and not unchanged:
                 before = prev and catalog.saved_stamp(prev["stamp"])
                 if not before or before[1:4] != state:
                     arrived.append((path, state))

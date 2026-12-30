@@ -38,8 +38,10 @@ A match is a reason to look at both recordings. It never approves a cleanup.
   [changed endings](#changed-endings-on-camera-previews),
   [camera previews](#camera-preview-trials) and
   [similar backgrounds](#similar-backgrounds)
-- Your own check: [make a private worksheet](#make-a-private-worksheet), then
-  [run and interpret it](#run-and-interpret-the-check)
+- For your own check, [label clips in the browser](#label-clips-in-the-browser)
+  or [edit a private worksheet](#make-a-private-worksheet), then
+  [run and interpret the check](#run-and-interpret-the-check) or
+  [compare previews with originals](#compare-previews-with-originals)
 
 ## When to use this procedure
 
@@ -182,7 +184,7 @@ after warmup. All versions returned the same complete reports, including
 50 known pairs and 935 clips limited by the 64-neighbor cap. Times are
 median **CPU milliseconds** for matching existing fingerprints.
 
-| Samples per clip | [Previous Python](https://github.com/kurok/pyvidsort/commit/f86f98e3b6e6ea79c78c2fba89ec60056a8dd3d7) | Optimized Python | Rust |
+| Samples per clip | [Previous Python](https://github.com/kurok/pyvidsort/commit/4d94ae795b3189cb29f8e0dbd7f0c59c8969a584) | Optimized Python | Rust |
 | --- | ---: | ---: | ---: |
 | 3 | 109.208 | 16.817 | 1.263 |
 | 5 | 221.105 | 35.677 | 1.835 |
@@ -405,7 +407,7 @@ used camera frames with known changes. Their counts describe those
 changes only. Independent labels on unmodified footage are missing.
 
 On 22 December 2026 we used the [same Mac](walkthrough.md#preparing-a-second-camera-sample-for-gemma),
-FFmpeg 9.0.2 and pyvidsort at `280a041`. We sorted 98 local LRFs of
+FFmpeg 9.0.2 and pyvidsort at `9615181`. We sorted 98 local LRFs of
 18–60 MB by size and selected a middle recording in each of eight
 groups of 12 or 13. Disposable files used internal storage. All original
 file stamps were unchanged. Cold and repeat runs gave identical counts.
@@ -498,6 +500,57 @@ The table excludes fixture construction, scans and the extra frame
 experiment. Quality sampled 1,152 frames initially. Both visual modes
 and quality decoded zero frames on repeat. No file action followed
 these measurements.
+
+## Label clips in the browser
+
+Use this route to prepare a small worksheet without editing JSON. Set up the
+[browser test environment](../development/testing.md#local-browser-review)
+in a checkout. Use originals that your browser can play. H.264 video with
+AAC audio in MP4 is a good starting point. The optional first command
+rehearses on four generated clips and saves nothing.
+
+```sh
+python -m tools.label_accuracy --check
+
+root="$HOME/Videos"
+sheet="$HOME/pyvidsort-private/accuracy.json"
+mkdir -p "$HOME/pyvidsort-private"
+python -m tools.label_accuracy "$root" --output "$sheet" --limit 16
+```
+
+Pick a new worksheet name in an existing private directory outside the
+checkout and source folder. Keep the folder of clips unchanged. The tool
+uses the [benchmark sample](walkthrough.md#matching-the-worksheet-to-the-benchmark)
+and a temporary catalog. The limit is 2–20 clips and defaults to 16.
+Use the [manual route](#make-a-private-worksheet) for a larger sample.
+
+1. Choose a clip and watch the whole sequence, including the ending. Use
+   **Pin for comparison** at a moment you want to revisit. Choose another
+   clip to see the reference beside it, paused at the pinned time.
+2. Enter an **Exact group** for independently verified byte copies and a
+   **Picture group** for the same complete picture sequence. Use unique
+   group names for single clips. The player checks for contradictory labels.
+   Equal sizes or similar frames alone cannot establish byte identity.
+3. For each technical condition, choose **Present** if it occurs anywhere
+   in the clip or **Absent** if you checked and it never occurs. Leave
+   **Unknown** for anything you could not judge. A dark shot can still be valuable.
+4. Choose **Confirm clip** or **Skip clip** for each entry. You can undo a
+   skip. Editing an answer requires confirmation again. Keep at least two
+   clips and disclose any skips when reporting accuracy.
+5. Choose **Save labels** and check the counts in the terminal. The tool
+   rechecks the source before creating the private file. Canceling, closing
+   the window early or exceeding the 60-minute limit discards the session.
+
+For example, a clip and its verified byte copy can both use **A** and
+**P**. A dubbed version can use **B** and **P**. A cut with a different
+ending needs new names for both groups. Skip a clip if the relationship
+is uncertain.
+
+The worksheet contains local paths relative to the input folder, file
+versions, sizes and answers. Keep it private. No detector results are
+shown during labeling. Once the worksheet is saved, go straight to
+[scoring](#run-and-interpret-the-check) with the same `root` and `sheet`.
+Do not run `--prepare` on the saved file.
 
 ## Make a private worksheet
 
@@ -617,6 +670,67 @@ Check the connected volume, free space, decoder support and per-stage
 limits. If a recording changed, prepare a fresh worksheet and recheck the
 labels. Never edit version tokens to make a mismatch disappear.
 
+## Compare previews with originals
+
+Choose a small labeled sample that includes recordings with LRF companions.
+Use the same `root` and `sheet` as above. The second pass decodes originals
+and can be slow. For a quick score, leave out `--compare-sources`.
+
+```sh
+python -m tools.evaluate_accuracy "$root" "$sheet" --compare-sources \
+  --max-seconds 240 --report "$HOME/pyvidsort-private/source-comparison.json"
+```
+
+The evaluator checks exact copies once. It runs automatic selection first,
+then originals only, with a fresh catalog each time. Any sampling option
+such as `--adaptive` applies to both passes. The stage budget starts over
+for each stage. An incomplete stage or a changed source stops the comparison
+without publishing a partial score.
+
+1. Read `exact` and `exact_agreement` first. Investigate any exact error
+   even if the two visual passes agree.
+2. Check `automatic.sources` and `automatic.fallbacks` for each stage.
+   Automatic selection can mix LRFs with originals. If neither stage used
+   an LRF, this was a repeat on originals. Timing differences alone cannot
+   establish a preview benefit.
+3. In `comparison.visual`, read `matches` and `false_positives` separately.
+   Each counts pairs under `both`, `automatic_only`, `originals_only` and
+   `neither`. For example, one true pair in each of the two “only” buckets
+   means the passes found the same number of matches but disagreed on
+   two pairs. A true pair in `neither` was missed twice. A negative pair
+   in `neither` raised no false alarm.
+4. In `comparison.signals`, look at `coverage` before comparing a condition.
+   Only clips with a known label and a usable measurement in **both**
+   passes contribute to the paired outcomes. Each pass also reports its
+   own scores, which can cover different clips.
+5. Read `comparison.automatic_minus_originals` for visual and quality CPU
+   and elapsed seconds, catalog bytes and cache bytes. Negative values mean
+   automatic selection used less. The exact check has its own cost in
+   `exact_metrics`. OS caches can favor the second pass. These numbers
+   measure the trial and say nothing about physical USB reads or space
+   recovered by cleanup.
+   The `peak_rss_bytes` value can include an earlier stage or pass.
+   It cannot tell you which source required more memory.
+
+Use `--report` with any scoring run, including a single pass. Choose a new
+filename outside the checkout and footage. Keep the aggregate file private
+and separate from your worksheet. The [private report rules](../development/creator-trial.md#save-a-private-trial-report)
+also apply here. If publication fails after scoring, retain the JSON on
+stdout. Worksheet preparation uses `--prepare` alone.
+
+### Generated comparison check
+
+On 30 December 2026 the [five-clip fixture](../../tests/test_accuracy.py)
+included a byte copy and one LRF. Automatic selection used four originals
+and one preview in each stage. Originals-only used all five originals.
+Both passes found all five expected picture pairs and raised no false
+alarm on the other four eligible pairs. The exact check found the copy.
+
+In one macOS run, automatic selection used 0.0506 more CPU seconds for
+visual matching and 0.0646 more for quality. The two catalogs were the
+same size and cache bytes were equal. This tiny mixed-source run checks
+the reporting workflow. Use your own sample to judge the trade-off.
+
 ## Camera preview trials
 
 The macOS trial used the same Apple M5 Max, local storage, Python 3.14
@@ -701,7 +815,7 @@ pairs without false matches. Each set had seven positive flags across
 The selected catalog occupied 77,824 bytes per run. A separate check
 verified temporary file contents before and after scoring.
 
-At [acd800f](https://github.com/kurok/pyvidsort/commit/acd800f83522e69a156bb03ce87aa634ff52b281)
+At [618c442](https://github.com/kurok/pyvidsort/commit/618c4421039adbe127535bc4f19969b00c48f0bb)
 the [16 generated examples](walkthrough.md#generated-signal-trial)
 exposed a limitation. Both seek methods found all five visual pairs
 but also flagged two different takes with a common backdrop. That
@@ -752,7 +866,7 @@ On Docker Desktop, the Linux amd64 full test image reproduced the
 three-sample counts for the new rule on both seeds. It ran with two
 virtual CPUs, 2 GiB RAM and no network or host volumes.
 
-The baseline used the matcher at acd800f with the same generator.
+The baseline used the matcher at 618c442 with the same generator.
 CPU times are for the updated visual pass on macOS including children.
 The earlier default pass on seed 771 used 1.186 CPU seconds cold and
 0.043 on repeat. These single runs can vary with concurrent workloads.

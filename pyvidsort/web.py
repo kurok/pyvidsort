@@ -10,6 +10,7 @@ import select
 import socket
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -288,7 +289,9 @@ class Server(ThreadingHTTPServer):
 
     def handle_error(self, request, client_address):
         # Never leak source paths or capabilities via default request diagnostics.
-        print("Local review request interrupted.", flush=True)
+        # A request thread can finish while the caller is writing JSON to stdout.
+        if sys.stderr is not None:
+            print("Local review request interrupted.", file=sys.stderr, flush=True)
 
 
 class Handler(BaseHTTPRequestHandler):

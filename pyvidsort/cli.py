@@ -1,7 +1,6 @@
 """Terminal presentation. All media inspection commands are read-only."""
 
 import argparse
-import fcntl
 import json
 import sqlite3
 import sys
@@ -34,7 +33,7 @@ from .edit_windows import SOFTWARE, VIDEOTOOLBOX
 from .holds import brief
 from .options import HELP, place
 from .options import check as check_options
-from .resources import BYTES_REACHED, TIME_REACHED, Budget, BudgetReached, media_job
+from .resources import BYTES_REACHED, TIME_REACHED, Budget, BudgetReached, catalog_job, media_job
 from .scan import check_new_name, describe_unlisted, describe_unmatched, scan
 from .visual import similar
 
@@ -67,11 +66,22 @@ class WorkDir(argparse.Action):
 
 
 class Parser(argparse.ArgumentParser):
-    """Refuse an empty path in every command. The parsers of the commands have this class too."""
+    """Validate paths and allow opted-in commands to intermix options and arguments."""
 
-    def __init__(self, *args, **settings):
+    def __init__(self, *args, intermixed=False, **settings):
         super().__init__(*args, **settings)
+        self.intermixed = intermixed
         self.register("type", Path, place)
+
+    def parse_known_args(self, args=None, namespace=None):
+        if not self.intermixed:
+            return super().parse_known_args(args, namespace)
+        # Older argparse versions call parse_known_args again during intermixed parsing.
+        self.intermixed = False
+        try:
+            return self.parse_known_intermixed_args(args, namespace)
+        finally:
+            self.intermixed = True
 
     def error(self, message):
         # A pattern of the shell can put the names of files here.
@@ -666,11 +676,7 @@ def run(args):
         if args.command == "scan":
             check_new_name(args.volume or root.name or "/")
     wording.work_folder(home)
-    with media_job(enabled=needs_media(args)), (home / "worker.lock").open("a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise ValueError("This catalog is busy. Wait for the current job.") from exc
+    with media_job(enabled=needs_media(args)), catalog_job(home, wait=1):
         for name in ("review.sqlite", "cleanup.sqlite"):
             flush.settle(home / name)
         if args.command == "cache" and args.unused_frames:
@@ -1381,6 +1387,7 @@ def display(args, data, status):
             "collections",
             "not_taken",
             "cleared_reasons",
+            "replaced_reasons",
         ):
             if key in data:
                 summary[key + "_count"] = len(data[key])

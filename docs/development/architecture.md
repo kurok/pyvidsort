@@ -743,6 +743,20 @@ and sampled quality conditions. The tools that write a private worksheet or
 comparison choose its place with `private_target` in `tools/benchmark_readonly.py`.
 It refuses the checkout and the folders with the clips.
 
+[`tools/label_accuracy.py`](../../tools/label_accuracy.py) uses the
+[restricted local player](../../tools/observe_review.py) to collect
+reference answers before scoring. The browser returns labels in sample order.
+Python supplies the file identities, validates the answers and rechecks
+the source before saving the worksheet. See
+[ADR 0069](../decisions/0069-guided-accuracy-labels.md).
+
+For [paired source checks](../results/accuracy.md#compare-previews-with-originals),
+the evaluator shares one exact comparison and gives each visual and
+quality pass a fresh catalog. [The comparison helper](../../tools/accuracy_comparison.py)
+counts changes by unordered pair or by clip before the scorer discards
+identifiers. [ADR 0070](../decisions/0070-paired-source-accuracy.md)
+defines the common measurement set and the direction of cost differences.
+
 ### Read-only benchmark
 
 `tools/benchmark_readonly.py` restricts private input to the scan, exact
@@ -751,6 +765,10 @@ source stamps between passes and emits aggregate counters. The snapshot uses the
 scanner's list of excluded folders. The exact comparison has its own read and
 time limits, and an unfinished one reports unknown duplicates, see [ADR
 0051](../decisions/0051-trial-coverage.md).
+
+After the stages finish, [`--system-info`](../decisions/0068-benchmark-system-info.md)
+can add four system details to the aggregate report. The benchmark skips
+this collection by default.
 
 An opt-in worker samples only the current temporary profile. It reads directory
 entries and file sizes without following links. The main thread checks sampler
@@ -794,6 +812,12 @@ fresh catalog. The browser sees short-lived playback URLs and the current set.
 Labels and the exact preflight remain in Python. Choices use the decision export
 structure in memory. They never enter the library, cleanup journal or approval
 flow. See [ADR 0037](../decisions/0037-timed-review.md).
+
+[`tools/trial_report.py`](../../tools/trial_report.py) handles exclusive
+publication of the organizer worksheet and the optional aggregate reports
+for guided lookup, review and tagging. It keeps an open directory descriptor
+throughout a trial and publishes only after the trial returns. See
+[ADR 0067](../decisions/0067-private-trial-reports.md).
 
 ### Tagging comparison
 

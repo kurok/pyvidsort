@@ -212,7 +212,7 @@ with `--max-mib`.
 | Option | What it does |
 | --- | --- |
 | `--unused-frames` | Lists these frames and deletes nothing. |
-| `--same-recording` | Shows only frames [without a warning](library.md#clips-that-can-still-exist): the listed file has the same file number, size and modification time, or a scan moved the labels to it. The content is not compared. |
+| `--same-recording` | Shows only frames [without a warning](library.md#clips-that-can-still-exist): the listed file has the same file number, size and modification time, or a scan moved the labels to it. A scan can use a sample to check this. Pruning does not reread the video. |
 | `--preview` | The same as `--unused-frames` alone. This is the default. |
 | `--apply` | Deletes the frames from the preview. Needs `--approved-revision`. |
 | `--approved-revision REVISION` | The value from the preview. If the frames are not the same any more, nothing is deleted. |
@@ -502,7 +502,7 @@ Both commands accept these options:
 | Option | What it does |
 | --- | --- |
 | `--paths-from FILE`, `--collection NAME` | Selects several clips: a list of paths or a saved search. |
-| `--volume NAME` | Only clips of this drive. With `--collection`, it replaces the volume that is saved in the search. `--paths-from` needs it. Alone it selects no clips. |
+| `--volume NAME` | Only clips of this drive. A `--collection` that is saved with another volume is refused. `--paths-from` needs it. Alone it selects no clips. |
 | `--project`, `--client`, `--location`, `--camera`, `--subject`, `--shot-type`, `--notes` | Saves text in this field. |
 | `--favorite`, `--no-favorite` | Sets or removes the favorite mark. |
 | `--project-hold`, `--no-project-hold` | Sets or removes a hold that blocks cleanup. |
@@ -557,7 +557,7 @@ changes the catalog only with `--apply`. See
 
 | Option | What it does |
 | --- | --- |
-| `--volume`, `--clip CLIP_ID`, `--collection` | Selects the clips. Here `--clip` takes an ID, not a path. With `--collection`, `--volume` replaces the volume that is saved in the search. |
+| `--volume`, `--clip CLIP_ID`, `--collection` | Selects the clips. Here `--clip` takes an ID, not a path. A `--collection` that is saved with another volume than `--volume` is refused. |
 | `--output FILE` | The new file. It must be outside your scanned folders. |
 | `--format` | File format. |
 | `--private` | For `tags`: includes notes, location and client. |
@@ -592,7 +592,7 @@ It never removes the originals. See
 | --- | --- |
 | `--clip CLIP_ID`, `--favorite`, `--collection NAME` or `--saved-search NAME` | Required. Chooses the clips: single clips, all clips that you marked as favorites, or a saved search. `--clip` is repeatable. |
 | `--dest DIR` | Required. An existing folder outside your scanned folders. [Do not scan it](batch-and-exchange.md#if-you-scanned-the-archive-folder). |
-| `--volume NAME` | Only clips of this drive. With a saved search, it replaces the volume that is saved in it. |
+| `--volume NAME` | Only clips of this drive. A saved search with another volume is refused. |
 | `--preview` | Shows what would be copied. This is the default. |
 | `--apply` | Makes the copies. If a selected clip does not have the choice Keep, nothing is copied. |
 | `--resume` | Continues an interrupted archive, or adds clips to a finished one. Checks the copies that are already there. |

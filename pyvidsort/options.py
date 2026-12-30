@@ -16,12 +16,11 @@ from .commands import command
 HELP = {
     "volume": "name of the volume, as in the scan",
     "only_volume": "only clips of this volume",
-    "search_volume": "With a saved search, this replaces the volume saved in it",
+    "search_volume": "A saved search with another volume is refused",
     "clip": "only this clip, by its path in the scanned folder. Repeatable",
     "clip_id": "only this clip, by its ID from find. Repeatable",
     "one_clip_id": "clip ID from find",
-    "search": "only clips that the saved search with this name finds. --volume replaces the volume "
-    "saved in it",
+    "search": "only clips that the saved search with this name finds",
     "unknown": "Clips without this detail are left out, for example before a light scan",
     "originals": "read the recordings and not their LRF previews",
     "force": "measure again and replace the saved measurements",
@@ -54,14 +53,21 @@ SELECT = {
     "keeper_volume": VOLUMES,
     "clip": CLIPS,
     "id": CLIPS,
-    "input": EXCHANGE,
+    "input": None,
     "collection": SEARCHES,
     "saved_search": SEARCHES,
     "batch": (("restore", "--volume", "NAME"), "lists the files with their batch."),
     **dict.fromkeys(("exclude", "prefer", "backup", "camera_original", "valuable_audio"), PATTERN),
 }
 # These are not options.
-POSITIONAL = {"id": "The clip ID", "input": "The import file or clip ID"}
+POSITIONAL = {"id": "The clip ID"}
+INPUT = {
+    "import": ("The import file", "Give the path to the JSON or CSV file to import."),
+    "inspect": ("The clip ID", CLIPS),
+    "embed": ("The clip ID", CLIPS),
+    "export": ("The extra argument", EXCHANGE),
+    "selects": ("The extra argument", EXCHANGE),
+}
 # What selects clips only in a search. Other commands save these texts, and an empty one clears
 # the field of a clip.
 FILTER = {
@@ -114,8 +120,10 @@ def check(args, known=None):
             continue
         for value in values if isinstance(values, list) else [values]:
             if blank(name, value, known):
+                option = POSITIONAL.get(name, "--" + name.replace("_", "-"))
+                if name == "input":
+                    option, advice = INPUT[args.operation]
                 if not isinstance(advice, str):
                     words, effect = advice
                     advice = f"{command(*words)} {effect}"
-                option = POSITIONAL.get(name, "--" + name.replace("_", "-"))
                 raise ValueError(f"{option} {state(value)}, so the command did nothing. {advice}")

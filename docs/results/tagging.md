@@ -78,6 +78,25 @@ set needs at least one reference keyword. Single clips can stay empty.
 No model runs during labeling. The new owner-only file contains numbered
 names, content checksums and keywords. Keep it off GitHub.
 
+### Verify the labels before review
+
+Before inviting the reviewer, check the private answer file against the same
+clips in the same order. This step works without a browser, FFmpeg or Gemma.
+
+```sh
+python -m tools.observe_tags --verify-labels "$trial/answers.json" clip1.LRF clip2.LRF clip3.LRF
+```
+
+The command reads up to 96 MiB of clip data, compares each checksum with
+its numbered entry and checks that the files stayed unchanged during the
+read. It makes no copies and creates no catalog. For these three matching
+clips it prints `{"verified_clips": 3, "source_changes": 0}`. No keywords,
+hashes or paths appear in the result. If it refuses, check the order, the
+clip versions and the worksheet. At least one clip must have a keyword.
+
+This verifies the inputs only. The timed comparison checks them again.
+Only an independent reviewer can tell whether the terms are useful.
+
 ### Time both methods
 
 Have a different person review the same files. Start with either method.
@@ -88,6 +107,12 @@ the effect of remembering earlier answers.
 python -m tools.observe_tags --compare "$trial/answers.json" \
   --model gemma4-fast --first manual clip1.LRF clip2.LRF clip3.LRF
 ```
+
+To [save the aggregate result](../development/creator-trial.md#save-a-private-trial-report),
+add `--report "$trial/tagging.json"` before the clips. Use a new name each
+time. This option works with `--compare` and scripted `--check` runs.
+Keep the answer file separate. The labeling and verification commands
+refuse `--report`.
 
 Each pass opens a new library. Choose **Start** when ready. The manual
 pass accepts your own words. In the assisted pass, inspect the displayed
@@ -101,6 +126,12 @@ correction, choose **Preview rename**, inspect the proposed change
 and choose **Apply**. Cancel or Escape leaves the suggestion pending.
 Use **Accept** to keep a suggestion as written. Blank or equivalent
 replacements keep the dialog open.
+
+Add [`--sample-memory`](test-history.md#sample-memory-for-each-stage) to
+`--compare` or `--check` to measure each timed pass separately. The assisted
+pass includes model inference. Labeling, preparation, export and offline
+checks fall outside these windows. The model's own memory limit still
+applies. Avoid adding the overlapping process and model measurements.
 
 #### Correct a saved keyword
 
@@ -151,6 +182,27 @@ with the exports. It prints aggregate JSON. `seconds_saved` is manual
 time minus assisted time. Check both retrieval counts and errors before
 deciding whether any time saving is useful. See the
 [measurement notes](test-history.md#guided-tagging-checks).
+
+### Compare the same searches
+
+In a paired report from `tools.evaluate_tags` or a completed human
+`tools.observe_tags --compare` session, read `retrieval_comparison` alongside
+the two `exact_retrievals` totals. Each distinct reference keyword counts
+once. An exact search must return every expected clip and no others.
+The scorer includes keywords on saved ranges. The guided session also
+checks the actual offline results against each export.
+
+| Field | Which pass returned the exact set |
+| --- | --- |
+| `both` | Both passes |
+| `manual_only` | Manual tagging alone |
+| `assisted_only` | Assisted tagging alone |
+| `neither` | Neither pass |
+
+For example, two passes can each get two of four searches right. If each
+bucket holds one, assistance gained one successful search and lost another.
+The counts reveal that exchange without publishing any keyword or clip name.
+A manual-only report and a scripted tagging check omit this comparison.
 
 ## Can tags find the source clip?
 

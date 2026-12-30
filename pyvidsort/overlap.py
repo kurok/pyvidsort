@@ -46,7 +46,10 @@ def intervals(records, result, budget):
                     p["ambiguous_offset"] = True
             continue
         if len(pairs) == MAX_RUNS:
-            result["warnings"].append("More matches than the pair review limit.")
+            result["warnings"].append(
+                f"Only {MAX_RUNS} matching ranges can be reviewed per comparison. "
+                "More matches remain unchecked. Review both clips before trimming."
+            )
             break
         pairs.append(
             {

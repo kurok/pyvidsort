@@ -2,9 +2,216 @@
 
 This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
-go at the top. An entry describes the project on its date, so numbers in older
-entries can differ from the current state.
+go at the top. Earlier counts describe the project on the date shown.
 
+- 30 December 2026 · [Paired source accuracy](0070-paired-source-accuracy.md)
+  builds on [0035](0035-aligned-comparison.md), [0067](0067-private-trial-reports.md)
+  and [0069](0069-guided-accuracy-labels.md). With five generated clips,
+  one shared exact check found the copy pair. Both passes found the same
+  five expected visual pairs. The private report matched stdout and the
+  sources were unchanged. No creator observation was collected.
+
+- 30 December 2026 · The [direct USB recovery trials](../results/macos-validation.md#direct-usb-recovery-trials)
+  leave [0011](0011-volume-capabilities.md) as it is. The driver for Mac OS
+  Extended (Journaled) reported exclusive rename support on a physical USB drive,
+  and all four recovery cases returned or kept the original bytes. Power loss
+  during a write stays untested.
+
+- 30 December 2026 · [Guided accuracy labels](0069-guided-accuracy-labels.md)
+  use the sample and version checks of [0035](0035-aligned-comparison.md)
+  and the private file creation rules of [0067](0067-private-trial-reports.md).
+  Chrome kept a reference at 2 seconds, blocked a group conflict and
+  required confirmation after a correction. The generated check confirmed
+  three of four clips and skipped one. Focused tests covered cancellation,
+  redirection and changed inputs. No creator evidence was collected.
+
+- 30 December 2026 · [Benchmark system details](0068-benchmark-system-info.md)
+  preserve the coverage checks in [0051](0051-trial-coverage.md) and the
+  timing boundaries of [0064](0064-measuring-trial-passes.md). Six scan
+  passes on a generated clip on macOS completed without source changes.
+  Focused tests covered default omission, unrecognized labels and missing
+  memory readings. The USB trials remain deferred.
+
+- 30 December 2026 · [Private trial reports](0067-private-trial-reports.md)
+  extend [0063](0063-creator-trial-evidence.md). A scripted Chrome review
+  saved exactly the JSON printed on stdout, with mode 0600 and no change to
+  the generated sources. Focused tests covered both tagging modes, debrief
+  answers, replaced folders and output collisions. A library regression
+  interrupted a request during JSON output and verified that the diagnostic
+  went to stderr. The five creator criteria
+  in [0054](0054-unverified-closure.md) remain unverified.
+
+- 30 December 2026 · [Review goal counts](0066-review-goal-counts.md)
+  extend [0053](0053-review-comparisons.md). Generated sets with equal
+  totals and minimum counts exposed different chances of finishing with
+  one copy or one group. Checks covered organizer holds and scoring
+  past reviews without revealing any clips. The observation requirements
+  in [0054](0054-unverified-closure.md) still apply.
+
+- 30 December 2026 · [Offline range choice](0065-offline-range-choice.md)
+  extends [0049](0049-creator-rehearsals.md). Chrome paused at the default
+  and alternative start times on generated clips without requesting media
+  offline. Focused tests rejected stale selections and checked that the
+  files and catalog stayed unchanged. This adds no creator observations.
+
+- 30 December 2026 · [Trial measurements](0064-measuring-trial-passes.md)
+  extend [0030](0030-tag-trials.md) and [0037](0037-timed-review.md).
+  Generated local scans and a Chrome rehearsal produced separate memory
+  readings. Paired scoring distinguished searches gained and lost despite
+  equal totals. Checks covered missing observers and failures during a pass.
+  [0034](0034-runtime-memory.md) still governs the local model limit.
+  Under [0054](0054-unverified-closure.md), the five missing observations
+  remain unchecked.
+
+- 30 December 2026 · [Local creator trials](0063-creator-trial-evidence.md)
+  keep the observation rules of [0023](0023-offline-reference.md),
+  [0030](0030-tag-trials.md) and [0037](0037-timed-review.md). Focused
+  checks covered changed inputs, skipped feedback and report collisions.
+  A scripted Chrome lookup on four generated clips replayed the target
+  range with zero offline media requests. The owner-only report matched
+  stdout. Under [0049](0049-creator-rehearsals.md) and
+  [0054](0054-unverified-closure.md), all five creator criteria remain
+  unverified. The USB cases are deferred.
+
+- 30 December 2026 · The [USB drive check](../development/testing.md#check-a-usb-drive-before-recovery-trials)
+  reuses the macOS capability query in [0011](0011-volume-capabilities.md).
+  It stops before creating trial files. A passing report grants no approval
+  for a move or removal. Preparation repeats the checks and keeps the
+  confirmations required by [0009](0009-reversible-cleanup.md) and
+  [0010](0010-permanent-purge.md). Focused tests covered a reported pass,
+  refusal, symlink loops and incompatible modes. The [Finder trial](../results/macos-validation.md#finder-trash-and-put-back-on-a-local-image)
+  confirmed that a file in Trash still blocks closure and remains recoverable
+  after Put Back. The four direct USB tests remain open.
+
+- 30 December 2026 · All three [hosted jobs on main after #311](https://github.com/kurok/pyvidsort/actions/runs/52730823606)
+  passed at `e0cc3bb`. This verifies the fixes under [0018](0018-local-proposals.md),
+  [0021](0021-browser-batches.md) and [0050](0050-drive-workspace.md).
+  The Linux jobs provide no evidence about macOS USB capabilities under
+  [0011](0011-volume-capabilities.md).
+
+- 30 December 2026 · The [volume of a saved search](../guide/commands.md#decide-tag-and-history)
+  keeps record [0014](0014-verified-archives.md) in force. A command that changes,
+  exports or copies clips refuses a volume that differs from the saved one. Tests
+  cover the refusal for every such command. For a search without a volume and for
+  the same volume, they cover `tag`. `find` and `review` can still replace the
+  saved volume. No saved data changes.
+
+- 30 December 2026 · The [hosted CI findings](https://github.com/kurok/pyvidsort/actions/runs/52720735993)
+  retain [0018](0018-local-proposals.md). If Python can decode suggestion
+  evidence but cannot safely encode it again, the pending suggestion
+  is damaged and can be retried. The browser checks follow
+  [0021](0021-browser-batches.md) and [0050](0050-drive-workspace.md).
+  A damaged journal blocks a fresh selection and a preview of a selection
+  made before the damage. The scan message test now uses the current
+  drive availability check. The image fixture now models creation before
+  attachment. The Python job gets 35 minutes to run the same checks
+  after the previous 20-minute limit interrupted the suite.
+
+- 30 December 2026 · The [USB-backed APFS trial](../results/macos-validation.md#usb-backed-apfs-recovery-after-ejection)
+  follows [0009](0009-reversible-cleanup.md), [0010](0010-permanent-purge.md)
+  and [0011](0011-volume-capabilities.md). Closure verified the survivor
+  and credited zero bytes. A staged copy in macOS Trash blocked closure
+  and was restored byte for byte. After a device number change, `--at-root`
+  restored the original and a parent plan respected the nested volume.
+  Exclusive moves were available only inside the image. Direct USB
+  recovery and the Finder interface remain unverified.
+
+- 30 December 2026 · The [physical scan comparison](../results/macos-validation.md#one-denied-read-and-a-disconnected-drive)
+  confirms records [0001](0001-local-catalog.md) and [0060](0060-unreadable-clips.md).
+  A denied read protected one clip. Loss of the read-only USB drive left
+  the scan incomplete and both IDs available offline. Under
+  [0011](0011-volume-capabilities.md), FAT32 failed the exclusive move
+  check. The recovery cases under 0009 and 0010 remain open on hardware.
+
+- 30 December 2026 · [Interrupted USB purge trials](../development/testing.md#prepare-an-interrupted-purge-on-usb)
+  follow records 0009, 0010 and 0011. A contributor tool creates a private
+  pair on a checked USB mount, keeps the journal on the Mac and uses the
+  regular purge prompt. It stops at a generated file's removal or the final
+  journal update. Closure and restore still require their own approvals.
+  Local checks exercised both stops and cancellation. Physical reconnect
+  and Finder Trash remain unverified.
+
+- 30 December 2026 · [Manual CI runs](../development/testing.md#what-ci-does)
+  follow [ADR 0048](0048-community-triage.md). The manual trigger reuses
+  the same three jobs, read-only permissions and synthetic inputs as push
+  and pull request runs. Physical tests stay local. The trigger does not
+  enable Actions or supply a hosted test result.
+
+- 30 December 2026 · Records 0009, 0010 and 0011 still govern recovery and
+  filesystem capabilities. [ADR 0062](0062-generated-image-layouts.md) covers
+  only the generated images used to test them. A flushed sample survived
+  cloning and remount on APFS, journaled HFS+, exFAT and FAT32. A physical
+  power loss remains untested.
+
+- 30 December 2026 · [Disk image commands](https://github.com/kurok/pyvidsort/issues/293)
+  retain records 0009, 0010 and 0011. Choose the available commands before
+  creating a fixture. Match the generated image path to its whole disk before
+  ejection. Preserve the folder if detachment cannot be confirmed. Disposable
+  APFS and exFAT images passed a write, read-only remount and eject on macOS
+  27.2.1. A changed-device rehearsal restored the original bytes. A mocked
+  formatting failure left the image marked as possibly attached. Physical
+  power loss remains untested.
+
+- 30 December 2026 · [Failed light scans](https://github.com/kurok/pyvidsort/issues/293)
+  still follow record [0060](0060-unreadable-clips.md). When a saved size is zero,
+  the file stamp can show that the failed recording had content. Stale video
+  metadata cannot clear that error. The regression checks a failed retry,
+  refusal of Reject and a successful forced read. The schema is unchanged.
+- 28 December 2026 · [Review and reliability fixes](https://github.com/kurok/pyvidsort/issues/293)
+  keep the existing decisions in force. No catalog migration is needed.
+  - Records 0005, 0007, 0013 and 0019 keep estimates advisory. Apply current creator
+    holds after loading observations. Recompute earlier batch reports that lack this
+    check. A partial overlap report names its limit.
+  - Records 0010 and 0056 cover release previews. The preview names quarantine
+    dependencies without changing holds or approving a purge.
+  - Records 0009, 0016 and 0021 keep approval separate from selection. A replacement
+    at a reserved name gets a refusal. An interrupted operation blocks the batch.
+    A selectable row still needs full verification.
+  - Records 0012, 0013, 0018 and 0058 cover earlier reasons, suggestion IDs and
+    first-label failures. Redaction keeps counts and removes private text.
+  - Records 0014 and 0050 cover damaged transfer records, mark evidence and catalog
+    sizes. Refuse unsafe operations and show unknown totals when needed.
+  - Records 0024, 0026 and 0055 cover interrupted scans, exclusive catalog access
+    and labels tied to a recording. A command waits briefly for a page. Explicit
+    unlock prevents a copied file descriptor from extending the lock. A probable
+    rename is still only a hint and does not transfer a decision.
+- 28 December 2026 · The [file protection fixes](https://github.com/kurok/pyvidsort/issues/293)
+  keep the existing decisions in force.
+  - Records 0009 and 0010 apply to markers added after a scan, including folder and
+    sidecar markers. Live file identity and the saved state in quarantine can link a
+    Keep mark to another path. A copied file with the same size alone does not qualify.
+  - Record 0014 requires verified copies. The macOS archive asks the drive to store
+    file contents before the rename. Linux already waits in `fsync`. A failed request
+    leaves the temporary name. An unsupported request keeps the unconfirmed warning.
+  - Record 0057 requires an unambiguous folder before a damaged entry can be retired.
+    The checks include missing IDs, a claim from another volume and a claim that
+    appears during confirmation.
+  - Generated checks cover blocked moves and purges, original bytes after recovery,
+    interrupted archive copies and safe retries. No physical power failure was tested.
+- 28 December 2026 · The [macOS rehearsal helpers](https://github.com/kurok/pyvidsort/issues/293)
+  still follow records 0009, 0010 and 0011. Ctrl-C waits for an image command
+  to finish and for the helper to record the mount state. Detach targets the
+  device that belongs to the exact generated image. If ownership or release
+  is unclear the helper keeps the image. Tests simulate interrupted operations
+  and a device that stays attached. No physical drive was involved.
+- 28 December 2026 · The documents name commits by the IDs of the present history. No decision
+  record changes.
+  - The history was rewritten on 26 December 2026, so every commit got a new ID. Files, dates and
+    titles of the commits stayed the same.
+  - 14 old IDs on 25 lines were replaced, 9 of them in links that no longer opened. Two headings in
+    the [release checks](../results/release-checks.md) contain such an ID, so links to them changed too.
+  - 13 of the new IDs come from the saved list of old and new IDs. The last one replaces a commit of a
+    pull request that was never on `main`: `db8a432` has the same change and the same program code.
+  - Each new ID belongs to a commit on `main`.
+- 28 December 2026 · [#162](https://github.com/kurok/pyvidsort/issues/162) separates
+  [image results from physical USB checks](../results/macos-validation.md#direct-usb-recovery-trials).
+  Records 0009, 0010 and 0011 still apply. The rehearsal stops a stalled command
+  before detaching its images and reports an invalid response by command name
+  ([#293](https://github.com/kurok/pyvidsort/issues/293)). The checks cover
+  timeout, cancellation, malformed replies and cleanup without touching a physical drive.
+  Under record 0055 the remount check now expects a label only on the new ID of
+  the same recording. Replacement footage and identical copies at another path
+  must not receive it.
 - 25 December 2026 · No command prints a raw control character or a line break from a name, for
   [#201](https://github.com/kurok/pyvidsort/issues/201). No decision record changes.
   - `wording.safe` decides this for all commands. A name that can be printed stays as it is. Any
@@ -1555,7 +1762,7 @@ entries can differ from the current state.
   the [0009](0009-reversible-cleanup.md) recovery path on a USB-backed
   APFS image. Neither result changes which drivers can move files.
 
-- The [integration tests at `c6727b5`](../results/release-checks.md#latest-merge-verification)
+- The [integration tests at `4aa4678`](../results/release-checks.md#latest-merge-verification)
   exercise the inventory transaction in [0001](0001-local-catalog.md)
   and the paired recovery checks in [0025](0025-paired-recovery.md).
   The metadata container verifies the copy-only export rules in
@@ -1589,14 +1796,14 @@ entries can differ from the current state.
   cover APFS, exFAT and a FAT32 USB drive. Records 0024 and 0025 still
   require immediate cache invalidation and recovery before reassignment.
 - [Post-merge verification](../results/release-checks.md#verification-snapshot) at
-  `b94e300`. Records 0009–0011 and 0025 still require separate purge
+  `a388a23`. Records 0009–0011 and 0025 still require separate purge
   approval, survivor verification and filesystem capability checks.
   The [disposable recovery run](../results/macos-validation.md#post-merge-recovery-check)
   exercised those rules. Records 0033–0035 keep sample reuse optional,
   model resource limits explicit and visual matches advisory.
-- The [live MLX follow-up](https://github.com/kurok/pyvidsort/blob/51ed18c290eedd370d958b45b82d001846440a32/TESTING.md#live-mlx-check)
+- The [live MLX follow-up](https://github.com/kurok/pyvidsort/blob/c4b6aeefabf685733025cf69523975d643a1504a/TESTING.md#live-mlx-check)
   verified admission, process shutdown and cached picture reuse on
-  generated footage. The [matched sample](https://github.com/kurok/pyvidsort/blob/17dd2dcadaf3fcfcdbcff621b2de86f6a3649547/docs/walkthrough.md#matching-the-worksheet-to-the-benchmark)
+  generated footage. The [matched sample](https://github.com/kurok/pyvidsort/blob/d225d07d288a0866ef0309510da74df784e899ef/docs/walkthrough.md#matching-the-worksheet-to-the-benchmark)
   ties performance measurements to a blank worksheet. Neither trial
   authorizes cleanup or establishes human review accuracy.
 

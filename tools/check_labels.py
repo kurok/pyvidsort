@@ -152,6 +152,7 @@ def main():
     for fs in CLEANUP:
         drive = Labels(base / fs.replace("+", ""), fs)
         try:
+            drive.image.attach()
             changes(drive, clips)
             passed.append(drive.check())
         finally:

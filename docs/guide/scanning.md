@@ -196,6 +196,11 @@ Repeat your scan command with `--profile light`. If light cannot read the clip, 
 `.part` file is beside it. Wait until the recording is finished and this file is gone. A
 clip that no scan has tried to read is not protected for this reason.
 
+A damaged catalog can show a zero size and old video details beside a read
+error. When the saved file information shows a nonempty clip, a light scan
+checks that conflicting result again. If it still fails, you cannot reject the
+clip. After repairing the recording, add `--force` to repeat a cached failure.
+
 ### Camera cards
 
 Everything inside a `DCIM` folder is protected. If you scan a
@@ -302,6 +307,14 @@ and scan again. For `clip.mp4` you can use any of these names:
 - `clip.keep` or `clip.protect`
 - `clip.mp4.keep` or `clip.mp4.protect`
 - `clip.LRF.keep` or `clip.LRF.protect`, if the clip has an LRF preview
+- `clip.xmp.keep` or `clip.mp4.xmp.protect` to hold the clip through a sidecar name.
+  The [matching rules](#sony-metadata-files) also apply to camera sidecars.
+  The sidecar itself can be absent.
+
+A file or folder named exactly `.keep` or `.protect` holds every clip directly in that
+folder. The hold does not extend to subfolders. Names match regardless of letter case.
+Cleanup checks again before moving a clip and before permanent removal, even when
+the marker appeared after the last scan. Rescan to update the catalog and estimates.
 
 The part before the last dot counts, also if it has only dots. So `..keep` protects `..mp4`.
 

@@ -803,6 +803,21 @@ class DamagedStateTests(unittest.TestCase):
         self.assertIsNotNone(batch.stamp(self.home, "SHOOT"))
         self.each(check)
 
+    def test_workspace_size_uses_the_file_stamp_if_the_catalog_size_is_damaged(self):
+        self.scan()
+        options = parser().parse_args(["web", "--workspace", "--volume", "SHOOT"])
+        size = sum(path.stat().st_size for path in self.root.iterdir())
+        for damaged in ("bad size", -1):
+            with self.subTest(damaged=damaged):
+                self.sql(
+                    "UPDATE clips SET size=? WHERE path='b.mp4'", damaged, name="catalog.sqlite"
+                )
+                with closing(catalog.connect(self.home)) as db:
+                    self.assertEqual(Workspace(db, self.home, options).summary["bytes"], size)
+        self.sql("UPDATE clips SET stamp='null' WHERE path='b.mp4'", name="catalog.sqlite")
+        with closing(catalog.connect(self.home)) as db:
+            self.assertIsNone(Workspace(db, self.home, options).summary["bytes"])
+
     @unittest.skipUnless(find_spec("numpy"), "Requires the quality extra")
     def test_visual_reports_go_on(self):
         from pyvidsort import quality, visual

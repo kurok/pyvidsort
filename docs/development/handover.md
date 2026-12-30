@@ -14,6 +14,14 @@ To resume, reopen #1 and the issue whose check you want to run. Then follow its
 section below. The [roadmap](roadmap.md#remaining-release-checks) explains why
 the checks are still missing.
 
+## Prepare locally
+
+Use the [local trial options](roadmap.md#creator-trials-without-usb) to verify
+an existing tag worksheet, retain a completed lookup or ask about costs after
+both timed passes. A rehearsal or an input check leaves the issue counts
+unchanged. The four hardware checks in [#162](https://github.com/kurok/pyvidsort/issues/162)
+[passed on 30 December 2026](../results/macos-validation.md#direct-usb-recovery-trials).
+
 ## Resume safely
 
 1. Set up a clean checkout with the
@@ -47,6 +55,13 @@ trial.
 - [ ] Report exact-match errors, near-match precision and recall, and technical
   false alarms separately. Include the creator comparison from #2 and an offline
   lookup of a tagged range with playback after reconnect.
+
+For the accuracy check, a reviewer can [label a sample in the browser](../results/accuracy.md#label-clips-in-the-browser)
+before seeing any detector results. Keep the worksheet private and report
+how many clips the reviewer skipped.
+Use [the paired check](../results/accuracy.md#compare-previews-with-originals)
+to see which detections change when previews are available. Record actual
+LRF use and fallback counts alongside the costs.
 
 In the [previous guided attempt](creator-trial.md#creator-lookup-result) the
 creator chose another clip. Six scripted successes do not establish creator

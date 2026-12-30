@@ -222,6 +222,8 @@ def analyze(db, name, budget, *, force=False, **options):
         force=force,
         **options,
     )
+    redundancy.apply_holds(db, name, budget.home, records)
+    result["creator_holds_checked"] = True
     result.update(scoring_version=1, analyzed=len(records), excluded=[])
     try:
         for record in records:

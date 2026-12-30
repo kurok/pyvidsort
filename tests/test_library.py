@@ -2,13 +2,14 @@ import io
 import json
 import os
 import unicodedata
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from unittest import skipUnless
 from unittest.mock import patch
 
-from pyvidsort import archive, library, suggestions
+from pyvidsort import archive, cli, library, suggestions
 from pyvidsort.cleanup import Cleanup
 from pyvidsort.cli import main, parser, run
+from pyvidsort.library_web import Library
 from pyvidsort.review import Session, Stale
 from tests.test_web import ReviewFixture
 
@@ -179,6 +180,14 @@ class LibraryTests(ReviewFixture):
         self.assertEqual(self.invoke("review", "--resume")["files"], 0)
         self.assertEqual(self.target.read_bytes(), b"0123456789")
 
+    def test_tag_ids_can_follow_and_surround_options(self):
+        first, second = self.ids
+        saved = self.invoke("tag", "add", "--tag", "wide", first)
+        self.assertTrue(saved["applied"])
+        saved = self.invoke("tag", "add", first, "--tag", "coast", second, "--apply")
+        self.assertTrue(saved["applied"])
+        self.assertEqual(self.invoke("find", "--tag", "coast")["files"], 2)
+
     def test_interactive_pause_and_resume(self):
         with (
             patch("sys.stdin.isatty", return_value=True),
@@ -190,6 +199,29 @@ class LibraryTests(ReviewFixture):
         self.assertEqual(
             self.invoke("find", "--choice", "keep")["items"][0]["data"]["reason"], "select"
         )
+
+    def test_browser_reports_which_search_text_is_too_long(self):
+        page = Library(self.session)
+        for field, label in (("search", "Search text"), ("project", "Project filter")):
+            with self.subTest(field=field):
+                page.request({"action": "find", field: "é" * 250})
+                message = f"{label} can have up to 250 characters, not 251."
+                with self.assertRaisesRegex(Stale, message):
+                    page.request({"action": "find", field: "é" * 251})
+
+    def test_interrupted_browser_request_keeps_cli_json_readable(self):
+        self.launch(library_only=True)
+        display = cli.display
+        errors = io.StringIO()
+
+        def interrupted(*args, **kwargs):
+            # A request can end while another command is printing its result.
+            self.server.handle_error(None, ("127.0.0.1", 0))
+            display(*args, **kwargs)
+
+        with redirect_stderr(errors), patch.object(cli, "display", interrupted):
+            self.assertEqual(self.invoke("find")["files"], 2)
+        self.assertEqual(errors.getvalue(), "Local review request interrupted.\n")
 
     def test_browser_revisions_and_session_limits(self):
         self.launch(library_only=True)

@@ -506,7 +506,7 @@ class ChoiceTests(Messages):
         uid = self.ids()[self.target.name]
         target = self.home / "edits.json"
 
-        def imported(**fields):
+        def imported(*options, **fields):
             target.unlink(missing_ok=True)
             self.terminal("decisions", "export", "--output", target)
             doc = json.loads(target.read_text())
@@ -514,18 +514,29 @@ class ChoiceTests(Messages):
                 if row["id"] == uid:
                     row.update(fields)
             target.write_text(json.dumps(doc))
-            return self.terminal("decisions", "import", target, "--apply")
+            return self.terminal("decisions", "import", target, *(options or ("--apply",)))
 
         self.terminal("decide", uid, "--reject", "--acknowledge-unique", "--reason", "blurred")
         self.assertIn("1 reason of the earlier choice cleared", imported(choice="keep"))
         self.assertEqual(self.saved(uid), ("keep", ""))
-        self.assertNotIn("cleared", imported(reason="sharp"))
+        self.assertNotIn("replaced", imported(reason="sharp"))
         self.assertEqual(self.saved(uid), ("keep", "sharp"))
+        self.assertIn("1 earlier reason will be replaced", imported("--preview", reason="steady"))
+        self.assertEqual(self.saved(uid), ("keep", "sharp"))
+        (replaced,) = self.data("decisions", "import", target)["replaced_reasons"]
+        self.assertEqual(replaced, {"id": uid, "path": self.target.name, "reason": "sharp"})
+        redacted = json.loads(self.terminal("decisions", "import", target, "--redact"))
+        self.assertEqual(redacted["replaced_reasons_count"], 1)
+        self.assertNotIn("sharp", json.dumps(redacted))
+        self.assertIn("'sharp'", imported(reason="steady"))
+        self.assertEqual(self.saved(uid), ("keep", "steady"))
         self.assertNotIn("cleared", imported(notes="n"))
-        self.assertEqual(self.saved(uid), ("keep", "sharp"))
+        self.assertEqual(self.saved(uid), ("keep", "steady"))
+        self.assertIn("'steady'", imported(reason=""))
+        self.assertEqual(self.saved(uid), ("keep", ""))
         self.terminal("decide", uid, "--undecided")
         self.terminal("decide", uid, "--reject", "--acknowledge-unique", "--reason", "blurred")
-        imported(choice="later", reason="look again")
+        self.assertIn("'blurred'", imported(choice="later", reason="look again"))
         self.assertEqual(self.saved(uid), ("later", "look again"))
 
         page = library_web.Library(Session.recovery(self.db, self.home, "Test"))

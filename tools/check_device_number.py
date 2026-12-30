@@ -9,6 +9,7 @@ import argparse
 import json
 import os
 import plistlib
+import re
 import shutil
 import signal
 import subprocess
@@ -16,7 +17,7 @@ import sys
 import tempfile
 import time
 import traceback
-from contextlib import redirect_stdout
+from contextlib import redirect_stdout, suppress
 from pathlib import Path
 
 from pyvidsort import catalog
@@ -28,8 +29,9 @@ from .fixtures import generate
 ROOT = Path(__file__).resolve().parents[1]
 TEMP = "/private/tmp"
 CHILD = "from tools.check_device_number import child; child()"
-SECONDS = 60  # for one hdiutil command
-SETTLE = 5  # seconds for the helper of macOS to finish after hdiutil itself was cut off
+SECONDS = 60  # for one disk image command
+COMMAND_SECONDS = 60  # for one pyvidsort command
+SETTLE = 5  # seconds for the helper of macOS to finish after a disk image command was cut off
 PAUSES = (0, 0.2, 1, 2, 4)  # seconds before each attempt to detach
 PASSED, FAILED, UNSUPPORTED, NOT_POSSIBLE, STOPPED = 0, 1, 2, 3, 130
 
@@ -51,7 +53,7 @@ class Stopped(Exception):
 
 
 class Stop:
-    """Remember Ctrl-C. Only the steps ask for it, so it cuts off no hdiutil and no cleanup."""
+    """Remember Ctrl-C until a check step can stop safely."""
 
     def __init__(self):
         self.seen = False
@@ -68,11 +70,15 @@ class Stop:
             raise Stopped
 
 
-def hdiutil(*args):
-    # In its own session, Ctrl-C in the terminal does not reach hdiutil.
+def image_command(*command):
+    # A separate session keeps Ctrl-C in the terminal from reaching the command.
+    program, action, *args = command
+    label = f"{Path(program).name} {action}"
+    if action == "image":
+        label += f" {args[0]}"
     try:
         done = subprocess.run(
-            ["/usr/bin/hdiutil", *map(str, args)],
+            list(map(str, command)),
             check=False,
             stdin=subprocess.DEVNULL,
             capture_output=True,
@@ -80,10 +86,10 @@ def hdiutil(*args):
             timeout=SECONDS,
         )
     except subprocess.TimeoutExpired as error:
-        raise RuntimeError(f"hdiutil {args[0]} did not end in {SECONDS} seconds") from error
+        raise RuntimeError(f"{label} did not end in {SECONDS} seconds") from error
     if done.returncode:
         reason = done.stderr.decode(errors="replace").strip().rpartition("\n")[2]
-        raise RuntimeError(f"hdiutil {args[0]} failed with status {done.returncode}: {reason}")
+        raise RuntimeError(f"{label} failed with status {done.returncode}: {reason}")
     return done.stdout
 
 
@@ -98,26 +104,34 @@ class Drive(Image):
         self.device = None
         self.cut_off = False
 
-    def change(self, *args):
+    def change(self, *command):
         """Create or attach the image. A command that fails can leave it attached."""
         self.stop.check()
         self.cut_off = True
-        report = hdiutil(*args)
+        report = image_command(*command)
         self.cut_off = False
         return report
 
     def create(self):
-        self.change("create", "-size", "256m", "-fs", self.fs, "-volname", self.name, self.path)
+        self.change(*self.create_command())
 
     def attach(self):
         self.mount.mkdir(exist_ok=True)
-        options = ("-plist", "-nobrowse", "-noautoopen", "-readwrite", "-mountpoint", self.mount)
-        report = self.change("attach", *options, self.path)
-        for entry in plistlib.loads(report)["system-entities"]:
-            if entry.get("mount-point") == str(self.mount):
-                self.device = entry["dev-entry"]
+        command = self.attach_command(plist=True)
+        report = self.change(*command)
+        mounted = [
+            entry.get("dev-entry")
+            for entry in plistlib.loads(report)["system-entities"]
+            if entry.get("mount-point") == str(self.mount)
+        ]
+        if len(mounted) == 1 and isinstance(mounted[0], str):
+            device = mounted[0]
+            if self.modern and device.startswith("disk"):
+                device = f"/dev/{device}"
+            if re.fullmatch(r"/dev/disk[0-9]+(?:s[0-9]+)*", device):
+                self.device = device
         if not self.device:
-            raise RuntimeError("hdiutil reported no device for the mount point.")
+            raise RuntimeError(f"{Path(command[0]).name} reported no device for the mount point.")
         self.verify()
 
     def identity(self):
@@ -126,14 +140,23 @@ class Drive(Image):
 
     def devices(self):
         """List the devices of this image file, or nothing if hdiutil does not list the file."""
-        for image in plistlib.loads(hdiutil("info", "-plist"))["images"]:
-            if image["image-path"] == str(self.path):
-                devices = [entry.get("dev-entry") for entry in image.get("system-entities", ())]
-                # macOS shows this while it still attaches or detaches the image.
-                if not devices or None in devices:
-                    raise RuntimeError("hdiutil lists the image without its devices")
-                return devices
-        return []
+        images = plistlib.loads(image_command("/usr/bin/hdiutil", "info", "-plist"))["images"]
+        matches = [image for image in images if image["image-path"] == str(self.path)]
+        if not matches:
+            return []
+        if len(matches) != 1:
+            raise RuntimeError("hdiutil lists multiple attachments of the image")
+        (image,) = matches
+        devices = [entry.get("dev-entry") for entry in image.get("system-entities", ())]
+        # macOS can list an image without its devices while it attaches or detaches.
+        if not devices or any(
+            not isinstance(device, str) or not re.fullmatch(r"/dev/disk[0-9]+(?:s[0-9]+)*", device)
+            for device in devices
+        ):
+            raise RuntimeError("hdiutil lists the image without its devices")
+        if self.modern and not re.fullmatch(r"/dev/disk[0-9]+", devices[0]):
+            raise RuntimeError("hdiutil does not list the whole disk first for the image")
+        return devices
 
     def detach(self):
         """Never use force. Return only when macOS no longer lists the image."""
@@ -148,7 +171,8 @@ class Drive(Image):
                     self.device = self.device or devices[0]
                     if self.device not in devices:
                         raise RuntimeError("somebody else attached the image again")
-                    hdiutil("detach", self.device)
+                    device = devices[0] if self.modern else self.device
+                    image_command(*self.detach_command(device))
                     devices = self.devices()
                 if not devices and not self.mount.is_mount():
                     self.device = None
@@ -162,14 +186,16 @@ class Drive(Image):
 
     def advice(self):
         """Tell a person what to do after detach() failed. Ask macOS again for the device."""
+        command = "diskutil eject" if self.modern else "hdiutil detach"
         try:
             (device, *_) = self.devices()
         except Exception:  # noqa: BLE001 - without an answer, the person must look
             return (
                 f"It is not clear whether {self.path} is attached. Run hdiutil info. If it lists "
-                "exactly this path, run hdiutil detach with the first /dev/disk entry below it."
+                f"exactly this path once and its first device is a whole disk (e.g. /dev/disk4), "
+                f"run {command} with that device."
             )
-        return f"{self.path} is still attached. Run: hdiutil detach {device}"
+        return f"{self.path} is still attached. Run: {command} {device}"
 
 
 def clean_up(base, drives):
@@ -207,6 +233,34 @@ def child():
     json.dump(result, output)
 
 
+def valid_report(command, report):
+    """Validate the parts of each command's report that the check reads."""
+    if not isinstance(report, dict):
+        return False
+    if command == "scan":
+        return isinstance(report.get("complete"), bool) and isinstance(report.get("errors"), list)
+    if command == "restore":
+        if not isinstance(report.get("applied"), bool) or not isinstance(
+            report.get("errors"), list
+        ):
+            return False
+        # The check only reads entries after a successful restore.
+        if not report["applied"] or report["errors"]:
+            return True
+    field = {"find": "items", "plan": "recordings", "restore": "entries"}.get(command)
+    if field is None:
+        return True
+    rows = report.get(field)
+    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+        return False
+    (row,) = rows
+    if command == "restore":
+        return isinstance(row.get("device_changed", False), bool)
+    return isinstance(row.get("id"), str) and (
+        command != "plan" or isinstance(row.get("path"), str)
+    )
+
+
 def ask(args, confirm, stop):
     """Run one command in its own process. The files that it has open on an image end with it."""
     command = [sys.executable, *["-B"] * sys.dont_write_bytecode, "-c", CHILD]
@@ -218,19 +272,42 @@ def ask(args, confirm, stop):
         stderr=subprocess.PIPE,
         start_new_session=True,
     ) as process:
+        end = time.monotonic() + COMMAND_SECONDS
         try:
             while True:
+                stop.check()
+                remaining = end - time.monotonic()
+                if remaining <= 0:
+                    raise Failed(
+                        f"pyvidsort {args[0]} did not finish within {COMMAND_SECONDS:g} seconds. "
+                        "Run the check again."
+                    )
                 try:
-                    output, errors = process.communicate(timeout=0.1)
+                    output, errors = process.communicate(timeout=min(0.1, remaining))
                     break
                 except subprocess.TimeoutExpired:
-                    stop.check()
+                    continue
         except BaseException:
-            process.kill()  # The with statement waits for its end.
+            # A probe can also hold the image open. The with statement reaps the command.
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
             raise
     if process.returncode:
         raise Failed(f"pyvidsort {args[0]} ended early:\n{errors.decode(errors='replace')}")
-    return json.loads(output)
+    invalid = f"pyvidsort {args[0]} returned an invalid response. Run the check again."
+    try:
+        result = json.loads(output)
+    except (ValueError, RecursionError) as error:
+        raise Failed(invalid) from error
+    if (
+        not isinstance(result, dict)
+        or len(result) != 1
+        or not (
+            valid_report(args[0], result.get("report")) or isinstance(result.get("refused"), str)
+        )
+    ):
+        raise Failed(invalid)
+    return result
 
 
 def expect(condition, message):
@@ -363,12 +440,15 @@ def main():
             f"The check was not possible. The image returned with the same device number {same}. "
             "Run the command again."
         )
-    except Exception:  # noqa: BLE001 - the cleanup follows, then the status reports it
+    except Exception as error:  # noqa: BLE001 - the cleanup follows, then the status reports it
         if stop.seen:
             result = STOPPED
             message = "Stopped. The check is not complete."
         else:
-            traceback.print_exc()
+            if isinstance(error, Failed):
+                print(error, file=sys.stderr)
+            else:
+                traceback.print_exc()
             message = "Failed. The reason is above."
     finally:
         left = clean_up(base, drives)

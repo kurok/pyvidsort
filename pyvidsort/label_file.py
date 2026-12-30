@@ -152,8 +152,15 @@ def adopt(db, expected):
 
     This also passes over a step that the drive did not confirm, and the next change reports it.
     """
-    with suppress(sqlite3.OperationalError):
+    try:
         identify(db)
+    except sqlite3.OperationalError as exc:
+        # A read can still work. Report the cause only if the first write needs this ID.
+        # Python before 3.11 has no sqlite_errorname.
+        db.label_disk_full = (
+            getattr(exc, "sqlite_errorname", None) == "SQLITE_FULL"
+            or "disk is full" in str(exc).lower()
+        )
     if expected:
         if own_id(db) != expected[0]:
             raise Lost(REPLACED)
@@ -171,6 +178,11 @@ def record(db):
     uid = own_id(db)
     if uid is None:
         # An ID from this transaction could be undone. Then the record would name one that no file has.
+        if getattr(db, "label_disk_full", False):
+            raise Stale(
+                "The work directory's drive is full. Nothing was saved. "
+                "Free space on that drive and repeat the command."
+            )
         raise Stale(NO_ID)
     note(db.home, uid, FIRST)
     db.recorded = True

@@ -91,3 +91,12 @@ came with the segment feature.
 | [0058](0058-lost-labels.md) | Accepted | Record the ID of the label file, and refuse to work without the labels until a person accepts their loss |
 | [0060](0060-unreadable-clips.md) | Accepted | Protect a clip that no scan could read until a light or deep scan reads it |
 | [0061](0061-retire-a-volume.md) | Accepted | Let a person retire a volume whose drive is gone, and keep its protections for the same files |
+| [0062](0062-generated-image-layouts.md) | Accepted | Generate and verify disposable macOS disk image layouts without physical media |
+| [0063](0063-creator-trial-evidence.md) | Accepted | Check tag inputs, keep completed lookup reports and collect optional feedback after timed review |
+| [0064](0064-measuring-trial-passes.md) | Accepted | Measure live process-tree memory per trial stage and compare the same exact searches across tagging passes |
+| [0065](0065-offline-range-choice.md) | Accepted | Verify a saved range chosen offline and preserve the original search match |
+| [0066](0066-review-goal-counts.md) | Accepted | Match the number of copies and exact groups that can each satisfy the storage goal |
+| [0067](0067-private-trial-reports.md) | Accepted | Save aggregate results of completed local creator trials without overwriting earlier reports |
+| [0068](0068-benchmark-system-info.md) | Accepted | Include optional, limited system details after the measured benchmark stages |
+| [0069](0069-guided-accuracy-labels.md) | Accepted | Review clips in a local player and save independent accuracy labels separately from scoring |
+| [0070](0070-paired-source-accuracy.md) | Accepted | Compare automatic previews and originals against the same independent labels |

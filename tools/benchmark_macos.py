@@ -5,14 +5,16 @@ import io
 import json
 import os
 import plistlib
+import re
 import secrets
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
 import tempfile
 from contextlib import ExitStack, closing, contextmanager, redirect_stdout
-from functools import partial
+from functools import lru_cache, partial
 from pathlib import Path
 from unittest.mock import patch
 
@@ -33,11 +35,63 @@ def show(**data):
 
 
 def disk_info(path):
-    return plistlib.loads(subprocess.check_output(["/usr/sbin/diskutil", "info", "-plist", path]))
+    return plistlib.loads(
+        subprocess.check_output(
+            ["/usr/sbin/diskutil", "info", "-plist", path], start_new_session=True
+        )
+    )
+
+
+@contextmanager
+def finish_image_command():
+    """Deliver Ctrl-C after the image command and its state updates finish."""
+    handler = signal.getsignal(signal.SIGINT)
+    if not callable(handler):
+        yield
+        return
+    interrupt = None
+
+    def remember(number, frame):
+        nonlocal interrupt
+        interrupt = (number, frame)
+
+    signal.signal(signal.SIGINT, remember)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, handler)
+    if interrupt:
+        handler(*interrupt)
 
 
 def command(*args):
+    if args[0] in ("/usr/bin/hdiutil", "/usr/sbin/diskutil"):
+        with finish_image_command():
+            subprocess.run(args, check=True, stdout=subprocess.DEVNULL, start_new_session=True)
+        return
     subprocess.run(args, check=True, stdout=subprocess.DEVNULL)
+
+
+@lru_cache(maxsize=1)
+def supports_diskutil_images():
+    """Select a command set before creating anything. Never retry a failed operation with another tool."""
+    for verbs, flags in (
+        (("create", "blank"), ("--volumeName", "--fs", "ExFAT", "APFS")),
+        (("attach",), ("--nobrowse", "--readOnly", "--mountPoint", "--plist", "--noMount")),
+    ):
+        try:
+            help_text = subprocess.check_output(
+                ["/usr/sbin/diskutil", "image", *verbs, "--help"],
+                start_new_session=True,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=10,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return False
+        if not all(flag in help_text for flag in flags):
+            return False
+    return True
 
 
 class Image:
@@ -50,6 +104,80 @@ class Image:
         self.name = "PV" + secrets.token_hex(4).upper()
         self.uuid = None
         self.attached = False
+        self.attach_completed = False
+
+    @property
+    def modern(self):
+        return supports_diskutil_images()
+
+    def create_command(self, *options):
+        # The flush fixtures require a specific partition map or journaled HFS+.
+        if self.modern and not options and self.fs in ("APFS", "ExFAT"):
+            return (
+                "/usr/sbin/diskutil",
+                "image",
+                "create",
+                "blank",
+                "--size",
+                str(256 * MIB),
+                "--fs",
+                self.fs,
+                "--volumeName",
+                self.name,
+                self.path,
+            )
+        return (
+            "/usr/bin/hdiutil",
+            "create",
+            "-size",
+            "256m",
+            "-fs",
+            self.fs,
+            "-volname",
+            self.name,
+            *options,
+            self.path,
+        )
+
+    def create(self, *options):
+        # Formatting can attach the image temporarily. Until the command succeeds,
+        # callers must treat the image as possibly attached and preserve its folder.
+        args = self.create_command(*options)
+        with finish_image_command():
+            self.attach_completed = False
+            self.attached = True
+            command(*args)
+            self.attached = False
+
+    def attach_command(self, readonly=False, *, plist=False):
+        if self.modern:
+            return (
+                "/usr/sbin/diskutil",
+                "image",
+                "attach",
+                *(("--plist",) if plist else ()),
+                "--nobrowse",
+                *(("--readOnly",) if readonly else ()),
+                "--mountPoint",
+                self.mount,
+                self.path,
+            )
+        return (
+            "/usr/bin/hdiutil",
+            "attach",
+            *(("-plist",) if plist else ()),
+            "-nobrowse",
+            "-noautoopen",
+            "-readonly" if readonly else "-readwrite",
+            "-mountpoint",
+            self.mount,
+            self.path,
+        )
+
+    def detach_command(self, device):
+        if self.modern:
+            return "/usr/sbin/diskutil", "eject", device
+        return "/usr/bin/hdiutil", "detach", device
 
     def check(self, path):
         d = disk_info(path)
@@ -72,52 +200,78 @@ class Image:
         return d
 
     def attach(self, readonly=False):
-        self.mount.mkdir(exist_ok=True)
-        self.attached = True
-        command(
-            "/usr/bin/hdiutil",
-            "attach",
-            "-nobrowse",
-            "-noautoopen",
-            "-readonly" if readonly else "-readwrite",
-            "-mountpoint",
-            self.mount,
-            self.path,
+        with finish_image_command():
+            self.mount.mkdir(exist_ok=True)
+            self.attach_completed = False
+            self.attached = True
+            command(*self.attach_command(readonly))
+            self.attach_completed = True
+            assert bool(self.verify()["WritableVolume"]) != readonly
+
+    def image_device(self):
+        """Find the whole device currently backed by this exact generated image."""
+        report = subprocess.check_output(
+            ["/usr/bin/hdiutil", "info", "-plist"], start_new_session=True
         )
-        assert bool(self.verify()["WritableVolume"]) != readonly
+        expected = os.path.abspath(self.path)
+        images = [
+            image
+            for image in plistlib.loads(report)["images"]
+            if os.path.abspath(image["image-path"]) == expected
+        ]
+        if not images:
+            return None
+        if len(images) == 1:
+            entries = images[0].get("system-entities", [])
+            if entries:
+                device = entries[0].get("dev-entry", "")
+                if re.fullmatch(r"/dev/disk[0-9]+", device):
+                    return device
+        raise RuntimeError(f"Cannot identify the device attached to {self.path}. See hdiutil info.")
 
     def detach(self):
-        self.verify()
-        command("/usr/bin/hdiutil", "detach", self.mount)
-        if self.mount.is_mount():
-            raise RuntimeError("Image is still mounted.")
-        self.attached = False
+        if not self.attached:
+            return
+        with finish_image_command():
+            if self.mount.is_mount():
+                self.verify()
+            device = self.image_device()
+            if device:
+                command(*self.detach_command(device))
+            elif not self.attach_completed:
+                # A failed attach can leave DiskImages working after hdiutil exits.
+                raise RuntimeError(f"Cannot confirm detachment of {self.path}. See hdiutil info.")
+            if self.mount.is_mount() or self.image_device() is not None:
+                raise RuntimeError(f"Image {self.path} is still attached. See hdiutil info.")
+            self.attached = False
 
     @contextmanager
     def offline(self, *, change_mount=False):
         # Unmount the filesystem but retain the virtual device for stable identity.
         device = self.verify()["DeviceNode"]
-        command("/usr/sbin/diskutil", "unmount", self.mount)
-        assert not self.mount.is_mount()
-        self.mount.mkdir(exist_ok=True)
         try:
+            with finish_image_command():
+                command("/usr/sbin/diskutil", "unmount", self.mount)
+                assert not self.mount.is_mount()
+                self.mount.mkdir(exist_ok=True)
             yield
         finally:
-            self.check(device)
-            if change_mount:
-                alternate = self.mount.with_name(self.fs + "-new")
-                alternate.mkdir()
-                self.mount = alternate
-            command(
-                "/usr/sbin/diskutil",
-                "mount",
-                "-mountOptions",
-                "nobrowse",
-                "-mountPoint",
-                self.mount,
-                device,
-            )
-            self.verify()
+            with finish_image_command():
+                if not self.mount.is_mount():
+                    self.check(device)
+                    if change_mount:
+                        self.mount = self.mount.with_name(self.fs + "-new")
+                    self.mount.mkdir(exist_ok=True)
+                    command(
+                        "/usr/sbin/diskutil",
+                        "mount",
+                        "-mountOptions",
+                        "nobrowse",
+                        "-mountPoint",
+                        self.mount,
+                        device,
+                    )
+                    self.verify()
 
 
 def call(home, *args, volume="Demo"):
@@ -727,17 +881,7 @@ def main():
     for fs in ("ExFAT", "APFS"):
         show(volume=fs)
         image = Image(base, fs)
-        command(
-            "/usr/bin/hdiutil",
-            "create",
-            "-size",
-            "256m",
-            "-fs",
-            fs,
-            "-volname",
-            image.name,
-            image.path,
-        )
+        image.create()
         try:
             image.attach()
             root = image.mount / "clips"

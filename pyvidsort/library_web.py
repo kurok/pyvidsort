@@ -1,7 +1,6 @@
 """A separate searchable metadata view with private, checked playback."""
 
 import copy
-import fcntl
 import re
 import secrets
 import time
@@ -26,7 +25,7 @@ from . import (
 )
 from .commands import Lines
 from .mounts import Drives
-from .resources import Budget, media_job
+from .resources import Budget, catalog_job, media_job
 from .review import RECONNECT, Stale, no_answer, still_waiting
 
 
@@ -100,13 +99,9 @@ class Library:
             "copy",
             "storage",
         )
-        with media_job(enabled=analysis, wait=1), (self.home / "worker.lock").open("a") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as exc:
-                raise Stale("Catalog busy. Try again.") from exc
+        with media_job(enabled=analysis, wait=1), catalog_job(self.home, Stale):
+            action = body["action"]
             with closing(catalog.connect(self.home)) as index, library.connect(self.home) as db:
-                action = body.get("action")
                 if action in ("reference", "origins"):
                     uid = library.text(body["id"], 32)
                     # Both lookups use local data even if the drive is offline.
@@ -287,12 +282,13 @@ class Library:
         if not isinstance(sort, str) or sort not in SORTS:
             raise ValueError("Unknown library sort.")
         resume = body.get("resume")
+        selected_range = None
         if "resume" in body:
             if "save" in body:
                 raise ValueError("Reconnect cannot save a collection.")
             if (
                 not isinstance(resume, dict)
-                or set(resume) != {"id", "revision", "seek"}
+                or set(resume) - {"range"} != {"id", "revision", "seek"}
                 or not isinstance(resume["id"], str)
                 or not re.fullmatch(r"[0-9a-f]{32}", resume["id"])
                 or type(resume["revision"]) is not int
@@ -301,6 +297,19 @@ class Library:
                 or not 0 <= resume["seek"] < float("inf")
             ):
                 raise ValueError("Invalid reconnect selection.")
+            if "range" in resume:
+                selected_range = resume["range"]
+                if (
+                    not isinstance(selected_range, dict)
+                    or set(selected_range) != {"index", "start", "end"}
+                    or type(selected_range["index"]) is not int
+                    or selected_range["index"] < 0
+                    or any(
+                        type(selected_range[key]) not in (int, float) for key in ("start", "end")
+                    )
+                    or not 0 <= selected_range["start"] < selected_range["end"] < float("inf")
+                ):
+                    raise ValueError("Invalid reconnect range.")
         q = {}
         if body.get("collection"):
             q = searches.collection(db, body["collection"])
@@ -321,9 +330,15 @@ class Library:
                 if type(value) not in (float, int) or not 0 <= value <= 1_000_000_000:
                     raise Stale("Invalid dimension or duration.")
                 q[key] = value
-        for key in ("search", "camera", "project", "since", "until"):
+        for key, label in (
+            ("search", "Search text"),
+            ("camera", "Camera filter"),
+            ("project", "Project filter"),
+            ("since", "Start date"),
+            ("until", "End date"),
+        ):
             # The page sends every field. One with only spaces is no filter either.
-            value = library.text(body.get(key) or "")
+            value = library.text(body.get(key) or "", label=label)
             if value:
                 q[key] = value
         if body.get("offline") is True:
@@ -394,6 +409,20 @@ class Library:
             if not item["online"]:
                 raise Stale("Reconnect the same volume and finish a scan first.")
             library.checked(index, item)
+            if selected_range is not None:
+                ranges = item["data"]["ranges"]
+                range_index = selected_range["index"]
+                if range_index >= len(ranges):
+                    raise Stale("The selected range changed. Refresh the library.")
+                saved_range = ranges[range_index]
+                if (
+                    saved_range["start"] != selected_range["start"]
+                    or saved_range["end"] != selected_range["end"]
+                    or item["duration"] is None
+                    or saved_range["end"] > item["duration"]
+                ):
+                    raise Stale("The selected range changed. Refresh the library.")
+                item["resume_at"] = saved_range["start"]
             offset = position // 100 * 100
         page = items[offset : offset + 100]
         if page and body.get("pending") is True:

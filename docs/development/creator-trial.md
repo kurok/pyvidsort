@@ -43,6 +43,32 @@ never opens footage or the catalog. It cannot authenticate a report, measure fre
 space or authorize a file operation. The [tools index](../../tools/README.md)
 lists every script on this page.
 
+## Save a private trial report
+
+Use `--report` to keep a completed trial. Pick a new name in an existing
+private folder outside the checkout and all folders containing the input
+clips. The filesystem must support hard links. Try this example with
+generated clips to check the destination before inviting a reviewer.
+
+```sh
+python -m tools.observe_review --check --report "$trial/rehearsal.json"
+```
+
+The same option works with the [timed player](#use-the-timed-player),
+[offline lookup](#try-an-offline-lookup-by-itself) and
+[tag comparison](../results/tagging.md#time-both-methods). Keep the
+independent label worksheet separate. Choose a new name for each run.
+
+The tool checks the destination before the trial. It saves the aggregate
+JSON printed on stdout after cleanup and any optional feedback. It asks
+for owner-only permissions. Completed misses and shortfalls count.
+Cancellation saves nothing. If another file takes the name or an input
+folder changes before publication, the tool preserves the finished JSON
+on stdout and exits with an error. Keep that output privately.
+A report marked `scripted: true` is a software rehearsal.
+Keep stderr separate from stdout. An interrupted browser request can
+write a diagnostic to stderr while the command prints JSON.
+
 ## Try an offline lookup by itself
 
 To try [#2](https://github.com/kurok/pyvidsort/issues/2) without running
@@ -50,11 +76,14 @@ both reviews, use the [browser test environment](testing.md#local-browser-review
 with a browser that supports the recordings. Choose three to eight
 distinct local MP4 or DJI LRF clips of at least four seconds, totaling
 at most 96 MiB. Use private media you can show on this computer.
-Run the command from the checkout. For example, on macOS you can use
+Run this from the checkout with a new report name in the private directory
+[prepared above](#choose-what-to-run). No external drive is needed.
 
 ```sh
-python -m tools.observe_lookup --apfs clip1.LRF clip2.LRF clip3.LRF
+python -m tools.observe_lookup --report "$trial/lookup.json" clip1.LRF clip2.LRF clip3.LRF
 ```
+
+On macOS, add `--apfs` before the clip names for a disposable image.
 
 The tool makes numbered copies and an isolated catalog, saves a
 midpoint reference for each clip and labels a range from halfway to
@@ -85,8 +114,10 @@ moving its temporary folder. Neither mode unmounts the source drive.
    window close itself. Closing Chrome early cancels the run. The lookup and
    survey together have a ten-minute timeout.
 
-Only aggregate JSON goes to stdout. To keep a result, redirect it to a
-new private file outside the checkout and the media folder. Check
+The terminal prints aggregate JSON. Use
+[`--report`](#save-a-private-trial-report) to keep a private copy.
+
+Check
 `scripted`, `correct_clip`, `replayed_in_range`, `offline_seconds`
 and `helped`. A failed lookup counts too. Only successful trials of
 the software produce a report. It contains no source names, search
@@ -151,7 +182,8 @@ formats, durations, clip and group counts, and whether enough duplicate
 bytes exist. It compares candidate copies byte for byte and rejects
 recordings shared between sets. Once both sets are labeled, it checks
 which copies remain eligible in each group, compares their byte totals
-and checks for equal counts of important moments. If the labels of set 2
+and counts important moments. It also checks how many
+[copies and groups can meet the goal alone](#use-existing-exact-reports). If the labels of set 2
 differ from set 1, the page stays open with every label, names the counts
 that differ and lets you correct set 2. The tool refuses the sets before
 labeling if no choice of holds can make them match. If set 2 cannot match
@@ -342,19 +374,30 @@ labeled moments, exact groups and eligible copies.
 largest first. Preferred keepers, protected clips and clips with marked
 moments are not eligible. The lists must be equal. For example, groups of
 two and four copies give `[3, 1]` and do not match two groups of three,
-which give `[2, 2]`. Compare two more counts before starting the timer.
+which give `[2, 2]`. Compare four more counts before starting the timer.
 
 - `minimum_copies_to_goal` counts the fewest eligible rejections that
   could reach the target, taking the largest copies first.
 - `minimum_keepers_to_goal` counts the fewest preferred originals a
   reviewer would have to keep. Group the eligible bytes by preferred
   original and start with the largest group.
+- `copies_reaching_goal_alone` counts eligible copies at least as large
+  as the goal.
+- `groups_reaching_goal_alone` counts groups whose eligible copies together
+  reach the goal, even when no individual copy does.
 
-These are separate lower bounds. A single review order might not achieve
-both. A mismatch in the lists or in either count blocks the timed trial. When scoring
-existing exports you can still see each pass separately, but the paired
-time and resource differences stay null. A set with too few eligible
-bytes cannot be scored.
+The first two counts are lower bounds. One review order might not achieve
+both. The other two counts distinguish sets that look equally easy at first.
+For example, suppose each of three groups has one eligible copy. At a goal
+of 100 MiB, only one of the copies sized 180, 60 and 60 MiB reaches the
+goal alone. Two of the copies sized 110, 100 and 90 MiB do. Each set
+totals 300 MiB.
+
+A mismatch in the lists or any count blocks the timed trial. Choose more
+comparable sets and keep genuine holds in place. When scoring existing
+exports you can still see each pass separately, but the paired time and
+resource differences stay null. A set with too few eligible bytes cannot
+be scored.
 
 By default the two eligible totals must match exactly. For different
 camera recordings, the organizer can set a nonnegative integer
@@ -527,6 +570,13 @@ Each pass's `device_reads` reports the two counter samples that bracket
 its timer. The sample count and observer elapsed and CPU seconds exclude
 the initial device probe and both preflight samples.
 
+Add [`--sample-memory`](../results/test-history.md#sample-memory-for-each-stage)
+to measure resident memory separately for the two passes, including the
+browser and decoder processes visible to the observer. The assisted pass
+includes queue construction. The optional debrief shows the sampled peak
+or reports it as unavailable. The earlier `process_high_water_bytes` can
+include peaks from a previous pass. Keep the two measurements separate.
+
 For each pass, `first_preview_seconds` measures the time to the first
 main-player video frame submitted to the browser compositor. This includes
 building the assisted queue. The clock adds the observer's setup time
@@ -588,6 +638,31 @@ agrees. `unique_moments_without_full_mark` counts intervals missing
 full coverage. `unique_moments_in_rejected_clips` counts those on rejected
 recordings. Both are `null` if there were no such intervals to test.
 A distinct recording can still show content seen elsewhere.
+
+### Ask the reviewer about cost
+
+For a human comparison, add `--debrief` when you start the timed player.
+
+```sh
+python -m tools.observe_review "$trial/labels.json" "$manual_folder" "$assisted_folder" --debrief
+```
+
+After both passes, return to the terminal. Compare the reviewed bytes with
+the goal, the elapsed time, CPU seconds, catalog bytes and USB reads for
+each pass. An incomplete goal has no time to goal. A local run leaves USB
+reads unmeasured. A measured zero means the counter did not advance.
+The reviewed bytes are potential savings. The trial frees no space.
+
+Use the numbered choices to say whether the assistance was worth the cost,
+what surprised you and which method you would start with next time.
+Press Enter to skip a question. Only answered choices appear under
+`creator_feedback` as `worth_cost`, `surprise` and `recommended_default`.
+Skipping every question leaves the original report unchanged. The answers
+cannot change a score, a default or a cleanup decision.
+
+Keep stdin and stderr connected to an interactive terminal. You can
+save the answers with [`--report "$trial/review.json"`](#save-a-private-trial-report).
+Scripted `--check` runs refuse `--debrief`.
 
 ## Run the two methods
 

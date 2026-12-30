@@ -13,6 +13,53 @@ separate backup.
 
 ### Added
 
+- [Compare automatic preview selection with originals](docs/results/accuracy.md#compare-previews-with-originals)
+  on the same labeled clips with `--compare-sources`. See which matches
+  and false alarms changed and what each pass cost. Use `--report` to
+  keep an aggregate score in a new private file.
+
+- Recovery is now [tested directly on a USB drive](docs/results/macos-validation.md#direct-usb-recovery-trials)
+  with Mac OS Extended (Journaled). FAT32 and exFAT drives are still refused
+  for cleanup.
+
+- [Label a small video sample in a local browser](docs/results/accuracy.md#label-clips-in-the-browser)
+  before testing detection accuracy. Pin a reference, assign byte and
+  picture groups, mark technical conditions and skip uncertain clips.
+
+- The [read-only benchmark](docs/results/test-history.md#record-the-system-used-for-a-benchmark)
+  can include OS family, CPU architecture, logical CPU count and physical
+  memory with `--system-info`.
+
+- [Timed review and tagging comparisons](docs/development/creator-trial.md#save-a-private-trial-report)
+  now accept `--report PATH`. A new report keeps the aggregate results and
+  any review feedback without overwriting an earlier trial. The local
+  server sends request interruption messages to stderr so they cannot
+  mix with JSON on stdout.
+
+- The [timed review](docs/development/creator-trial.md#use-existing-exact-reports)
+  checks how many individual copies and exact groups can meet the storage
+  goal alone. If those counts differ, you can still read each completed
+  review separately.
+
+- In the [offline library](docs/guide/library.md#reconnect-a-selected-clip),
+  choose a saved range before reconnecting the drive. The clip opens paused
+  at that time and the search still shows why the clip matched.
+
+- The [local trial tools](docs/results/test-history.md#sample-memory-for-each-stage)
+  can sample memory separately for each scan, review and tagging pass.
+  [Paired tag reports](docs/results/tagging.md#compare-the-same-searches)
+  now count exact searches gained and lost between the two methods.
+
+- The [creator trial tools](docs/development/roadmap.md#creator-trials-without-usb)
+  can verify an ordered tag worksheet before loading a model, save a private
+  offline lookup result and collect the reviewer's feedback after both timers stop.
+
+- A [developer tool](docs/development/testing.md#prepare-an-interrupted-purge-on-usb)
+  prepares the two interrupted purge trials on a disposable Mac USB drive.
+  Its [read-only check](docs/development/testing.md#check-a-usb-drive-before-recovery-trials)
+  reports exclusive rename support before you prepare any copies. The Finder
+  instructions identify the hidden staged file and the recovery record to keep.
+
 - **Scanning.** `scan` indexes a folder or a drive without changing it, with an
   `inventory`, `light` or `deep` profile. The catalog stays on your computer and
   stays searchable when the drive is away. `doctor` shows what your computer
@@ -70,6 +117,19 @@ separate backup.
 
 ### Changed
 
+- **A saved search keeps its volume.** `decide`, `tag`, `tags`, `decisions`, `export` and
+  `archive` refuse `--volume` if the saved search has another one. Before, the option replaced
+  the saved volume, so `decide --reject --apply` could reject clips that the search does not
+  find. `find` and `review` still replace it, because they change and copy no clips. See the
+  [`decide` and `tag` options](docs/guide/commands.md#decide-tag-and-history)
+- On supported Macs, the [disk image checks](docs/development/testing.md#use-disposable-disk-images)
+  use `diskutil` to create ordinary APFS and exFAT images, attach them and
+  eject the verified disk. The flush and label checks now also create
+  journaled HFS+ and FAT32 images and preserve the required GPT or MBR
+  partition layout. See [ADR 0062](docs/decisions/0062-generated-image-layouts.md).
+- When you interrupt a disposable macOS rehearsal, the image helpers finish
+  the active disk command before handling Ctrl-C. They verify the backing
+  image before detaching and keep it if release is uncertain.
 - `doctor` names each missing program and extra, and what needs it. It ends with
   status 1 if FFmpeg or ffprobe is missing or cannot read an open file. Before, it
   reported `ok` ([#189](https://github.com/kurok/pyvidsort/issues/189)).
@@ -113,8 +173,44 @@ separate backup.
 
 ### Fixed
 
+- [Local suggestions](docs/guide/local-tags.md) can be listed and retried
+  when a damaged record is nested too deeply for Python to display.
+
+- A light scan keeps a failed recording protected even if the catalog lists
+  zero bytes alongside stale video details for a nonempty file. A successful
+  probe clears the protection. See [#293](https://github.com/kurok/pyvidsort/issues/293).
+
+- [#293](https://github.com/kurok/pyvidsort/issues/293) · Cleanup names rejected
+  replacements at reserved paths. The browser identifies more blockers before
+  selection. Keep decisions now exclude a clip from redundancy savings.
+- A saved-range release preview reports quarantine entries protected through
+  another mount or a reused file name.
+- The terminal waits briefly for a busy catalog. Analysis checks a separate drive
+  for a response before opening its files. A rescan can recognize a rename that
+  the interrupted scan already saw.
+- Decision imports show the reason they will replace. Tag commands accept IDs
+  after options on older Python parsers. Search errors name an overlong field.
+  A first label that fails for lack of space now tells you why.
+- The workspace can still open with damaged size data. Archive and cleanup
+  refuse damaged transfer records or mark evidence before changing files.
+
+- The macOS reconnect check now stops a stalled pyvidsort command after 60 seconds.
+  It identifies a command that returns an unreadable report. The remount check
+  now verifies that tags follow the same recording after a successful rescan. See the
+  [device number check](docs/development/testing.md#check-a-changed-device-number)
+  for [#162](https://github.com/kurok/pyvidsort/issues/162).
+
 Cleanup and protection:
 
+- A folder marker such as `.keep` holds the clips directly in that folder. A marker on a
+  sidecar name such as `clip.xmp.keep` protects its clip. Cleanup and archives check for new
+  markers after the scan. Purge checks Keep ranges saved through another path even when
+  the file was edited in place and the other path still shows it.
+- A damaged journal entry cannot be retired using a folder another entry claims.
+  Recovery messages explain how to keep both files if the original path is occupied.
+- On macOS, archive copies now ask the drive to store their contents before the final
+  rename. A failed write leaves the temporary copy available for `--resume`
+  ([#293](https://github.com/kurok/pyvidsort/issues/293)).
 - If you use `--work-dir`, every command that pyvidsort prints or shows on a page now names this
   folder, so you can copy it as it is. Before, many of them used your normal catalog and failed
   with `Unknown, offline, replaced or superseded batch.`, or pages and reports asked you to add

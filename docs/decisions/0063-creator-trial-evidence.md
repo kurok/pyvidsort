@@ -1,0 +1,58 @@
+# 0063 · Keep creator feedback separate from timed measurements
+
+Status — Accepted
+
+## Context
+
+Five criteria across #2, #30 and #31 still need independent observations.
+A mismatched worksheet can waste the reviewer's time. One earlier lookup
+ended without a report. The timed player measures work and resource use,
+but those numbers cannot tell us whether a creator found the help worthwhile.
+
+## Decision
+
+Offer three independent options in the checkout tools. They work with local
+copies, without a physical USB device or a change to the application catalog.
+
+- Before a tagging session, `observe_tags --verify-labels` compares the
+  numbered worksheet with the ordered clip contents. It checks the source
+  stamps again after reading. It reports counts only. The actual comparison
+  repeats its own checks under [0030](0030-tag-trials.md).
+- After a lookup, `observe_lookup --report` saves the same aggregate JSON
+  printed on stdout, including the scripted flag and unsuccessful choices.
+  Keep the directory open across the trial and publish only after temporary
+  cleanup succeeds. Reuse the [worksheet publication rules](0037-timed-review.md#independent-organizer)
+  for exclusive creation outside the checkout and source folders. If the name
+  becomes unavailable, preserve the finished observation on stdout and exit
+  with an error.
+- After both timed passes, `observe_review --debrief` shows the measured
+  costs and asks the reviewer three optional questions. The terminal accepts
+  fixed choices for value, surprises and the preferred default. Omit skipped
+  answers. Keep the responses separate from ratings, verified goals, timings
+  and resource differences. Scripted sessions cannot submit this feedback.
+
+[0067](0067-private-trial-reports.md) extends private report saving to
+timed review and tagging comparisons and rechecks source folder identities.
+
+## Alternatives and consequences
+
+Shell redirection can truncate an earlier result before a trial starts.
+Exclusive publication needs a directory on a filesystem that supports hard
+links. The report is optional. Checking labels costs one extra bounded read
+of the selected clips and cannot establish that a person labeled them well.
+
+Asking during playback would alter the measured time. Free text could expose
+private details. Fixed choices limit nuance, so keep any extra notes private.
+Missing USB counters remain unknown. Reviewed bytes are potential savings.
+No response changes cleanup permission, defaults or the status of the
+[unverified criteria](0054-unverified-closure.md).
+
+## Verification
+
+Use generated data in [the lookup tests](../../tests/test_lookup.py),
+[the label checks](../../tests/test_observe_tags.py) and
+[the debrief tests](../../tests/test_observe_review.py). Check a late
+filename collision, a reordered set and a skipped response. Run
+`python -m tools.observe_lookup --check --report "$trial/lookup.json"`
+with a fresh name in a private directory and verify that the saved report
+matches stdout and includes `scripted: true`.

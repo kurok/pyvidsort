@@ -48,6 +48,49 @@ class ArchiveTests(ReviewFixture):
         self.invoke(*self.args, "--apply", code=1)
         self.assertFalse(self.output.exists())
 
+    def test_preflight_detects_a_folder_marker_added_after_scan(self):
+        self.keep()
+        (self.root / ".PrOtEcT").mkdir()
+        report = self.invoke(*self.args, "--apply", code=1)
+        self.assertEqual(report["members"], [])
+        self.assertIn("protected media", report["errors"][0]["error"])
+        self.assertEqual(list(self.dest.iterdir()), [])
+
+    def test_live_check_detects_a_folder_marker_added_after_preview(self):
+        self.keep()
+        dest = archive.destination(self.db, self.home, self.dest)
+        with library.connect(self.home) as db:
+            items = library.records(self.db, db, ids=[self.uid])
+        plan = archive.prepare(self.db, self.home, items, dest, False)
+        self.assertEqual(plan["errors"], [])
+        (self.root / ".keep").touch()
+        with self.assertRaisesRegex(Stale, "Archive plan changed or blocked"):
+            archive.apply(self.db, self.home, items, dest, False, plan)
+        self.assertEqual(list(self.dest.iterdir()), [])
+
+    def test_markers_on_the_paired_lrf_added_after_preview_block_archive(self):
+        self.keep()
+        with library.connect(self.home) as db:
+            items = library.records(self.db, db, ids=[self.uid])
+        for suffix in (".keep", ".xmp.protect"):
+            with self.subTest(suffix=suffix):
+                directory = self.dest / suffix[1:]
+                directory.mkdir()
+                dest = archive.destination(self.db, self.home, directory)
+                plan = archive.prepare(self.db, self.home, items, dest, False)
+                self.assertEqual((plan["files"], plan["errors"]), (2, []))
+                marker = self.proxy.with_name(self.proxy.name + suffix)
+                marker.touch()
+                try:
+                    with self.assertRaisesRegex(Stale, "Archive plan changed or blocked"):
+                        archive.apply(self.db, self.home, items, dest, False, plan)
+                    preview = archive.prepare(self.db, self.home, items, dest, False)
+                    (error,) = preview["errors"]
+                    self.assertIn(repr(marker.name), error["error"])
+                    self.assertEqual(list(directory.iterdir()), [])
+                finally:
+                    marker.unlink()
+
     def test_sony_card_clip_is_refused_with_its_metadata(self):
         card = self.home.parent / "Card"
         clip = card / "PRIVATE" / "M4ROOT" / "CLIP" / "C0001.MP4"
@@ -700,6 +743,14 @@ class ArchiveTests(ReviewFixture):
             "errors"
         ]
         self.assertIn("No clip on the volume 'Trip' is marked as a favorite", error["error"])
+        with library.connect(self.home) as db, db:
+            saved = {"fav": {"favorite": True}, "here": {"favorite": True, "volume": "Trip"}}
+            rows = [(name, json.dumps(filters)) for name, filters in saved.items()]
+            db.executemany("INSERT INTO collections VALUES(?,?)", rows)
+        for words in (("fav", *volume), ("here",), ("here", *volume)):
+            report = self.invoke("archive", "--dest", self.dest, "--saved-search", *words, code=2)
+            text = report["errors"][0]["error"]
+            self.assertIn("No clip on the volume 'Trip' is marked as a favorite", text)
         self.invoke("tag", "add", clips["a.mp4"], "--favorite")
         self.invoke("archive", "--favorite", "--dest", self.dest, *volume)
 
@@ -953,6 +1004,36 @@ class ArchiveTests(ReviewFixture):
         data = self.invoke(*self.args, "--resume", "--apply")
         self.assertEqual([m["status"] for m in data["members"]], ["reverified"] * 2)
         self.assertEqual(records(), before)
+
+    def test_resume_reports_damaged_transfer_records_without_writing(self):
+        self.keep()
+        self.invoke(*self.args, "--apply")
+        with closing(archive.journal(self.home)) as db:
+            target, saved = next(
+                (key, data)
+                for key, data in db.execute("SELECT target,data FROM transfers")
+                if json.loads(data)["entry"]["source"] == self.target.name
+            )
+            before = snapshot(self.dest)
+            for damage in ("{", "null", "[]", {"temp": 42}, {"verified": {"wrong": 1}}):
+                with self.subTest(damage=damage):
+                    data = (
+                        json.dumps({**json.loads(saved), **damage})
+                        if isinstance(damage, dict)
+                        else damage
+                    )
+                    with db:
+                        db.execute("UPDATE transfers SET data=? WHERE target=?", (data, target))
+                    (error,) = self.invoke(*self.args, "--resume", "--apply", code=1)["errors"]
+                    self.assertIn("damaged archive transfer record", error["error"])
+                    self.assertIn(self.output.name, error["error"])
+                    self.assertEqual(snapshot(self.dest), before)
+                    self.assertEqual(
+                        db.execute(
+                            "SELECT data FROM transfers WHERE target=?", (target,)
+                        ).fetchone()[0],
+                        data,
+                    )
 
     def interrupted(self, *args):
         out, err = io.StringIO(), io.StringIO()

@@ -167,10 +167,11 @@ You can enter it as the old spelling, without quotation marks around it, to repl
 If your search matches a saved range, the result shows it before you open the
 clip, for example **Match · 4–6 s · sea**. This also works offline.
 
-A match in the name, note or keywords of a range wins over a match on the whole
-clip. Among several ranges, the one with the most requested keywords wins, then
-the earliest. If nothing matches a range, a keyword result opens at the start of
-the clip. Without a filter, a clip opens at its first range.
+A text match in a range name, note or keyword comes first. Next the library
+prefers the range with the most requested keywords. With **Any**, one matching
+keyword is enough and extra hits carry no weight. The earliest range wins a
+tie. If no range matches a keyword search, the clip opens at the start.
+Without a filter, a clip opens at its earliest saved range.
 
 ### Review suggested keywords
 
@@ -184,11 +185,16 @@ you save a search.
 
 1. While the drive is away, choose a clip from that drive. If you
    [saved a frame](#save-a-private-reference-frame) of it, **View saved frame** shows it.
-2. Connect the drive at its original path. Clear checked rows and choose
+2. Clear checked rows. If a saved range starts at a different time, you can
+   choose it under **Start after reconnect**. For example, leave **Search
+   position** selected to see the sea at 4 seconds, or choose **1–2 s · sun**
+   to see the earlier shot. This uses only the catalog. The choice survives
+   a failed reconnect and resets when you select a clip or refresh the results.
+3. Connect the drive at its original path and choose
    **Reconnect selected clip**. The library repeats the last search without
    **Offline only** and finds the clip, even on another page. Filters that you
    changed but did not submit wait until you choose **Find**.
-3. Check the paused picture before you play. If the drive, scan, file, metadata or
+4. Check the paused picture before you play. If the drive, scan, file, metadata or
    range changed, the library stops. Search again, or restart the session after a
    new scan.
 
@@ -502,6 +508,13 @@ one hold and leave the others:
 | Saved ranges | `pyvidsort tag release CLIP_ID --apply`. The times stay saved. |
 | Favorite | `pyvidsort tag add CLIP_ID --no-favorite` |
 | Project hold | `pyvidsort tag add CLIP_ID --no-project-hold` |
+
+Before ending a saved-range hold, run `pyvidsort tag release CLIP_ID` without
+`--apply`. Check the quarantine entries it names. A replacement can have a range
+at a path that still protects an earlier original. The same file can also appear
+under a second mount. If the preview cannot check every dependency, inspect
+recovery history before proceeding. Releasing a hold does not
+change the files or approve a purge.
 
 The browser can only undo the last choice, so use these commands for older ones.
 All ranges of a clip share one hold, so a range that you released is held again when the
@@ -838,8 +851,8 @@ Nothing that pyvidsort saved about the volume changes.
 | --- | --- |
 | `find` | The list leaves out the clips of the volume, and a warning names it. With `--include-offline` you see them with the state `did not answer`. |
 | `tags export`, `export selects` | The file leaves out the clips of the volume, and a warning names it. |
-| `archive` | It copies nothing, because the archive would lack clips. To copy only the clips of another volume, use `--volume`. |
-| `decide`, `tag`, `suggestions accept`, `tags import` | The command stops if it needs a clip there, also with `--collection`, and changes nothing. To change only the clips of another volume, use `--volume`. `tags import --match-by-content` asks a volume only if it has a clip with the size of a row that matches nothing else. |
+| `archive` | It copies nothing, because the archive would lack clips. To copy only the clips of another volume, use `--volume`. This does not work with a saved search that has its own volume. |
+| `decide`, `tag`, `suggestions accept`, `tags import` | The command stops if it needs a clip there, also with `--collection`, and changes nothing. To change only the clips of another volume, use `--volume`, but not with a saved search that has its own volume. `tags import --match-by-content` asks a volume only if it has a clip with the size of a row that matches nothing else. |
 | `suggest-tags` | It makes no suggestions for the clips of the volume, and a warning names it. No label changes. |
 | `history --marks`, `tag release` for a mark | They work, because a mark is saved in the work folder. The text says what pyvidsort cannot tell without the volume. In JSON, `unanswered` names it. |
 | Library page | You see the clips as **Did not answer** and cannot play or edit them. The clips of other volumes work as usual. Only the first search waits. After you connect the share again, the next search shows the clips. |
@@ -851,12 +864,15 @@ A command with a warning ends with exit code 1, and one that stopped with 2. If 
 connect the share again and repeat the command. "Did not answer" does not mean that a clip is
 missing.
 
-A command that reads the files of its own volume still waits for as long as the share does not
-answer. These are `scan`, `analyze`, `rank`, `quality`, the comparisons, the review pages and the
-cleanup of that volume, also `purge --retire`, a volume in `--keeper-volume`, and `archive` while
-it copies. Only
-`review --volume NAME --list` stops after about 10 seconds. Connect the share again, then the
-command goes on or stops.
+Before opening recordings, `duplicates`, `analyze`, `compare`, `quality`,
+`redundancy` and `rank` check whether each requested volume answers. The check
+includes drives named by `--keeper-volume`. It can take about ten seconds per
+separate drive. An unanswered check stops the command. Connect the drive again
+and retry.
+
+The check cannot limit an operating system read that stalls after the drive
+responds. A scan, playback, cleanup or archive copy can still wait for a drive.
+The list view of `review --volume NAME --list` stops after about ten seconds.
 
 ## Reconnect at a changed mount point
 

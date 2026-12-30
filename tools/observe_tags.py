@@ -1,4 +1,4 @@
-"""Collect independent labels or time manual and local MLX review on numbered copies."""
+"""Collect or verify independent labels, or time manual and local MLX review."""
 
 import hashlib
 import io
@@ -10,7 +10,7 @@ import threading
 from contextlib import redirect_stderr
 from pathlib import Path
 
-from pyvidsort import routing
+from pyvidsort import media, routing
 from pyvidsort.cli import parser, run
 from pyvidsort.library import tagset
 from pyvidsort.mlx_runtime import MODELS
@@ -28,6 +28,8 @@ from tools.evaluate_tags import (
     score,
 )
 from tools.observe_lookup import copy_clips, inputs
+from tools.trial_memory import observe_memory, require_sampler
+from tools.trial_report import run_with_report
 
 VOLUME = ("--volume", "Trial")
 STAGES = {"reference": "Reference", "manual": "Manual", "assisted": "Assisted"}
@@ -73,6 +75,24 @@ def validate_reference(truth, expected):
     labels = reference(truth)
     require(labels.keys() == expected.keys() and any(labels.values()))
     return labels
+
+
+def verify_labels(worksheet, files):
+    sources = inputs(files)
+    expected = {}
+    for i, (path, stamp) in enumerate(sources.items(), 1):
+        digest = hashlib.sha256()
+        remaining = json.loads(stamp)[2]
+        with media.open_checked(path.parent, path.name, stamp) as stream:
+            while remaining:
+                block = stream.read(min(remaining, 1 << 20))
+                require(block)
+                digest.update(block)
+                remaining -= len(block)
+        expected[f"Shot-{i:02}.mp4"] = digest.hexdigest()
+    validate_reference(read_report(worksheet), expected)
+    require(sources == inputs(files))
+    return {"verified_clips": len(sources), "source_changes": 0}
 
 
 def save_reference(path, truth):
@@ -181,7 +201,9 @@ def rehearse(page, count):
         page.click("#reviewed")
 
 
-def review(browser, root, home, stage, model, count, scripted, *, auto_policy=None):
+def review(
+    browser, root, home, stage, model, count, scripted, *, auto_policy=None, sample_memory=False
+):
     session = initialize(root, home, count)
     with Server(session, library_only=True) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -208,26 +230,31 @@ def review(browser, root, home, stage, model, count, scripted, *, auto_policy=No
             page.set_default_timeout(15000)
             page.route("**/*", local)
             begin(page, stage, model, scripted)
-            timer = Budget(home)
-            job = (
-                inference(home, model, count, auto_policy=auto_policy)
-                if stage == "assisted"
-                else None
-            )
-            page.goto(f"{server.origin}/#{server.token}")
-            page.wait_for_function("n => items.length === n && video.readyState >= 2", arg=count)
-            page.evaluate(Path(__file__).with_name("tag_trial.js").read_text(), STAGES[stage])
-            if scripted:
-                rehearse(page, count)
-            page.wait_for_function(
-                "() => !!window.tagTrial", polling=100, timeout=15000 if scripted else 1200000
-            )
-            measured = timer.metrics()
+            with observe_memory(sample_memory) as sampled_memory:
+                timer = Budget(home)
+                job = (
+                    inference(home, model, count, auto_policy=auto_policy)
+                    if stage == "assisted"
+                    else None
+                )
+                page.goto(f"{server.origin}/#{server.token}")
+                page.wait_for_function(
+                    "n => items.length === n && video.readyState >= 2", arg=count
+                )
+                page.evaluate(Path(__file__).with_name("tag_trial.js").read_text(), STAGES[stage])
+                if scripted:
+                    rehearse(page, count)
+                page.wait_for_function(
+                    "() => !!window.tagTrial", polling=100, timeout=15000 if scripted else 1200000
+                )
+                measured = timer.metrics()
             confirmed = page.evaluate("() => window.tagTrial")
         finally:
             server.shutdown()
             thread.join()
             page.close()
+    if sampled_memory is not None:
+        measured["sampled_memory"] = sampled_memory
     measured["work_bytes"] = sum(p.stat().st_size for p in home.rglob("*") if p.is_file())
     output = home / "export.json"
     invoke(home, "tags", "export", "--output", output)
@@ -252,7 +279,9 @@ def retrievals(home, gold, export):
     return hits
 
 
-def compare(browser, root, truth, before, model, first, scripted, *, auto_policy=None):
+def compare(
+    browser, root, truth, before, model, first, scripted, *, auto_policy=None, sample_memory=False
+):
     gold = validate_reference(truth, before)
     order = ("manual", "assisted") if first == "manual" else ("assisted", "manual")
     exports, costs = {}, {}
@@ -261,6 +290,8 @@ def compare(browser, root, truth, before, model, first, scripted, *, auto_policy
         options = (
             {"auto_policy": auto_policy} if stage == "assisted" and auto_policy is not None else {}
         )
+        if sample_memory:
+            options["sample_memory"] = True
         export, measured, job = review(
             browser, root, home, stage, model, len(gold), scripted, **options
         )
@@ -291,6 +322,9 @@ def compare(browser, root, truth, before, model, first, scripted, *, auto_policy
     if scripted:
         # Generated interactions cannot measure human review or semantic accuracy.
         result = {**inference_cost(report), "checked_passes": 2, "offline_search_verified": True}
+    if sample_memory:
+        for stage in order:
+            result.setdefault(stage, {})["sampled_memory"] = costs[stage]["sampled_memory"]
     if model == routing.AUTO:
         result["policy"] = report["policy"]
     return {"scripted": scripted, "model": model, "first": first, **result}
@@ -311,6 +345,7 @@ def trial(base, browser, sources, args):
     if args.label:
         result = {"labeled_clips": len(sources)}
     else:
+        options = {"sample_memory": True} if getattr(args, "sample_memory", False) else {}
         result = compare(
             browser,
             root,
@@ -320,6 +355,7 @@ def trial(base, browser, sources, args):
             args.first,
             args.check,
             auto_policy=getattr(args, "auto_policy", None),
+            **options,
         )
     require(before == fingerprints(root) and sources == inputs(list(sources)))
     if args.label:
@@ -341,6 +377,12 @@ def main():
         "--compare", type=Path, help="measure both passes against a private reference"
     )
     modes.add_argument(
+        "--verify-labels",
+        type=Path,
+        metavar="ANSWERS",
+        help="check a private reference against the clips in their original order",
+    )
+    modes.add_argument(
         "--check",
         action="store_true",
         help="exercise all three passes headlessly with generated media",
@@ -352,17 +394,46 @@ def main():
         help=f"routing policy for gemma4-auto (default {routing.POLICY})",
     )
     p.add_argument("--first", choices=("manual", "assisted"))
+    p.add_argument(
+        "--sample-memory", action="store_true", help="sample process-tree RSS during timed passes"
+    )
+    p.add_argument(
+        "--report", type=Path, metavar="PATH", help="save the aggregate to a new private file"
+    )
     p.add_argument("files", nargs="*", type=Path)
     args = p.parse_args()
     if not __debug__ or bool(args.files) == args.check:
         p.usage_error("Provide 3–8 short MP4 or LRF files, or use --check alone with a model.")
+    if args.sample_memory and (args.label or args.verify_labels):
+        p.usage_error("--sample-memory requires --compare or --check.")
+    if args.report and (args.label or args.verify_labels):
+        p.usage_error("--report requires --compare or --check.")
     if args.label:
         if args.model or args.first or args.auto_policy:
             p.usage_error("Label independently, without a model, routing policy or review order.")
+    elif args.verify_labels:
+        if args.model or args.first or args.auto_policy:
+            p.usage_error("--verify-labels takes only the worksheet and ordered clip files.")
+        try:
+            result = verify_labels(args.verify_labels, args.files)
+        except Exception:  # noqa: BLE001 - keep all input paths and worksheet data private
+            raise SystemExit(
+                "No result. Check the private worksheet and provide the same 3–8 distinct "
+                "MP4 or LRF clips in their original order, up to 96 MiB total."
+            ) from None
+        print(json.dumps(result, indent=2, allow_nan=False))
+        return
     elif args.auto_policy and args.model != routing.AUTO:
         p.usage_error("--auto-policy requires --model gemma4-auto.")
     elif not args.model or not args.first:
         p.usage_error("Choose an installed local model and the first timed method.")
+    result = run_with_report(args.report, files=args.files, run=lambda: _run_trial(args))
+    print(json.dumps(result, indent=2, allow_nan=False))
+
+
+def _run_trial(args):
+    if args.sample_memory:
+        require_sampler()
     try:
         from playwright.sync_api import sync_playwright
 
@@ -382,7 +453,7 @@ def main():
                     headless=args.check, executable_path=os.getenv("CHROME_PATH")
                 )
                 try:
-                    result = trial(base, browser, sources, args)
+                    return trial(base, browser, sources, args)
                 finally:
                     browser.close()
     except PrivateFileError as exc:
@@ -391,7 +462,6 @@ def main():
         raise SystemExit(
             "No result. Check the clips, worksheet, browser and local model privately."
         ) from None
-    print(json.dumps(result, indent=2, allow_nan=False))
 
 
 if __name__ == "__main__":

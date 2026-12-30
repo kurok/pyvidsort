@@ -6,7 +6,7 @@ import os
 import shutil
 import tempfile
 import unittest
-from contextlib import nullcontext, redirect_stderr, redirect_stdout
+from contextlib import contextmanager, nullcontext, redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -105,6 +105,77 @@ class ReferenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             trial.validate_reference(self.truth, self.before)
 
+    def test_verify_labels_reports_only_clip_count_and_source_changes(self):
+        worksheet = self.base / "private-key.json"
+        trial.save_reference(worksheet, self.truth)
+        before = {path: path.read_bytes() for path in self.base.rglob("*") if path.is_file()}
+        with (
+            patch(
+                "sys.argv",
+                ["observe_tags", "--verify-labels", str(worksheet), *map(str, self.files)],
+            ),
+            patch.dict("sys.modules", {"playwright.sync_api": None}),
+            patch.object(trial.tempfile, "TemporaryDirectory", side_effect=AssertionError),
+            patch.object(trial, "invoke", side_effect=AssertionError),
+            redirect_stdout(io.StringIO()) as out,
+        ):
+            trial.main()
+        self.assertEqual(json.loads(out.getvalue()), {"verified_clips": 3, "source_changes": 0})
+        self.assertEqual(
+            {path: path.read_bytes() for path in self.base.rglob("*") if path.is_file()}, before
+        )
+
+    def test_verify_labels_rejects_invalid_worksheets_and_clips_privately(self):
+        worksheet = self.base / "private-key.json"
+        trial.save_reference(worksheet, self.truth)
+        changed, duplicate = (
+            self.base / f"private-{name}.LRF" for name in ("changed", "duplicate")
+        )
+        changed.write_bytes(b"z")
+        duplicate.write_bytes(self.files[0].read_bytes())
+        malformed = self.base / "private-malformed.json"
+        malformed.write_text('{"clips": "private-value"}')
+        for answers, files in (
+            (worksheet, self.files[::-1]),
+            (worksheet, [*self.files[:2], changed]),
+            (worksheet, [*self.files[:2], duplicate]),
+            (worksheet, self.files[:2]),
+            (malformed, self.files),
+        ):
+            with (
+                self.subTest(answers=answers.name, files=files),
+                patch(
+                    "sys.argv", ["observe_tags", "--verify-labels", str(answers), *map(str, files)]
+                ),
+                redirect_stderr(io.StringIO()) as err,
+                redirect_stdout(io.StringIO()) as out,
+                self.assertRaisesRegex(SystemExit, "No result") as failure,
+            ):
+                trial.main()
+            self.assertEqual(out.getvalue(), "")
+            self.assertEqual(err.getvalue(), "")
+            self.assertNotIn("private-", str(failure.exception))
+
+    def test_verify_labels_rechecks_source_stamps_after_hashing(self):
+        worksheet = self.base / "private-key.json"
+        trial.save_reference(worksheet, self.truth)
+
+        def edit_after_hashing(*args):
+            self.files[0].write_bytes(b"changed")
+            return self.truth
+
+        with (
+            patch(
+                "sys.argv",
+                ["observe_tags", "--verify-labels", str(worksheet), *map(str, self.files)],
+            ),
+            patch.object(trial, "read_report", side_effect=edit_after_hashing),
+            redirect_stdout(io.StringIO()) as out,
+            self.assertRaisesRegex(SystemExit, "No result"),
+        ):
+            trial.main()
+        self.assertEqual(out.getvalue(), "")
+
     def test_offline_search_rejects_wrong_paths_or_online_results(self):
         for row in self.export["rows"]:
             row["ranges"] = []
@@ -137,6 +208,12 @@ class ReferenceTests(unittest.TestCase):
             ],
             ["--label", "key", "--model", "secret-model", "secret.mp4"],
             ["--secret-option"],
+            ["--verify-labels", "key", "--model", "gemma4", "secret.mp4"],
+            ["--verify-labels", "key", "--first", "manual", "secret.mp4"],
+            ["--verify-labels", "key", "--auto-policy", "clip-terrain-v4", "secret.mp4"],
+            ["--verify-labels", "key", "--label", "secret-key", "secret.mp4"],
+            ["--verify-labels", "key", "--compare", "secret-key", "secret.mp4"],
+            ["--verify-labels", "key", "--check"],
         ]:
             with (
                 patch("sys.argv", ["observe_tags", *args]),
@@ -171,6 +248,162 @@ class ReferenceTests(unittest.TestCase):
             self.assertEqual(failure.exception.code, 2)
             self.assertIn(diagnostic, err.getvalue())
             self.assertNotIn("secret", err.getvalue())
+
+    def test_cli_rejects_memory_sampling_in_reference_modes(self):
+        for mode in ("--label", "--verify-labels"):
+            with (
+                self.subTest(mode=mode),
+                patch("sys.argv", ["observe_tags", mode, "private-key", "--sample-memory", "clip"]),
+                patch.object(trial, "require_sampler") as preflight,
+                redirect_stderr(io.StringIO()) as err,
+                self.assertRaises(SystemExit) as failure,
+            ):
+                trial.main()
+            self.assertEqual(failure.exception.code, 2)
+            self.assertIn("--sample-memory requires", err.getvalue())
+            self.assertNotIn("private-key", err.getvalue())
+            preflight.assert_not_called()
+
+    def test_cli_checks_memory_sampler_before_creating_trial_files(self):
+        args = [
+            "observe_tags",
+            "--check",
+            "--model",
+            "gemma4-fast",
+            "--first",
+            "manual",
+            "--sample-memory",
+        ]
+        with (
+            patch("sys.argv", args),
+            patch.dict("sys.modules", {"playwright.sync_api": None}),
+            patch.object(trial, "require_sampler", side_effect=SystemExit("sampler unavailable")),
+            patch.object(trial.tempfile, "TemporaryDirectory", side_effect=AssertionError),
+            redirect_stdout(io.StringIO()) as out,
+            redirect_stderr(io.StringIO()),
+            self.assertRaisesRegex(SystemExit, "sampler unavailable"),
+        ):
+            trial.main()
+        self.assertEqual(out.getvalue(), "")
+
+    def test_memory_samples_cover_each_timed_review_including_assisted_inference(self):
+        events = []
+        report, decisions = routed_reports(*PAIR)
+        for index, row in enumerate(self.export["rows"]):
+            row.update(id=str(index), revision=0, ranges=[])
+        browser = MagicMock()
+        page = browser.new_page.return_value
+
+        def evaluate(script, stage=None):
+            if stage is None:
+                return {"0": 0, "1": 0, "2": 0}
+            events.append("review " + stage.lower())
+
+        page.evaluate.side_effect = evaluate
+        worksheet = self.base / "key.json"
+        trial.save_reference(worksheet, self.truth)
+
+        @contextmanager
+        def observe(enabled):
+            if not enabled:
+                yield None
+                return
+            events.append("sample start")
+            start = len(events)
+            collected = {}
+            yield collected
+            assisted = "inference" in events[start:]
+            events.append("sample stop")
+            collected.update(
+                peak_rss_bytes=987 if assisted else None,
+                samples=int(assisted),
+                missed_samples=int(not assisted),
+                interval_ms=250,
+                scope="process_tree",
+            )
+
+        def invoke(home, command, *args):
+            if command == "suggestions":
+                return decisions
+            events.append("export " + home.name)
+            args[-1].write_text(json.dumps(self.export))
+
+        def prepare(root, home, count):
+            home.mkdir()
+            events.append("prepare " + home.name)
+
+        def infer(*args, **kwargs):
+            events.append("inference")
+            return report
+
+        def retrieve(home, *args):
+            events.append("lookup " + home.name)
+            return 1
+
+        for check in (True, False):
+            events.clear()
+            destination = self.base / str(check)
+            destination.mkdir()
+            args = SimpleNamespace(
+                check=check,
+                label=None,
+                compare=worksheet,
+                model=trial.routing.AUTO,
+                first="manual",
+                sample_memory=True,
+            )
+            score = {"manual": {"exact_retrievals": 1}, "assisted": {"exact_retrievals": 1}}
+            with (
+                self.subTest(check=check),
+                patch.object(trial, "observe_memory", observe),
+                patch.object(trial, "initialize", prepare),
+                patch.object(trial, "Server"),
+                patch.object(trial, "begin"),
+                patch.object(trial, "rehearse"),
+                patch.object(trial, "inference", infer),
+                patch.object(trial, "invoke", invoke),
+                patch.object(trial, "score", return_value=score),
+                patch.object(trial, "missing", return_value=nullcontext()),
+                patch.object(trial, "retrievals", retrieve),
+            ):
+                result = trial.trial(destination, browser, trial.inputs(self.files), args)
+                self.assertEqual(
+                    events,
+                    (["prepare reference", "review reference", "export reference"] if check else [])
+                    + [
+                        "prepare manual",
+                        "sample start",
+                        "review manual",
+                        "sample stop",
+                        "export manual",
+                        "prepare assisted",
+                        "sample start",
+                        "inference",
+                        "review assisted",
+                        "sample stop",
+                        "export assisted",
+                        "lookup manual",
+                        "lookup assisted",
+                    ],
+                )
+                expected = {
+                    "manual": {"peak_rss_bytes": None, "samples": 0, "missed_samples": 1},
+                    "assisted": {"peak_rss_bytes": 987, "samples": 1, "missed_samples": 0},
+                }
+                for stage, stats in expected.items():
+                    self.assertEqual(
+                        result[stage]["sampled_memory"],
+                        dict(stats, interval_ms=250, scope="process_tree"),
+                    )
+                if check:
+                    self.assertEqual(result["checked_passes"], 2)
+                    self.assertTrue(result["offline_search_verified"])
+                    self.assertNotIn("seconds_saved", result)
+                    self.assertEqual(set(result["manual"]), {"sampled_memory"})
+                    self.assertEqual(set(result["assisted"]), {"sampled_memory"})
+                else:
+                    self.assertEqual(result["manual"]["offline_exact_retrievals"], 1)
+                    self.assertEqual(result["assisted"]["offline_exact_retrievals"], 1)
 
     def test_cli_keeps_the_worksheet_out_of_a_clip_folder_under_any_spelling(self):
         base = self.base.resolve()
@@ -315,6 +548,64 @@ class ReferenceTests(unittest.TestCase):
             ):
                 trial.main()
             self.assertEqual(started.call_args.args[-1].auto_policy, "clip-combined-v5")
+
+    def test_cli_saves_the_aggregate_for_compare_and_check(self):
+        reports = tempfile.TemporaryDirectory()
+        self.addCleanup(reports.cleanup)
+        for mode, files in ((["--check"], []), (["--compare", "key"], self.files)):
+            destination = Path(reports.name, f"{mode[0]}.json")
+            aggregate = {"scripted": not files, "source_changes": 0}
+            playwright = SimpleNamespace(sync_playwright=MagicMock())
+            with (
+                self.subTest(mode=mode[0]),
+                patch(
+                    "sys.argv",
+                    [
+                        "observe_tags",
+                        *mode,
+                        "--model",
+                        "gemma4",
+                        "--first",
+                        "manual",
+                        "--report",
+                        str(destination),
+                        *map(str, files),
+                    ],
+                ),
+                patch.dict("sys.modules", {"playwright.sync_api": playwright}),
+                patch.object(trial, "generate"),
+                patch.object(trial, "inputs", return_value=tuple(files)),
+                patch.object(trial, "trial", return_value=aggregate),
+                redirect_stdout(io.StringIO()) as out,
+            ):
+                trial.main()
+                self.assertEqual(json.loads(out.getvalue()), aggregate)
+                self.assertEqual(json.loads(destination.read_text()), aggregate)
+
+    def test_cli_rejects_reports_in_reference_modes(self):
+        for mode in ("--label", "--verify-labels"):
+            destination = self.base / "private-report.json"
+            with (
+                self.subTest(mode=mode),
+                patch(
+                    "sys.argv",
+                    [
+                        "observe_tags",
+                        mode,
+                        "key",
+                        "--report",
+                        str(destination),
+                        *map(str, self.files),
+                    ],
+                ),
+                redirect_stderr(io.StringIO()) as err,
+                self.assertRaises(SystemExit) as error,
+            ):
+                trial.main()
+            self.assertEqual(error.exception.code, 2)
+            self.assertIn("--report requires --compare or --check", err.getvalue())
+            self.assertNotIn(destination.name, err.getvalue())
+            self.assertFalse(destination.exists())
 
     def test_selected_policy_reaches_only_assisted_review_and_is_reported(self):
         combined = "clip-combined-v5"

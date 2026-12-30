@@ -70,17 +70,31 @@ def names_in(session, folder):
         return sorted(set(os.listdir(vault)) - LEFTOVERS)
 
 
-def claimed(journal, record):
-    """Return the folders in quarantine that belong to the other entries of all volumes."""
+def other_ids(journal, record):
+    """Return the IDs of all other entries, including ones on other volumes."""
     with closing(storage.read_journal(journal.path)) as db:
         db.text_factory = lambda raw: raw.decode(errors="replace")
-        ids = {
+        return {
             str(run)
-            for number, run in db.execute("SELECT rowid,id FROM operations")
-            if number != record["number"]
+            for (run,) in db.execute(
+                "SELECT CAST(id AS TEXT) FROM operations WHERE rowid!=?", (record["number"],)
+            )
         }
-    folders = {r["archive"] for r in journal.records()}
-    return ids | {folder.rpartition("/")[2] for folder in folders}
+
+
+def claimed_folder(session, name, ids):
+    """Say whether another entry's ID claims this folder, also by a different case."""
+    if name in ids:
+        return True
+    aliases = [run for run in ids if run.lower() == name]
+    if not aliases:
+        return False
+    with storage.directory(session, storage.VAULT) as vault:
+        folder = storage.info_at(vault, name)
+        return folder is not None and any(
+            alias is not None and os.path.samestat(folder, alias)
+            for alias in (storage.info_at(vault, run) for run in aliases)
+        )
 
 
 def check_folders(session, journal, record):
@@ -88,17 +102,36 @@ def check_folders(session, journal, record):
     folder, files, blocked = record["archive"], [], []
     if reason := other_drive(session, journal, record):
         blocked.append(reason)
+    ids = other_ids(journal, record)
+    folders = {
+        r["archive"].rpartition("/")[2]
+        for r in journal.records()
+        if r.get("number") != record["number"]
+    }
+    name = folder.rpartition("/")[2]
     try:
         if folder != storage.VAULT:
+            if claimed_folder(session, name, ids):
+                blocked.append(
+                    f"{folder!r} is claimed by the ID of another journal entry. "
+                    "Leave this folder and the journal unchanged."
+                )
+                return names_in(session, folder), blocked
+            if name in folders:
+                blocked.append(
+                    f"{folder!r} is named by another journal entry. "
+                    "Leave this folder and the journal unchanged."
+                )
+                return names_in(session, folder), blocked
             files = names_in(session, folder)
             if files:
                 blocked.append(
                     f"{folder!r} still has {listing(files)}. Copy each file to a safe place and "
-                    "play the copy. Then move the file out of this folder, for example back to its "
-                    "old path. Names that start with a dot are hidden in Finder."
+                    "play the copy. Then move the file out of this folder into a new empty folder "
+                    "outside quarantine. Names that start with a dot are hidden in Finder."
                 )
         # A folder that was renamed, or one whose entry does not say its name.
-        others = claimed(journal, record) | {folder.rpartition("/")[2]}
+        others = ids | folders | {name}
         for name in names_in(session, storage.VAULT):
             if name in others:
                 continue
@@ -347,9 +380,9 @@ def terminal(session, args):
         save(session, journal, record, exact, reason)
     again = " with --confirm-root, at its folder now" if moved(session) else ""
     print(f"Retired. No file was moved or removed. Now scan the volume again{again}.")
-    print("If the clip needs protection, find its clip ID and use it in place of CLIP_ID:")
-    words = [f"--path={record['path']}"] if record["path"] else []
-    print("  " + told(session, "find", *words))
+    print("Find the recovered clip by its current path. Another file may have its old name.")
+    print("To protect the recovered clip, use its ID in place of CLIP_ID.")
+    print("  " + told(session, "find"))
     print("  " + told(session, "decide", "CLIP_ID", "--protect"))
     print("After that, review the clips again before you plan a cleanup.")
     return 0

@@ -238,8 +238,15 @@ class OptionTests(SearchFixture):
                     values = [value if word is None else word for word in words]
                     error = self.refused(*name.split(), *values)
                     if argument == "input":
-                        start = f"The import file or clip ID {self.state(value)}, so the command"
-                        self.assertTrue(error.startswith(start), error)
+                        label, advice = {
+                            "import": ("The import file", "Give the path to the JSON or CSV file"),
+                            "inspect": ("The clip ID", "pyvidsort find lists the clips."),
+                            "embed": ("The clip ID", "pyvidsort find lists the clips."),
+                            "export": ("The extra argument", "name the new file with --output."),
+                            "selects": ("The extra argument", "name the new file with --output."),
+                        }[words[0]]
+                        self.assertTrue(error.startswith(f"{label} {self.state(value)},"), error)
+                        self.assertIn(advice, error)
         self.assertFalse(out.exists())
         self.assertEqual(
             {(name, argument) for name, argument, _ in commands},

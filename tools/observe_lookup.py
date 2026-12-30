@@ -1,6 +1,5 @@
 """Time an offline shot lookup on temporary copies. Print aggregate observations only."""
 
-import argparse
 import io
 import json
 import os
@@ -20,6 +19,8 @@ from tools.benchmark_reconnect import missing
 from tools.benchmark_samples import generate
 from tools.benchmark_similarity import state
 from tools.evaluate_review import HELPERS, require, seconds
+from tools.evaluate_tags import PrivateArgumentParser
+from tools.trial_report import run_with_report
 
 LIMIT = 96 << 20
 
@@ -48,21 +49,11 @@ def drive(base, apfs, *, image=None):
         yield root, lambda: missing(root)
         return
 
-    from tools.benchmark_macos import Image, command
+    from tools.benchmark_macos import Image
 
     if image is None:
         image = Image(base, "APFS")
-    command(
-        "/usr/bin/hdiutil",
-        "create",
-        "-size",
-        "256m",
-        "-fs",
-        "APFS",
-        "-volname",
-        image.name,
-        image.path,
-    )
+    image.create()
     try:
         image.attach()
         yield image.mount / "clips", image.offline
@@ -298,28 +289,7 @@ def trial(base, browser, sources, apfs, scripted, *, image=None):
     }
 
 
-def main():
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument(
-        "files",
-        type=Path,
-        nargs="*",
-        help="3–8 short, distinct MP4 or LRF test files, at most 96 MiB combined",
-    )
-    p.add_argument("--check", action="store_true", help="use generated files and scripted answers")
-    p.add_argument(
-        "--apfs", action="store_true", help="unmount and remount only a new disposable macOS image"
-    )
-    args = p.parse_args()
-    if not __debug__ or args.apfs and sys.platform != "darwin":
-        p.error("Use assertions and request APFS only on macOS.")
-    if args.check == bool(args.files):
-        p.error("Supply test files or use --check alone.")
-    try:
-        from playwright.sync_api import sync_playwright
-    except ImportError:
-        raise SystemExit("Install Playwright in the browser test environment.") from None
-
+def run_trial(args, sync_playwright):
     base = Path(
         tempfile.mkdtemp(
             prefix="pyvidsort-lookup-", dir="/private/tmp" if sys.platform == "darwin" else "/tmp"
@@ -343,16 +313,48 @@ def main():
                 report = trial(base, browser, sources, args.apfs, args.check, image=image)
             finally:
                 browser.close()
-    except Exception:  # noqa: BLE001 - never expose media paths or the session link
-        raise SystemExit(
-            "No result. Check media, browser and drive availability privately."
-        ) from None
     finally:
         if image is not None and (image.attached or image.mount.is_mount()):
             raise SystemExit(
                 "Temporary image detachment unverified. Preserved the trial directory."
             )
         shutil.rmtree(base)
+    return report
+
+
+def main():
+    p = PrivateArgumentParser(
+        prog="python -m tools.observe_lookup", description=__doc__, allow_abbrev=False
+    )
+    p.add_argument("--report", type=Path, help="also save the aggregate JSON in a new private file")
+    p.add_argument(
+        "files",
+        type=Path,
+        nargs="*",
+        help="3–8 short, distinct MP4 or LRF test files, at most 96 MiB combined",
+    )
+    p.add_argument("--check", action="store_true", help="use generated files and scripted answers")
+    p.add_argument(
+        "--apfs", action="store_true", help="unmount and remount only a new disposable macOS image"
+    )
+    args = p.parse_args()
+    if not __debug__ or args.apfs and sys.platform != "darwin":
+        p.usage_error("Use assertions and request APFS only on macOS.")
+    if args.check == bool(args.files):
+        p.usage_error("Supply test files or use --check without media.")
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        raise SystemExit("Install Playwright in the browser test environment.") from None
+
+    try:
+        report = run_with_report(
+            args.report, files=args.files, run=lambda: run_trial(args, sync_playwright)
+        )
+    except Exception:  # noqa: BLE001 - never expose media paths or the session link
+        raise SystemExit(
+            "No result. Check media, browser, drive and report folder privately."
+        ) from None
     print(json.dumps(report, indent=2, allow_nan=False))
 
 

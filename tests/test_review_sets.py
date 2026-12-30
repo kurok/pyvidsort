@@ -324,7 +324,9 @@ class ReviewSetsTests(unittest.TestCase):
         scored = self.score(sets)
         for result in (preflight, scored):
             with self.subTest(scored="seconds_saved" in result):
-                self.assertEqual(result["mismatches"], ["minimum_keepers_to_goal"])
+                self.assertEqual(
+                    result["mismatches"], ["minimum_keepers_to_goal", "groups_reaching_goal_alone"]
+                )
                 for mode, minimum in (("manual", 2), ("assisted", 1)):
                     self.assertEqual(result[mode]["eligible_copies"], 3)
                     self.assertEqual(result[mode]["eligible_logical_bytes"], 1000)
@@ -349,6 +351,61 @@ class ReviewSetsTests(unittest.TestCase):
             matched["resource_change"],
             {"cpu_seconds": 0, "catalog_bytes": 0, "usb_read_bytes": None},
         )
+
+    def test_equal_minimums_can_hide_more_ways_to_reach_the_goal_alone(self):
+        for mode, sizes in zip(self.names, ((180, 60, 60), (110, 100, 90))):
+            labels = self.labels[mode]
+            labels["expected_exact"] = []
+            for index, size in enumerate(sizes):
+                members = ["a", "b", "extra0"] if index == 0 else [f"{index}{n}" for n in range(3)]
+                keeper = members[0]
+                labels["expected_exact"].append(
+                    {"members": members, "preferred": keeper, "bytes": size}
+                )
+                for uid in members:
+                    path = {"a": "original.mp4", "b": "copy.mp4"}.get(uid, f"{uid}.mp4")
+                    labels["clips"][uid] = {"path": path, "protected": False}
+                    (self.base / mode / path).write_bytes(
+                        (mode + keeper).encode().ljust(size, b"0")
+                    )
+        self.scan()
+        self.prepare()
+        sets = self.bind_labels()
+        group_count = "groups_reaching_goal_alone"
+        copy_count = "copies_reaching_goal_alone"
+        for goal in (100, 200):
+            with self.subTest(goal=goal):
+                self.labels["goal_bytes"] = goal
+                for mode, rows in zip(self.names, self.rows):
+                    for group in self.labels[mode]["expected_exact"]:
+                        copy, extra = group["members"][1:]
+                        clips = self.labels[mode]["clips"]
+                        clips[extra]["protected"] = goal == 100
+                        paths = {
+                            clips[uid]["path"]
+                            for uid in (copy, extra)
+                            if not clips[uid]["protected"]
+                        }
+                        for row in rows:
+                            if row["path"] in paths:
+                                row["choice"] = "reject"
+                expected = [copy_count, group_count] if goal == 100 else [group_count]
+                self.assertEqual(
+                    evaluate_review.score(self.labels, sets=sets)["mismatches"], expected
+                )
+                result = self.score(sets)
+                self.assertEqual(result["mismatches"], expected)
+                self.assertIsNone(result["seconds_saved"])
+                self.assertIsNone(result["resource_change"])
+                for mode, number, elapsed in (("manual", 1, 22), ("assisted", 2, 16)):
+                    arm = result[mode]
+                    self.assertEqual(arm["eligible_logical_bytes"], 3 * goal)
+                    self.assertEqual(arm["minimum_copies_to_goal"], goal // 100)
+                    self.assertEqual(arm["minimum_keepers_to_goal"], 1)
+                    self.assertEqual(arm[copy_count], number if goal == 100 else 0)
+                    self.assertEqual(arm[group_count], number)
+                    self.assertEqual(arm["seconds_to_goal"], elapsed)
+                    self.assertEqual(arm["resources"]["cpu_seconds"], 1)
 
     def test_reuse_blocks_times_and_cost_even_across_names(self):
         p = self.base / "assisted" / "moment.mp4"

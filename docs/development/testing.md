@@ -109,7 +109,7 @@ in the second column start with `tests.`.
 | Text that a command prints | `test_safe_names`, `test_plain_messages`, `test_commands`, `test_work_dir` | |
 | Embedded keywords | `test_embed` | The `metadata` Docker target |
 | Local tag suggestions | `test_suggestions`, `test_damaged_results`, `test_group_suggestions`, `test_shared_samples`, `test_tag_routing`, `test_tag_workflow`, `test_tag_retrieval`, `test_auto_runtime`, `test_auto_scores`, `test_model_runtime`, `test_model_memory`, `test_mlx_runtime`, `test_mlx_worker`, `test_mlx_inventory` | [Local vision model](#optional-local-vision-model) checks |
-| Creator trial tools | `test_accuracy`, `test_lookup`, `test_observe_lookup`, `test_observe_review`, `test_observe_tags`, `test_label_review`, `test_label_player`, `test_review_sets`, `test_review_trial`, `test_rehearse_review` | The `--check` mode of the tool |
+| Creator trial tools | `test_accuracy`, `test_accuracy_comparison`, `test_label_accuracy`, `test_lookup`, `test_observe_lookup`, `test_trial_report`, `test_observe_review`, `test_observe_tags`, `test_label_review`, `test_label_player`, `test_review_sets`, `test_review_trial`, `test_rehearse_review` | The `--check` mode of the tool |
 | Read measurements | `test_device_reads`, `test_benchmark_readonly`, `test_benchmark_coverage` | |
 | Rust code or fingerprints | `test_native`, `test_change_regions`, `test_visual_adaptive`, `test_visual_edits` | [Both modes](#optional-rust-checks) |
 | Imports, syntax, packaging | The full suite on Python 3.9 | [Build the wheel](#verify-the-python-distribution) |
@@ -121,6 +121,15 @@ in the second column start with `tests.`.
 Start a tool with `python -m`, for example `python -m tools.check_web`. The
 [tools overview](../../tools/README.md) describes each one. The
 [test history](../results/test-history.md#on-this-page) lists by topic what each check must show.
+
+To check file protection with generated files, run the following from the repository root.
+These tests add markers after scanning, change a recording through a second path, interrupt
+an archive copy and give two journal entries the same quarantine folder.
+
+```sh
+python -m unittest -v tests.test_late_markers tests.test_purge_other_path \
+    tests.test_archive tests.test_flush.ArchiveTests tests.test_retire
+```
 
 For the rules that a new test must follow, see [Contributing](../../CONTRIBUTING.md).
 
@@ -138,6 +147,16 @@ python -m tools.check_web
 
 `check_web` generates its own clips and runs without a window. It covers review, marks, Undo,
 cleanup, recovery and purge, and it ends with "Browser review, recovery and purge checks passed."
+
+The reconnect check hides a folder of generated copies and searches for
+`sea`. It checks that no video is requested while offline, including after
+a failed reconnect. Once the folder returns, the player must pause at the
+4-second match or the chosen 1-second range. Both runs keep the same match label.
+
+To exercise only the [accuracy worksheet editor](../results/accuracy.md#label-clips-in-the-browser),
+run `python -m tools.label_accuracy --check`. The generated check uses
+four clips and saves no worksheet. The browser job runs it through
+`tests.test_label_player`.
 
 To use an installed Chrome, set `CHROME_PATH` to its program file. The browser tests in the unit
 suite run **only** if `CHROME_PATH` is set, even with Playwright's own Chromium.
@@ -248,6 +267,26 @@ scans. The third one needs the browser setup. If an image cannot be detached, it
 `/private/tmp`. Find the mount with `hdiutil info` and detach that exact path before you delete the
 folder. Compare your run with the [recorded results](../results/macos-validation.md).
 
+The helpers check the available commands before creating an image. On supported
+Macs they use `diskutil image create blank` for ordinary APFS and exFAT images,
+`diskutil image attach` to mount them and `diskutil eject` to release them.
+They look up the exact image path with `hdiutil info` before ejection. After
+Ctrl-C, allow the active disk command to finish and the helper to check the mount.
+Formatting can also attach an image temporarily. If creation fails and the
+tool cannot confirm detachment, keep the folder until you verify the image.
+
+For a rehearsal of writes, run `python -m tools.check_flush` or
+`python -m tools.check_labels`. Both create their own images. The flush
+check covers APFS and journaled HFS+ on GPT, plus exFAT and FAT32 on MBR.
+The label check uses the two GPT layouts. macOS may briefly mount an empty
+volume during formatting. Let the helper eject it. It uses the generated
+partition UUID after checking the image identity. Only detached image files
+receive a new partition map. See [ADR 0062](../decisions/0062-generated-image-layouts.md).
+
+Older systems use `hdiutil`. A failed operation never triggers a retry with
+a different utility. For a quick check without mounting any images, run
+`python -m unittest tests.test_fixture_images tests.test_fixture_maps`.
+
 ### Check a changed device number
 
 macOS can give a drive another device number when it is connected again. On a Mac, this command
@@ -256,6 +295,11 @@ checks with generated clips what pyvidsort does then:
 ```sh
 python -m tools.check_device_number
 ```
+
+Each pyvidsort command has 60 seconds to finish. On timeout the tool stops that
+command and its helpers before detaching its images. An unreadable response names
+the command that failed. Stop other media jobs before retrying. See the
+[separate hardware trials](../results/macos-validation.md#direct-usb-recovery-trials).
 
 It creates two 256 MiB APFS images, A and B, and mounts them only inside its own new folder under
 `/private/tmp`. It needs FFmpeg, accepts no folder, drive or image, and does not use
@@ -283,8 +327,9 @@ command detaches only its own images and never uses force.
 
 If macOS does not release an image, for example because another program reads it, the command ends
 with status 1 and keeps the folder. The last lines name the image file, its current device and the
-folder, with the `hdiutil detach` command to run before you delete the folder. If macOS does not
-say whether an image is attached, they tell you to look for the image file in `hdiutil info`.
+folder. Check the exact image path again in `hdiutil info` before running the
+suggested `diskutil eject` or `hdiutil detach` command. Device numbers can change.
+If the listing is ambiguous, leave the folder and device alone.
 
 Nothing is cleaned up after `kill -9` or a crash of the Mac. Then look for a folder
 `/private/tmp/pyvidsort-device-*`, and detach its images before you delete it.
@@ -322,6 +367,170 @@ test cleanup on a drive that holds your only copy of anything. Leave serial numb
 out of reports. The [USB procedure](../results/test-history.md#repeat-the-usb-workload) and the
 [meaning of the counters](../results/test-history.md#whole-disk-read-measurements) are in the test
 history.
+
+### Check a USB drive before recovery trials
+
+On macOS, replace `/Volumes/SPARE` with the direct mount point of the candidate
+drive. Quote the path if it contains spaces.
+
+```sh
+python -m tools.prepare_usb_purge "/Volumes/SPARE" --check
+```
+
+This read-only check needs no interactive terminal. It verifies a physical
+USB mount, checks that the mount is writable and asks macOS about
+[exclusive rename support](../guide/cleanup.md#supported-drives). It creates
+no trial folder, catalog or media.
+A pass does not test an actual move, available space or Finder Trash.
+Always verify the selected drive before preparing a trial.
+
+Stop if the check refuses the drive. Use a different disposable volume for
+recovery, or use the current one for [read-only scans](#test-a-usb-drive).
+The tested FAT32 driver refused exclusive moves. An APFS image can rehearse
+recovery but cannot establish that its host filesystem supports the operation.
+
+### Check a returned drive and scan errors
+
+Run these [hardware checks](../results/macos-validation.md#direct-usb-recovery-trials)
+one at a time on a disposable Mac USB drive with no unique files. For quarantine and restore,
+[check the USB drive first](#check-a-usb-drive-before-recovery-trials). Verify the
+mount in Disk Utility before copying or scanning. Start each case with fresh
+[generated clips](#reproducible-check) in a new folder on that mount. Set `root` to the absolute path
+of this folder. Set and export `PYVIDSORT_HOME` to a new work directory on the Mac's internal disk.
+Keep the local fixtures for byte comparison. Stop if you cannot verify the mount, the work directory
+or the selected files.
+
+**Return with a new device number.** Make two independent copies of one generated clip, named
+`keeper.mp4` and `working.mp4`. Follow [review through quarantine](../guide/cleanup.md#step-1-review)
+using the volume name `USB-A` and a recursive light scan. Select only `working.mp4` and confirm only
+if the preview names `keeper.mp4` as its verified survivor. Save the operation ID as `op` and wait
+for quarantine to finish. Record the device number of the scanned folder.
+
+```sh
+python -c 'import os, sys; print(os.stat(sys.argv[1]).st_dev)' "$root"
+```
+
+Eject normally, unplug the drive, connect a second device first and reconnect the original at the
+same path. Verify the mount again and repeat the device-number check. If the number stayed the same,
+record that this case was skipped and [restore normally](../guide/cleanup.md#step-4-restore). If it
+changed, check that a plain restore and a scan with `--confirm-root` refuse while the quarantine is
+pending. Preview the restore at the verified folder.
+
+```sh
+python -m pyvidsort restore "$op" --volume USB-A --at-root "$root" --preview
+```
+
+If it verifies the original, repeat with `--apply` and confirm. Compare both files byte for byte
+with the local fixture, save the restore history if needed, then repeat the original scan with
+`--confirm-root` as in [the recovery guide](../guide/cleanup.md#restore-after-the-device-number-changed).
+
+**Protect a nested volume.** Repeat the first case with a second generated pair under `nested/`.
+Before ejecting, scan `"$root/nested"` separately with `--volume USB-NESTED --profile light`, find
+the ID of its `working.mp4` and run `pyvidsort decide CLIP_ID --protect`. If the drive returns with a new
+number, restore and confirm the parent rescan as above. Reject the parent listing for
+`nested/working.mp4` and try to plan it through `USB-A`.
+
+```sh
+python -m pyvidsort plan --volume USB-A --clip nested/working.mp4 --out "$PYVIDSORT_HOME/nested.json"
+```
+
+The plan must refuse and name `USB-NESTED` as another volume that can protect the clip. Verify the
+nested pair against the local fixture. An unrelated refusal does not exercise this case.
+
+**Distinguish a file read error from removal.** Save the original mode of one generated clip.
+As a normal user, run `chmod 000` on that copy only. Verify that reading it fails while its folder
+and the other copy stay readable. If the file is still readable, restore its mode and skip this
+step or use a [verified process restriction](../results/macos-validation.md#one-denied-read-and-a-disconnected-drive).
+Use a fresh catalog and the light profile to check read access during the scan.
+
+```sh
+python -m pyvidsort scan "$root" -r --volume USB-READ --profile light --json
+```
+
+Check the JSON even when the command exits with status 1. Expect `complete: true`, an error
+for the file and an entry in `protected`. Restore its original mode after the scan.
+
+For the separate [physical removal trial](../results/macos-validation.md#one-denied-read-and-a-disconnected-drive),
+use a fresh local catalog with two readable copies in separate subfolders. Stop other transfers
+and verify that every mounted partition on the device is read-only. Skip the pull if unsure.
+Run the scan above and record both IDs with `pyvidsort find --volume USB-READ`.
+
+To pause a short scan reliably, use the Python debugger from the checkout. Find the line
+containing `yield path.as_posix()` in `inventory` in [scan.py](../../pyvidsort/scan.py).
+
+```sh
+python -m pdb -m pyvidsort scan "$root" -r --volume USB-READ --profile light --json
+```
+
+1. At the debugger prompt, enter `tbreak pyvidsort/scan.py:LINE` with that line number,
+   then `continue`. Check that execution stops inside `inventory` on the first generated
+   clip with the second subfolder still to visit. If unsure, quit and leave the drive attached.
+2. Recheck the read-only mounts. Unplug only while paused. Wait for both the mount and disk
+   to disappear, then enter `continue`. Expect `complete: false` and errors. Enter `quit` if
+   the debugger offers to restart.
+3. Check both IDs with `pyvidsort find --volume USB-READ --offline-only` before reconnecting.
+   Verify the returned volume and compare both copies with the originals before rescanning.
+
+Record the macOS version, filesystem, whether the device number changed and what each scan or
+recovery reported. Keep paths and identifiers private. On an unexpected refusal or a byte mismatch,
+stop and keep the generated folders and local journal. After verifying the results and resolving any
+pending restore, remove only the generated trial folders and eject normally.
+
+### Prepare an interrupted purge on USB
+
+These two [physical trials](../results/macos-validation.md#direct-usb-recovery-trials)
+need an interactive Mac terminal, FFmpeg, ffprobe and a disposable USB volume
+that [passes the drive check](#check-a-usb-drive-before-recovery-trials).
+Use its direct mount path in place of `/Volumes/SPARE`. Do not use a drive
+with unique files. Leave it connected while the helper runs.
+
+Run one case at a time. Each run creates a new USB folder with two generated
+copies and a separate local work folder. It quarantines one copy and asks
+for the normal interactive purge confirmation. Check that the preview names
+`working.mp4` and the exact survivor `keeper.mp4`. Press Enter to cancel if
+anything differs. Cancellation leaves the copy in quarantine. Keep the work
+folder and the operation ID for restore. The printed paths are private.
+
+**Missing after removal**
+
+```sh
+python -m tools.prepare_usb_purge /Volumes/SPARE --prepare missing
+```
+
+1. Confirmation removes the generated working copy. The helper stops after
+   the directory sync and before the journal can record `purged`.
+2. Once the tool exits, eject normally and reconnect the drive at the same
+   identity. Run the printed `--close-missing --preview` command. A changed
+   device number leaves this check incomplete. Do not override the refusal.
+3. Check that the file really is gone and the preview verifies the keeper.
+   Follow the [closure procedure](../guide/cleanup.md#close-a-purge-whose-file-is-missing)
+   with the same ID and work folder. Confirm separately. Check for `missing`
+   and zero credited savings.
+
+**Finder Trash**
+
+```sh
+python -m tools.prepare_usb_purge /Volumes/SPARE --prepare trash
+```
+
+1. Confirmation stops just before removal. If Finder shows only
+   `recovery.json`, press Command-Shift-Period to show hidden files.
+   Leave `recovery.json` in place. Select only the file whose name matches
+   the printed `.purge-…` name exactly and choose **Move to Trash**.
+   Stop if you cannot identify it or Finder offers only permanent deletion.
+   Never empty the Trash.
+2. Run the printed closure preview. It must refuse because the file still
+   exists. A successful preview or an unrelated refusal does not pass.
+   **Never apply closure in this case.**
+3. Use Put Back to return the same file to its original empty location.
+   Never overwrite a file. Run the printed restore preview. If it verifies
+   the original, repeat with `--apply` and confirm. Compare the restored bytes
+   with the keeper. If verification fails, preserve both trial folders.
+
+Record the macOS version, filesystem, whether device identity changed and
+the outcome. Omit private paths and identifiers. The helper leaves the trial
+folders in place for inspection. Remove only those generated folders once
+the case is resolved.
 
 ### Keep your own footage private
 
@@ -417,10 +626,27 @@ gh issue list --repo kurok/pyvidsort --state all --limit 1000 \
 ## What CI does
 
 The [workflow](../../.github/workflows/ci.yml) runs for each pull request and each push to `main`,
-on Ubuntu 24.04 with Python 3.14.
+on Ubuntu 24.04 with Python 3.14. When Actions is enabled, maintainers can run the
+same jobs on `main` without a new commit. In Actions, choose **CI**, then **Run
+workflow** and select `main`. You can also use the GitHub CLI.
+
+```sh
+gh workflow run ci.yml --repo kurok/pyvidsort --ref main
+```
+
+Open that run and compare its commit with the intended revision of `main`.
+Record the exact commit, run URL and conclusion of each job. For example,
+the [push run after #311](https://github.com/kurok/pyvidsort/actions/runs/52730823606)
+passed all three jobs at `e0cc3bb` and completed the
+[hosted check for #293](roadmap.md#hosted-verification). Each later revision
+has its own run.
 
 The three jobs run in parallel. A new push to a pull request cancels the older run of that pull
-request. Runs on `main` always finish.
+request. A new push does not cancel a run on `main`. The Python suite has
+a 35-minute limit. Its previous 20-minute limit stopped the
+[run after #310](https://github.com/kurok/pyvidsort/actions/runs/52720735993)
+during the synthetic tests, before lint. The browser and audio job has
+20 minutes and the wheel job has 10.
 
 | Job | What it does |
 | --- | --- |

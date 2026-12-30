@@ -103,6 +103,15 @@ class ShareCase(Share, unittest.TestCase):
 
 
 class SilentVolumeTests(ShareCase):
+    def test_analysis_checks_the_requested_volume_before_reading(self):
+        for words in (
+            ("analyze", "--volume", "NAS"),
+            ("duplicates", "--volume", "NAS"),
+            ("duplicates", "--volume", "T", "--keeper-volume", "NAS"),
+        ):
+            with self.subTest(words=words), self.mounted(), redirect_stderr(io.StringIO()):
+                self.refused(*words)
+
     def test_stats(self):
         def states(answer):
             with self.mounted(answer), redirect_stderr(io.StringIO()):
@@ -576,6 +585,24 @@ class SelectionTests(ShareCase):
             report = self.invoke(*add, "--volume", "T")
             self.assertEqual((report["changed"], self.started), (1, []))
 
+    def test_saved_volume_gets_no_advice_that_is_refused(self):
+        """Another --volume is refused for this search, so the text must not ask for one."""
+        self.collect("nas", ("volume", "NAS"))
+        exported = self.home / "t.json"
+        self.invoke("tags", "export", "--volume", "T", "--output", exported)
+        for words, nothing in {
+            ("tag", "add", "--tag", "q", "--apply", "--collection", "nas"): "Nothing was changed.",
+            ("decide", "--later", "--apply", "--collection", "nas"): "Nothing was changed.",
+            ("tags", "import", exported, "--apply", "--collection", "nas"): "Connect it again",
+            ("archive", "--dest", self.dest, "--saved-search", "nas"): "Nothing was copied.",
+            ("archive", "--dest", self.dest, "--collection", "nas"): "Nothing was copied.",
+        }.items():
+            for more in ((), ("--volume", "NAS")):
+                with self.subTest(words, more=more), self.mounted():
+                    text = self.refused(*words, *more)
+                    self.assertIn(nothing, text)
+                    self.assertNotIn("--volume with its name", text)
+
     def test_empty_result_names_every_reason(self):
         self.collect("sea")
         self.collect("z", ("search", "z.mp4"))
@@ -924,15 +951,8 @@ class RefusalTests(unittest.TestCase):
     del base, name
 
     def overlap(self):
-        self.mark("keep", "v/b.mp4", None)
         self.invoke("scan", self.root / "v", "--volume", "N", "--profile", "inventory")
-        ((evidence,),) = self.sql("SELECT evidence FROM mark_context")
-        row = self.db.execute("SELECT name,path,device,inode FROM roots WHERE name='N'").fetchone()
-        data = json.loads(evidence)
-        data["root"] = dict(row)
-        for source in data["sources"].values():
-            source["path"] = source["path"].replace("v/", "")
-        self.sql("UPDATE mark_context SET volume='N',evidence=?", json.dumps(data))
+        self.mark("keep", "b.mp4", volume="N")
         self.decide("T", "v/b.mp4", "--reject")
 
     def error(self):
