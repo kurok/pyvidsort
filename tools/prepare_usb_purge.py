@@ -1,4 +1,4 @@
-"""Prepare a disposable macOS USB trial. This never opens an existing catalog or trial."""
+"""Check or prepare a disposable macOS USB trial without opening an existing catalog or trial."""
 
 import argparse
 import os
@@ -28,7 +28,14 @@ class Boundary(Exception):
 @contextmanager
 def check_drive(drive):
     """Pin a physical USB mount with the same exclusive moves as cleanup."""
-    if drive.resolve(strict=True) != drive:
+    try:
+        resolved = drive.resolve(strict=True)
+    except RuntimeError as exc:
+        # Older pathlib versions report a symlink loop as RuntimeError.
+        if not str(exc).startswith("Symlink loop from "):
+            raise
+        raise ValueError("Use the direct absolute mount path. Found a symlink loop.") from exc
+    if resolved != drive:
         raise ValueError("Use the direct absolute mount path, without symlinks.")
     fd = os.open(drive, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -147,22 +154,27 @@ def prepare(root, local, case, identity):
 def main():
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     cli.add_argument("drive", type=Path, help="mount point of a disposable USB drive")
-    cli.add_argument(
+    mode = cli.add_mutually_exclusive_group(required=True)
+    mode.add_argument(
+        "--check",
+        action="store_true",
+        help="verify the physical USB mount and exclusive rename capability without writing",
+    )
+    mode.add_argument(
         "--prepare",
         choices=("missing", "trash"),
-        required=True,
         help="remove one generated copy or leave it staged for Finder",
     )
     args = cli.parse_args()
-    if (
-        sys.platform != "darwin"
-        or not __debug__
-        or not sys.stdin.isatty()
-        or not sys.stdout.isatty()
-    ):
+    if sys.platform != "darwin":
+        cli.error("Use macOS for USB preflight and preparation.")
+    if args.prepare and (not __debug__ or not sys.stdin.isatty() or not sys.stdout.isatty()):
         cli.error("Use an interactive macOS terminal with assertions enabled.")
     try:
         with check_drive(args.drive) as identity:
+            if args.check:
+                print("USB preflight passed. macOS reports exclusive rename support.")
+                return
             local = Path(tempfile.mkdtemp(prefix="pyvidsort-trial-", dir="/private/tmp"))
             root = args.drive / local.name
             print("Private trial folder", repr(str(root)))
@@ -175,7 +187,10 @@ def main():
     words = [record["id"], "--volume", "Demo", "--work-dir", str(session.home)]
     if args.prepare == "trash":
         staged = root / record["archive"] / record["purge"]["staged"]
-        print("Move only this generated file to Finder Trash. Do not empty the Trash.")
+        print("In Finder, press Command-Shift-Period if needed to show hidden files.")
+        print(f"Match the exact filename {staged.name!r} and move only that file to Finder Trash.")
+        print("Leave recovery.json in place. Stop if Finder prompts for permanent deletion.")
+        print("Do not empty the Trash.")
         print(repr(str(staged)))
     else:
         print("Eject normally, then reconnect at the same identity before previewing.")

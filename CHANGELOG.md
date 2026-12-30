@@ -15,7 +15,9 @@ separate backup.
 
 - A [developer tool](docs/development/testing.md#prepare-an-interrupted-purge-on-usb)
   prepares the two interrupted purge trials on a disposable Mac USB drive.
-  It creates its own copies and stops at the selected step after confirmation.
+  Its [read-only check](docs/development/testing.md#check-a-usb-drive-before-recovery-trials)
+  reports exclusive rename support before you prepare any copies. The Finder
+  instructions identify the hidden staged file and the recovery record to keep.
 
 - **Scanning.** `scan` indexes a folder or a drive without changing it, with an
   `inventory`, `light` or `deep` profile. The catalog stays on your computer and

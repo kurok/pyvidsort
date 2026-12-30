@@ -4,6 +4,16 @@ This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
 go at the top. Earlier counts describe the project on the date shown.
 
+- 30 December 2026 · The [USB drive check](../development/testing.md#check-a-usb-drive-before-recovery-trials)
+  reuses the macOS capability query in [0011](0011-volume-capabilities.md).
+  It stops before creating trial files. A passing report grants no approval
+  for a move or removal. Preparation repeats the checks and keeps the
+  confirmations required by [0009](0009-reversible-cleanup.md) and
+  [0010](0010-permanent-purge.md). Focused tests covered a reported pass,
+  refusal, symlink loops and incompatible modes. The [Finder trial](../results/macos-validation.md#finder-trash-and-put-back-on-a-local-image)
+  confirmed that a file in Trash still blocks closure and remains recoverable
+  after Put Back. The four direct USB tests remain open.
+
 - 30 December 2026 · The [hosted CI findings](https://github.com/kurok/pyvidsort/actions/runs/52720735993)
   retain [0018](0018-local-proposals.md). If Python can decode suggestion
   evidence but cannot safely encode it again, the pending suggestion

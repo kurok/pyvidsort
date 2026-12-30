@@ -97,11 +97,15 @@ After [#309](https://github.com/kurok/pyvidsort/pull/309), the
 covered all four recovery paths. A physical cable cycle preserved the detached
 image. A file in macOS Trash blocked closure. A separate image remount
 changed the device number and exercised restore and nested protection.
+A [separate Finder trial](../results/macos-validation.md#finder-trash-and-put-back-on-a-local-image)
+verified Move to Trash, refusal of closure, Put Back and byte-for-byte
+restore on a local APFS image.
 
 Four [recovery checks](../results/macos-validation.md#usb-recovery-checks-still-open)
 remain in [#162](https://github.com/kurok/pyvidsort/issues/162). They need
-a direct test on a disposable USB volume that supports exclusive moves. The tested FAT32
-driver refused that operation.
+a direct test on a disposable USB volume that supports exclusive moves.
+[Check the candidate drive](testing.md#check-a-usb-drive-before-recovery-trials)
+before preparing any files. The tested FAT32 driver refused that operation.
 
 - [Restore after a device number change and check a nested volume](testing.md#check-a-returned-drive-and-scan-errors).
   These cases passed on APFS images only.

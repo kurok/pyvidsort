@@ -53,8 +53,15 @@ Keep a separate backup.
 physical tests below. The [scan comparison](#one-denied-read-and-a-disconnected-drive) passed on a
 physical USB drive. The [APFS image trial](#usb-backed-apfs-recovery-after-ejection)
 covered all four recovery paths. They still need a direct test on a physical
-USB filesystem that supports exclusive moves. The FAT32 driver refused that
-operation before cleanup.
+USB filesystem that supports exclusive moves. A separate [Finder
+trial](#finder-trash-and-put-back-on-a-local-image) verified the desktop
+steps on a local image. The FAT32 driver refused moves before cleanup.
+
+On 30 December 2026 the [read-only USB check](../development/testing.md#check-a-usb-drive-before-recovery-trials)
+refused the physical FAT32 drive on macOS 27.3.1 because its driver
+lacked verified exclusive rename support. It also rejected a local APFS
+image as a substitute for a physical USB mount. Neither check created a
+trial folder or started a cleanup.
 
 On 28 December 2026 the [device number check](../development/testing.md#check-a-changed-device-number)
 passed on macOS 27.2.1 with two disposable 256 MiB APFS images and four generated files.
@@ -162,7 +169,31 @@ originals, detached the image and removed the trial folder. The host drive
 remained writable. The cable cycle involved a closed image. The device
 number changed only in the later remount. Direct recovery on a USB
 filesystem, Finder's **Put Back** action and power loss during a write
-remain untested.
+were outside this trial.
+
+### Finder Trash and Put Back on a local image
+
+On 30 December 2026 at [`99c03b2`](https://github.com/kurok/pyvidsort/commit/99c03b2e7fad3f50d0ffffc3c3d01857c940ced2),
+we tested Finder on macOS 27.3.1 with a disposable local APFS image and
+two generated copies. The helper stopped just before removing the staged
+copy. The script supplied confirmation phrases for the generated trial.
+The operator used Finder for **Move to Trash** and **Put Back**.
+
+The staged file was hidden. On the first attempt the recovery manifest
+went to Trash while the video remained in place. We matched the manifest
+to the journal, returned it to its empty location with an exclusive move
+and verified it again. The [trial instructions](../development/testing.md#prepare-an-interrupted-purge-on-usb)
+now call out the exact hidden filename and the manifest to leave in place.
+
+With the staged video in Trash, its file ID and bytes matched the generated
+copy. The missing-file check refused closure because the file still existed
+elsewhere on the drive. We never applied closure. After **Put Back**, the
+same file ID and bytes were present at the original staging path. Restore
+completed and both recordings matched the generated source byte for byte.
+We detached and removed the test image without emptying Trash.
+
+This verifies Finder interaction on a local image. The direct USB case in
+[#162](https://github.com/kurok/pyvidsort/issues/162) remains open.
 
 ## Nearly full physical USB volume
 
