@@ -92,3 +92,4 @@ came with the segment feature.
 | [0060](0060-unreadable-clips.md) | Accepted | Protect a clip that no scan could read until a light or deep scan reads it |
 | [0061](0061-retire-a-volume.md) | Accepted | Let a person retire a volume whose drive is gone, and keep its protections for the same files |
 | [0062](0062-generated-image-layouts.md) | Accepted | Generate and verify disposable macOS disk image layouts without physical media |
+| [0063](0063-creator-trial-evidence.md) | Accepted | Check tag inputs, keep completed lookup reports and collect optional feedback after timed review |

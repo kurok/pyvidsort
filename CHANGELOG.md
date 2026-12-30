@@ -13,6 +13,10 @@ separate backup.
 
 ### Added
 
+- The [creator trial tools](docs/development/roadmap.md#creator-trials-without-usb)
+  can verify an ordered tag worksheet before loading a model, save a private
+  offline lookup result and collect the reviewer's feedback after both timers stop.
+
 - A [developer tool](docs/development/testing.md#prepare-an-interrupted-purge-on-usb)
   prepares the two interrupted purge trials on a disposable Mac USB drive.
   Its [read-only check](docs/development/testing.md#check-a-usb-drive-before-recovery-trials)

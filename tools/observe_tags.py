@@ -1,4 +1,4 @@
-"""Collect independent labels or time manual and local MLX review on numbered copies."""
+"""Collect or verify independent labels, or time manual and local MLX review."""
 
 import hashlib
 import io
@@ -10,7 +10,7 @@ import threading
 from contextlib import redirect_stderr
 from pathlib import Path
 
-from pyvidsort import routing
+from pyvidsort import media, routing
 from pyvidsort.cli import parser, run
 from pyvidsort.library import tagset
 from pyvidsort.mlx_runtime import MODELS
@@ -73,6 +73,24 @@ def validate_reference(truth, expected):
     labels = reference(truth)
     require(labels.keys() == expected.keys() and any(labels.values()))
     return labels
+
+
+def verify_labels(worksheet, files):
+    sources = inputs(files)
+    expected = {}
+    for i, (path, stamp) in enumerate(sources.items(), 1):
+        digest = hashlib.sha256()
+        remaining = json.loads(stamp)[2]
+        with media.open_checked(path.parent, path.name, stamp) as stream:
+            while remaining:
+                block = stream.read(min(remaining, 1 << 20))
+                require(block)
+                digest.update(block)
+                remaining -= len(block)
+        expected[f"Shot-{i:02}.mp4"] = digest.hexdigest()
+    validate_reference(read_report(worksheet), expected)
+    require(sources == inputs(files))
+    return {"verified_clips": len(sources), "source_changes": 0}
 
 
 def save_reference(path, truth):
@@ -341,6 +359,12 @@ def main():
         "--compare", type=Path, help="measure both passes against a private reference"
     )
     modes.add_argument(
+        "--verify-labels",
+        type=Path,
+        metavar="ANSWERS",
+        help="check a private reference against the clips in their original order",
+    )
+    modes.add_argument(
         "--check",
         action="store_true",
         help="exercise all three passes headlessly with generated media",
@@ -359,6 +383,18 @@ def main():
     if args.label:
         if args.model or args.first or args.auto_policy:
             p.usage_error("Label independently, without a model, routing policy or review order.")
+    elif args.verify_labels:
+        if args.model or args.first or args.auto_policy:
+            p.usage_error("--verify-labels takes only the worksheet and ordered clip files.")
+        try:
+            result = verify_labels(args.verify_labels, args.files)
+        except Exception:  # noqa: BLE001 - keep all input paths and worksheet data private
+            raise SystemExit(
+                "No result. Check the private worksheet and provide the same 3–8 distinct "
+                "MP4 or LRF clips in their original order, up to 96 MiB total."
+            ) from None
+        print(json.dumps(result, indent=2, allow_nan=False))
+        return
     elif args.auto_policy and args.model != routing.AUTO:
         p.usage_error("--auto-policy requires --model gemma4-auto.")
     elif not args.model or not args.first:

@@ -14,6 +14,14 @@ To resume, reopen #1 and the issue whose check you want to run. Then follow its
 section below. The [roadmap](roadmap.md#remaining-release-checks) explains why
 the checks are still missing.
 
+## Prepare locally
+
+Use the [local trial options](roadmap.md#creator-trials-without-usb) to verify
+an existing tag worksheet, retain a completed lookup or ask about costs after
+both timed passes. A rehearsal or an input check leaves the issue counts
+unchanged. The four hardware checks in [#162](https://github.com/kurok/pyvidsort/issues/162)
+are deferred separately.
+
 ## Resume safely
 
 1. Set up a clean checkout with the

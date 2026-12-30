@@ -1,11 +1,11 @@
 """Time matched manual and assisted reviews locally. Never modify the source library."""
 
-import argparse
 import io
 import json
 import os
 import secrets
 import shutil
+import sys
 import threading
 import time
 from contextlib import closing, contextmanager, redirect_stderr
@@ -21,6 +21,7 @@ from tools.benchmark_readonly import observe_storage, roster, trial_directory
 from tools.benchmark_samples import generate
 from tools.device_reads import DeviceReads
 from tools.evaluate_review import ENDS, held_clips, require, score, seconds, span
+from tools.evaluate_tags import PrivateArgumentParser
 
 MODES = ("manual", "assisted")
 EVIDENCE = ("auto", "all")
@@ -416,8 +417,79 @@ def example(base):
     return labels, roots
 
 
+def debrief(report, feedback):
+    print(f"\nReview debrief ({report['limit_seconds']} s limit per pass)", file=sys.stderr)
+    print("Reviewed bytes are potential savings. No space was freed.", file=sys.stderr)
+    preparation = report["preflight_totals"]
+    preflight_usb = report["preflight_usb"]
+    reads = None if preflight_usb is None else preflight_usb["usb_read_bytes"]
+    usb = "unmeasured" if reads is None else f"{reads:,} bytes"
+    print(
+        f"Shared preparation took {preparation['elapsed_seconds']} s with "
+        f"CPU {preparation['cpu_seconds']} s, USB reads {usb}.",
+        file=sys.stderr,
+    )
+    for mode in MODES:
+        arm = report[mode]
+        resources = arm["resources"]
+        reads = resources["usb_read_bytes"]
+        usb = "unmeasured" if reads is None else f"{reads:,} bytes"
+        goal_time = arm["seconds_to_goal"]
+        goal_status = "goal incomplete" if goal_time is None else f"goal reached in {goal_time} s"
+        print(
+            f"{mode.capitalize()} review credited {arm['reviewed_logical_bytes']:,} of "
+            f"{report['goal_bytes']:,} reviewed logical bytes ({goal_status}). "
+            f"Total elapsed {arm['review_seconds']} s ({arm['end']}). "
+            f"CPU {resources['cpu_seconds']} s, catalog {resources['catalog_bytes']:,} bytes, "
+            f"USB reads {usb}.",
+            file=sys.stderr,
+        )
+
+    questions = (
+        (
+            "worth_cost",
+            "Was assisted review worth its cost?",
+            (("yes", "Yes"), ("no", "No"), ("unsure", "Unsure")),
+        ),
+        (
+            "surprise",
+            "What surprised you most?",
+            (
+                ("none", "Nothing"),
+                ("helpful_cues", "Helpful cues"),
+                ("misleading_cues", "Misleading cues"),
+                ("resource_cost", "Time or resource cost"),
+                ("other", "Something else"),
+            ),
+        ),
+        (
+            "recommended_default",
+            "Which review mode would you recommend as the default?",
+            (("manual", "Manual"), ("assisted", "Assisted"), ("unsure", "Unsure")),
+        ),
+    )
+    for key, question, choices in questions:
+        numbered = {str(i): choice for i, choice in enumerate(choices, 1)}
+        options = ", ".join(f"{number} {label}" for number, (_, label) in numbered.items())
+        print(f"\n{question}\n{options}. Enter to skip.", file=sys.stderr)
+        while True:
+            print("> ", end="", file=sys.stderr, flush=True)
+            line = sys.stdin.readline()
+            if not line:
+                return
+            answer = line.strip()
+            if not answer:
+                break
+            if answer in numbered:
+                feedback[key] = numbered[answer][0]
+                break
+            print("Type one of the listed numbers or press Enter to skip.", file=sys.stderr)
+
+
 def main():
-    p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    p = PrivateArgumentParser(
+        prog="python -m tools.observe_review", description=__doc__, allow_abbrev=False
+    )
     p.add_argument("labels", type=Path, nargs="?")
     p.add_argument("manual", type=Path, nargs="?")
     p.add_argument("assisted", type=Path, nargs="?")
@@ -433,14 +505,22 @@ def main():
     p.add_argument(
         "--check", action="store_true", help="use generated media and scripted choices only"
     )
+    p.add_argument(
+        "--debrief", action="store_true", help="ask for optional feedback after both human reviews"
+    )
     args = p.parse_args()
+    if args.debrief:
+        if args.check:
+            p.usage_error("cannot combine --check and --debrief")
+        if not (sys.stdin.isatty() and sys.stderr.isatty()):
+            p.usage_error("--debrief requires an interactive terminal for stdin and stderr")
     if args.check:
         if any((args.labels, args.manual, args.assisted, args.usb_reads)):
-            p.error("Use --check without media, labels or USB counters.")
+            p.usage_error("Use --check without media, labels or USB counters.")
     elif not all((args.labels, args.manual, args.assisted)):
-        p.error("Choose a labels file and two separate test folders.")
+        p.usage_error("Choose a labels file and two separate test folders.")
     if not 10 <= args.seconds <= 3600:
-        p.error("Use a time limit from 10 to 3600 seconds.")
+        p.usage_error("Use a time limit from 10 to 3600 seconds.")
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
@@ -478,6 +558,15 @@ def main():
                     browser.close()
     except Exception:  # noqa: BLE001 - keep filenames and local session URLs private
         raise SystemExit("No result. Check sets, labels, drive and playback locally.") from None
+    if args.debrief:
+        feedback = {}
+        try:
+            debrief(report, feedback)
+        except (EOFError, KeyboardInterrupt, OSError):
+            # The optional terminal survey must not discard a completed measurement.
+            pass
+        if feedback:
+            report["creator_feedback"] = feedback
     print(json.dumps(report, indent=2, allow_nan=False))
 
 

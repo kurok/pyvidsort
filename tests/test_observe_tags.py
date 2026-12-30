@@ -105,6 +105,77 @@ class ReferenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             trial.validate_reference(self.truth, self.before)
 
+    def test_verify_labels_reports_only_clip_count_and_source_changes(self):
+        worksheet = self.base / "private-key.json"
+        trial.save_reference(worksheet, self.truth)
+        before = {path: path.read_bytes() for path in self.base.rglob("*") if path.is_file()}
+        with (
+            patch(
+                "sys.argv",
+                ["observe_tags", "--verify-labels", str(worksheet), *map(str, self.files)],
+            ),
+            patch.dict("sys.modules", {"playwright.sync_api": None}),
+            patch.object(trial.tempfile, "TemporaryDirectory", side_effect=AssertionError),
+            patch.object(trial, "invoke", side_effect=AssertionError),
+            redirect_stdout(io.StringIO()) as out,
+        ):
+            trial.main()
+        self.assertEqual(json.loads(out.getvalue()), {"verified_clips": 3, "source_changes": 0})
+        self.assertEqual(
+            {path: path.read_bytes() for path in self.base.rglob("*") if path.is_file()}, before
+        )
+
+    def test_verify_labels_rejects_invalid_worksheets_and_clips_privately(self):
+        worksheet = self.base / "private-key.json"
+        trial.save_reference(worksheet, self.truth)
+        changed, duplicate = (
+            self.base / f"private-{name}.LRF" for name in ("changed", "duplicate")
+        )
+        changed.write_bytes(b"z")
+        duplicate.write_bytes(self.files[0].read_bytes())
+        malformed = self.base / "private-malformed.json"
+        malformed.write_text('{"clips": "private-value"}')
+        for answers, files in (
+            (worksheet, self.files[::-1]),
+            (worksheet, [*self.files[:2], changed]),
+            (worksheet, [*self.files[:2], duplicate]),
+            (worksheet, self.files[:2]),
+            (malformed, self.files),
+        ):
+            with (
+                self.subTest(answers=answers.name, files=files),
+                patch(
+                    "sys.argv", ["observe_tags", "--verify-labels", str(answers), *map(str, files)]
+                ),
+                redirect_stderr(io.StringIO()) as err,
+                redirect_stdout(io.StringIO()) as out,
+                self.assertRaisesRegex(SystemExit, "No result") as failure,
+            ):
+                trial.main()
+            self.assertEqual(out.getvalue(), "")
+            self.assertEqual(err.getvalue(), "")
+            self.assertNotIn("private-", str(failure.exception))
+
+    def test_verify_labels_rechecks_source_stamps_after_hashing(self):
+        worksheet = self.base / "private-key.json"
+        trial.save_reference(worksheet, self.truth)
+
+        def edit_after_hashing(*args):
+            self.files[0].write_bytes(b"changed")
+            return self.truth
+
+        with (
+            patch(
+                "sys.argv",
+                ["observe_tags", "--verify-labels", str(worksheet), *map(str, self.files)],
+            ),
+            patch.object(trial, "read_report", side_effect=edit_after_hashing),
+            redirect_stdout(io.StringIO()) as out,
+            self.assertRaisesRegex(SystemExit, "No result"),
+        ):
+            trial.main()
+        self.assertEqual(out.getvalue(), "")
+
     def test_offline_search_rejects_wrong_paths_or_online_results(self):
         for row in self.export["rows"]:
             row["ranges"] = []
@@ -137,6 +208,12 @@ class ReferenceTests(unittest.TestCase):
             ],
             ["--label", "key", "--model", "secret-model", "secret.mp4"],
             ["--secret-option"],
+            ["--verify-labels", "key", "--model", "gemma4", "secret.mp4"],
+            ["--verify-labels", "key", "--first", "manual", "secret.mp4"],
+            ["--verify-labels", "key", "--auto-policy", "clip-terrain-v4", "secret.mp4"],
+            ["--verify-labels", "key", "--label", "secret-key", "secret.mp4"],
+            ["--verify-labels", "key", "--compare", "secret-key", "secret.mp4"],
+            ["--verify-labels", "key", "--check"],
         ]:
             with (
                 patch("sys.argv", ["observe_tags", *args]),

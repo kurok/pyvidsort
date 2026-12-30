@@ -50,11 +50,14 @@ both reviews, use the [browser test environment](testing.md#local-browser-review
 with a browser that supports the recordings. Choose three to eight
 distinct local MP4 or DJI LRF clips of at least four seconds, totaling
 at most 96 MiB. Use private media you can show on this computer.
-Run the command from the checkout. For example, on macOS you can use
+Run this from the checkout with a new report name in the private directory
+[prepared above](#choose-what-to-run). No external drive is needed.
 
 ```sh
-python -m tools.observe_lookup --apfs clip1.LRF clip2.LRF clip3.LRF
+python -m tools.observe_lookup --report "$trial/lookup.json" clip1.LRF clip2.LRF clip3.LRF
 ```
+
+On macOS, add `--apfs` before the clip names for a disposable image.
 
 The tool makes numbered copies and an isolated catalog, saves a
 midpoint reference for each clip and labels a range from halfway to
@@ -85,8 +88,15 @@ moving its temporary folder. Neither mode unmounts the source drive.
    window close itself. Closing Chrome early cancels the run. The lookup and
    survey together have a ten-minute timeout.
 
-Only aggregate JSON goes to stdout. To keep a result, redirect it to a
-new private file outside the checkout and the media folder. Check
+The terminal prints aggregate JSON. With `--report`, the tool also writes
+that JSON after the trial finishes and the temporary workspace is removed.
+Use an existing private directory outside the checkout and all input folders
+on a filesystem that supports hard links. The tool refuses an existing name
+and requests owner-only permissions. Cancellation produces no report. If a
+file appears at that name during the trial, it stays intact. The command
+exits with an error and the finished result is still available on stdout.
+
+Check
 `scripted`, `correct_clip`, `replayed_in_range`, `offline_seconds`
 and `helped`. A failed lookup counts too. Only successful trials of
 the software produce a report. It contains no source names, search
@@ -588,6 +598,30 @@ agrees. `unique_moments_without_full_mark` counts intervals missing
 full coverage. `unique_moments_in_rejected_clips` counts those on rejected
 recordings. Both are `null` if there were no such intervals to test.
 A distinct recording can still show content seen elsewhere.
+
+### Ask the reviewer about cost
+
+For a human comparison, add `--debrief` when you start the timed player.
+
+```sh
+python -m tools.observe_review "$trial/labels.json" "$manual_folder" "$assisted_folder" --debrief
+```
+
+After both passes, return to the terminal. Compare the reviewed bytes with
+the goal, the elapsed time, CPU seconds, catalog bytes and USB reads for
+each pass. An incomplete goal has no time to goal. A local run leaves USB
+reads unmeasured. A measured zero means the counter did not advance.
+The reviewed bytes are potential savings. The trial frees no space.
+
+Use the numbered choices to say whether the assistance was worth the cost,
+what surprised you and which method you would start with next time.
+Press Enter to skip a question. Only answered choices appear under
+`creator_feedback` as `worth_cost`, `surprise` and `recommended_default`.
+Skipping every question leaves the original report unchanged. The answers
+cannot change a score, a default or a cleanup decision.
+
+Keep stdin and stderr connected to an interactive terminal. You can redirect
+stdout to a new private JSON file. Scripted `--check` runs refuse `--debrief`.
 
 ## Run the two methods
 
