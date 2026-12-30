@@ -217,6 +217,15 @@ class OrganizerTests(unittest.TestCase):
             ([(3, 10), (1, 10)], [(2, 10), (2, 10)], 40, 99, "smaller --goal-bytes"),
             # Equal copies, but one set needs more of them to reach the goal.
             ([(2, 1000), (2, 1000)], [(2, 990), (2, 990)], 3000, 100, "smaller --goal-bytes"),
+            (
+                [(1, 180), (1, 60), (1, 60)],
+                [(1, 110), (1, 100), (1, 90)],
+                100,
+                0,
+                "larger --max-byte-difference",
+            ),
+            # With room to vary byte totals, holds can equalize the single-copy wins.
+            ([(1, 180), (1, 60), (1, 60)], [(1, 110), (1, 100), (1, 90)], 100, 40, None),
             ([(1, 10), (1, 90)], [(1, 90), (1, 10)], 100, 0, None),
             # The order of the groups does not matter.
             ([(2, 10), (1, 10)], [(1, 10), (2, 10)], 30, 0, None),

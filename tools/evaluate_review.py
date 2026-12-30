@@ -111,6 +111,10 @@ def minimum_to_goal(sizes, goal):
     raise ValueError("Insufficient eligible bytes for the goal.")
 
 
+def reaching_goal_alone(sizes, goal):
+    return sum(size >= goal for size in sizes)
+
+
 def held_clips(labels):
     """Clips the organizer wants kept, by explicit hold, marked moment or keeper choice."""
     held = {
@@ -163,6 +167,8 @@ def evaluate(labels, log, rows, goal, exact):
         "eligible_logical_bytes": sum(sizes),
         "minimum_copies_to_goal": minimum_to_goal(sizes, goal),
         "minimum_keepers_to_goal": minimum_to_goal(bytes_by_keeper.values(), goal),
+        "copies_reaching_goal_alone": reaching_goal_alone(sizes, goal),
+        "groups_reaching_goal_alone": reaching_goal_alone(bytes_by_keeper.values(), goal),
         "labeled_moments": len(moments),
         "labeled_unique_moments": unique_moments,
     }
@@ -349,6 +355,8 @@ def score(labels, observations=None, manual=None, assisted=None, *, exact=None, 
             "eligible_copies_per_group",
             "minimum_copies_to_goal",
             "minimum_keepers_to_goal",
+            "copies_reaching_goal_alone",
+            "groups_reaching_goal_alone",
             "labeled_moments",
             "labeled_unique_moments",
         )

@@ -134,6 +134,17 @@ offline video requests. [ADR 0065](../decisions/0065-offline-range-choice.md)
 keeps the search result and the temporary playback choice separate.
 The guided creator lookup still needs an independent observation.
 
+### Matching the storage goal
+
+For [#2](https://github.com/kurok/pyvidsort/issues/2), the
+[trial organizer and scorer](creator-trial.md#use-existing-exact-reports)
+compare how many eligible copies and groups can each reach the goal.
+Two generated sets offered the same total and needed only one rejection,
+yet one set had twice as many ways to finish with that rejection. The
+comparison now stops before timing. [ADR 0066](../decisions/0066-review-goal-counts.md)
+explains which results remain available for earlier reviews. No real
+review time or savings can be inferred from these fixtures.
+
 ### Physical drive follow-up
 
 The four direct recovery tests are deferred. They stay on

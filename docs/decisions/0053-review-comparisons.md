@@ -38,6 +38,8 @@ eligible copies. The lists do not pair copy counts with byte lengths. The
 byte total and both minimum counts in 0037 catch many of those differences,
 but not all. Two sets can agree on every count while one offers a single
 large copy and the other offers several that each reach the goal.
+[0066](0066-review-goal-counts.md) adds counts for this case and for
+sets with different numbers of groups that can meet the goal alone.
 
 Some sets that matched earlier are now refused. The organizer finds this
 after labeling, because holds decide which copies are eligible. No worksheet
