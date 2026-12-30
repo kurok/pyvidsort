@@ -13,6 +13,10 @@ separate backup.
 
 ### Added
 
+- [Accuracy scoring](docs/results/accuracy.md#sample-memory-during-accuracy-checks)
+  accepts `--sample-memory` to measure each stage separately. A paired
+  report also shows how observed peaks differ between the two passes.
+
 - [Review reports](docs/development/creator-trial.md#check-coverage-of-important-moments)
   show when several marks cover a moment together, when a gap remains
   and when the reviewer left the moment unmarked.

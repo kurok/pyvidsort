@@ -4,6 +4,12 @@ This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
 go at the top. Earlier counts describe the project on the date shown.
 
+- 30 December 2026 · [Stage memory for accuracy scoring](0073-accuracy-stage-memory.md)
+  uses [0064](0064-measuring-trial-passes.md) with the paired comparison
+  in [0070](0070-paired-source-accuracy.md). A four-clip check produced
+  readings in all seven stages. Restricted process access gave unavailable
+  peaks and differences. The readings provide no creator evidence.
+
 - 30 December 2026 · [Moment coverage](0072-review-moment-coverage.md)
   extends [0037](0037-timed-review.md) without changing the scoring of a
   full mark or the credit for reviewed copies. Synthetic cases separated

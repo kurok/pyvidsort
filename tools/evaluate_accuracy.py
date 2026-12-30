@@ -14,7 +14,7 @@ from pyvidsort import catalog
 from pyvidsort.cli import parser, run
 from pyvidsort.edit_windows import SOFTWARE, VIDEOTOOLBOX
 from pyvidsort.exchange import read_json
-from tools import accuracy_comparison
+from tools import accuracy_comparison, trial_memory
 from tools.benchmark_readonly import (
     PrivateFileError,
     TrialDirectoryError,
@@ -138,7 +138,7 @@ class Interrupted(ValueError):
     """Safe diagnostics for an unfinished stage, without source paths or media metadata."""
 
 
-def invoke(home, *args, seconds=90):
+def invoke(home, *args, seconds=90, sample_memory=False):
     # The command and its options are fixed here. The worksheet never supplies CLI flags.
     options = parser().parse_args(
         [
@@ -153,7 +153,7 @@ def invoke(home, *args, seconds=90):
             str(128 << 30),
         ]
     )
-    with redirect_stderr(io.StringIO()):
+    with redirect_stderr(io.StringIO()), trial_memory.observe_memory(sample_memory) as memory:
         data = run(options)
     if not data["complete"] or data["errors"]:
         stage = "visual" if "--similar" in args else str(args[0])
@@ -162,6 +162,8 @@ def invoke(home, *args, seconds=90):
         raise Interrupted(
             f"{stage} stopped after {elapsed:.2f} s with {len(data['errors'])} errors. {reason.capitalize()}."
         )
+    if memory is not None:
+        data["metrics"]["sampled_memory"] = memory
     return data
 
 
@@ -275,17 +277,27 @@ def require_edit_coverage(visual, *, adaptive):
     )
 
 
-def _score_source(home, labels, scan, exact, *, originals, aligned, check_edits, adaptive, seconds):
+def _score_source(
+    home, labels, scan, exact, *, originals, aligned, check_edits, adaptive, seconds, sample_memory
+):
     options = ["--originals"] if originals else []
     sampling = ["--aligned"] if aligned else []
     if adaptive:
         sampling.append("--adaptive")
     elif check_edits:
         sampling.append("--check-edits")
-    visual = invoke(home, "duplicates", "--similar", *sampling, *options, seconds=seconds)
+    visual = invoke(
+        home,
+        "duplicates",
+        "--similar",
+        *sampling,
+        *options,
+        seconds=seconds,
+        sample_memory=sample_memory,
+    )
     if check_edits or adaptive:
         require_edit_coverage(visual, adaptive=adaptive)
-    quality = invoke(home, "quality", *options, seconds=seconds)
+    quality = invoke(home, "quality", *options, seconds=seconds, sample_memory=sample_memory)
     result = score(labels, exact, visual, quality)
     if check_edits or adaptive:
         edits = visual["edit_checks"]
@@ -338,11 +350,14 @@ def measure(
     adaptive=False,
     seconds=90,
     limit=None,
+    sample_memory=False,
 ):
     require(limit is None or (create and type(limit) is int and 2 <= limit <= 64))
-    require(not (create and (check_edits or adaptive)))
+    require(not (create and (check_edits or adaptive or sample_memory)))
     require(not compare_sources or not (create or originals))
     require(type(seconds) is int and 1 <= seconds <= 600)
+    if sample_memory:
+        trial_memory.require_sampler()
     require(not root.is_symlink() and not path.is_symlink())
     root = root.resolve(strict=True)
     require(root.is_dir())
@@ -371,18 +386,36 @@ def measure(
         exclude = ["--exclude=" + glob.escape(p) for p in inventory if p not in labels]
 
         def scan_subset(home):
-            scan = invoke(home, "scan", root, "-r", "--profile", "light", *exclude, seconds=seconds)
+            scan = invoke(
+                home,
+                "scan",
+                root,
+                "-r",
+                "--profile",
+                "light",
+                *exclude,
+                seconds=seconds,
+                sample_memory=sample_memory,
+            )
             require(snapshot(home, initial) == selected and scan["files"] == len(labels))
             return scan
 
         home = base / "trial"
         scan = scan_subset(home)
-        exact = invoke(home, "duplicates", "--exact", "--skip-excluded", seconds=seconds)
+        exact = invoke(
+            home,
+            "duplicates",
+            "--exact",
+            "--skip-excluded",
+            seconds=seconds,
+            sample_memory=sample_memory,
+        )
         settings = {
             "aligned": aligned,
             "check_edits": check_edits,
             "adaptive": adaptive,
             "seconds": seconds,
+            "sample_memory": sample_memory,
         }
         result, visual, quality = _score_source(
             home, labels, scan, exact, originals=originals, **settings
@@ -483,6 +516,11 @@ def main():
         help="compare automatic LRF preference with originals-only sampling",
     )
     p.add_argument("--report", type=Path, help="save the score to a new private JSON file")
+    p.add_argument(
+        "--sample-memory",
+        action="store_true",
+        help="sample process-tree memory during scoring stages (requires psutil)",
+    )
     args = p.parse_args()
     if args.prepare and args.adaptive:
         p.error("--adaptive cannot be used with --prepare")
@@ -490,6 +528,8 @@ def main():
         p.error("--check-edits cannot be used with --prepare")
     if args.prepare and args.report is not None:
         p.error("--report cannot be used with --prepare")
+    if args.prepare and args.sample_memory:
+        p.error("--sample-memory cannot be used with --prepare")
 
     def evaluate():
         return measure(
@@ -503,6 +543,7 @@ def main():
             adaptive=args.adaptive,
             seconds=args.max_seconds,
             limit=args.limit,
+            sample_memory=args.sample_memory,
         )
 
     try:

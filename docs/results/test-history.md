@@ -1931,7 +1931,9 @@ python -m tools.observe_review --check --sample-memory
 ```
 
 The option also works with the full folder benchmark and with
-[manual and assisted tagging](tagging.md#time-both-methods). Without it,
+[manual and assisted tagging](tagging.md#time-both-methods).
+[Accuracy scoring](accuracy.md#sample-memory-during-accuracy-checks)
+uses the same sampler for single and paired runs. Without it,
 the tools require no extra package and omit `sampled_memory`.
 
 Read `sampled_memory.peak_rss_bytes` inside each scan, exact comparison,
@@ -1961,6 +1963,21 @@ Chrome review on macOS produced four readings per pass with no failed samples.
 
 The two columns cover different sets of processes. These examples verify
 the reporting path only. They cannot show which method costs less for a creator.
+
+On 30 December 2026 a separate macOS check scored four generated
+clips with one LRF in automatic mode. The original pass used all four
+masters. The observer took two or three readings per stage, with no
+missed samples. The shared exact check ran once.
+
+| Stage | Automatic peak | Originals peak |
+| --- | ---: | ---: |
+| Visual | 44,105,728 bytes | 65,568,768 bytes |
+| Quality | 65,224,704 bytes | 83,623,936 bytes |
+
+The saved report matched stdout and all generated source bytes stayed
+unchanged. Under restricted process access, the same check returned
+`null` peaks and differences. The small sample and fixed order preclude
+a conclusion about the memory savings of previews.
 
 ## Timed offline lookup
 

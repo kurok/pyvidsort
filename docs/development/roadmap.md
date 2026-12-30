@@ -239,6 +239,16 @@ exact groups. [ADR 0072](../decisions/0072-review-moment-coverage.md)
 preserves the earlier requirement for a single covering mark. Independent
 review times and outcomes are still missing.
 
+### Measure memory during accuracy scoring
+
+For [#31](https://github.com/kurok/pyvidsort/issues/31), [sample resident
+memory by stage](../results/accuracy.md#sample-memory-during-accuracy-checks)
+in either a single accuracy run or a preview comparison. The paired
+report shows signed differences for visual and quality analysis.
+[ADR 0073](../decisions/0073-accuracy-stage-memory.md) explains what the
+readings include. The four-clip generated check verifies the measurement
+path only.
+
 ### Physical drive follow-up
 
 The four direct recovery tests of [#162](https://github.com/kurok/pyvidsort/issues/162)

@@ -756,6 +756,9 @@ quality pass a fresh catalog. [The comparison helper](../../tools/accuracy_compa
 counts changes by unordered pair or by clip before the scorer discards
 identifiers. [ADR 0070](../decisions/0070-paired-source-accuracy.md)
 defines the common measurement set and the direction of cost differences.
+[ADR 0073](../decisions/0073-accuracy-stage-memory.md) applies the
+[process-tree sampler](../../tools/trial_memory.py) to each scoring
+command. Only the shared exact check has a single window across both passes.
 
 ### Read-only benchmark
 

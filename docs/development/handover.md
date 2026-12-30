@@ -62,6 +62,8 @@ how many clips the reviewer skipped.
 Use [the paired check](../results/accuracy.md#compare-previews-with-originals)
 to see which detections change when previews are available. Record actual
 LRF use and fallback counts alongside the costs.
+Use [per-stage sampling](../results/accuracy.md#sample-memory-during-accuracy-checks)
+to compare observed memory peaks. Report any unavailable readings.
 
 In the [previous guided attempt](creator-trial.md#creator-lookup-result) the
 creator chose another clip. Six scripted successes do not establish creator
