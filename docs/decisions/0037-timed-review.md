@@ -138,6 +138,9 @@ This workflow cannot verify that two different people used the device.
 
 ### Agent-selected ranges
 
+[0072](0072-review-moment-coverage.md) separates combined coverage,
+partial overlap and missing marks in the aggregate review report.
+
 The [editorial simulation](../development/creator-trial.md#simulated-editorial-choices)
 used an independent reference organizer and fresh reviewers for each
 set and mode. Score full coverage of the reference ranges separately

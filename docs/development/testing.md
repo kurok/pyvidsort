@@ -133,6 +133,10 @@ python -m unittest -v tests.test_late_markers tests.test_purge_other_path \
 
 For the rules that a new test must follow, see [Contributing](../../CONTRIBUTING.md).
 
+Run `python -m unittest tests.test_review_trial` for the
+[moment coverage checks](creator-trial.md#check-coverage-of-important-moments).
+These use synthetic labels and decision exports.
+
 ## Optional parts
 
 ### Local browser review

@@ -797,6 +797,9 @@ member IDs to the decision exports. It checks both workloads, including the
 [eligible copies in each group](../decisions/0053-review-comparisons.md), before
 reporting a time difference. It reads no catalog, drive, plan or journal. Only
 aggregate observations leave the scorer.
+[Moment coverage](../decisions/0072-review-moment-coverage.md) compares
+marks within each clip and returns counts for all labeled intervals and
+for the subset outside exact groups.
 
 The optional [media check](creator-trial.md#check-the-media) runs
 `tools/prepare_review.py` separately before timing. It reads one trusted local
