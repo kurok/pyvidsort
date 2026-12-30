@@ -13,6 +13,10 @@ separate backup.
 
 ### Added
 
+- A [developer tool](docs/development/testing.md#prepare-an-interrupted-purge-on-usb)
+  prepares the two interrupted purge trials on a disposable Mac USB drive.
+  It creates its own copies and stops at the selected step after confirmation.
+
 - **Scanning.** `scan` indexes a folder or a drive without changing it, with an
   `inventory`, `light` or `deep` profile. The catalog stays on your computer and
   stays searchable when the drive is away. `doctor` shows what your computer

@@ -358,6 +358,59 @@ out of reports. The [USB procedure](../results/test-history.md#repeat-the-usb-wo
 [meaning of the counters](../results/test-history.md#whole-disk-read-measurements) are in the test
 history.
 
+### Prepare an interrupted purge on USB
+
+These two [physical trials](../results/macos-validation.md#usb-recovery-checks-still-open)
+need an interactive Mac terminal, FFmpeg, ffprobe and a disposable USB volume
+that supports exclusive moves. Use its direct mount path in place of
+`/Volumes/SPARE`. Do not use a drive with unique files. Leave it connected
+while the helper runs.
+
+Run one case at a time. Each run creates a new USB folder with two generated
+copies and a separate local work folder. It quarantines one copy and asks
+for the normal interactive purge confirmation. Check that the preview names
+`working.mp4` and the exact survivor `keeper.mp4`. Press Enter to cancel if
+anything differs. Cancellation leaves the copy in quarantine. Keep the work
+folder and the operation ID for restore. The printed paths are private.
+
+**Missing after removal**
+
+```sh
+python -m tools.prepare_usb_purge /Volumes/SPARE --prepare missing
+```
+
+1. Confirmation removes the generated working copy. The helper stops after
+   the directory sync and before the journal can record `purged`.
+2. Once the tool exits, eject normally and reconnect the drive at the same
+   identity. Run the printed `--close-missing --preview` command. A changed
+   device number leaves this check incomplete. Do not override the refusal.
+3. Check that the file really is gone and the preview verifies the keeper.
+   Follow the [closure procedure](../guide/cleanup.md#close-a-purge-whose-file-is-missing)
+   with the same ID and work folder. Confirm separately. Check for `missing`
+   and zero credited savings.
+
+**Finder Trash**
+
+```sh
+python -m tools.prepare_usb_purge /Volumes/SPARE --prepare trash
+```
+
+1. Confirmation stops just before the removal. In Finder, show hidden files
+   with Command-Shift-Period. Move only the printed staged file to the Trash.
+   Stop if Finder offers only permanent deletion. Never empty the Trash.
+2. Run the printed closure preview. It must refuse because the file still
+   exists. A successful preview or an unrelated refusal does not pass.
+   **Never apply closure in this case.**
+3. Use Put Back to return the same file to its original empty location.
+   Never overwrite a file. Run the printed restore preview. If it verifies
+   the original, repeat with `--apply` and confirm. Compare the restored bytes
+   with the keeper. If verification fails, preserve both trial folders.
+
+Record the macOS version, filesystem, whether device identity changed and
+the outcome. Omit private paths and identifiers. The helper leaves the trial
+folders in place for inspection. Remove only those generated folders once
+the case is resolved.
+
 ### Keep your own footage private
 
 Automated tests never need real clips. For a private measurement, use copies in a folder outside the

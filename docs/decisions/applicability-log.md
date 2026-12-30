@@ -2,7 +2,15 @@
 
 This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
-go at the top. Counts in earlier entries reflect the project on the date shown.
+go at the top. Earlier counts describe the project on the date shown.
+
+- 30 December 2026 · [Interrupted USB purge trials](../development/testing.md#prepare-an-interrupted-purge-on-usb)
+  follow records 0009, 0010 and 0011. A contributor tool creates a private
+  pair on a checked USB mount, keeps the journal on the Mac and uses the
+  regular purge prompt. It stops at a generated file's removal or the final
+  journal update. Closure and restore still require their own approvals.
+  Local checks exercised both stops and cancellation. Physical reconnect
+  and Finder Trash remain unverified.
 
 - 30 December 2026 · [Manual CI runs](../development/testing.md#what-ci-does)
   follow [ADR 0048](0048-community-triage.md). The manual trigger reuses
