@@ -71,6 +71,9 @@ extra media I/O, cannot certify the current contents of the source,
 and emits neither hashes nor paths. The guided trial still checks the
 recordings directly.
 
+[ADR 0064](0064-measuring-trial-passes.md) adds paired exact search counts
+and optional per-pass resident memory measurements to the trial reports.
+
 ### Resource measurements before human review
 
 A fresh, complete inference pass can establish cost before a creator

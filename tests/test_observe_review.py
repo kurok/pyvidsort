@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -129,6 +129,27 @@ class DebriefTests(unittest.TestCase):
     def test_observer_omits_debrief_without_opt_in(self):
         self.assertEqual(self.run_observer("", []), (self.report, ""))
 
+    def test_debrief_reports_sampled_peak_or_unavailable(self):
+        for mode, peak in (("manual", 1024), ("assisted", None)):
+            self.report[mode]["sampled_memory"] = {"peak_rss_bytes": peak}
+        with patch.object(study, "require_sampler", create=True):
+            report, output = self.run_observer("", ["--debrief", "--sample-memory"])
+        self.assertEqual(report, self.report)
+        self.assertIn("Sampled peak RSS 1,024 bytes", output)
+        self.assertIn("Sampled peak RSS unavailable", output)
+
+    def test_sample_memory_requires_sampler_before_starting_check(self):
+        def unavailable():
+            raise SystemExit("Install the optional memory sampler.")
+
+        with (
+            patch("sys.argv", ["observe_review", "--check", "--sample-memory"]),
+            patch.object(study, "require_sampler", side_effect=unavailable, create=True),
+            self.assertRaises(SystemExit) as error,
+        ):
+            study.main()
+        self.assertEqual(str(error.exception), "Install the optional memory sampler.")
+
     def test_debrief_rejects_scripted_or_noninteractive_use_before_reading_inputs(self):
         for args, message in (
             (["--check", "--debrief"], "cannot combine --check and --debrief"),
@@ -188,6 +209,80 @@ class TimedReviewTests(unittest.TestCase):
         self.answer["feedback"] = ["unrated"]
         self.assertEqual(self.freeze()[1]["suggestions"], 0)
         self.assertEqual(self.item["data"]["choice"], "undecided")
+
+    def test_sample_memory_measures_each_pass_through_playback(self):
+        phases = []
+
+        @contextmanager
+        def memory(enabled):
+            if not enabled:
+                yield None
+                return
+            phases.clear()
+            result = {}
+            yield result
+            result.update(
+                peak_rss_bytes=1024 * len(phases),
+                samples=len(phases),
+                missed_samples=0,
+                interval_ms=100,
+                scope="process_tree",
+            )
+
+        def evaluate_page(expression, data=None):
+            if "begin" in expression:
+                phases.append("playback")
+            if "window.answer" in expression:
+                return {
+                    **self.answer,
+                    "feedback": [],
+                    "end": "stopped",
+                    "failed": False,
+                    "firstFrameSeconds": None,
+                }
+            return None
+
+        def queue(*args):
+            phases.append("queue")
+            return [], 0
+
+        page = SimpleNamespace(
+            evaluate=evaluate_page,
+            click=lambda *args: None,
+            wait_for_function=lambda *a, **kw: None,
+        )
+        labels = {
+            "goal_bytes": 1,
+            **{mode: {**self.labels, "volume": mode} for mode in study.MODES},
+        }
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(
+                study, "player", side_effect=lambda *a: nullcontext((page, [self.item], []))
+            ),
+            patch.object(study, "queue", side_effect=queue),
+            patch.object(study, "exercise"),
+            patch.object(study, "observe_memory", side_effect=memory, create=True),
+        ):
+            home = Path(folder)
+            (home / "catalog.sqlite").touch()
+            _, _, ordinary = study.observe(None, home, labels, "manual", 90, True, None, "auto")
+            self.assertNotIn("sampled_memory", ordinary)
+            for mode, count in (("manual", 1), ("assisted", 2)):
+                with self.subTest(mode=mode):
+                    _, _, stats = study.observe(
+                        None, home, labels, mode, 90, True, None, "auto", sample_memory=True
+                    )
+                    self.assertEqual(
+                        stats.get("sampled_memory"),
+                        {
+                            "peak_rss_bytes": 1024 * count,
+                            "samples": count,
+                            "missed_samples": 0,
+                            "interval_ms": 100,
+                            "scope": "process_tree",
+                        },
+                    )
 
     def test_preflight_totals_include_checks_and_exclude_playback_and_counter_cost(self):
         comparison = {"elapsed_seconds": 4, "cpu_seconds": 2, "measured_read_bytes": 123}

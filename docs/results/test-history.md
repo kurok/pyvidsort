@@ -1895,6 +1895,50 @@ image gives `null`. No frame is saved. Run
 a proxy, transient journal and cache sizes, symlink exclusion and error
 propagation using only generated fixtures.
 
+### Sample memory for each stage
+
+Install `psutil` in the checkout environment only if you want live memory
+measurements. Use a private local folder for the scan. The review example
+uses generated clips and the [browser setup](../development/testing.md#local-browser-review).
+
+```sh
+python -m pip install psutil
+python -m tools.benchmark_readonly "$clips" --scans-only --sample-memory
+python -m tools.observe_review --check --sample-memory
+```
+
+The option also works with the full folder benchmark and with
+[manual and assisted tagging](tagging.md#time-both-methods). Without it,
+the tools require no extra package and omit `sampled_memory`.
+
+Read `sampled_memory.peak_rss_bytes` inside each scan, exact comparison,
+analysis, ranking, successful first JPEG or timed review pass. This is the
+largest observed sum of resident bytes for the Python tool and visible
+descendants, including the local browser and its driver. Each stage starts
+a fresh maximum. The processes themselves may retain allocations from earlier
+work. Independently started services are outside this tree.
+
+The sampler reads at entry and exit and waits 250 ms between background
+readings. `samples` counts usable readings. `missed_samples` counts failed
+readings, and the peak is `null` if none succeeded. A very short stage may
+have only two readings. A short-lived decoder may escape observation, and
+shared pages can count in more than one process. This is an estimate of
+resident memory. It cannot establish physical memory pressure or GPU use.
+Sampling costs some CPU time. For paired measurements use the same settings
+in both passes. CPU figures still cover the Python tool and completed children.
+
+On 30 December 2026, one generated MP4 produced two successful readings for
+each of six local cold and warm scans with psutil 7.2.2. A separate scripted
+Chrome review on macOS produced four readings per pass with no failed samples.
+
+| Generated review pass | Earlier high-water mark | Sampled process tree peak |
+| --- | ---: | ---: |
+| Manual | 89.0 MiB | 864.5 MiB |
+| Assisted | 89.0 MiB | 886.5 MiB |
+
+The two columns cover different sets of processes. These examples verify
+the reporting path only. They cannot show which method costs less for a creator.
+
 ## Timed offline lookup
 
 Follow the [private lookup guide](../development/creator-trial.md#try-an-offline-lookup-by-itself).

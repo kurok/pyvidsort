@@ -6,7 +6,7 @@ import re
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -74,6 +74,58 @@ class CoverageTests(unittest.TestCase):
             patch.object(benchmark, "first_preview", benchmark.first_preview.__wrapped__),
         ):
             return benchmark.measure(self.source, self.home, 1, rank=True)
+
+    def test_sample_memory_reports_a_separate_peak_for_each_stage(self):
+        samples = iter(range(1, 13))
+        inside_counters = False
+
+        def measure(operation):
+            nonlocal inside_counters
+            inside_counters = True
+            result = operation()
+            inside_counters = False
+            return result
+
+        def observe(enabled):
+            self.assertTrue(enabled and inside_counters)
+            return nullcontext({"peak_rss_bytes": next(samples)})
+
+        with (
+            patch.object(benchmark, "observe_memory", observe),
+            patch.object(benchmark, "require_sampler"),
+            patch.object(benchmark, "DeviceReads") as counters,
+        ):
+            counters.return_value.measure.side_effect = measure
+            counters.return_value.summary.return_value = {}
+            status, out, _, _, _ = self.run_main("--rank", "--sample-memory", "--device-reads")
+        self.assertEqual(status, 0)
+        report = json.loads(out)
+        stages = [
+            *report["scans"].values(),
+            *(
+                report[key]
+                for key in (
+                    "exact",
+                    "analyze_cold",
+                    "analyze_warm",
+                    "rank_cold",
+                    "rank_warm",
+                    "first_jpeg",
+                )
+            ),
+        ]
+        self.assertEqual(
+            [stage["sampled_memory"]["peak_rss_bytes"] for stage in stages], list(range(1, 13))
+        )
+        self.assertNotIn("sampled_memory", self.run_main("--rank")[1])
+
+    def test_missing_memory_sampler_stops_before_media_access(self):
+        with patch.dict(sys.modules, psutil=None):
+            status, out, _, execute, roster = self.run_main("--sample-memory")
+        self.assertIn("psutil", str(status))
+        self.assertFalse(out)
+        execute.assert_not_called()
+        roster.assert_not_called()
 
     def test_ranking_cannot_reenable_a_rejected_preview(self):
         report = self.measure()

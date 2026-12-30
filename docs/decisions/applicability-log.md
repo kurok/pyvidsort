@@ -4,6 +4,15 @@ This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
 go at the top. Earlier counts describe the project on the date shown.
 
+- 30 December 2026 · [Trial measurements](0064-measuring-trial-passes.md)
+  extend [0030](0030-tag-trials.md) and [0037](0037-timed-review.md).
+  Generated local scans and a Chrome rehearsal produced separate memory
+  readings. Paired scoring distinguished searches gained and lost despite
+  equal totals. Checks covered missing observers and failures during a pass.
+  [0034](0034-runtime-memory.md) still governs the local model limit.
+  Under [0054](0054-unverified-closure.md), the five missing observations
+  remain unchecked.
+
 - 30 December 2026 · [Local creator trials](0063-creator-trial-evidence.md)
   keep the observation rules of [0023](0023-offline-reference.md),
   [0030](0030-tag-trials.md) and [0037](0037-timed-review.md). Focused

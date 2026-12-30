@@ -58,7 +58,7 @@ the end.
 | [check_device_number.py](check_device_number.py) | Check recovery and cleanup after a drive [returns with another device number](../docs/development/testing.md#check-a-changed-device-number) | Generated on two new 256 MiB disk images | `python -m tools.check_device_number` (macOS) |
 | [benchmark_scan_disconnect.py](benchmark_scan_disconnect.py) | Disconnect a drive during a scan | Generated on new disk images | `python -m tools.benchmark_scan_disconnect` (macOS) |
 | [benchmark_reconnect.py](benchmark_reconnect.py) | Search offline, reconnect and replay in the browser | Generated | `python -m tools.benchmark_reconnect` (browser), with `--images` on macOS to unmount real disk images |
-| [benchmark_readonly.py](benchmark_readonly.py) | Measure scan, comparison and review costs for a folder | Your recordings, read-only. Prints totals only | `python -m tools.benchmark_readonly "$HOME/Videos" --limit 16` |
+| [benchmark_readonly.py](benchmark_readonly.py) | Measure scan, comparison and review costs for a folder, including optional [per-stage RAM](../docs/results/test-history.md#sample-memory-for-each-stage) | Your recordings, read-only. Prints totals only | `python -m tools.benchmark_readonly "$HOME/Videos" --limit 16` |
 | [evaluate_accuracy.py](evaluate_accuracy.py) | [Check detection](../docs/results/accuracy.md#make-a-private-worksheet) against your own answers | Your recordings, read-only. `--prepare` writes a private worksheet | `python -m tools.evaluate_accuracy "$HOME/Videos" "$HOME/pyvidsort-private/accuracy.json" --prepare` |
 | [prepare_review.py](prepare_review.py) | [Compare two sets](../docs/development/creator-trial.md#check-the-media) before a review trial | Recordings of two scanned volumes, read-only. Writes a private report | `python -m tools.prepare_review SetA SetB --work-dir "$PYVIDSORT_HOME" --output "$trial/sets.json"` |
 | [label_review.py](label_review.py) | [Label both sets](../docs/development/creator-trial.md#label-both-sets-in-the-browser) in the browser | Your recordings, read-only. Writes a private worksheet | `python -m tools.label_review --check` rehearses on generated clips (browser) |
@@ -76,6 +76,7 @@ You do not run these directly.
 
 | File | Used for |
 | --- | --- |
+| [trial_memory.py](trial_memory.py) | Samples resident memory for [`--sample-memory`](../docs/results/test-history.md#sample-memory-for-each-stage) in the read-only benchmark and timed review and tagging tools |
 | [device_reads.py](device_reads.py) | Reads whole-disk counters for the options `--device-reads` and `--usb-reads`, see [whole-disk reads](../docs/results/test-history.md#whole-disk-read-measurements) |
 | [timed_review.html](timed_review.html) | The player page of `label_review`, `observe_review` and `rehearse_review` |
 | [lookup.js](lookup.js) | The controls that `observe_lookup` adds to the library page |

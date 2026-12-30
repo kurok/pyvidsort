@@ -22,6 +22,7 @@ from tools.benchmark_samples import generate
 from tools.device_reads import DeviceReads
 from tools.evaluate_review import ENDS, held_clips, require, score, seconds, span
 from tools.evaluate_tags import PrivateArgumentParser
+from tools.trial_memory import observe_memory, require_sampler
 
 MODES = ("manual", "assisted")
 EVIDENCE = ("auto", "all")
@@ -256,7 +257,9 @@ def player(browser, home, volume):
             library.checked(index, item)
 
 
-def observe(browser, home, labels, mode, limit, scripted, usb, evidence, *, replay=None):
+def observe(
+    browser, home, labels, mode, limit, scripted, usb, evidence, *, replay=None, sample_memory=False
+):
     volume = labels[mode]["volume"]
     goal = labels["goal_bytes"]
     with player(browser, home, volume) as (page, items, clips):
@@ -270,19 +273,23 @@ def observe(browser, home, labels, mode, limit, scripted, usb, evidence, *, repl
         page.wait_for_function("() => started", timeout=600000, polling=50)
 
         def perform():
-            return timed(
-                page,
-                home,
-                volume,
-                mode,
-                items,
-                clips,
-                goal,
-                limit,
-                scripted,
-                evidence,
-                replay=replay,
-            )
+            with observe_memory(sample_memory) as memory:
+                result = timed(
+                    page,
+                    home,
+                    volume,
+                    mode,
+                    items,
+                    clips,
+                    goal,
+                    limit,
+                    scripted,
+                    evidence,
+                    replay=replay,
+                )
+            if memory is not None:
+                result["sampled_memory"] = memory
+            return result
 
         result = usb.measure(perform, diagnostics=True) if usb else perform()
     rows, log = freeze(items, labels[mode], result["answer"], result["suggestions"])
@@ -306,6 +313,8 @@ def observe(browser, home, labels, mode, limit, scripted, usb, evidence, *, repl
     )
     if usb:
         stats["device_reads"] = result["device_reads"]
+    if sample_memory:
+        stats["sampled_memory"] = result["sampled_memory"]
     return rows, log, stats
 
 
@@ -341,6 +350,7 @@ def trial(
     *,
     evidence="auto",
     rehearsal=None,
+    sample_memory=False,
 ):
     require(rehearsal is None or (scripted is True and labels is None))
     require(first in MODES and 10 <= limit <= 3600 and evidence in EVIDENCE)
@@ -379,6 +389,8 @@ def trial(
             src.backup(dst)
         require(roster(roots[mode]) == before[mode])
         options = {} if rehearsal is None else {"replay": partial(rehearsal[1], labels[mode])}
+        if sample_memory:
+            options["sample_memory"] = True
         runs[mode] = observe(
             browser, home, labels, mode, limit, scripted, counters[mode], evidence, **options
         )
@@ -436,12 +448,17 @@ def debrief(report, feedback):
         usb = "unmeasured" if reads is None else f"{reads:,} bytes"
         goal_time = arm["seconds_to_goal"]
         goal_status = "goal incomplete" if goal_time is None else f"goal reached in {goal_time} s"
+        memory = ""
+        if "sampled_memory" in arm:
+            peak = arm["sampled_memory"]["peak_rss_bytes"]
+            rss = "unavailable" if peak is None else f"{peak:,} bytes"
+            memory = f" Sampled peak RSS {rss}."
         print(
             f"{mode.capitalize()} review credited {arm['reviewed_logical_bytes']:,} of "
             f"{report['goal_bytes']:,} reviewed logical bytes ({goal_status}). "
             f"Total elapsed {arm['review_seconds']} s ({arm['end']}). "
             f"CPU {resources['cpu_seconds']} s, catalog {resources['catalog_bytes']:,} bytes, "
-            f"USB reads {usb}.",
+            f"USB reads {usb}.{memory}",
             file=sys.stderr,
         )
 
@@ -497,6 +514,9 @@ def main():
     p.add_argument("--seconds", type=int, default=600)
     p.add_argument("--usb-reads", action="store_true")
     p.add_argument(
+        "--sample-memory", action="store_true", help="sample process-tree RSS during each review"
+    )
+    p.add_argument(
         "--evidence",
         choices=EVIDENCE,
         default="auto",
@@ -521,6 +541,10 @@ def main():
         p.usage_error("Choose a labels file and two separate test folders.")
     if not 10 <= args.seconds <= 3600:
         p.usage_error("Use a time limit from 10 to 3600 seconds.")
+    options = {}
+    if args.sample_memory:
+        require_sampler()
+        options["sample_memory"] = True
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
@@ -553,6 +577,7 @@ def main():
                         args.usb_reads,
                         args.check,
                         evidence=args.evidence,
+                        **options,
                     )
                 finally:
                     browser.close()

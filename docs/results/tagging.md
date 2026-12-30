@@ -121,6 +121,12 @@ and choose **Apply**. Cancel or Escape leaves the suggestion pending.
 Use **Accept** to keep a suggestion as written. Blank or equivalent
 replacements keep the dialog open.
 
+Add [`--sample-memory`](test-history.md#sample-memory-for-each-stage) to
+`--compare` or `--check` to measure each timed pass separately. The assisted
+pass includes model inference. Labeling, preparation, export and offline
+checks fall outside these windows. The model's own memory limit still
+applies. Avoid adding the overlapping process and model measurements.
+
 #### Correct a saved keyword
 
 All three passes show **Correct** beside each saved keyword. Use it when a
@@ -170,6 +176,27 @@ with the exports. It prints aggregate JSON. `seconds_saved` is manual
 time minus assisted time. Check both retrieval counts and errors before
 deciding whether any time saving is useful. See the
 [measurement notes](test-history.md#guided-tagging-checks).
+
+### Compare the same searches
+
+In a paired report from `tools.evaluate_tags` or a completed human
+`tools.observe_tags --compare` session, read `retrieval_comparison` alongside
+the two `exact_retrievals` totals. Each distinct reference keyword counts
+once. An exact search must return every expected clip and no others.
+The scorer includes keywords on saved ranges. The guided session also
+checks the actual offline results against each export.
+
+| Field | Which pass returned the exact set |
+| --- | --- |
+| `both` | Both passes |
+| `manual_only` | Manual tagging alone |
+| `assisted_only` | Assisted tagging alone |
+| `neither` | Neither pass |
+
+For example, two passes can each get two of four searches right. If each
+bucket holds one, assistance gained one successful search and lost another.
+The counts reveal that exchange without publishing any keyword or clip name.
+A manual-only report and a scripted tagging check omit this comparison.
 
 ## Can tags find the source clip?
 

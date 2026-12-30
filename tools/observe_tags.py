@@ -28,6 +28,7 @@ from tools.evaluate_tags import (
     score,
 )
 from tools.observe_lookup import copy_clips, inputs
+from tools.trial_memory import observe_memory, require_sampler
 
 VOLUME = ("--volume", "Trial")
 STAGES = {"reference": "Reference", "manual": "Manual", "assisted": "Assisted"}
@@ -199,7 +200,9 @@ def rehearse(page, count):
         page.click("#reviewed")
 
 
-def review(browser, root, home, stage, model, count, scripted, *, auto_policy=None):
+def review(
+    browser, root, home, stage, model, count, scripted, *, auto_policy=None, sample_memory=False
+):
     session = initialize(root, home, count)
     with Server(session, library_only=True) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -226,26 +229,31 @@ def review(browser, root, home, stage, model, count, scripted, *, auto_policy=No
             page.set_default_timeout(15000)
             page.route("**/*", local)
             begin(page, stage, model, scripted)
-            timer = Budget(home)
-            job = (
-                inference(home, model, count, auto_policy=auto_policy)
-                if stage == "assisted"
-                else None
-            )
-            page.goto(f"{server.origin}/#{server.token}")
-            page.wait_for_function("n => items.length === n && video.readyState >= 2", arg=count)
-            page.evaluate(Path(__file__).with_name("tag_trial.js").read_text(), STAGES[stage])
-            if scripted:
-                rehearse(page, count)
-            page.wait_for_function(
-                "() => !!window.tagTrial", polling=100, timeout=15000 if scripted else 1200000
-            )
-            measured = timer.metrics()
+            with observe_memory(sample_memory) as sampled_memory:
+                timer = Budget(home)
+                job = (
+                    inference(home, model, count, auto_policy=auto_policy)
+                    if stage == "assisted"
+                    else None
+                )
+                page.goto(f"{server.origin}/#{server.token}")
+                page.wait_for_function(
+                    "n => items.length === n && video.readyState >= 2", arg=count
+                )
+                page.evaluate(Path(__file__).with_name("tag_trial.js").read_text(), STAGES[stage])
+                if scripted:
+                    rehearse(page, count)
+                page.wait_for_function(
+                    "() => !!window.tagTrial", polling=100, timeout=15000 if scripted else 1200000
+                )
+                measured = timer.metrics()
             confirmed = page.evaluate("() => window.tagTrial")
         finally:
             server.shutdown()
             thread.join()
             page.close()
+    if sampled_memory is not None:
+        measured["sampled_memory"] = sampled_memory
     measured["work_bytes"] = sum(p.stat().st_size for p in home.rglob("*") if p.is_file())
     output = home / "export.json"
     invoke(home, "tags", "export", "--output", output)
@@ -270,7 +278,9 @@ def retrievals(home, gold, export):
     return hits
 
 
-def compare(browser, root, truth, before, model, first, scripted, *, auto_policy=None):
+def compare(
+    browser, root, truth, before, model, first, scripted, *, auto_policy=None, sample_memory=False
+):
     gold = validate_reference(truth, before)
     order = ("manual", "assisted") if first == "manual" else ("assisted", "manual")
     exports, costs = {}, {}
@@ -279,6 +289,8 @@ def compare(browser, root, truth, before, model, first, scripted, *, auto_policy
         options = (
             {"auto_policy": auto_policy} if stage == "assisted" and auto_policy is not None else {}
         )
+        if sample_memory:
+            options["sample_memory"] = True
         export, measured, job = review(
             browser, root, home, stage, model, len(gold), scripted, **options
         )
@@ -309,6 +321,9 @@ def compare(browser, root, truth, before, model, first, scripted, *, auto_policy
     if scripted:
         # Generated interactions cannot measure human review or semantic accuracy.
         result = {**inference_cost(report), "checked_passes": 2, "offline_search_verified": True}
+    if sample_memory:
+        for stage in order:
+            result.setdefault(stage, {})["sampled_memory"] = costs[stage]["sampled_memory"]
     if model == routing.AUTO:
         result["policy"] = report["policy"]
     return {"scripted": scripted, "model": model, "first": first, **result}
@@ -329,6 +344,7 @@ def trial(base, browser, sources, args):
     if args.label:
         result = {"labeled_clips": len(sources)}
     else:
+        options = {"sample_memory": True} if getattr(args, "sample_memory", False) else {}
         result = compare(
             browser,
             root,
@@ -338,6 +354,7 @@ def trial(base, browser, sources, args):
             args.first,
             args.check,
             auto_policy=getattr(args, "auto_policy", None),
+            **options,
         )
     require(before == fingerprints(root) and sources == inputs(list(sources)))
     if args.label:
@@ -376,10 +393,15 @@ def main():
         help=f"routing policy for gemma4-auto (default {routing.POLICY})",
     )
     p.add_argument("--first", choices=("manual", "assisted"))
+    p.add_argument(
+        "--sample-memory", action="store_true", help="sample process-tree RSS during timed passes"
+    )
     p.add_argument("files", nargs="*", type=Path)
     args = p.parse_args()
     if not __debug__ or bool(args.files) == args.check:
         p.usage_error("Provide 3–8 short MP4 or LRF files, or use --check alone with a model.")
+    if args.sample_memory and (args.label or args.verify_labels):
+        p.usage_error("--sample-memory requires --compare or --check.")
     if args.label:
         if args.model or args.first or args.auto_policy:
             p.usage_error("Label independently, without a model, routing policy or review order.")
@@ -399,6 +421,8 @@ def main():
         p.usage_error("--auto-policy requires --model gemma4-auto.")
     elif not args.model or not args.first:
         p.usage_error("Choose an installed local model and the first timed method.")
+    if args.sample_memory:
+        require_sampler()
     try:
         from playwright.sync_api import sync_playwright
 

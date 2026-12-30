@@ -213,9 +213,10 @@ The existing [export protocol](../development/creator-trial.md#run-the-two-metho
 supports other players and longer studies. The timed tool gives both
 methods the same player and consistent timing boundaries. It requires
 compatible media, Playwright and enough temporary space for three small
-catalogs. The study stores no frame index. Browser CPU and memory,
-unobserved brief storage peaks and the reviewer's attention remain
-outside the measurement. Source stamps cannot detect every possible
+catalogs. The study stores no frame index. [ADR 0064](0064-measuring-trial-passes.md)
+adds optional sampling of live browser memory. CPU in a still-running browser,
+unobserved brief storage peaks and the reviewer's attention remain outside
+the measurement. Source stamps cannot detect every possible
 concurrent change. Keep the test sets stable.
 
 ## Verification

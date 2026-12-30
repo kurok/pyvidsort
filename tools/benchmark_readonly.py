@@ -31,6 +31,7 @@ from pyvidsort.review import Stale
 from pyvidsort.scan import IGNORE
 from pyvidsort.suggestions import picture
 from tools.device_reads import DeviceReads, Unavailable
+from tools.trial_memory import observe_memory, require_sampler
 
 CHECKOUT = Path(__file__).resolve().parents[1]
 GIB = 1 << 30
@@ -192,6 +193,7 @@ def execute(home, command, *params, sample_storage=False, seconds=90):
 def totals(home, data):
     return {
         **({"storage": data["storage"]} if "storage" in data else {}),
+        **({"sampled_memory": data["sampled_memory"]} if "sampled_memory" in data else {}),
         **({"device_read_bytes": data["device_read_bytes"]} if "device_read_bytes" in data else {}),
         "metrics": data["metrics"],
         "errors": len(data.get("errors", [])),
@@ -331,11 +333,14 @@ def measure(
     sample_storage=False,
     *,
     device_reads=False,
+    sample_memory=False,
     scans_only=False,
     usb_trial=False,
     exact_gib=EXACT_GIB,
     exact_seconds=EXACT_SECONDS,
 ):
+    if sample_memory:
+        require_sampler()
     if usb_trial:
         scans_only = device_reads = True
     if (
@@ -369,7 +374,15 @@ def measure(
             raise ValueError("Source entries changed.")
 
     def observed(operation):
-        return counter.measure(operation) if counter else operation()
+        def perform():
+            with observe_memory(sample_memory) as memory:
+                result = operation()
+            if result is not None and memory is not None:
+                result["sampled_memory"] = memory
+            return result
+
+        # Leave any subprocesses used to read disk counters outside the memory sample.
+        return counter.measure(perform) if counter else perform()
 
     def stage(home, *args, **options):
         return observed(lambda: execute(home, *args, sample_storage=sample_storage, **options))
@@ -506,6 +519,11 @@ def main():
         help="measure whole-disk read counters around each stage",
     )
     p.add_argument(
+        "--sample-memory",
+        action="store_true",
+        help="sample resident memory of the trial and its descendants per stage (needs psutil)",
+    )
+    p.add_argument(
         "--sample-storage", action="store_true", help="sample private work files every 10 ms"
     )
     p.add_argument(
@@ -549,6 +567,7 @@ def main():
                 args.rank,
                 args.sample_storage,
                 device_reads=args.device_reads,
+                sample_memory=args.sample_memory,
                 scans_only=args.scans_only,
                 usb_trial=args.usb_trial,
                 exact_gib=args.exact_gib,

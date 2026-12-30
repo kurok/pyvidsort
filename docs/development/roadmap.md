@@ -100,6 +100,26 @@ copies and leave those criteria open for independent observations.
 [ADR 0063](../decisions/0063-creator-trial-evidence.md) describes which results
 can be saved and when. No trial can approve cleanup or change a default.
 
+### Local measurements for the remaining criteria
+
+[PR #315](https://github.com/kurok/pyvidsort/pull/315) merged at
+[`ed3b9c2`](https://github.com/kurok/pyvidsort/commit/ed3b9c2d562631cb7292f4b44c44eb02f606f86b)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52749186319).
+The merged tree matches the tested revision.
+
+- **#2 and #31** — [Sample memory separately for each stage](../results/test-history.md#sample-memory-for-each-stage)
+  of a local benchmark or timed comparison. A generated browser rehearsal
+  recorded different peaks for the two passes even though the earlier
+  high-water mark stayed the same.
+- **#30** — [Compare the same searches](../results/tagging.md#compare-the-same-searches)
+  across manual and assisted tagging. Count queries that work in only one
+  pass even when both have the same total. Optional memory sampling includes
+  live descendants during local inference.
+
+[ADR 0064](../decisions/0064-measuring-trial-passes.md) defines the scope.
+These checks add no independent creator observations. The milestone counts
+are unchanged.
+
 ### Physical drive follow-up
 
 The four direct recovery tests are deferred. They stay on

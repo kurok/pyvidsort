@@ -6,7 +6,7 @@ import os
 import shutil
 import tempfile
 import unittest
-from contextlib import nullcontext, redirect_stderr, redirect_stdout
+from contextlib import contextmanager, nullcontext, redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -248,6 +248,162 @@ class ReferenceTests(unittest.TestCase):
             self.assertEqual(failure.exception.code, 2)
             self.assertIn(diagnostic, err.getvalue())
             self.assertNotIn("secret", err.getvalue())
+
+    def test_cli_rejects_memory_sampling_in_reference_modes(self):
+        for mode in ("--label", "--verify-labels"):
+            with (
+                self.subTest(mode=mode),
+                patch("sys.argv", ["observe_tags", mode, "private-key", "--sample-memory", "clip"]),
+                patch.object(trial, "require_sampler") as preflight,
+                redirect_stderr(io.StringIO()) as err,
+                self.assertRaises(SystemExit) as failure,
+            ):
+                trial.main()
+            self.assertEqual(failure.exception.code, 2)
+            self.assertIn("--sample-memory requires", err.getvalue())
+            self.assertNotIn("private-key", err.getvalue())
+            preflight.assert_not_called()
+
+    def test_cli_checks_memory_sampler_before_creating_trial_files(self):
+        args = [
+            "observe_tags",
+            "--check",
+            "--model",
+            "gemma4-fast",
+            "--first",
+            "manual",
+            "--sample-memory",
+        ]
+        with (
+            patch("sys.argv", args),
+            patch.dict("sys.modules", {"playwright.sync_api": None}),
+            patch.object(trial, "require_sampler", side_effect=SystemExit("sampler unavailable")),
+            patch.object(trial.tempfile, "TemporaryDirectory", side_effect=AssertionError),
+            redirect_stdout(io.StringIO()) as out,
+            redirect_stderr(io.StringIO()),
+            self.assertRaisesRegex(SystemExit, "sampler unavailable"),
+        ):
+            trial.main()
+        self.assertEqual(out.getvalue(), "")
+
+    def test_memory_samples_cover_each_timed_review_including_assisted_inference(self):
+        events = []
+        report, decisions = routed_reports(*PAIR)
+        for index, row in enumerate(self.export["rows"]):
+            row.update(id=str(index), revision=0, ranges=[])
+        browser = MagicMock()
+        page = browser.new_page.return_value
+
+        def evaluate(script, stage=None):
+            if stage is None:
+                return {"0": 0, "1": 0, "2": 0}
+            events.append("review " + stage.lower())
+
+        page.evaluate.side_effect = evaluate
+        worksheet = self.base / "key.json"
+        trial.save_reference(worksheet, self.truth)
+
+        @contextmanager
+        def observe(enabled):
+            if not enabled:
+                yield None
+                return
+            events.append("sample start")
+            start = len(events)
+            collected = {}
+            yield collected
+            assisted = "inference" in events[start:]
+            events.append("sample stop")
+            collected.update(
+                peak_rss_bytes=987 if assisted else None,
+                samples=int(assisted),
+                missed_samples=int(not assisted),
+                interval_ms=250,
+                scope="process_tree",
+            )
+
+        def invoke(home, command, *args):
+            if command == "suggestions":
+                return decisions
+            events.append("export " + home.name)
+            args[-1].write_text(json.dumps(self.export))
+
+        def prepare(root, home, count):
+            home.mkdir()
+            events.append("prepare " + home.name)
+
+        def infer(*args, **kwargs):
+            events.append("inference")
+            return report
+
+        def retrieve(home, *args):
+            events.append("lookup " + home.name)
+            return 1
+
+        for check in (True, False):
+            events.clear()
+            destination = self.base / str(check)
+            destination.mkdir()
+            args = SimpleNamespace(
+                check=check,
+                label=None,
+                compare=worksheet,
+                model=trial.routing.AUTO,
+                first="manual",
+                sample_memory=True,
+            )
+            score = {"manual": {"exact_retrievals": 1}, "assisted": {"exact_retrievals": 1}}
+            with (
+                self.subTest(check=check),
+                patch.object(trial, "observe_memory", observe),
+                patch.object(trial, "initialize", prepare),
+                patch.object(trial, "Server"),
+                patch.object(trial, "begin"),
+                patch.object(trial, "rehearse"),
+                patch.object(trial, "inference", infer),
+                patch.object(trial, "invoke", invoke),
+                patch.object(trial, "score", return_value=score),
+                patch.object(trial, "missing", return_value=nullcontext()),
+                patch.object(trial, "retrievals", retrieve),
+            ):
+                result = trial.trial(destination, browser, trial.inputs(self.files), args)
+                self.assertEqual(
+                    events,
+                    (["prepare reference", "review reference", "export reference"] if check else [])
+                    + [
+                        "prepare manual",
+                        "sample start",
+                        "review manual",
+                        "sample stop",
+                        "export manual",
+                        "prepare assisted",
+                        "sample start",
+                        "inference",
+                        "review assisted",
+                        "sample stop",
+                        "export assisted",
+                        "lookup manual",
+                        "lookup assisted",
+                    ],
+                )
+                expected = {
+                    "manual": {"peak_rss_bytes": None, "samples": 0, "missed_samples": 1},
+                    "assisted": {"peak_rss_bytes": 987, "samples": 1, "missed_samples": 0},
+                }
+                for stage, stats in expected.items():
+                    self.assertEqual(
+                        result[stage]["sampled_memory"],
+                        dict(stats, interval_ms=250, scope="process_tree"),
+                    )
+                if check:
+                    self.assertEqual(result["checked_passes"], 2)
+                    self.assertTrue(result["offline_search_verified"])
+                    self.assertNotIn("seconds_saved", result)
+                    self.assertEqual(set(result["manual"]), {"sampled_memory"})
+                    self.assertEqual(set(result["assisted"]), {"sampled_memory"})
+                else:
+                    self.assertEqual(result["manual"]["offline_exact_retrievals"], 1)
+                    self.assertEqual(result["assisted"]["offline_exact_retrievals"], 1)
 
     def test_cli_keeps_the_worksheet_out_of_a_clip_folder_under_any_spelling(self):
         base = self.base.resolve()

@@ -13,6 +13,11 @@ separate backup.
 
 ### Added
 
+- The [local trial tools](docs/results/test-history.md#sample-memory-for-each-stage)
+  can sample memory separately for each scan, review and tagging pass.
+  [Paired tag reports](docs/results/tagging.md#compare-the-same-searches)
+  now count exact searches gained and lost between the two methods.
+
 - The [creator trial tools](docs/development/roadmap.md#creator-trials-without-usb)
   can verify an ordered tag worksheet before loading a model, save a private
   offline lookup result and collect the reviewer's feedback after both timers stop.
