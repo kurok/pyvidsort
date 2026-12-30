@@ -59,6 +59,7 @@ the end.
 | [benchmark_scan_disconnect.py](benchmark_scan_disconnect.py) | Disconnect a drive during a scan | Generated on new disk images | `python -m tools.benchmark_scan_disconnect` (macOS) |
 | [benchmark_reconnect.py](benchmark_reconnect.py) | Search offline, reconnect and replay in the browser | Generated | `python -m tools.benchmark_reconnect` (browser), with `--images` on macOS to unmount real disk images |
 | [benchmark_readonly.py](benchmark_readonly.py) | Measure scan, comparison and review costs for a folder, including optional [system details](../docs/results/test-history.md#record-the-system-used-for-a-benchmark) and [per-stage RAM](../docs/results/test-history.md#sample-memory-for-each-stage) | Your recordings, read-only. Prints totals only | `python -m tools.benchmark_readonly "$HOME/Videos" --limit 16` |
+| [label_accuracy.py](label_accuracy.py) | [Label exact copies, picture sequences and technical conditions](../docs/results/accuracy.md#label-clips-in-the-browser) before scoring | Local originals, read-only. Creates a new private worksheet | `python -m tools.label_accuracy --check` rehearses with generated clips (browser) |
 | [evaluate_accuracy.py](evaluate_accuracy.py) | [Check detection](../docs/results/accuracy.md#make-a-private-worksheet) against your own answers | Your recordings, read-only. `--prepare` writes a private worksheet | `python -m tools.evaluate_accuracy "$HOME/Videos" "$HOME/pyvidsort-private/accuracy.json" --prepare` |
 | [prepare_review.py](prepare_review.py) | [Compare two sets](../docs/development/creator-trial.md#check-the-media) before a review trial | Recordings of two scanned volumes, read-only. Writes a private report | `python -m tools.prepare_review SetA SetB --work-dir "$PYVIDSORT_HOME" --output "$trial/sets.json"` |
 | [label_review.py](label_review.py) | [Label both sets](../docs/development/creator-trial.md#label-both-sets-in-the-browser) in the browser | Your recordings, read-only. Writes a private worksheet | `python -m tools.label_review --check` rehearses on generated clips (browser) |
@@ -79,6 +80,7 @@ You do not run these directly.
 | [trial_report.py](trial_report.py) | Saves the organizer worksheet and [private trial results](../docs/development/creator-trial.md#save-a-private-trial-report) using a new filename |
 | [trial_memory.py](trial_memory.py) | Samples resident memory for [`--sample-memory`](../docs/results/test-history.md#sample-memory-for-each-stage) in the read-only benchmark and timed review and tagging tools |
 | [device_reads.py](device_reads.py) | Reads whole-disk counters for the options `--device-reads` and `--usb-reads`, see [whole-disk reads](../docs/results/test-history.md#whole-disk-read-measurements) |
+| [label_accuracy.html](label_accuracy.html) | Independent labels and side-by-side playback for `label_accuracy` |
 | [timed_review.html](timed_review.html) | The player page of `label_review`, `observe_review` and `rehearse_review` |
 | [lookup.js](lookup.js) | The controls that `observe_lookup` adds to the library page |
 | [tag_trial.js](tag_trial.js) | The controls that `observe_tags` adds to the library page |

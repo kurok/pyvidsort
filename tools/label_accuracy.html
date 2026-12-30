@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Label clips for accuracy</title>
+<style>
+  :root {
+    color-scheme: dark;
+    font: 15px/1.4 system-ui, sans-serif;
+    background: #141619;
+    color: #f1f2f3;
+    --panel: #1c1f23;
+    --line: #3b4148;
+    --quiet: #b7bec7;
+    --accent: #ade2cc;
+    --warning: #f5c68b;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0 auto; padding: 1rem clamp(.8rem, 2vw, 1.6rem); max-width: 108rem; }
+  h1, h2, p { margin: 0; }
+  h1 { font-size: clamp(1.35rem, 2.4vw, 1.9rem); letter-spacing: -.035em; }
+  h2 { font-size: 1rem; }
+  small, .muted { color: var(--quiet); }
+  header { display: flex; flex-wrap: wrap; gap: .7rem 2rem; justify-content: space-between; align-items: end; margin-bottom: 1rem; }
+  .progress { font-size: .86rem; min-width: 12rem; }
+  progress { display: block; width: 100%; margin-top: .35rem; height: .4rem; accent-color: var(--accent); }
+  main { display: grid; grid-template-columns: minmax(12.5rem, 17rem) minmax(0, 1fr); gap: .85rem; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: .65rem; min-width: 0; }
+  nav { align-self: start; overflow: hidden; }
+  nav h2 { padding: .7rem .85rem; }
+  ol { margin: 0; padding: 0; list-style: none; max-height: 69vh; overflow: auto; }
+  li + li { border-top: 1px solid var(--line); }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; background: #2b3036; border: 1px solid #4c535b; border-radius: .35rem; padding: .38rem .7rem; }
+  button:not(:disabled):hover { background: #383f46; }
+  button:disabled { opacity: .5; cursor: default; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .clip { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .7rem; width: 100%; padding: .55rem .8rem; text-align: left; border: 0; border-radius: 0; background: transparent; }
+  .clip[aria-current="true"] { box-shadow: inset 3px 0 var(--accent); background: #2b3734; }
+  .clip:focus-visible { outline-offset: -3px; }
+  .number { min-width: 1.4rem; color: var(--quiet); font-variant-numeric: tabular-nums; }
+  .clip strong { display: block; font-size: .86rem; font-weight: 600; }
+  .clip small { display: block; font-size: .76rem; }
+  .name { overflow-wrap: anywhere; }
+  .work { display: grid; align-content: start; gap: .85rem; min-width: 0; }
+  .screens { display: grid; grid-template-columns: minmax(0, 1fr); gap: .7rem; padding: .75rem; }
+  .screens.comparing { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .screen { display: grid; align-content: start; gap: .4rem; min-width: 0; }
+  .screen-head { display: flex; justify-content: space-between; align-items: start; gap: .45rem; min-height: 2.6rem; }
+  .screen-head button { flex: none; font-size: .78rem; }
+  .screen-action { display: flex; flex-wrap: wrap; justify-content: end; gap: .3rem; }
+  video { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: min(32vh, 28rem); background: #08090a; border-radius: .35rem; }
+  .screen p { min-height: 1.2em; font-size: .82rem; }
+  .form { display: grid; gap: .75rem; padding: .75rem; }
+  .groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+  .groups label { display: grid; align-content: start; gap: .3rem; font-weight: 600; }
+  .groups small { font-weight: 400; }
+  input, select { width: 100%; min-width: 0; border: 1px solid #59616a; border-radius: .35rem; background: #131518; padding: .38rem .5rem; }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  legend { margin-bottom: .4rem; padding: 0; font-weight: 650; }
+  .flags { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .45rem .6rem; }
+  .flags label { display: grid; gap: .15rem; font-size: .84rem; color: var(--quiet); }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+  .actions p { flex: 1 1 15rem; margin-left: .25rem; font-size: .84rem; }
+  .warning { color: var(--warning); }
+  .primary { background: var(--accent); color: #14231d; border-color: var(--accent); font-weight: 700; }
+  .primary:not(:disabled):hover { background: #c7efdf; }
+  footer { display: flex; flex-wrap: wrap; justify-content: end; align-items: center; gap: .45rem; margin-top: .8rem; }
+  footer p { flex: 1 1 15rem; font-size: .86rem; margin-right: .7rem; text-align: right; }
+  #done { padding: 1rem; }
+  @media (max-width: 52rem) {
+    main { grid-template-columns: minmax(0, 1fr); }
+    ol { max-height: 10rem; }
+    video { max-height: none; }
+  }
+  @media (max-width: 34rem) {
+    .groups, .screens.comparing { grid-template-columns: minmax(0, 1fr); }
+    footer p { flex-basis: 100%; text-align: left; }
+  }
+</style>
+<header>
+  <h1>Label clips for accuracy</h1>
+  <div class="progress">
+    <p id="progressText">Waiting for clips</p>
+    <progress id="progress" value="0" max="1" aria-label="Clips reviewed"></progress>
+  </div>
+</header>
+<main id="workspace" hidden>
+  <nav class="panel" aria-labelledby="clipListHeading">
+    <h2 id="clipListHeading">Clips</h2>
+    <ol id="clipList"></ol>
+  </nav>
+  <div class="work">
+    <div class="screens panel" id="screens">
+      <section class="screen" aria-labelledby="activeHeading">
+        <div class="screen-head">
+          <div>
+            <h2 class="name" id="activeHeading"></h2>
+            <small id="activeBytes"></small>
+          </div>
+          <div class="screen-action">
+            <button id="pin" type="button">Pin for comparison</button>
+            <button id="clearPin" type="button" hidden>Clear pin</button>
+          </div>
+        </div>
+        <video id="player" controls playsinline preload="metadata" aria-labelledby="activeHeading"></video>
+        <p class="muted" id="playback" role="status"></p>
+      </section>
+      <section class="screen" id="referencePanel" aria-labelledby="referenceHeading" hidden>
+        <div class="screen-head">
+          <div>
+            <h2 class="name" id="referenceHeading"></h2>
+            <small id="referenceBytes"></small>
+          </div>
+        </div>
+        <video id="reference" controls playsinline preload="metadata" aria-labelledby="referenceHeading"></video>
+        <p class="muted" id="referenceStatus" role="status"></p>
+      </section>
+    </div>
+    <section class="form panel" aria-label="Clip labels">
+      <div class="groups">
+        <label for="exact">Exact group
+          <input id="exact" required maxlength="80" list="exactGroups" autocomplete="off" spellcheck="false" aria-describedby="exactHelp">
+          <small id="exactHelp">Use the same name only for files you have independently verified are byte-for-byte copies. Use a unique name for each different file, including single clips, such as <em>file-3</em>.</small>
+        </label>
+        <datalist id="exactGroups"></datalist>
+        <label for="picture">Picture group
+          <input id="picture" required maxlength="80" list="pictureGroups" autocomplete="off" spellcheck="false" aria-describedby="pictureHelp">
+          <small id="pictureHelp">Use the same name for the same entire visual sequence. Give edits, unique endings, and single clips their own group, such as <em>picture-3</em>. Skip clips you cannot label confidently.</small>
+        </label>
+        <datalist id="pictureGroups"></datalist>
+      </div>
+      <fieldset id="signals">
+        <legend>Technical signals</legend>
+        <div class="flags" id="flags"></div>
+      </fieldset>
+      <div class="actions">
+        <button class="primary" id="confirm" type="button" aria-describedby="rowStatus">Confirm clip</button>
+        <button id="skip" type="button">Skip clip</button>
+        <button id="retry" type="button" hidden>Retry playback</button>
+        <p id="rowStatus" class="muted" role="status"></p>
+      </div>
+    </section>
+  </div>
+</main>
+<footer id="finish" hidden>
+  <p class="muted" id="saveStatus" role="status"></p>
+  <button id="cancel" type="button">Cancel</button>
+  <button class="primary" id="save" type="button" aria-describedby="saveStatus">Save labels</button>
+</footer>
+<p class="panel" id="done" role="status" hidden></p>
+<script>
+  "use strict";
+
+  const ui = Object.fromEntries(Array.from(document.querySelectorAll("[id]"), (node) => [node.id, node]));
+  const groups = ["exact", "picture"];
+  const choices = { unknown: null, present: true, absent: false };
+  let clips = [];
+  let rows = [];
+  let signals = [];
+  let selects = [];
+  let clipButtons = [];
+  let active = -1;
+  let pinned = -1;
+  let pinnedTime = 0;
+  let referenceIndex = -1;
+  let started = false;
+  let finished = false;
+
+  function visibleText(text) {
+    return String(text).replace(
+      /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}\u200b\u2060\ufeff]/gu,
+      (mark) => "\\u" + mark.charCodeAt(0).toString(16).padStart(4, "0"),
+    );
+  }
+
+  function show(node, message) {
+    if (node.textContent !== message) node.textContent = message;
+  }
+
+  function clipLabel(index) {
+    return `Clip ${index + 1} · ${visibleText(clips[index].name)}`;
+  }
+
+  function byteLabel(index) {
+    return `${clips[index].bytes.toLocaleString()} bytes`;
+  }
+
+  function unload(video) {
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
+  }
+
+  function load(video, index) {
+    video.pause();
+    video.src = clips[index].url;
+    video.load();
+  }
+
+  // Check that media events describe the current source, including during clip switches.
+  function mediaState(video) {
+    if (video.error && video.hasAttribute("src")) return "error";
+    if (video.currentSrc !== video.src) return "loading";
+    return video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA ? "ready" : "loading";
+  }
+
+  function conflicts() {
+    const exactGroups = new Map();
+    const mismatches = new Map();
+    for (const [index, row] of rows.entries()) {
+      if (row.skipped || !row.exact) continue;
+      if (!exactGroups.has(row.exact)) exactGroups.set(row.exact, []);
+      exactGroups.get(row.exact).push(index);
+    }
+    for (const members of exactGroups.values()) {
+      const sizes = new Set(members.map((index) => clips[index].bytes));
+      const pictures = new Set(members.map((index) => rows[index].picture).filter(Boolean));
+      if (sizes.size < 2 && pictures.size < 2) continue;
+      const reason = sizes.size > 1 && pictures.size > 1 ? "different sizes and picture labels"
+        : sizes.size > 1 ? "different file sizes" : "different picture labels";
+      const numbers = members.map((index) => index + 1).join(", ");
+      for (const index of members) {
+        mismatches.set(index, `Clips ${numbers} share an exact group but have ${reason}.`);
+      }
+    }
+    return mismatches;
+  }
+
+  function updateSuggestions() {
+    for (const key of groups) {
+      const list = ui[key + "Groups"];
+      const values = new Set(rows.filter((row, index) => index !== active && !row.skipped).map((row) => row[key]));
+      values.delete("");
+      list.replaceChildren(...Array.from(values, (value) => new Option(visibleText(value), value)));
+    }
+  }
+
+  function updateReference() {
+    const index = pinned === active ? -1 : pinned;
+    ui.clearPin.hidden = pinned < 0;
+    ui.pin.textContent = pinned === active ? `Clip ${active + 1} pinned`
+      : pinned >= 0 ? "Pin this clip instead" : "Pin for comparison";
+    ui.referencePanel.hidden = index < 0;
+    ui.screens.classList.toggle("comparing", index >= 0);
+    if (index === referenceIndex) return;
+    referenceIndex = index;
+    if (index < 0) {
+      unload(ui.reference);
+      return;
+    }
+    show(ui.referenceHeading, `Reference · ${clipLabel(index)}`);
+    show(ui.referenceBytes, byteLabel(index));
+    show(ui.referenceStatus, "Loading reference…");
+    load(ui.reference, index);
+  }
+
+  function update() {
+    if (active < 0 || finished) return;
+    const mismatches = conflicts();
+    let confirmed = 0;
+    let skipped = 0;
+    for (const [index, row] of rows.entries()) {
+      const { button, status } = clipButtons[index];
+      button.setAttribute("aria-current", String(index === active));
+      let state = "Pending";
+      if (row.skipped) {
+        state = "Skipped";
+        skipped++;
+      } else if (mismatches.has(index)) {
+        state = "Group conflict";
+      } else if (row.confirmed) {
+        state = "Confirmed";
+        confirmed++;
+      } else if (row.media === "error") {
+        state = "Playback failed";
+      } else if (row.exact || row.picture || row.flags.some((flag) => flag !== "unknown")) {
+        state = "Draft";
+      }
+      status.classList.toggle("warning", state === "Group conflict" || state === "Playback failed");
+      show(status, pinned === index ? state + " · Pinned" : state);
+    }
+
+    const row = rows[active];
+    const mismatch = mismatches.get(active);
+    const validGroups = groups.every((key) => row[key].length >= 1 && row[key].length <= 80);
+    const ready = row.media === "ready";
+    const failed = row.media === "error";
+    show(ui.playback, failed ? "Playback failed for this clip." : ready ? "" : "Loading clip…");
+    ui.playback.classList.toggle("warning", failed);
+    ui.retry.hidden = !failed;
+    ui.pin.disabled = pinned === active || !ready;
+    ui.confirm.disabled = row.skipped || row.confirmed || !ready || !validGroups || !!mismatch;
+    ui.confirm.textContent = row.confirmed && !mismatch ? "Clip confirmed" : "Confirm clip";
+    ui.skip.textContent = row.skipped ? "Undo skip" : "Skip clip";
+    for (const key of groups) {
+      ui[key].disabled = row.skipped;
+      ui[key].setAttribute("aria-invalid", String(!!mismatch));
+    }
+    ui.signals.disabled = row.skipped;
+    ui.rowStatus.classList.toggle("warning", !!mismatch || (failed && !row.skipped));
+    show(ui.rowStatus, row.skipped ? `Clip ${active + 1} skipped.`
+      : mismatch ? mismatch
+      : row.confirmed ? `Clip ${active + 1} confirmed. Editing its labels requires confirmation again.`
+      : failed ? "Retry playback or explicitly skip this clip."
+      : !validGroups ? "Enter both group names to confirm."
+      : !ready ? "Wait for playback to load."
+      : `Ready to confirm clip ${active + 1}.`);
+
+    const remaining = clips.length - confirmed - skipped;
+    ui.progress.value = confirmed + skipped;
+    show(ui.progressText, `${confirmed + skipped} of ${clips.length} reviewed · ${confirmed} confirmed · ${skipped} skipped`);
+    ui.save.disabled = remaining > 0 || confirmed < 2;
+    show(ui.saveStatus, remaining > 0
+      ? `Confirm or skip the remaining ${remaining} ${remaining === 1 ? "clip" : "clips"}.`
+      : confirmed < 2 ? "Confirm at least two clips to save." : `Save ${confirmed} confirmed clips.`);
+  }
+
+  function selectClip(index) {
+    if (finished || index === active) return;
+    ui.reference.pause();
+    active = index;
+    const row = rows[index];
+    show(ui.activeHeading, clipLabel(index));
+    show(ui.activeBytes, byteLabel(index));
+    for (const key of groups) ui[key].value = row[key];
+    selects.forEach((select, n) => { select.value = row.flags[n]; });
+    row.media = "loading";
+    updateSuggestions();
+    updateReference();
+    load(ui.player, index);
+    update();
+  }
+
+  function finish(answer) {
+    if (!started || finished) return;
+    finished = true;
+    unload(ui.player);
+    unload(ui.reference);
+    ui.workspace.hidden = true;
+    ui.finish.hidden = true;
+    ui.done.hidden = false;
+    show(ui.done, answer.cancelled ? "Labeling canceled." : "Labels submitted.");
+    window.answer = answer;
+  }
+
+  window.begin = ({ clips: playlist, signals: keys }) => {
+    if (started) return;
+    started = true;
+    clips = playlist;
+    signals = keys;
+    rows = clips.map(() => ({
+      exact: "", picture: "", flags: signals.map(() => "unknown"),
+      confirmed: false, skipped: false, media: "pending",
+    }));
+    selects = signals.map((signal, index) => {
+      const label = document.createElement("label");
+      const select = document.createElement("select");
+      label.append(visibleText(signal), select);
+      for (const value of Object.keys(choices)) {
+        select.add(new Option(value[0].toUpperCase() + value.slice(1), value));
+      }
+      select.addEventListener("change", () => {
+        rows[active].flags[index] = select.value;
+        rows[active].confirmed = false;
+        update();
+      });
+      ui.flags.append(label);
+      return select;
+    });
+    clipButtons = clips.map((clip, index) => {
+      const item = document.createElement("li");
+      const button = document.createElement("button");
+      const number = document.createElement("span");
+      const detail = document.createElement("span");
+      const name = document.createElement("strong");
+      const status = document.createElement("small");
+      button.className = "clip";
+      button.type = "button";
+      button.id = "clip" + index;
+      button.addEventListener("click", () => selectClip(index));
+      number.className = "number";
+      number.textContent = index + 1;
+      name.className = "name";
+      name.textContent = visibleText(clip.name);
+      detail.append(name, status);
+      button.append(number, detail);
+      item.append(button);
+      ui.clipList.append(item);
+      return { button, status };
+    });
+    ui.progress.max = Math.max(1, clips.length);
+    ui.workspace.hidden = clips.length === 0;
+    ui.finish.hidden = false;
+    ui.save.disabled = true;
+    if (clips.length) {
+      selectClip(0);
+    } else {
+      show(ui.progressText, "No clips available.");
+      show(ui.saveStatus, "At least two clips are required.");
+    }
+  };
+
+  for (const key of groups) {
+    ui[key].addEventListener("input", () => {
+      const row = rows[active];
+      const value = ui[key].value.trim();
+      if (row[key] !== value) {
+        row[key] = value;
+        row.confirmed = false;
+        update();
+      }
+    });
+  }
+  for (const event of ["loadedmetadata", "loadeddata", "canplay", "error"]) {
+    ui.player.addEventListener(event, () => {
+      if (active < 0 || finished) return;
+      rows[active].media = mediaState(ui.player);
+      update();
+    });
+    ui.reference.addEventListener(event, () => {
+      if (referenceIndex < 0 || finished) return;
+      if (event === "loadedmetadata" && ui.reference.currentSrc === ui.reference.src && pinnedTime > 0) {
+        ui.reference.currentTime = pinnedTime;
+      }
+      const state = mediaState(ui.reference);
+      show(ui.referenceStatus, state === "error" ? "Playback failed for this reference."
+        : state === "ready" ? "" : "Loading reference…");
+      ui.referenceStatus.classList.toggle("warning", state === "error");
+    });
+  }
+  ui.retry.addEventListener("click", () => {
+    rows[active].media = "loading";
+    load(ui.player, active);
+    update();
+  });
+  ui.pin.addEventListener("click", () => {
+    pinned = active;
+    pinnedTime = ui.player.currentTime;
+    updateReference();
+    update();
+  });
+  ui.clearPin.addEventListener("click", () => {
+    pinned = -1;
+    updateReference();
+    update();
+    ui.pin.focus();
+  });
+  ui.confirm.addEventListener("click", () => {
+    if (ui.confirm.disabled || finished) return;
+    rows[active].confirmed = true;
+    update();
+  });
+  ui.skip.addEventListener("click", () => {
+    if (finished) return;
+    const row = rows[active];
+    row.skipped = !row.skipped;
+    row.confirmed = false;
+    updateSuggestions();
+    update();
+  });
+  ui.cancel.addEventListener("click", () => finish({ cancelled: true }));
+  ui.save.addEventListener("click", () => {
+    if (ui.save.disabled || finished) return;
+    finish({
+      rows: rows.map((row) => row.skipped ? null : {
+        exact: row.exact,
+        picture: row.picture,
+        flags: Object.fromEntries(signals.map((signal, index) => [signal, choices[row.flags[index]]])),
+      }),
+    });
+  });
+</script>

@@ -148,7 +148,8 @@ class Playback(Handler):
         return super().dispatch()
 
 
-def open_player(server, page, items):
+def open_player(server, page, items, *, page_name="timed_review.html"):
+    require(page_name in ("timed_review.html", "label_accuracy.html"))
     clips = []
     with (
         closing(catalog.connect(server.session.home)) as index,
@@ -160,7 +161,7 @@ def open_player(server, page, items):
                 {"name": item["path"], "bytes": item["bytes"], "url": f"/media/{token}/original"}
             )
     server.allowed = {c["url"] for c in clips}
-    html = Path(__file__).with_name("timed_review.html").read_text()
+    html = Path(__file__).with_name(page_name).read_text(encoding="utf-8")
 
     def route(request):
         url = request.request.url
@@ -233,7 +234,7 @@ def timed(page, home, volume, mode, items, clips, goal, limit, scripted, evidenc
 
 
 @contextmanager
-def player(browser, home, volume):
+def player(browser, home, volume, *, page_name="timed_review.html"):
     session = invoke(home, volume, "web", "--library")
     with closing(catalog.connect(home)) as index, library.connect(home) as db:
         items = sorted(library.records(index, db, {"volume": volume}), key=lambda x: x["path"])
@@ -244,7 +245,7 @@ def player(browser, home, volume):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            clips = open_player(server, page, items)
+            clips = open_player(server, page, items, page_name=page_name)
             yield page, items, clips
         finally:
             try:

@@ -109,7 +109,7 @@ in the second column start with `tests.`.
 | Text that a command prints | `test_safe_names`, `test_plain_messages`, `test_commands`, `test_work_dir` | |
 | Embedded keywords | `test_embed` | The `metadata` Docker target |
 | Local tag suggestions | `test_suggestions`, `test_damaged_results`, `test_group_suggestions`, `test_shared_samples`, `test_tag_routing`, `test_tag_workflow`, `test_tag_retrieval`, `test_auto_runtime`, `test_auto_scores`, `test_model_runtime`, `test_model_memory`, `test_mlx_runtime`, `test_mlx_worker`, `test_mlx_inventory` | [Local vision model](#optional-local-vision-model) checks |
-| Creator trial tools | `test_accuracy`, `test_lookup`, `test_observe_lookup`, `test_trial_report`, `test_observe_review`, `test_observe_tags`, `test_label_review`, `test_label_player`, `test_review_sets`, `test_review_trial`, `test_rehearse_review` | The `--check` mode of the tool |
+| Creator trial tools | `test_accuracy`, `test_label_accuracy`, `test_lookup`, `test_observe_lookup`, `test_trial_report`, `test_observe_review`, `test_observe_tags`, `test_label_review`, `test_label_player`, `test_review_sets`, `test_review_trial`, `test_rehearse_review` | The `--check` mode of the tool |
 | Read measurements | `test_device_reads`, `test_benchmark_readonly`, `test_benchmark_coverage` | |
 | Rust code or fingerprints | `test_native`, `test_change_regions`, `test_visual_adaptive`, `test_visual_edits` | [Both modes](#optional-rust-checks) |
 | Imports, syntax, packaging | The full suite on Python 3.9 | [Build the wheel](#verify-the-python-distribution) |
@@ -152,6 +152,11 @@ The reconnect check hides a folder of generated copies and searches for
 `sea`. It checks that no video is requested while offline, including after
 a failed reconnect. Once the folder returns, the player must pause at the
 4-second match or the chosen 1-second range. Both runs keep the same match label.
+
+To exercise only the [accuracy worksheet editor](../results/accuracy.md#label-clips-in-the-browser),
+run `python -m tools.label_accuracy --check`. The generated check uses
+four clips and saves no worksheet. The browser job runs it through
+`tests.test_label_player`.
 
 To use an installed Chrome, set `CHROME_PATH` to its program file. The browser tests in the unit
 suite run **only** if `CHROME_PATH` is set, even with Playwright's own Chromium.

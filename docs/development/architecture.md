@@ -743,6 +743,13 @@ and sampled quality conditions. The tools that write a private worksheet or
 comparison choose its place with `private_target` in `tools/benchmark_readonly.py`.
 It refuses the checkout and the folders with the clips.
 
+[`tools/label_accuracy.py`](../../tools/label_accuracy.py) uses the
+[restricted local player](../../tools/observe_review.py) to collect
+reference answers before scoring. The browser returns labels in sample order.
+Python supplies the file identities, validates the answers and rechecks
+the source before saving the worksheet. See
+[ADR 0069](../decisions/0069-guided-accuracy-labels.md).
+
 ### Read-only benchmark
 
 `tools/benchmark_readonly.py` restricts private input to the scan, exact

@@ -4,6 +4,14 @@ This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
 go at the top. Earlier counts describe the project on the date shown.
 
+- 30 December 2026 · [Guided accuracy labels](0069-guided-accuracy-labels.md)
+  use the sample and version checks of [0035](0035-aligned-comparison.md)
+  and the private file creation rules of [0067](0067-private-trial-reports.md).
+  Chrome kept a reference at 2 seconds, blocked a group conflict and
+  required confirmation after a correction. The generated check confirmed
+  three of four clips and skipped one. Focused tests covered cancellation,
+  redirection and changed inputs. No creator evidence was collected.
+
 - 30 December 2026 · [Benchmark system details](0068-benchmark-system-info.md)
   preserve the coverage checks in [0051](0051-trial-coverage.md) and the
   timing boundaries of [0064](0064-measuring-trial-passes.md). Six scan

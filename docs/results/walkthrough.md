@@ -885,7 +885,9 @@ The scripted decision time excludes human review. Use the
 label equal-sized sets for manual scrubbing and assisted review before the
 first scan. Counterbalance the order. Record time to the same reviewed byte
 goal, rescued ranges, missed unique moments and technical false alarms
-per labeled flag. Repeat offline search and seek without revealing the
+per labeled flag. For a local sample, use the
+[accuracy worksheet editor](accuracy.md#label-clips-in-the-browser) before
+running the detectors. Repeat offline search and seek without revealing the
 answer in the query. Keep the answers private. USB traffic during a
 creator review, power loss, a human comparison and model accuracy
 still need direct measurements.

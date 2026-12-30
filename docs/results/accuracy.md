@@ -38,8 +38,9 @@ A match is a reason to look at both recordings. It never approves a cleanup.
   [changed endings](#changed-endings-on-camera-previews),
   [camera previews](#camera-preview-trials) and
   [similar backgrounds](#similar-backgrounds)
-- Your own check: [make a private worksheet](#make-a-private-worksheet), then
-  [run and interpret it](#run-and-interpret-the-check)
+- For your own check, [label clips in the browser](#label-clips-in-the-browser)
+  or [edit a private worksheet](#make-a-private-worksheet), then
+  [run and interpret the check](#run-and-interpret-the-check)
 
 ## When to use this procedure
 
@@ -498,6 +499,57 @@ The table excludes fixture construction, scans and the extra frame
 experiment. Quality sampled 1,152 frames initially. Both visual modes
 and quality decoded zero frames on repeat. No file action followed
 these measurements.
+
+## Label clips in the browser
+
+Use this route to prepare a small worksheet without editing JSON. Set up the
+[browser test environment](../development/testing.md#local-browser-review)
+in a checkout. Use originals that your browser can play. H.264 video with
+AAC audio in MP4 is a good starting point. The optional first command
+rehearses on four generated clips and saves nothing.
+
+```sh
+python -m tools.label_accuracy --check
+
+root="$HOME/Videos"
+sheet="$HOME/pyvidsort-private/accuracy.json"
+mkdir -p "$HOME/pyvidsort-private"
+python -m tools.label_accuracy "$root" --output "$sheet" --limit 16
+```
+
+Pick a new worksheet name in an existing private directory outside the
+checkout and source folder. Keep the folder of clips unchanged. The tool
+uses the [benchmark sample](walkthrough.md#matching-the-worksheet-to-the-benchmark)
+and a temporary catalog. The limit is 2–20 clips and defaults to 16.
+Use the [manual route](#make-a-private-worksheet) for a larger sample.
+
+1. Choose a clip and watch the whole sequence, including the ending. Use
+   **Pin for comparison** at a moment you want to revisit. Choose another
+   clip to see the reference beside it, paused at the pinned time.
+2. Enter an **Exact group** for independently verified byte copies and a
+   **Picture group** for the same complete picture sequence. Use unique
+   group names for single clips. The player checks for contradictory labels.
+   Equal sizes or similar frames alone cannot establish byte identity.
+3. For each technical condition, choose **Present** if it occurs anywhere
+   in the clip or **Absent** if you checked and it never occurs. Leave
+   **Unknown** for anything you could not judge. A dark shot can still be valuable.
+4. Choose **Confirm clip** or **Skip clip** for each entry. You can undo a
+   skip. Editing an answer requires confirmation again. Keep at least two
+   clips and disclose any skips when reporting accuracy.
+5. Choose **Save labels** and check the counts in the terminal. The tool
+   rechecks the source before creating the private file. Canceling, closing
+   the window early or exceeding the 60-minute limit discards the session.
+
+For example, a clip and its verified byte copy can both use **A** and
+**P**. A dubbed version can use **B** and **P**. A cut with a different
+ending needs new names for both groups. Skip a clip if the relationship
+is uncertain.
+
+The worksheet contains local paths relative to the input folder, file
+versions, sizes and answers. Keep it private. No detector results are
+shown during labeling. Once the worksheet is saved, go straight to
+[scoring](#run-and-interpret-the-check) with the same `root` and `sheet`.
+Do not run `--prepare` on the saved file.
 
 ## Make a private worksheet
 
