@@ -66,6 +66,8 @@ Cancellation saves nothing. If another file takes the name or an input
 folder changes before publication, the tool preserves the finished JSON
 on stdout and exits with an error. Keep that output privately.
 A report marked `scripted: true` is a software rehearsal.
+Keep stderr separate from stdout. An interrupted browser request can
+write a diagnostic to stderr while the command prints JSON.
 
 ## Try an offline lookup by itself
 

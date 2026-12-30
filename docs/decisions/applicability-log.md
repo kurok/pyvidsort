@@ -8,7 +8,9 @@ go at the top. Earlier counts describe the project on the date shown.
   extend [0063](0063-creator-trial-evidence.md). A scripted Chrome review
   saved exactly the JSON printed on stdout, with mode 0600 and no change to
   the generated sources. Focused tests covered both tagging modes, debrief
-  answers, replaced folders and output collisions. The five creator criteria
+  answers, replaced folders and output collisions. A library regression
+  interrupted a request during JSON output and verified that the diagnostic
+  went to stderr. The five creator criteria
   in [0054](0054-unverified-closure.md) remain unverified.
 
 - 30 December 2026 · [Review goal counts](0066-review-goal-counts.md)

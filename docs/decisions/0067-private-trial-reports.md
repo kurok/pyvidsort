@@ -23,6 +23,10 @@ across the three commands. Write the same aggregate JSON that goes to
 stdout, with owner-only permissions requested. Retain scripted markers,
 misses and incomplete goals.
 
+Send the local server's generic request interruption message to stderr.
+A late request can finish while the same process writes a JSON result.
+Keep both the source path and session token out of diagnostics.
+
 Canceling a trial publishes nothing. A publication error after completion
 prints the aggregate to stdout and returns a failure status. No trial can
 change labels, authorize cleanup or verify an
