@@ -358,6 +358,93 @@ out of reports. The [USB procedure](../results/test-history.md#repeat-the-usb-wo
 [meaning of the counters](../results/test-history.md#whole-disk-read-measurements) are in the test
 history.
 
+### Check a returned drive and scan errors
+
+Run these [hardware checks](../results/macos-validation.md#usb-recovery-checks-still-open)
+one at a time on a disposable Mac USB drive with no unique files. For quarantine and restore,
+use a filesystem that supports [exclusive moves](../guide/cleanup.md#supported-drives). Verify the
+mount in Disk Utility before copying or scanning. Start each case with fresh
+[generated clips](#reproducible-check) in a new folder on that mount. Set `root` to the absolute path
+of this folder. Set and export `PYVIDSORT_HOME` to a new work directory on the Mac's internal disk.
+Keep the local fixtures for byte comparison. Stop if you cannot verify the mount, the work directory
+or the selected files.
+
+**Return with a new device number.** Make two independent copies of one generated clip, named
+`keeper.mp4` and `working.mp4`. Follow [review through quarantine](../guide/cleanup.md#step-1-review)
+using the volume name `USB-A` and a recursive light scan. Select only `working.mp4` and confirm only
+if the preview names `keeper.mp4` as its verified survivor. Save the operation ID as `op` and wait
+for quarantine to finish. Record the device number of the scanned folder.
+
+```sh
+python -c 'import os, sys; print(os.stat(sys.argv[1]).st_dev)' "$root"
+```
+
+Eject normally, unplug the drive, connect a second device first and reconnect the original at the
+same path. Verify the mount again and repeat the device-number check. If the number stayed the same,
+record that this case was skipped and [restore normally](../guide/cleanup.md#step-4-restore). If it
+changed, check that a plain restore and a scan with `--confirm-root` refuse while the quarantine is
+pending. Preview the restore at the verified folder.
+
+```sh
+python -m pyvidsort restore "$op" --volume USB-A --at-root "$root" --preview
+```
+
+If it verifies the original, repeat with `--apply` and confirm. Compare both files byte for byte
+with the local fixture, save the restore history if needed, then repeat the original scan with
+`--confirm-root` as in [the recovery guide](../guide/cleanup.md#restore-after-the-device-number-changed).
+
+**Protect a nested volume.** Repeat the first case with a second generated pair under `nested/`.
+Before ejecting, scan `"$root/nested"` separately with `--volume USB-NESTED --profile light`, find
+the ID of its `working.mp4` and run `pyvidsort decide CLIP_ID --protect`. If the drive returns with a new
+number, restore and confirm the parent rescan as above. Reject the parent listing for
+`nested/working.mp4` and try to plan it through `USB-A`.
+
+```sh
+python -m pyvidsort plan --volume USB-A --clip nested/working.mp4 --out "$PYVIDSORT_HOME/nested.json"
+```
+
+The plan must refuse and name `USB-NESTED` as another volume that can protect the clip. Verify the
+nested pair against the local fixture. An unrelated refusal does not exercise this case.
+
+**Distinguish a file read error from removal.** Save the original mode of one generated clip.
+As a normal user, run `chmod 000` on that copy only. Verify that reading it fails while its folder
+and the other copy stay readable. If the file is still readable, restore its mode and skip this
+step or use a [verified process restriction](../results/macos-validation.md#one-denied-read-and-a-disconnected-drive).
+Use a fresh catalog and the light profile to check read access during the scan.
+
+```sh
+python -m pyvidsort scan "$root" -r --volume USB-READ --profile light --json
+```
+
+Check the JSON even when the command exits with status 1. Expect `complete: true`, an error
+for the file and an entry in `protected`. Restore its original mode after the scan.
+
+For the separate [physical removal trial](../results/macos-validation.md#one-denied-read-and-a-disconnected-drive),
+use a fresh local catalog with two readable copies in separate subfolders. Stop other transfers
+and verify that every mounted partition on the device is read-only. Skip the pull if unsure.
+Run the scan above and record both IDs with `pyvidsort find --volume USB-READ`.
+
+To pause a short scan reliably, use the Python debugger from the checkout. Find the line
+containing `yield path.as_posix()` in `inventory` in [scan.py](../../pyvidsort/scan.py).
+
+```sh
+python -m pdb -m pyvidsort scan "$root" -r --volume USB-READ --profile light --json
+```
+
+1. At the debugger prompt, enter `tbreak pyvidsort/scan.py:LINE` with that line number,
+   then `continue`. Check that execution stops inside `inventory` on the first generated
+   clip with the second subfolder still to visit. If unsure, quit and leave the drive attached.
+2. Recheck the read-only mounts. Unplug only while paused. Wait for both the mount and disk
+   to disappear, then enter `continue`. Expect `complete: false` and errors. Enter `quit` if
+   the debugger offers to restart.
+3. Check both IDs with `pyvidsort find --volume USB-READ --offline-only` before reconnecting.
+   Verify the returned volume and compare both copies with the originals before rescanning.
+
+Record the macOS version, filesystem, whether the device number changed and what each scan or
+recovery reported. Keep paths and identifiers private. On an unexpected refusal or a byte mismatch,
+stop and keep the generated folders and local journal. After verifying the results and resolving any
+pending restore, remove only the generated trial folders and eject normally.
+
 ### Prepare an interrupted purge on USB
 
 These two [physical trials](../results/macos-validation.md#usb-recovery-checks-still-open)

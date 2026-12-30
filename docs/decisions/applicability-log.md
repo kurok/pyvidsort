@@ -4,6 +4,13 @@ This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
 go at the top. Earlier counts describe the project on the date shown.
 
+- 30 December 2026 · The [physical scan comparison](../results/macos-validation.md#one-denied-read-and-a-disconnected-drive)
+  confirms records [0001](0001-local-catalog.md) and [0060](0060-unreadable-clips.md).
+  A denied read protected one clip. Loss of the read-only USB drive left
+  the scan incomplete and both IDs available offline. Under
+  [0011](0011-volume-capabilities.md), FAT32 failed the exclusive move
+  check. The recovery cases under 0009 and 0010 remain open on hardware.
+
 - 30 December 2026 · [Interrupted USB purge trials](../development/testing.md#prepare-an-interrupted-purge-on-usb)
   follow records 0009, 0010 and 0011. A contributor tool creates a private
   pair on a checked USB mount, keeps the journal on the Mac and uses the
