@@ -158,6 +158,13 @@ The guaranteed number is always 0.
 
 ### Why a plan is blocked
 
+A new recording can reuse the path of an original still in quarantine. On a
+drive that ignores case, changing only the capitalization still uses that
+path. If you reject the replacement, the plan names the reserved path and the earlier
+operation. Preview recovery first. Keep both files safe and never replace one
+with the other. To work on unrelated clips, select them explicitly with
+`--clip`. Scan and review the replacement again after resolving recovery.
+
 One blocked clip or operation stops the whole plan file, and nothing moves. For three
 causes, the message names what blocks the plan and prints the next step:
 
@@ -701,9 +708,9 @@ in quarantine. That space becomes free only after a purge.
    [damaged labels](troubleshooting.md#decisions-and-tags) is in the list, but you cannot
    select it. Then choose
    **Verify selected**. Full reads can take time. If one check fails, you get no
-   approval. The list does not check everything, so this can happen to a clip without a
-   reason. Examples are a Keep mark under another path, a hold on another volume, an
-   interrupted operation, or a surviving copy that is missing.
+   approval. The page checks known survivor dependencies and overlapping volumes
+   before selection. Finish interrupted recovery before starting a batch. A missing
+   survivor or a change after the list opened can still stop verification.
 2. Read each path, its place in quarantine, the ranges that stay and the
    surviving file. A possible last copy needs its own `ISOLATE` phrase and can
    only be restored later.

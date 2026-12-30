@@ -200,7 +200,12 @@ def usable(db, volume, home, profile=None):
             cause="unknown",
             volume=volume,
         )
-    online = catalog.online(root)
+    if home is None:
+        online = catalog.online(root)
+    else:
+        from .review import need
+
+        online = need(db, home, [volume], "Check volume {} before reading its recordings.")[volume]
     if root["complete"] and online:
         return root
     report = None if root["complete"] else saved(db, root)

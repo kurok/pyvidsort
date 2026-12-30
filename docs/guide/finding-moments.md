@@ -251,6 +251,11 @@ shots in which almost nothing changes. This kind of hold is not the
 pyvidsort redundancy --volume SHOOT
 ```
 
+A clip marked Keep can still explain a match. Its own ranges contribute zero
+bytes and zero seconds to the savings estimate. The same applies to favorites,
+project holds and held ranges. Rerun the report after changing a decision.
+The check uses current holds even when the pictures come from the cache.
+
 To check one pair, name both files. With a single `--clip` pyvidsort looks only
 inside that recording.
 

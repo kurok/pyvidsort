@@ -30,6 +30,15 @@ if redundancy:
 
 @unittest.skipUnless(redundancy, "Requires quality extra")
 class OverlapTests(unittest.TestCase):
+    def test_review_limit_names_the_missing_matches(self):
+        raw = [(0, 1, (i, i + 2), (i, i + 2), 1, 4) for i in range(0, 60, 4)]
+        report = {"warnings": []}
+        with patch.object(redundancy, "repeated", return_value=raw):
+            found = overlap.intervals([], report, None)
+        self.assertEqual(len(found), overlap.MAX_RUNS)
+        self.assertIn(str(overlap.MAX_RUNS), report["warnings"][0])
+        self.assertIn("unchecked", report["warnings"][0])
+
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

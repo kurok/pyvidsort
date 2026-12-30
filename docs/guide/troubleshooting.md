@@ -134,7 +134,8 @@ limits keep the time and the memory small, and no option raises them.
 | What you see | Cause | What to do |
 | --- | --- | --- |
 | `Another media job is running. Wait and retry.` | Only one pyvidsort command can read media at a time. | Wait for the other command, or stop it with Ctrl-C in its window. |
-| `This catalog is busy. Wait for the current job.` | Another command uses the same work directory. | The same. |
+| `This catalog is busy.` | A command or an open browser page is using this work directory. | The terminal waits up to one second. Let the current job finish, then try again. |
+| `The work directory's drive is full.` | The catalog could not prepare its first label. | Free space on the drive holding the work directory, then save the label again. |
 | `Paused. Remove the work directory's pause file and rerun.` | There is a file named `pause` in the work directory. | Run `rm ~/.pyvidsort/pause`, then repeat the command. |
 | `The limit of --max-seconds is reached` or `The limit of --max-bytes is reached` | The job hit this limit. The result is incomplete. In JSON the text is `Time budget reached` or `Media byte budget reached`. | Repeat the command with a higher limit. |
 | `Work disk free-space floor reached` | The disk with the work directory has less free space than `--min-free-mib`. | Free up space on that disk, or use a lower value. |

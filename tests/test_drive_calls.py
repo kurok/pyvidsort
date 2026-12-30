@@ -43,7 +43,8 @@ TOOL = "its callers are listed"
 KNOWN = {
     CHECKED: """
         exchange.away exchange.digest exchange.embedded exchange.execute exchange.stop_if_away
-        holds.on_disk holds.quarantined holds.release library.held_paths library.missing_clip
+        holds.on_disk holds.quarantined holds.range_quarantine holds.release
+        library.held_paths library.missing_clip
         library.reachable library.records mounts.Drives.connected mounts.Drives.follow
         mounts.Drives.known mounts.Drives.numbers mounts.Drives.state priority.run
         references.save retire_volume.Kept.by_place retire_volume.held_there review.CleanupGuards.chain review.CleanupGuards.leads_to
@@ -52,7 +53,8 @@ KNOWN = {
     """,
     OWN: """
         adaptive.check archive.transfer audio.review batch.execute batch.load batch.stamp
-        catalog.begin cli.run duplicates.check_copies duplicates.checked_roots duplicates.finish
+        catalog.begin cleanup.reservation cli.run duplicates.check_copies duplicates.checked_roots
+        duplicates.finish
         duplicates.hold_check incomplete.usable overlap.compare plans.RemountedRecovery.attach
         plans.RemountedRecovery.check_volume retire.terminal quality.quality
         review.CleanupGuards.find review.Session.check_volume review.Session.opened

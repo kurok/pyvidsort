@@ -124,7 +124,9 @@ def key(text):
     return unicodedata.normalize("NFKC", text).casefold().strip()
 
 
-def text(value, limit=250):
+def text(value, limit=250, *, label=None):
+    if label and isinstance(value, str) and len(value) > limit:
+        raise Stale(f"{label} can have up to {limit} characters, not {len(value)}.")
     if not isinstance(value, str) or len(value) > limit or any(ord(c) < 32 for c in value):
         raise ValueError(f"Expected a single line up to {limit} characters.")
     return unicodedata.normalize("NFC", value.strip())

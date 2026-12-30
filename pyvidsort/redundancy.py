@@ -5,11 +5,14 @@ import json
 import math
 from bisect import bisect_left
 from collections import Counter, defaultdict
+from pathlib import Path
 
 import numpy as np
 
 from . import catalog, media, visual
 from .commands import Lines
+from .duplicates import hold_check
+from .library import held_paths
 from .resources import BudgetReached
 from .segments import CHUNK, MAX_GAP, decode_chunk
 
@@ -385,6 +388,19 @@ def summarize(records, result, budget):
     return result
 
 
+def apply_holds(db, name, home, records):
+    """Read current creator holds once, even when all frame observations were cached."""
+    if not records:
+        return
+    held = held_paths(home, name)
+    if held:
+        (folder,) = db.execute("SELECT path FROM roots WHERE name=?", (name,)).fetchone()
+        protected = hold_check(Path(folder), held)
+        for record in records:
+            if protected(record["path"]):
+                record["protected"] = True
+
+
 def analyze(db, name, budget, **kwargs):
     records, result = visual.collect_features(
         db,
@@ -397,6 +413,8 @@ def analyze(db, name, budget, **kwargs):
         version_prefix="r1:",
         **kwargs,
     )
+    apply_holds(db, name, budget.home, records)
+    result["creator_holds_checked"] = True
     result["analyzed"] = len(records)
     try:
         return summarize(records, result, budget)

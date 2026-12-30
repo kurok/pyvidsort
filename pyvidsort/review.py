@@ -1,7 +1,6 @@
 """Local decisions tied to the exact observations a reviewer saw."""
 
 import errno
-import fcntl
 import hashlib
 import json
 import math
@@ -17,6 +16,7 @@ from pathlib import Path
 from . import catalog, commands, flush, media
 from .commands import Lines, exact, option
 from .mounts import Drives, Unanswered
+from .resources import catalog_job
 
 
 class Stale(ValueError):
@@ -178,13 +178,33 @@ def saved_evidence(text):
     """Return what a person saw when they set a mark. Refuse one that no longer names its files."""
     data = json.loads(text)
     root, cards = data["root"], data["item"]["cards"]
-    if not cards or set(root) - {"path"} != {"name", "device", "inode"}:
+    if (
+        not isinstance(cards, list)
+        or not cards
+        or set(root) - {"path"} != {"name", "device", "inode"}
+        or not isinstance(root["name"], str)
+        or type(root["device"]) is not int
+        or not isinstance(root["inode"], str)
+        or str(int(root["inode"])) != root["inode"]
+        or not isinstance(root.get("path", ""), str)
+    ):
         raise ValueError("Damaged evidence.")
-    int(root["inode"])
     for card in cards:
-        saved_file(data["sources"][card["id"]])
-        start, end = card["interval"]
-        if not math.isfinite(start) or not math.isfinite(end):
+        source = data["sources"][card["id"]]
+        path, _ = saved_file(source)
+        if (
+            card.get("path", path) != path
+            or source.get("interval", card["interval"]) != card["interval"]
+        ):
+            raise ValueError("Inconsistent review evidence.")
+        for label in ("companion", "lrf"):
+            if source.get(label) is not None:
+                saved_file(source[label])
+        interval = card["interval"]
+        if not isinstance(interval, list) or len(interval) != 2:
+            raise ValueError("Damaged range.")
+        start, end = interval
+        if not catalog.number(start) or not catalog.number(end) or not start < end:
             raise ValueError("Damaged range.")
     return data
 
@@ -192,7 +212,7 @@ def saved_evidence(text):
 def active_marks(db, volume):
     """Latest non-cleared marks, including evidence saved by other queues."""
     rows = db.execute(
-        """SELECT m.segment, m.choice, c.evidence FROM marks m
+        """SELECT m.segment, CAST(m.choice AS BLOB), CAST(c.evidence AS BLOB) FROM marks m
         LEFT JOIN mark_context c ON c.segment=m.segment
         WHERE m.revision=(SELECT MAX(revision) FROM marks WHERE segment=m.segment)
         AND m.choice IS NOT NULL AND (c.volume=? OR c.volume IS NULL)""",
@@ -208,7 +228,10 @@ def active_marks(db, volume):
                 )
             else:
                 try:
+                    choice = choice.decode("ascii")
                     data = saved_evidence(raw)
+                    if choice not in ("keep", "trim", "delete") or data["root"]["name"] != volume:
+                        raise ValueError("Damaged mark.")
                 except (ValueError, TypeError, LookupError, AttributeError, RecursionError):
                     problem = (
                         f"Volume {volume!r} has a damaged review mark. Its protections cannot be "
@@ -1564,11 +1587,7 @@ class Session:
                 raise ValueError("Trim times must lie within this segment")
         elif trim is not None:
             raise ValueError("Unexpected trim times")
-        with (self.home / "worker.lock").open("a") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as exc:
-                raise Stale("Catalog busy. Retry after the current job.") from exc
+        with catalog_job(self.home, Stale):
             with ExitStack() as stack:
                 for card in cards:
                     stack.enter_context(self.opened(card["id"], card["preview"]))

@@ -229,6 +229,16 @@ class SuggestionTests(ReviewFixture):
         self.assertEqual(report["analyzed_clips"], [])
         self.assertEqual(self.invoke("suggestions", "list")["proposals"], [])
 
+    def test_second_digest_does_not_claim_already_saved_labels(self):
+        runtime = self.fake()
+        self.assertEqual(self.invoke(*self.args, "--apply")["proposed"], 3)
+        runtime.inspect.return_value = {**DETAILS, "digest": "c" * 64}
+        report = self.invoke(*self.args, "--apply")
+        self.assertEqual(report["analyzed"], 1)
+        self.assertEqual(report["proposed"], 0)
+        self.assertEqual(report["analyzed_clips"][0]["proposal_ids"], [])
+        self.assertEqual(len(self.invoke("suggestions", "list")["proposals"]), 3)
+
     def test_preview_skip_ram_cancel_and_resume(self):
         runtime = self.fake()
         self.assertFalse(self.invoke(*self.args)["applied"])

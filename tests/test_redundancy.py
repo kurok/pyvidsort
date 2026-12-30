@@ -52,6 +52,27 @@ class RedundancyTests(unittest.TestCase):
     def summarize(self, *records):
         return redundancy.summarize(records, {"warnings": [], "complete": True}, Budget(self.home))
 
+    def test_keep_blocks_estimates_when_reusing_observations(self):
+        from pyvidsort import visual
+
+        root = self.home / "input"
+        root.mkdir()
+        (root / "loop.mp4").write_bytes(b"synthetic")
+        self.cli("scan", str(root))
+        (item,) = self.cli("find")["items"]
+        args = ["decide", item["id"], "--keep", "--work-dir", str(self.home / "work")]
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(main(args), 0)
+
+        def records(*args, **options):
+            return [clip("loop.mp4", self.codes * 2)], {"warnings": [], "complete": True}
+
+        with patch.object(visual, "collect_features", records):
+            report = self.cli("redundancy")
+        self.assertEqual(report["matches_bytes"], 0)
+        self.assertEqual(report["matches_seconds"], 0)
+        self.assertTrue(report["matches"][0]["review"]["protected"])
+
     def test_shifted_excerpt_preserves_high_bitrate_source(self):
         graded = [redundancy.fingerprint(f + 25) for f in frames(16)[3:13]]
         result = self.summarize(clip("export", graded), clip("master", self.codes, size=50000))

@@ -482,10 +482,7 @@ class RejectedClips(Commands, unittest.TestCase):
             self.quarantine(code=1)
         _, error = self.refused()
         self.browse("web", "--volume", "Test", "--workspace", "--allow-cleanup")
-        # The list still opens. Only the check of a selection refuses.
-        (row,) = self.post("/api/batch", {"action": "list"})[1]["rows"]
-        self.assertEqual((row["path"], row["blocked"]), ("x/b.mp4", ""))
-        reply = self.post("/api/batch", {"action": "preview", "ids": [row["id"]]})
+        reply = self.post("/api/batch", {"action": "list"})
         # Only the lines of pyvidsort have a mark that no file name can hold.
         self.assertEqual(reply, (409, {"error": error["error"].replace("\n", "\0")}))
         self.assertIn(error["blocked"][0]["command"], reply[1]["error"])

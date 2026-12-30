@@ -217,7 +217,7 @@ def with_lrf(path, state, lrf):
     return files
 
 
-def is_kept_by(guards, root, key, path, files, purge=False):
+def is_kept_by(guards, root, key, path, files, purge=False, gone=False):
     """Say whether a plan or purge refuses a file and names this mark of another volume."""
     keys = guards.mark_keys(root["name"])
     if not any(key in keys.get(tuple(state[1:4]), ()) for _, state in files):
@@ -225,7 +225,7 @@ def is_kept_by(guards, root, key, path, files, purge=False):
     # The mark of a retired volume needs no folder of it.
     if any(volume["name"] == root["name"] for volume in guards.retired()):
         return True
-    return guards.overlaps(root, path, files, guards.chain(path), purge, False)
+    return guards.overlaps(root, path, files, guards.chain(path), purge, gone)
 
 
 def protected_elsewhere(index, home, volumes, drives):
@@ -343,11 +343,20 @@ def find(db, uid):
     return row, number and int(number)
 
 
+def quarantine_mark(guards, root, key, target, files, cuts, gone=False):
+    """Check for one mark, using the purge rules for its volume and the target's volume."""
+    if guards.session.root["name"] == root["name"]:
+        found = guards.marks_on(target, files, cuts, purge=True, gone=gone)
+        return any(k == key for k, *_ in found)
+    return is_kept_by(guards, dict(root), key, target, files, purge=True, gone=gone)
+
+
 def in_quarantine(index, home, root, key, drives):
     """Return the quarantine entries whose purge a mark blocks, those that it is part of, and
     whether all of them could be read."""
-    from .purge import earlier_states, purge_target
-    from .quarantine import FINISHED, journal_volume, operations
+    from .purge import archived_state, earlier_states, purge_target
+    from .quarantine import FINISHED, damaged_dependencies, journal_volume, operations
+    from .review import is_gone
 
     blocks, part, checked = [], [], True
     # The same files can be in quarantine of another volume.
@@ -356,7 +365,13 @@ def in_quarantine(index, home, root, key, drives):
         guards = CleanupGuards(Session.recovery(index, home, place["name"]), drives=drives)
         try:
             guards.refresh()
-            for record in operations(home / "cleanup.sqlite", journal_volume(place)):
+            records = list(operations(home / "cleanup.sqlite", journal_volume(place)))
+            masters = {r["id"]: r for r in records if not r.get("damaged")}
+            if damaged_dependencies(records):
+                checked = False
+            connected = None
+
+            for record in records:
                 edit = record["state"] == "restored" and record.get("output")
                 if record["state"] in FINISHED and not edit:
                     continue
@@ -366,17 +381,50 @@ def in_quarantine(index, home, root, key, drives):
                 state, target, known = purge_target(record)
                 if state == "applied" and key in (record.get("decisions") or ()):
                     part.append(record["id"])
+                master = masters.get(record.get("master_id"))
+                if record.get("master_id") and not master:
+                    checked = False
+                if master and master["state"] in ("missing", "purged"):
+                    path, identity = master["path"], master["original"]
+                    if quarantine_mark(
+                        guards, root, key, path, [(path, identity)], [], gone=is_gone(master)
+                    ):
+                        blocks.append(record["id"])
+                        continue
                 cuts = record["cuts"] if state == "applied" and record["output"] else []
-                files = with_lrf(target, known, record.get("companion"))
-                files[1:1] = [(target, s) for s in earlier_states(record, known) if s]
                 if own:
-                    found = guards.marks_on(target, files, cuts, purge=True)
-                    kept = any(k == key for k, *_ in found)
+                    marked = guards.intervals(by_number=True).get(tuple(known[:2]), ())
+                    candidate = any(k == key for k, *_ in marked)
                 else:
-                    kept = is_kept_by(guards, dict(root), key, target, files, purge=True)
-                if kept:
+                    keys = guards.mark_keys(root["name"])
+                    candidate = any(
+                        key in keys.get(tuple(proof[1:4]), ())
+                        for _, proof in with_lrf(target, known, record.get("companion"))
+                    )
+                if not candidate:
+                    continue
+                if connected is None:
+                    connected = drives.connected([place], still_waiting)[place["name"]]
+                    if connected is None:
+                        checked = False
+                        connected = False
+                if connected and state in ("applied", "restored"):
+                    try:
+                        live = archived_state(guards.session, record, state)
+                        if live[:4] == known[:4]:
+                            known = live
+                    except (OSError, Stale):
+                        # The saved state is still evidence if the operation was interrupted.
+                        checked = False
+                files = with_lrf(target, known, record.get("companion"))
+                earlier = earlier_states(record, known)
+                if None in earlier or any(old[:4] != known[:4] for old in earlier if old):
+                    checked = False
+                    earlier = [old for old in earlier if old and old[:4] == known[:4]]
+                files[1:1] = [(target, old) for old in earlier]
+                if quarantine_mark(guards, root, key, target, files, cuts):
                     blocks.append(record["id"])
-        except UNREADABLE:
+        except (*UNREADABLE, Stale):
             checked = False
     return blocks, part, checked
 

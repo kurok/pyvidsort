@@ -5,6 +5,24 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 28 December 2026 · [Review and reliability fixes](https://github.com/kurok/pyvidsort/issues/293)
+  keep the existing decisions in force. No catalog migration is needed.
+  - Records 0005, 0007, 0013 and 0019 keep estimates advisory. Apply current creator
+    holds after loading observations. Recompute earlier batch reports that lack this
+    check. A partial overlap report names its limit.
+  - Records 0010 and 0056 cover release previews. The preview names quarantine
+    dependencies without changing holds or approving a purge.
+  - Records 0009, 0016 and 0021 keep approval separate from selection. A replacement
+    at a reserved name gets a refusal. An interrupted operation blocks the batch.
+    A selectable row still needs full verification.
+  - Records 0012, 0013, 0018 and 0058 cover earlier reasons, suggestion IDs and
+    first-label failures. Redaction keeps counts and removes private text.
+  - Records 0014 and 0050 cover damaged transfer records, mark evidence and catalog
+    sizes. Refuse unsafe operations and show unknown totals when needed.
+  - Records 0024, 0026 and 0055 cover interrupted scans, exclusive catalog access
+    and labels tied to a recording. A command waits briefly for a page. Explicit
+    unlock prevents a copied file descriptor from extending the lock. A probable
+    rename is still only a hint and does not transfer a decision.
 - 28 December 2026 · The [file protection fixes](https://github.com/kurok/pyvidsort/issues/293)
   keep the existing decisions in force.
   - Records 0009 and 0010 apply to markers added after a scan, including folder and

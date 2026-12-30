@@ -826,6 +826,47 @@ class MarkTests(unittest.TestCase):
         self.assertEqual(len(report["trouble"]), 1)
         self.assertIn("damaged review mark", report["trouble"][0])
 
+    def test_active_marks_refuse_a_damaged_choice_or_protection(self):
+        self.mark("keep", A)
+        ((saved,),) = self.sql("SELECT evidence FROM mark_context")
+        for part in (
+            "choice",
+            "range",
+            "number",
+            "volume",
+            "companion",
+            "inode",
+            "spelling",
+            "path",
+            "interval",
+        ):
+            with self.subTest(part=part):
+                data = json.loads(saved)
+                card = data["item"]["cards"][0]
+                if part == "range":
+                    card["interval"] = [5, 2]
+                elif part == "number":
+                    card["interval"] = [0, 10**400]
+                elif part == "volume":
+                    data["root"]["name"] = "elsewhere"
+                elif part == "inode":
+                    data["root"]["inode"] = int(data["root"]["inode"])
+                elif part == "spelling":
+                    data["root"]["inode"] = "0" + data["root"]["inode"]
+                elif part == "path":
+                    card["path"] = "other.mp4"
+                elif part == "interval":
+                    data["sources"][card["id"]]["interval"] = [123, 124]
+                elif part == "companion":
+                    data["sources"][card["id"]]["companion"] = {"stamp": "null"}
+                self.sql("UPDATE marks SET choice=?", "?" if part == "choice" else "keep")
+                self.sql("UPDATE mark_context SET evidence=?", json.dumps(data))
+                with (
+                    library.connect(self.home) as db,
+                    self.assertRaisesRegex(review.Stale, "damaged review mark"),
+                ):
+                    list(review.active_marks(db, "T"))
+
     def test_page_does_not_hide_a_block_that_it_cannot_describe(self):
         self.kept()
         service = Cleanup(Session.recovery(self.db, self.home, "T"), enabled=True)

@@ -440,6 +440,13 @@ class AccessTests(Fixture):
 
 
 class StoppedTests(Fixture):
+    def test_analysis_retry_of_inventory_requests_timed_metadata(self):
+        self.scan("--max-seconds", "0", code=1)
+        for args in (("analyze",), ("duplicates", "--similar")):
+            (again,) = self.commands(self.refuse(*args)["error"])
+            self.assertIn("--profile", again)
+            self.assertEqual(again[again.index("--profile") + 1], "light")
+
     def test_paused_scan_does_not_look_like_an_empty_drive(self):
         self.scan()
         resume = self.pause()
@@ -726,6 +733,19 @@ class RenameTests(Fixture):
     def label(self, path):
         (item,) = self.invoke("find", "--path", path)["items"]
         self.invoke("decide", item["id"], "--keep")
+
+    def test_rename_seen_before_an_interrupted_scan(self):
+        self.scan()
+        self.label("a.mp4")
+        (self.root / "a.mp4").rename(self.root / "new.mp4")
+        unlock = self.lock("day/locked")
+        self.scan(code=1)
+        unlock()
+        report = self.scan()
+        self.assertEqual(report["unlisted"]["renamed"], {"clips": 1, "labeled": 1})
+        self.assertEqual(report["unlisted"]["gone"]["clips"], 0)
+        (item,) = self.invoke("find", "--path", "new.mp4")["items"]
+        self.assertEqual(item["data"]["choice"], "undecided")
 
     def test_clip_is_named_if_another_recording_took_its_name(self):
         self.scan()

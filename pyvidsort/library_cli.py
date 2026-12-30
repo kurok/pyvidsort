@@ -30,8 +30,10 @@ CHOICE_HELP = {
 
 
 def add_commands(commands, common):
-    def sub(name, help):
-        return commands.add_parser(name, parents=[common], help=help, allow_abbrev=False)
+    def sub(name, help, **settings):
+        return commands.add_parser(
+            name, parents=[common], help=help, allow_abbrev=False, **settings
+        )
 
     for name in ("find", "review"):
         p = sub(name, "search clip metadata or review whole recordings")
@@ -177,7 +179,7 @@ def add_commands(commands, common):
         metavar="YYYY-MM-DD",
         help="set a reminder for find --due, or clear it with an empty text",
     )
-    tag = sub("tag", "edit local labels, mark reusable ranges or undo a batch")
+    tag = sub("tag", "edit local labels, mark reusable ranges or undo a batch", intermixed=True)
     tag.add_argument(
         "action",
         choices=("add", "merge", "release", "undo", "accept-loss"),
@@ -500,6 +502,8 @@ def execute(catalog, home, args):
             if not items:
                 return {**lib.outcome([], None), **notes}
         changes = [(i, lib.edit(i, fields, **opts)) for i in items]
+        if action == "release":
+            notes.update(holds.range_quarantine(catalog, home, changes))
         result = lib.save(
             catalog,
             home,
@@ -530,6 +534,17 @@ def display_cleared(data):
             print(f"  {len(cleared) - lib.LISTED} more. --json lists all of them.")
 
 
+def display_replaced_reasons(data):
+    if reasons := data.get("replaced_reasons"):
+        verb = "replaced" if data["applied"] else "will be replaced"
+        it = "it" if len(reasons) == 1 else "them"
+        print(f"{count(len(reasons), 'earlier reason')} {verb}. history keeps {it}:")
+        for clip in reasons[: lib.LISTED]:
+            print(" ", clip["id"], holds.brief(clip["path"]), holds.brief(clip["reason"]))
+        if len(reasons) > lib.LISTED:
+            print(f"  {len(reasons) - lib.LISTED} more. --json lists all of them.")
+
+
 def display_choices(data):
     """Say after the list which choices a change replaces, and how to undo it."""
     total, shown = sum(data["replaced_choices"].values()), data["replaced"]
@@ -546,11 +561,27 @@ def display_choices(data):
             if total > len(shown):
                 print(f"  {total - len(shown)} more")
     display_cleared(data)
+    display_replaced_reasons(data)
     skipped = data.get("skipped_choices")
     if skipped:
         print(f"Left as they are, because they have a choice: {counted(skipped)}")
     for line in holds.describe_release(data) if "earlier_hold" in data else ():
         print(line)
+    entries = data.get("quarantine", ())
+    if entries:
+        verb = "blocked" if data["applied"] else "also block"
+        print(f"These saved-range holds {verb} the purge from quarantine of:")
+        for entry in entries[: lib.LISTED]:
+            kind = "Archived edit" if entry["state"] == "restored" else "Entry"
+            print(
+                f"  {kind} {entry['id']} · {holds.brief(entry['path'])} of {holds.brief(entry['volume'])}"
+            )
+        if len(entries) > lib.LISTED:
+            print(f"  {len(entries) - lib.LISTED} more. --json lists all of them.")
+    if data.get("quarantine_checked") is False:
+        print(
+            "A damaged recovery journal hides whether other clips in quarantine need these holds."
+        )
     if data.get("earlier_hold", {}).get("action") == "undo":
         return
     same = data["files"] - data["changed"]

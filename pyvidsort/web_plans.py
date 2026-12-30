@@ -13,8 +13,8 @@ from functools import cache
 from . import catalog, cleanup, failures, library, marks, plans
 from .commands import command, place
 from .holds import held_versions, holders, release_command, told
-from .quarantine import FINISHED
 from .review import CleanupGuards, Session, Stale, is_unchanged
+from .survivors import Survivors
 
 WHOLE = "Whole recording"
 # The page names this many blocked clips. The batch list has all of them.
@@ -63,14 +63,15 @@ def other_path(guards, holders_of, path, stamp):
     return ""
 
 
-def reviewed(index, review, session, records):
+def reviewed(index, review, session, records, *, whole_only=False):
     """One row for each reviewed clip outside quarantine, with the reason if a batch refuses it."""
     done = cleanup.carried_out(records)
-    # A restore needs the place of the original and of its edited copy.
-    active = [r for r in records if r["state"] not in FINISHED]
-    needed = {r[k] for r in active if not r.get("damaged") for k in ("path", "output")}
-    damaged = {r["path"] for r in active if r.get("damaged")}
+    reserved = cleanup.reserved_paths(records)
+    survivors = Survivors(session, records, None)
+    stopped = cleanup.recovery_blockers(records)
+    damaged = {r["path"] for r in stopped if r.get("damaged")}
     selected, keep, _ = cleanup.groups(session)
+    references = plans.referenced_recordings(session)
     volume = session.root["name"]
     held = defaultdict(set)
     for path, *_ in library.held_rows(review, volume):
@@ -100,11 +101,16 @@ def reviewed(index, review, session, records):
         path = item["path"]
         # A clip with damaged labels can be a rejected one, so the list names it too.
         reject = item["data"]["choice"] in ("reject", library.UNKNOWN)
+        if whole_only and not reject:
+            continue
         # A drive that ignores case finds the clip under the held name too, as check_hold does.
         same = held.get(catalog.side_key(path), ())
         same = [name for name in same if catalog.same_place(session.directory, path, name)]
         used = {item["id"]} if reject else {mark["key"] for mark in selected.get(path, ())}
         if not used or used & done:
+            continue
+        reservation = cleanup.reservation(session.directory, reserved, path)
+        if cleanup.quarantined_version(item, reservation):
             continue
         live = session.directory / path
         blocked = ""
@@ -139,7 +145,7 @@ def reviewed(index, review, session, records):
             )
         elif path in damaged:
             blocked = "Recovery history has a damaged entry for this file name. Follow its note."
-        elif path in needed:
+        elif reservation:
             blocked = "A clip in quarantine needs this file name. Restore or purge that clip first."
         elif not is_unchanged(live, catalog.saved_stamp(item["stamp"])[1:5]):
             blocked = (
@@ -147,13 +153,36 @@ def reviewed(index, review, session, records):
                 if os.path.lexists(live)
                 else "Missing or no access. Scan again."
             )
-        elif guards:
+        elif path in references:
+            blocked = str(plans.reference_refusal(session, {path: item}, {path}))
+        elif guards and not stopped and session.root["complete"]:
             stamp = catalog.saved_stamp(item["stamp"])
             blocked = other_path(guards, holders_of, path, stamp)
-            if reject and known and not blocked:
-                keys = [key for key, *_ in guards.marks_on(path, [(path, stamp)], [])]
-                if keys:
-                    earlier[len(rows)] = keys
+            if known and not blocked:
+                try:
+                    survivors.check_target(path, item["stamp"])
+                    if reject:
+                        keys = [key for key, *_ in guards.marks_on(path, [(path, stamp)], [])]
+                        if keys:
+                            earlier[len(rows)] = keys
+                        else:
+                            row = index.execute(
+                                "SELECT lrf FROM clips WHERE root=? AND path=?", (volume, path)
+                            ).fetchone()
+                            lrf = catalog.saved_lrf(row["lrf"])
+                            guards.check(path, stamp, [], lrf=lrf)
+                    else:
+                        cleanup.recording(
+                            session,
+                            selected[path],
+                            keep[path],
+                            secrets.token_hex(16),
+                            guards=guards,
+                        )
+                except Stale as exc:
+                    blocked = str(exc)
+                except OSError:
+                    blocked = "Recording, folder or preview unavailable. Scan again."
         rows.append(
             {
                 "path": path,
@@ -185,6 +214,11 @@ def overview(service):
             session = Session.recovery(index, home, root["name"])
             if not root["complete"]:
                 report["trouble"].append(incomplete(root["name"]))
+            stopped = cleanup.recovery_blockers(records)
+            if stopped and not (
+                report["quarantine"]["interrupted"] or report["quarantine"]["damaged"]
+            ):
+                report["trouble"].append(str(plans.interrupted(session, stopped)))
             damage = cleanup.damaged_entries(index, review, root["name"])
             if damage.paths or damage.labels:
                 report["trouble"].append(cleanup.describe_blocked(root["name"], damage))
@@ -198,7 +232,7 @@ def overview(service):
                     report["trouble"].append(str(exc))
             if "reject" in damage.unknown:
                 return report
-            rows = [r for r in reviewed(index, review, session, records) if r["action"] == WHOLE]
+            rows = reviewed(index, review, session, records, whole_only=True)
     except (LookupError, TypeError, ValueError, OSError, sqlite3.Error) as exc:
         report["trouble"].append(
             str(exc)
@@ -271,12 +305,15 @@ class Basket:
         session = Session.recovery(index, self.session.home, volume)
         if not session.root["complete"]:
             raise Stale(incomplete(volume))
+        records = self.service.journal.records()
+        if stopped := cleanup.recovery_blockers(records):
+            raise plans.interrupted(session, stopped)
         with library.connect(self.session.home) as review:
             damage = cleanup.damaged_entries(index, review, volume)
             if damage.stops:
                 raise Stale(cleanup.describe_blocked(volume, damage))
             plans.bind_marks(index, session, review)
-            rows = reviewed(index, review, session, self.service.journal.records())
+            rows = reviewed(index, review, session, records)
             snapshot = plans.snapshot(index, session, review)
         choices = {}
         for row in rows:
