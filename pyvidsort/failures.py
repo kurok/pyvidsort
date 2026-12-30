@@ -63,7 +63,13 @@ def failed_before(clip):
     if REASON in (catalog.saved_names(clip["protections"]) or ()):
         return True
     finished = clip["probe_key"] and clip["metadata"] is None
-    return bool(clip["size"] and (clip["failure"] or finished))
+    if not (clip["failure"] or finished):
+        return False
+    if clip["size"]:
+        return True
+    # A damaged size can say the file was empty even when the saved stamp has its size.
+    stamp = catalog.saved_stamp(clip["stamp"])
+    return bool(stamp and stamp[2])
 
 
 class Failures:

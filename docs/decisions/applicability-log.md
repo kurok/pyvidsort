@@ -5,6 +5,11 @@ entry names the records that apply and the checks that were made. New entries
 go at the top. An entry describes the project on its date, so numbers in older
 entries can differ from the current state.
 
+- 30 December 2026 · [Failed light scans](https://github.com/kurok/pyvidsort/issues/293)
+  still follow record [0060](0060-unreadable-clips.md). When a saved size is zero,
+  the file stamp can show that the failed recording had content. Stale video
+  metadata cannot clear that error. The regression checks a failed retry,
+  refusal of Reject and a successful forced read. The schema is unchanged.
 - 28 December 2026 · [Review and reliability fixes](https://github.com/kurok/pyvidsort/issues/293)
   keep the existing decisions in force. No catalog migration is needed.
   - Records 0005, 0007, 0013 and 0019 keep estimates advisory. Apply current creator

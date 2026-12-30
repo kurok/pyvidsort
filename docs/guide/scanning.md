@@ -196,6 +196,11 @@ Repeat your scan command with `--profile light`. If light cannot read the clip, 
 `.part` file is beside it. Wait until the recording is finished and this file is gone. A
 clip that no scan has tried to read is not protected for this reason.
 
+A damaged catalog can show a zero size and old video details beside a read
+error. When the saved file information shows a nonempty clip, a light scan
+checks that conflicting result again. If it still fails, you cannot reject the
+clip. After repairing the recording, add `--force` to repeat a cached failure.
+
 ### Camera cards
 
 Everything inside a `DCIM` folder is protected. If you scan a
