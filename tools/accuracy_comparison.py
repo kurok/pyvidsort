@@ -69,21 +69,29 @@ def compare_sources(
 ):
     """Summarize paired outcomes and resource differences for two scored passes."""
     stages = ("visual", "quality")
+    deltas = {}
+    for stage in stages:
+        first = automatic["metrics"][stage]
+        second = originals["metrics"][stage]
+        delta = {
+            key: round(first[key] - second[key], 4) for key in ("cpu_seconds", "elapsed_seconds")
+        }
+        if "sampled_memory" in first or "sampled_memory" in second:
+            first_peak = first.get("sampled_memory", {}).get("peak_rss_bytes")
+            second_peak = second.get("sampled_memory", {}).get("peak_rss_bytes")
+            delta["sampled_peak_rss_bytes"] = (
+                first_peak - second_peak
+                if first_peak is not None and second_peak is not None
+                else None
+            )
+        deltas[stage] = delta
     return {
         "visual": _visual_outcomes(labels, first_visual, second_visual),
         "signals": _signal_outcomes(
             labels, first_quality, second_quality, automatic["signals"], available
         ),
         "automatic_minus_originals": {
-            **{
-                stage: {
-                    key: round(
-                        automatic["metrics"][stage][key] - originals["metrics"][stage][key], 4
-                    )
-                    for key in ("cpu_seconds", "elapsed_seconds")
-                }
-                for stage in stages
-            },
+            **deltas,
             "catalog_bytes": automatic["catalog_bytes"] - originals["catalog_bytes"],
             "cache_bytes": automatic["cache_bytes"] - originals["cache_bytes"],
         },

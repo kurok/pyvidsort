@@ -137,6 +137,10 @@ Run `python -m unittest tests.test_review_trial` for the
 [moment coverage checks](creator-trial.md#check-coverage-of-important-moments).
 These use synthetic labels and decision exports.
 
+The [accuracy memory tests](../results/accuracy.md#sample-memory-during-accuracy-checks)
+in `tests.test_accuracy` and `tests.test_accuracy_comparison` use simulated
+readings. For real samples, install psutil and enable `--sample-memory`.
+
 ## Optional parts
 
 ### Local browser review

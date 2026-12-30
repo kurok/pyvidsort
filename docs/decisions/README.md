@@ -102,3 +102,4 @@ came with the segment feature.
 | [0070](0070-paired-source-accuracy.md) | Accepted | Compare automatic previews and originals against the same independent labels |
 | [0071](0071-tag-review-outcomes.md) | Accepted | Count missed and incorrect tags before and after review on the same clips |
 | [0072](0072-review-moment-coverage.md) | Accepted | Distinguish one complete mark, combined coverage, partial marks and missed moments |
+| [0073](0073-accuracy-stage-memory.md) | Accepted | Sample resident memory separately for each scoring stage and compare observed peaks |

@@ -711,12 +711,43 @@ without publishing a partial score.
    recovered by cleanup.
    The `peak_rss_bytes` value can include an earlier stage or pass.
    It cannot tell you which source required more memory.
+   For a stage-specific reading, [enable sampling](#sample-memory-during-accuracy-checks).
 
 Use `--report` with any scoring run, including a single pass. Choose a new
 filename outside the checkout and footage. Keep the aggregate file private
 and separate from your worksheet. The [private report rules](../development/creator-trial.md#save-a-private-trial-report)
 also apply here. If publication fails after scoring, retain the JSON on
 stdout. Worksheet preparation uses `--prepare` alone.
+
+### Sample memory during accuracy checks
+
+Install the optional [memory sampler](test-history.md#sample-memory-for-each-stage)
+in the checkout environment. With a completed worksheet, run the following.
+
+```sh
+python -m tools.evaluate_accuracy "$root" "$sheet" --compare-sources --sample-memory
+```
+
+For a single pass, omit `--compare-sources`. Sampling also works with
+`--originals` and with a private `--report`. Leave it off for worksheet
+preparation. The default run has no sampler overhead or psutil dependency.
+
+- In one pass, look under `metrics` for `scan`, `exact`, `visual` and
+  `quality`. Each stage has its own `sampled_memory.peak_rss_bytes`.
+- In a paired report, read `automatic.metrics` and `originals.metrics`
+  for the selected scan, visual and quality stages. The shared check has
+  one reading under `exact_metrics.sampled_memory`.
+- In `comparison.automatic_minus_originals`, each of `visual` and
+  `quality` has a signed `sampled_peak_rss_bytes` difference. A negative
+  value means the observed peak was lower during automatic selection.
+  If either peak is missing, the difference is `null`.
+
+Check `samples` and `missed_samples` before interpreting a peak. Readings
+include the Python process and visible descendants. A brief decoder can
+finish between readings, shared pages can be counted twice and allocations
+from an earlier stage can remain resident. The difference cannot isolate
+the RAM used by a particular decoder. Keep the separate lifetime
+`peak_rss_bytes` field out of this calculation.
 
 ### Generated comparison check
 

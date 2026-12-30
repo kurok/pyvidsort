@@ -12,6 +12,7 @@ from unittest.mock import patch
 from tests.test_batch import spelled
 from tools import benchmark_readonly as benchmark
 from tools import evaluate_accuracy as trial
+from tools import trial_memory
 
 
 def group(label, picture, **flags):
@@ -171,6 +172,7 @@ class EditWorksheetTests(unittest.TestCase):
 
     def test_opt_in_scores_primary_pairs_and_prints_only_edit_aggregates(self):
         with (
+            patch.dict("sys.modules", {"psutil": None}),
             patch.object(trial, "run", side_effect=self.stage),
             patch("sys.argv", ["accuracy", str(self.root), str(self.path), "--check-edits"]),
             contextlib.redirect_stdout(io.StringIO()) as out,
@@ -184,6 +186,8 @@ class EditWorksheetTests(unittest.TestCase):
         self.assertEqual(result["visual"]["precision"], 1)
         self.assertEqual(result["weak"]["hits"], 2)
         self.assertEqual(baseline["visual"]["hits"], 3)
+        for metrics in baseline["metrics"].values():
+            self.assertNotIn("sampled_memory", metrics)
         self.assertNotIn("edit_checks", baseline)
         self.assertFalse(baseline["aligned"])
         self.assertEqual(
@@ -242,6 +246,160 @@ class EditWorksheetTests(unittest.TestCase):
             trial.main()
         self.assertEqual(out.getvalue(), "")
         self.assertFalse(report.exists())
+
+    def test_sample_memory_is_scoped_to_each_scoring_stage(self):
+        for paired in (False, True):
+            with self.subTest(paired=paired):
+                self.assert_scoped_stage_memory(paired=paired)
+
+    def assert_scoped_stage_memory(self, *, paired):
+        active = None
+        calls = []
+        readings = iter([100, 200, 300, 400, 500, 600, 700])
+
+        @contextlib.contextmanager
+        def observe(enabled):
+            nonlocal active
+            if not enabled:
+                yield None
+                return
+            self.assertIsNone(active)
+            active = {
+                "scope": "process_tree",
+                "interval_ms": 250,
+                "samples": 2,
+                "missed_samples": 0,
+                "peak_rss_bytes": next(readings),
+            }
+            try:
+                yield active
+            finally:
+                active = None
+
+        def stage(args):
+            name = args.command
+            if name == "duplicates":
+                name = "visual" if args.similar else "exact"
+            calls.append((args.work_dir.name, name, active is not None))
+            data = self.stage(args)
+            if name in ("visual", "quality"):
+                data["mode"] = "original" if args.originals else "auto"
+                data["metrics"] = {
+                    "cpu_seconds": 1,
+                    "elapsed_seconds": 1,
+                    "peak_rss_bytes": 900,
+                }
+            return data
+
+        def snapshot(*args, **kwargs):
+            self.assertIsNone(active)
+            return real_snapshot(*args, **kwargs)
+
+        real_snapshot = trial.snapshot
+        report = self.base / f"sampled-{paired}.json"
+        flags = ["--compare-sources"] if paired else []
+        with (
+            patch.dict("sys.modules", {"psutil": object()}),
+            patch.object(trial_memory, "observe_memory", observe),
+            patch.object(trial, "run", side_effect=stage),
+            patch.object(trial, "snapshot", side_effect=snapshot),
+            patch(
+                "sys.argv",
+                [
+                    "accuracy",
+                    str(self.root),
+                    str(self.path),
+                    "--sample-memory",
+                    "--report",
+                    str(report),
+                    *flags,
+                ],
+            ),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+        ):
+            trial.main()
+        self.assertIsNone(active)
+        expected = [
+            ("scout", "scan", False),
+            ("trial", "scan", True),
+            ("trial", "exact", True),
+            ("trial", "visual", True),
+            ("trial", "quality", True),
+        ]
+        if paired:
+            expected += [("originals", name, True) for name in ("scan", "visual", "quality")]
+        self.assertEqual(calls, [*expected, ("scout", "scan", False)])
+        self.assertEqual(report.read_text(), out.getvalue())
+        self.assertEqual(report.stat().st_mode & 0o777, 0o600)
+        result = json.loads(out.getvalue())
+        automatic = result["automatic"]["metrics"] if paired else result["metrics"]
+        exact = result["exact_metrics"] if paired else automatic["exact"]
+        self.assertEqual(exact["sampled_memory"]["peak_rss_bytes"], 200)
+        for name, peak in (("scan", 100), ("visual", 300), ("quality", 400)):
+            self.assertEqual(automatic[name]["sampled_memory"]["peak_rss_bytes"], peak)
+        self.assertEqual(automatic["visual"]["peak_rss_bytes"], 900)
+        if paired:
+            for name, peak in (("scan", 500), ("visual", 600), ("quality", 700)):
+                metrics = result["originals"]["metrics"][name]
+                self.assertEqual(metrics["sampled_memory"]["peak_rss_bytes"], peak)
+
+    def test_sample_memory_stops_and_closes_the_sampler_on_stage_error(self):
+        @contextlib.contextmanager
+        def observe(enabled):
+            if not enabled:
+                yield None
+                return
+            events.append("start")
+            try:
+                yield {"peak_rss_bytes": 100}
+            finally:
+                events.append("stop")
+
+        def stage(args):
+            events.append(args.command)
+            if args.command == "duplicates" and args.similar:
+                return {"complete": False, "errors": [{"path": "private"}]}
+            return self.stage(args)
+
+        events = []
+        report = self.base / "failed.json"
+        with (
+            patch.dict("sys.modules", {"psutil": object()}),
+            patch.object(trial_memory, "observe_memory", observe),
+            patch.object(trial, "run", side_effect=stage),
+            patch(
+                "sys.argv",
+                [
+                    "accuracy",
+                    str(self.root),
+                    str(self.path),
+                    "--sample-memory",
+                    "--report",
+                    str(report),
+                ],
+            ),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+            self.assertRaisesRegex(SystemExit, r"^No score\. visual stopped") as stop,
+        ):
+            trial.main()
+        self.assertNotIn("private", str(stop.exception))
+        self.assertEqual(out.getvalue(), "")
+        self.assertFalse(report.exists())
+        self.assertEqual(
+            events,
+            [
+                "scan",
+                "start",
+                "scan",
+                "stop",
+                "start",
+                "duplicates",
+                "stop",
+                "start",
+                "duplicates",
+                "stop",
+            ],
+        )
 
     def test_edit_checks_cannot_prepare_a_worksheet(self):
         unused = self.base / "unused.json"
@@ -666,6 +824,7 @@ class WorksheetTests(unittest.TestCase):
             ["--compare-sources", "--prepare"],
             ["--compare-sources", "--originals"],
             ["--prepare", "--report", str(self.base / "result.json")],
+            ["--prepare", "--sample-memory"],
         )
         for flags in cases:
             with (
@@ -677,6 +836,13 @@ class WorksheetTests(unittest.TestCase):
                 trial.main()
             self.assertEqual(stop.exception.code, 2)
             self.assertRegex(err.getvalue(), r"cannot be used|not allowed with")
+
+    def test_missing_sampler_is_reported_before_reading_media(self):
+        with (
+            patch.dict("sys.modules", {"psutil": None}),
+            patch.object(trial, "roster", side_effect=AssertionError("read media")),
+        ):
+            self.assertIn("--sample-memory requires psutil", self.run_main("--sample-memory"))
 
     def test_false_exact_causes_nonzero_exit_after_aggregate_report(self):
         r = {"exact": {"false_positives": 1, "misses": 0}}

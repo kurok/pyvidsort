@@ -30,6 +30,9 @@ Report automatic minus originals for CPU and elapsed seconds in each
 analysis stage and for catalog and cache bytes. Keep the exact cost
 separate. No result changes a label, a default or a cleanup decision.
 
+[0073](0073-accuracy-stage-memory.md) adds optional sampled peaks for
+each stage and differences for the two analysis stages.
+
 ## Alternatives and consequences
 
 Subtracting totals would conceal a lost match canceled by a new hit.

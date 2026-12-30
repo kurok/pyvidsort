@@ -160,3 +160,20 @@ class SourceComparisonTests(unittest.TestCase):
                 "quality": {"automatic": False, "originals": False},
             },
         )
+
+    def test_sampled_peak_deltas_are_signed_and_null_for_unavailable_samples(self):
+        for metrics, visual, quality in (
+            (self.automatic["metrics"], 120, 100),
+            (self.originals["metrics"], 100, 200),
+        ):
+            metrics["visual"]["sampled_memory"] = {"peak_rss_bytes": visual}
+            metrics["quality"]["sampled_memory"] = {"peak_rss_bytes": quality}
+        deltas = self.compare({})["automatic_minus_originals"]
+        self.assertEqual(deltas["visual"]["sampled_peak_rss_bytes"], 20)
+        self.assertEqual(deltas["quality"]["sampled_peak_rss_bytes"], -100)
+
+        self.originals["metrics"]["visual"]["sampled_memory"]["peak_rss_bytes"] = None
+        del self.automatic["metrics"]["quality"]["sampled_memory"]
+        deltas = self.compare({})["automatic_minus_originals"]
+        self.assertIsNone(deltas["visual"]["sampled_peak_rss_bytes"])
+        self.assertIsNone(deltas["quality"]["sampled_peak_rss_bytes"])
