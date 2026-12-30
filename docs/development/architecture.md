@@ -829,7 +829,10 @@ reporting a time difference. It reads no catalog, drive, plan or journal. Only
 aggregate observations leave the scorer.
 [Moment coverage](../decisions/0072-review-moment-coverage.md) compares
 marks within each clip and returns counts for all labeled intervals and
-for the subset outside exact groups.
+for the subset outside exact groups. The scorer intersects those
+labels with the validated set of rescued clip IDs during the same
+pass. Only counts enter the [rescue breakdown](../decisions/0072-review-moment-coverage.md#moments-in-rescued-clips)
+and the debrief. No further media reads are needed.
 
 In the [offline lookup](creator-trial.md#read-the-lookup-timings),
 `tools/observe_lookup.py` measures library reconnect and first-frame

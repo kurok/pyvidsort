@@ -16,6 +16,12 @@ go at the top. Earlier counts describe the project on the date shown.
   clip and range. The filter neither creates pictures nor changes
   [eviction](0029-preview-eviction.md).
 
+- 30 December 2026 · [Moments in rescued clips](0072-review-moment-coverage.md#moments-in-rescued-clips)
+  use the existing [timed review](0037-timed-review.md) decisions.
+  [Scorer checks](../../tests/test_review_trial.py) and
+  [debrief checks](../../tests/test_observe_review.py) cover exact
+  groups, missing labels and multiple moments in a single rescue.
+
 - 30 December 2026 · [Tagging summaries](0030-tag-trials.md#summarize-completed-trials)
   use the existing [offline search counts](0075-offline-search-errors.md)
   and [pass measurements](0064-measuring-trial-passes.md).
