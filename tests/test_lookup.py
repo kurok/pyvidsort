@@ -21,22 +21,33 @@ class ObservationTests(unittest.TestCase):
         self.answer = {"selected": "1", "elapsed": 1.5, "helped": ["filter", "thumbnail"]}
 
     def test_misses_and_failed_replay_stay_separate(self):
-        for choice, at, correct, replay in (
-            ("1", 5, True, True),
-            ("1", 7.99, True, True),
-            ("1", 8, True, False),
-            ("1", None, True, False),
-            ("0", 6, False, False),
-            (None, None, False, False),
+        for choice, at, delay, correct, replay, reported in (
+            ("1", 5, 0.4321, True, True, 0.432),
+            ("1", 7.99, None, True, True, None),
+            ("1", 8, 0.23, True, False, 0.23),
+            ("1", None, None, True, False, None),
+            ("0", 6, 0.3456, False, False, 0.346),
+            (None, None, None, False, False, None),
         ):
-            with self.subTest(choice=choice, at=at):
-                result = lookup.outcome(self.clips, "1", {**self.answer, "selected": choice}, at)
+            with self.subTest(choice=choice, at=at, delay=delay):
+                result = lookup.outcome(
+                    self.clips, "1", {**self.answer, "selected": choice}, at, delay
+                )
                 self.assertEqual(result["correct_clip"], correct)
                 self.assertEqual(result["replayed_in_range"], replay)
+                self.assertEqual(result.get("replay_first_frame_seconds", "missing"), reported)
+                self.assertEqual(result["offline_seconds"], 1.5)
                 self.assertTrue(result["helped"]["thumbnail"])
                 self.assertFalse(result["helped"]["keyword"])
                 self.assertNotIn("elapsed", result)
                 self.assertIs(type(result["selected"]), bool)
+
+    def test_invalid_replay_timing_cannot_enter_observations(self):
+        for bad in (True, "0.4", -0.01, float("nan"), float("inf")):
+            with self.subTest(delay=bad), self.assertRaises(ValueError):
+                lookup.outcome(self.clips, "1", self.answer, 5, bad)
+        with self.assertRaises(ValueError):
+            lookup.outcome(self.clips, "1", self.answer, None, 0.4)
 
     def test_unexpected_values_cannot_enter_observations(self):
         for bad in (
@@ -51,6 +62,8 @@ class ObservationTests(unittest.TestCase):
                 lookup.outcome(self.clips, "1", {**self.answer, **bad}, None)
         clean = lookup.outcome(self.clips, "1", {**self.answer, "private": "name.mp4"}, 5)
         self.assertNotIn("name.mp4", json.dumps(clean))
+        self.assertIn("replay_first_frame_seconds", clean)
+        self.assertIsNone(clean["replay_first_frame_seconds"])
 
     def test_requires_separate_bounded_regular_files(self):
         with tempfile.TemporaryDirectory() as folder:

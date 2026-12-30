@@ -19,6 +19,12 @@ go at the top. Earlier counts describe the project on the date shown.
   passed in a Linux container. The macOS browser could not open its
   temporary profile. No independent observations were collected.
 
+- 30 December 2026 · [Guided replay timing](0023-offline-reference.md#replay-timing-after-reconnect)
+  uses the existing video frame callback after the disposable volume
+  returns. The [lookup checks](../../tests/test_lookup.py) keep timing
+  independent of the selected clip and the verified media range.
+  [Browser selection](0074-firefox-creator-trials.md) is unchanged.
+
 - 30 December 2026 · [Stage memory for accuracy scoring](0073-accuracy-stage-memory.md)
   uses [0064](0064-measuring-trial-passes.md) with the paired comparison
   in [0070](0070-paired-source-accuracy.md). A four-clip check produced

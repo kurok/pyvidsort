@@ -53,7 +53,7 @@ came with the segment feature.
 | [0020](0020-browser-inspection.md) | Accepted | Full recordings, independent playheads, byte checks and clip holds |
 | [0021](0021-browser-batches.md) | Accepted | Browser quarantine approvals and pauses between journaled moves |
 | [0022](0022-technical-flags.md) | Accepted | Per-signal evidence, brief audio levels and reversible dismissals |
-| [0023](0023-offline-reference.md) | Accepted | Opt-in offline JPEGs, spelling correction and verified metadata relinking |
+| [0023](0023-offline-reference.md) | Accepted | Opt-in offline JPEGs, guided replay timing, spelling correction and verified metadata relinking |
 | [0024](0024-catalog-refresh.md) | Accepted | Forced rechecks, coarse clocks and invalidating batch reports |
 | [0025](0025-paired-recovery.md) | Accepted | Explicit paired LRF moves, separate purge approvals, remounted recovery and collisions |
 | [0026](0026-shared-worker.md) | Accepted | One media job across catalogs, bounded browser requests, process-exit recovery and USB scan measurement |
