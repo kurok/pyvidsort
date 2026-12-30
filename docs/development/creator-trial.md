@@ -694,6 +694,25 @@ each pass. An incomplete goal has no time to goal. A local run leaves USB
 reads unmeasured. A measured zero means the counter did not advance.
 The reviewed bytes are potential savings. The trial frees no space.
 
+Read the outcome of each pass before answering. A reviewer who reaches
+the byte target can still have an incomplete goal. For example, rejecting
+a protected clip disqualifies the pass even if other eligible copies cover
+the target. The protected count is part of the uncredited count. A timeout
+or an early stop also prevents a time comparison.
+
+Use the summary to weigh the trade-offs.
+
+- A rescue means the reviewer rejected a clip and finally kept or protected
+  it. Wrong suggestions count only the ones the reviewer rated.
+- For [moments outside exact groups](#check-coverage-of-important-moments),
+  distinguish partial marks from no overlap. Without labels there is no
+  coverage result. A gap in the marks does not prove the reviewer missed
+  the shot. A rejected clip can also appear in the no-overlap count.
+- Compare the [time and cost differences](#record-the-cost-of-each-review)
+  only when the scorer can compare both passes. A faster review may use
+  more CPU. Without two measured USB counters the read difference is
+  unknown even when the time comparison is valid.
+
 Use the numbered choices to say whether the assistance was worth the cost,
 what surprised you and which method you would start with next time.
 Press Enter to skip a question. Only answered choices appear under

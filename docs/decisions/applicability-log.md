@@ -4,6 +4,12 @@ This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
 go at the top. Earlier counts describe the project on the date shown.
 
+- 30 December 2026 · [Review outcomes before feedback](0063-creator-trial-evidence.md#review-outcomes-before-feedback)
+  reuse [timed review scores](0037-timed-review.md) and [moment coverage](0072-review-moment-coverage.md).
+  [Debrief tests](../../tests/test_observe_review.py) check incomplete
+  goals, available comparisons and the distinction between missing data
+  and measured zero. These checks collect no creator observations.
+
 - 30 December 2026 · [Offline search errors](0075-offline-search-errors.md)
   use the [tag trial](0030-tag-trials.md) search rules and preserve the
   [paired comparison](0064-measuring-trial-passes.md). The generated

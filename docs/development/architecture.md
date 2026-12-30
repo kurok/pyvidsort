@@ -829,6 +829,11 @@ Labels and the exact preflight remain in Python. Choices use the decision export
 structure in memory. They never enter the library, cleanup journal or approval
 flow. See [ADR 0037](../decisions/0037-timed-review.md).
 
+After both passes and source checks, the [optional terminal debrief](creator-trial.md#ask-the-reviewer-about-cost)
+reads the scored totals. It can explain an incomplete goal without
+reopening a catalog or sending labels to the player. [ADR 0063](../decisions/0063-creator-trial-evidence.md#review-outcomes-before-feedback)
+keeps display and feedback separate from the measurements.
+
 [`tools/trial_report.py`](../../tools/trial_report.py) handles exclusive
 publication of the organizer worksheet and the optional aggregate reports
 for guided lookup, review and tagging. It keeps an open directory descriptor

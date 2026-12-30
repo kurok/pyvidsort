@@ -101,6 +101,8 @@ success.
 - [ ] Ask whether the reviewed storage benefit justified USB reads, CPU and
   catalog size. Record surprises and the resulting default decision. Separate
   projected savings from measured free space. Quarantine alone frees zero bytes.
+  Use the [optional debrief](creator-trial.md#ask-the-reviewer-about-cost)
+  to check incomplete goals and review outcomes before asking about costs.
 
 ## What is already fixed
 

@@ -137,6 +137,11 @@ Run `python -m unittest tests.test_review_trial` for the
 [moment coverage checks](creator-trial.md#check-coverage-of-important-moments).
 These use synthetic labels and decision exports.
 
+Run `python -m unittest tests.test_observe_review.DebriefTests` for the
+[review debrief](creator-trial.md#ask-the-reviewer-about-cost). The
+tests use synthetic reports and terminal input. No browser, model or
+external drive is needed.
+
 Run `python -m unittest tests.test_tag_workflow.TagWorkflowTests` to
 [check offline search errors](../results/tagging.md#why-an-offline-search-failed).
 The fixture uses two generated clips with the same filename in different

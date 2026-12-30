@@ -34,6 +34,24 @@ copies, without a physical USB device or a change to the application catalog.
 [0067](0067-private-trial-reports.md) extends private report saving to
 timed review and tagging comparisons and rechecks source folder identities.
 
+### Review outcomes before feedback
+
+For [#2](https://github.com/kurok/pyvidsort/issues/2), show the outcomes
+of each review next to its costs before asking whether assistance was
+worthwhile. Use the scored aggregates after the [timed passes](0037-timed-review.md)
+and the final source checks. Explain shortfalls and uncredited rejections
+even when the total appears to meet the goal. Treat protected rejections
+as a subset of uncredited ones. Distinguish partial marks from no overlap
+using [the existing coverage rules](0072-review-moment-coverage.md).
+
+Display only the differences the scorer supplies. An incomplete pass
+cannot establish a time saving. Missing labels and unreadable counters
+give no evidence of zero misses or zero reads. Avoid computing a winner
+from these quantities. Only the reviewer can judge the trade-off.
+
+Keep the summary on the terminal. No new fields enter the JSON, no clip
+or label details enter the browser and no answer changes a result.
+
 ## Alternatives and consequences
 
 Shell redirection can truncate an earlier result before a trial starts.
@@ -56,3 +74,5 @@ filename collision, a reordered set and a skipped response. Run
 `python -m tools.observe_lookup --check --report "$trial/lookup.json"`
 with a fresh name in a private directory and verify that the saved report
 matches stdout and includes `scripted: true`.
+For the terminal summary, use the [focused debrief checks](../development/testing.md#choose-the-checks-for-your-change)
+with synthetic totals. Verify an incomplete goal and a missing counter.

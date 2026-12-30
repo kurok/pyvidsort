@@ -13,6 +13,10 @@ separate backup.
 
 ### Added
 
+- The [review debrief](docs/development/creator-trial.md#ask-the-reviewer-about-cost)
+  explains incomplete storage goals and shows rescues, reviewer ratings
+  and coverage of important moments alongside time and resource costs.
+
 - [Tagging reports](docs/results/tagging.md#why-an-offline-search-failed)
   show how often offline searches miss clips, return extras or do both.
   Each pass also counts the missing and extra matches.
