@@ -41,6 +41,25 @@ always carries a marker and provides no evidence about a human.
 [0074](0074-firefox-creator-trials.md) keeps these rules for the optional
 Firefox session.
 
+### Replay timing after reconnect
+
+For [#31](https://github.com/kurok/pyvidsort/issues/31), start a separate
+browser timer once the temporary folder or volume is back, just before
+the library reconnects. Stop it at the first observed video frame callback.
+The check registers the callback after `play()` resolves. A frame
+may already have reached the display when observation begins.
+Keep the frame's media position for range verification only. A clip can
+start at four seconds and take a fraction of a second to appear.
+
+Return the [elapsed seconds](../development/creator-trial.md#read-the-lookup-timings)
+even when the selection is wrong. A missing frame or absent selection
+gives a null delay. Do not add this delay to the offline search timer.
+This reuses the verification playback and requires no second seek, extra
+media request or persistent telemetry. Earlier reports remain usable
+without the new field.
+
+### Scripted lookup
+
 In the scripted check, read the same keyword hint and saved frames a
 reviewer can see. Use a unique pixel match at the reference dimensions
 and confirm it a second time. Reserve the target ID for scoring.
@@ -78,3 +97,7 @@ recorded zero offline media requests and a wrong clip. This supports the
 separation between lookup usability, offline isolation and replay
 verification. It does not establish a replay engine failure or require a
 design change.
+
+[Lookup tests](../../tests/test_lookup.py) check timing and outcomes
+separately. The [browser test](../../tests/test_observe_lookup.py)
+exercises the first-frame measurement on generated clips.

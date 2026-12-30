@@ -215,7 +215,9 @@ async ({ picture, duration, group }) => {
     dialog.replaceChildren(form);
     dialog.showModal();
   };
-  window.showLookupResult = ({ correct_clip, replayed_in_range, selected, offline_seconds }) => {
+  window.showLookupResult = ({
+    correct_clip, replayed_in_range, selected, offline_seconds, replay_first_frame_seconds,
+  }) => {
     const done = make("button", "Close trial", "endLookup");
     done.type = "button";
     done.className = "primary";
@@ -233,6 +235,9 @@ async ({ picture, duration, group }) => {
       heading,
       make("p", "Lookup time • " + offline_seconds + " seconds"),
     );
+    if (Number.isFinite(replay_first_frame_seconds)) {
+      group.append(make("p", "Reconnect to first observed frame • " + replay_first_frame_seconds + " seconds"));
+    }
     if (replayed_in_range) group.append(player);
     group.append(make("p", "Click Close trial to record the result and close the window."), done);
     main.hidden = true;

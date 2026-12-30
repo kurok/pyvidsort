@@ -60,6 +60,8 @@ trial.
 - [ ] Report exact-match errors, near-match precision and recall, and technical
   false alarms separately. Include the creator comparison from #2 and an offline
   lookup of a tagged range with playback after reconnect.
+  Report the [search and first-frame times](creator-trial.md#read-the-lookup-timings)
+  separately. Record an unavailable replay delay as unknown.
 
 For the accuracy check, a reviewer can [label a sample in the browser](../results/accuracy.md#label-clips-in-the-browser)
 before seeing any detector results. Keep the worksheet private and report

@@ -807,6 +807,13 @@ aggregate observations leave the scorer.
 marks within each clip and returns counts for all labeled intervals and
 for the subset outside exact groups.
 
+In the [offline lookup](creator-trial.md#read-the-lookup-timings),
+`tools/observe_lookup.py` measures library reconnect and first-frame
+delivery in the page. The frame's media position determines range
+membership. Only the elapsed time and outcome enter the report.
+[ADR 0023](../decisions/0023-offline-reference.md#observing-an-offline-lookup)
+keeps these observations out of the normal library.
+
 The optional [media check](creator-trial.md#check-the-media) runs
 `tools/prepare_review.py` separately before timing. It reads one trusted local
 catalog in a read-only transaction, uses the shared media slot and a single

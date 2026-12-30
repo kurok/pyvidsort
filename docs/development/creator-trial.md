@@ -114,17 +114,32 @@ moving its temporary folder. Neither mode unmounts the source drive.
    the copies online and checks the selected clip against the target range.
 5. A successful replay shows the player with the result. Click
    **Close trial** once within two minutes to record the result and let the
-   window close itself. Closing Chrome early cancels the run. The lookup and
+   window close itself. Closing the browser early cancels the run. The lookup and
    survey together have a ten-minute timeout.
 
 The terminal prints aggregate JSON. Use
 [`--report`](#save-a-private-trial-report) to keep a private copy.
 
-Check
-`scripted`, `correct_clip`, `replayed_in_range`, `offline_seconds`
-and `helped`. A failed lookup counts too. Only successful trials of
-the software produce a report. It contains no source names, search
-text, images, session links, clip IDs or keyword values. Temporary
+### Read the lookup timings
+
+- `offline_seconds` measures the search from **Start lookup** to the
+  choice or **Can't find it**. The survey and playback happen later.
+- `replay_first_frame_seconds` runs from the start of library reconnect
+  on the restored folder to the first frame observed by the replay check.
+  The check listens for frames once playback starts, so an earlier frame
+  may already have appeared. The delay excludes the wait for a drive to
+  mount. With no selection or no frame, the value is `null`. Older reports
+  omit the field.
+
+Check `correct_clip` and `replayed_in_range` before comparing delays.
+A different clip can start quickly. Its playback time still counts as
+a measurement, but the requested shot remains unverified. Keep the
+two timers separate and record which aids the reviewer selected in
+`helped`.
+
+A failed lookup counts too. Only completed trials produce a report.
+It contains no source names, search text, images, session links, clip
+IDs or keyword values. Temporary
 copies and the catalog are removed at exit. If macOS cannot verify
 detachment, the tool retains the temporary directory even when the
 volume is offline. Check the image in Disk Utility before removing

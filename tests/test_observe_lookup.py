@@ -1,5 +1,6 @@
 """Browser coverage for the guided offline lookup on generated media."""
 
+import math
 import os
 import shutil
 import tempfile
@@ -88,3 +89,6 @@ class GuidedLookupTests(unittest.TestCase):
         self.assertEqual(result["offline_media_requests"], 0)
         self.assertTrue(result["correct_clip"])
         self.assertTrue(result["replayed_in_range"])
+        delay = result["replay_first_frame_seconds"]
+        self.assertTrue(math.isfinite(delay))
+        self.assertGreaterEqual(delay, 0)

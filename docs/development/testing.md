@@ -161,6 +161,16 @@ The reconnect check hides a folder of generated copies and searches for
 a failed reconnect. Once the folder returns, the player must pause at the
 4-second match or the chosen 1-second range. Both runs keep the same match label.
 
+Run `python -m tools.observe_lookup --check` for a generated
+[offline lookup](creator-trial.md#read-the-lookup-timings). Check for
+zero offline media requests, an in-range replay and a nonnegative
+`replay_first_frame_seconds`. The value depends on the browser and
+machine. No speed threshold applies.
+On 30 December 2026 a headless Chrome run on macOS used four generated
+clips and a temporary folder rename. The result dialog and report showed
+a 0.124-second delay. The frame was in range and the browser requested
+no offline media. This single run checks the measurement path only.
+
 To exercise only the [accuracy worksheet editor](../results/accuracy.md#label-clips-in-the-browser),
 run `python -m tools.label_accuracy --check`. The generated check uses
 four clips and saves no worksheet. The browser job runs it through

@@ -132,7 +132,14 @@ different saved moment in the selected clip. A generated Chrome check
 replayed the 4-second search match and a 1-second alternative with zero
 offline video requests. [ADR 0065](../decisions/0065-offline-range-choice.md)
 keeps the search result and the temporary playback choice separate.
+The guided lookup now [times replay separately](creator-trial.md#read-the-lookup-timings)
+from the offline search. A first frame can be timed even if it comes from
+the wrong clip. Only a frame in the requested range on the right clip
+verifies replay.
 The guided creator lookup still needs an independent observation.
+A [generated Chrome check](testing.md#local-browser-review) observed
+0.124 seconds to the first observed replay frame and zero offline media requests.
+The measurement excludes drive mounting and human search time.
 
 ### Matching the storage goal
 

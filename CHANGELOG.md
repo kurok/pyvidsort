@@ -17,6 +17,10 @@ separate backup.
   accept `--browser firefox` with Playwright's Firefox build. Both
   checkout tools still use Chromium by default.
 
+- The [guided offline lookup](docs/development/creator-trial.md#read-the-lookup-timings)
+  shows the delay to the first observed replay frame separately from the time
+  spent finding the shot.
+
 - [Accuracy scoring](docs/results/accuracy.md#sample-memory-during-accuracy-checks)
   accepts `--sample-memory` to measure each stage separately. A paired
   report also shows how observed peaks differ between the two passes.

@@ -119,10 +119,11 @@ def prepare(sources, root, home):
     return invoke("web", *volume, "--library"), trials
 
 
-def outcome(trials, target, answer, at):
+def outcome(trials, target, answer, at, first_frame_seconds=None):
     chosen = answer["selected"]
     require(chosen is None or chosen in trials)
     require(at is None or chosen is not None and seconds(at) >= 0)
+    require(first_frame_seconds is None or at is not None)
     helped = answer["helped"]
     require(isinstance(helped, list) and set(helped) <= set(HELPERS))
     require(len(set(helped)) == len(helped) and seconds(answer["elapsed"]) > 0)
@@ -131,6 +132,9 @@ def outcome(trials, target, answer, at):
     return {
         "clips": len(trials),
         "offline_seconds": round(answer["elapsed"], 3),
+        "replay_first_frame_seconds": (
+            round(seconds(first_frame_seconds), 3) if first_frame_seconds is not None else None
+        ),
         "selected": chosen is not None,
         "correct_clip": correct,
         "replayed_in_range": correct and at is not None and cue["start"] <= at < cue["end"],
@@ -140,26 +144,27 @@ def outcome(trials, target, answer, at):
 
 def playback(page, uid):
     # Reopen the recorded choice after remount. Fields may contain an unsubmitted filter.
-    opened = page.evaluate(
-        """async uid => {
-        return active?.id === uid && await reconnectSelected() && active?.id === uid;
-    }""",
-        uid,
-    )
-    if not opened:
-        return None
-    return page.locator("video").evaluate("""async v => {
+    return page.locator("video").evaluate(
+        """async (v, uid) => {
+        if (active?.id !== uid) return null;
+        const started = performance.now();
+        if (!await reconnectSelected() || active?.id !== uid) return null;
         v.muted = true;
         return new Promise((resolve) => {
             const finish = value => {clearTimeout(timer); v.pause(); resolve(value)};
             const timer = setTimeout(() => finish(null), 10000);
             const play = () => v.play().then(() =>
-                v.requestVideoFrameCallback((_,frame) => finish(frame.mediaTime))
+                v.requestVideoFrameCallback((_, frame) => {
+                    const elapsed = (performance.now() - started) / 1000;
+                    finish([frame.mediaTime, elapsed]);
+                })
             ).catch(() => finish(null));
             if (v.readyState >= 2 && !v.seeking) play();
             else v.addEventListener("seeked", play, {once:true});
         })
-    }""")
+    }""",
+        uid,
+    )
 
 
 def read_saved_match(page, index):
@@ -254,8 +259,9 @@ def observe(page, server, disconnect, trials, scripted):
         answer = page.evaluate("() => window.lookupAnswer")
         require(not attempts and not catalog.online(server.session.root))
     offline = False
-    at = playback(page, answer["selected"]) if answer["selected"] else None
-    result = outcome(trials, target, answer, at)
+    frame = playback(page, answer["selected"]) if answer["selected"] else None
+    at, first_frame_seconds = frame if frame is not None else (None, None)
+    result = outcome(trials, target, answer, at, first_frame_seconds)
     require(not attempts)
     result["offline_media_requests"] = len(attempts)
     page.evaluate("result => window.showLookupResult(result)", result)
