@@ -838,6 +838,10 @@ can score a separate manual baseline without any model report.
 For paired reports, it compares sets of original and final whole-clip
 keywords against the same reference. [ADR 0071](../decisions/0071-tag-review-outcomes.md)
 keeps these counts separate from action totals and range-aware search.
+For each pass, the scorer compares the clip sets for each reference
+keyword, including hits on saved ranges. It reports aggregate
+[search errors](../decisions/0075-offline-search-errors.md) from the
+same exports without another scan or model call.
 
 The [guided comparison](../results/tagging.md#guided-browser-trial) uses
 [`tools/observe_tags.py`](../../tools/observe_tags.py) to open fresh library

@@ -204,6 +204,35 @@ bucket holds one, assistance gained one successful search and lost another.
 The counts reveal that exchange without publishing any keyword or clip name.
 A manual-only report and a scripted tagging check omit this comparison.
 
+### Why an offline search failed
+
+A search for **coast** should find clips A and B. Finding only A and
+finding A, B and C both count as failed searches. The first result hides
+a shot you wanted. The second leaves you another clip to check.
+Read `retrieval_errors` under `manual` or `assisted` to tell them apart.
+
+| Field | What it counts | Example results for **coast** |
+| --- | --- | --- |
+| `missing_only` | Searches that missed expected clips without adding others | A alone, or no clips |
+| `extra_only` | Searches that found all expected clips and added others | A, B and C |
+| `mixed` | Searches that both missed and added clips | A and C, or C alone |
+
+Add those three counts to `exact_retrievals` to get `queries`. The other
+two fields measure how many matches were missing or extra across all
+queries. Returning C alone adds one to `mixed`, two to `missing_matches`
+and one to `extra_matches`.
+
+Each reference keyword counts once after normalization. A clip counts
+once for that keyword even if several saved ranges match. A keyword
+outside the reference never creates a query. Compare the counts across
+passes before interpreting a change in search accuracy. The report
+keeps the keywords and clip names private.
+
+The [manual baseline](#measure-usefulness-privately) works without a
+model. The export scorer predicts results within the labeled set.
+The guided comparison also runs the searches offline. Scripted checks
+and inference-only reports omit these scores.
+
 ### Check which tag errors remain
 
 In a paired `tools.evaluate_tags` report or a completed
@@ -1025,6 +1054,8 @@ tag can bring in a missing clip or add an unexpected one. Compare
 `whole_clip_exact_retrievals` to see how many searches would succeed
 with whole-clip keywords alone. The `correct`, `wrong` and `missed`
 counts always measure whole-clip keywords.
+See [why an offline search failed](#why-an-offline-search-failed) for
+missing and extra results in each pass.
 
 `incorrect_proposals` counts suggested words absent from the reference
 for their clip. `missed_proposals` counts reference words the model never

@@ -4,6 +4,12 @@ This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
 go at the top. Earlier counts describe the project on the date shown.
 
+- 30 December 2026 · [Offline search errors](0075-offline-search-errors.md)
+  use the [tag trial](0030-tag-trials.md) search rules and preserve the
+  [paired comparison](0064-measuring-trial-passes.md). The generated
+  [two-catalog check](../../tests/test_tag_workflow.py) exercises a
+  range that adds an unexpected clip to an otherwise exact search.
+
 - 30 December 2026 · [Firefox for two creator trials](0074-firefox-creator-trials.md)
   retains the [offline lookup](0023-offline-reference.md) request restrictions
   and the [labeling](0069-guided-accuracy-labels.md) worksheet format.

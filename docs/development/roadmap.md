@@ -272,6 +272,26 @@ could not open its temporary profile in the local macOS run.
 [ADR 0074](../decisions/0074-firefox-creator-trials.md) keeps Chromium
 as the default. All five creator criteria remain unverified.
 
+[PR #327](https://github.com/kurok/pyvidsort/pull/327) merged at
+[`d895d88`](https://github.com/kurok/pyvidsort/commit/d895d884ca0e3ebe78c1aa5a3d3fc6ff4fb12050)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52811780077).
+[PR #328](https://github.com/kurok/pyvidsort/pull/328) followed at
+[`944b057`](https://github.com/kurok/pyvidsort/commit/944b0575c3c135d2170471fbcd843ccf298a1482)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52819398057).
+The [first #328 run](https://github.com/kurok/pyvidsort/actions/runs/52814670843) flagged a missing
+test module in the browser job. The updated workflow now includes
+`tests.test_lookup` in the required list. Both merged trees matched
+the reviewed changes on their respective bases.
+
+### Explain failed offline searches
+
+For [#30](https://github.com/kurok/pyvidsort/issues/30), the manual
+baseline and paired tagging reports now [distinguish missing clips from
+extra results](../results/tagging.md#why-an-offline-search-failed).
+In the two-clip fixture, a saved range added one unwanted match to an
+otherwise exact search. Whole-clip tags were unchanged. [ADR 0075](../decisions/0075-offline-search-errors.md)
+explains the counts. Independent tagging and timing remain unverified.
+
 ### Physical drive follow-up
 
 The four direct recovery tests of [#162](https://github.com/kurok/pyvidsort/issues/162)
