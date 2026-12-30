@@ -281,6 +281,11 @@ class Library:
         sort = body.get("sort", "path")
         if not isinstance(sort, str) or sort not in SORTS:
             raise ValueError("Unknown library sort.")
+        availability = body.get("saved_frame", "any")
+        if availability not in ("any", "present", "missing"):
+            raise ValueError("Unknown saved-frame filter.")
+        if availability != "any" and body.get("save"):
+            raise ValueError("Saved-frame availability is a temporary filter.")
         resume = body.get("resume")
         selected_range = None
         if "resume" in body:
@@ -370,6 +375,8 @@ class Library:
             silent=silent,
             drives=self.drives,
         )
+        if availability != "any":
+            items = references.filter_saved(self.session.home, items, availability)
         # Keep pending labels out of ordinary search, saved collections and exports.
         pending = set()
         if db.execute(
@@ -384,7 +391,8 @@ class Library:
             if body.get("save"):
                 raise ValueError("Pending suggestions are a temporary review filter.")
             items = waiting
-            # Reviewing the last item on a page can shorten the result list.
+        if body.get("pending") is True or availability != "any":
+            # Reviewing suggestions or changing the cache can shorten the result list.
             offset = min(offset, max(0, (len(items) - 1) // 100 * 100))
         items.sort(key=lambda item: (item["path"], item["volume"]))
         value, reverse = SORTS[sort]
@@ -444,11 +452,15 @@ class Library:
                 and library.DAMAGED not in item["protections"]
                 and item["volume"] == self.session.root["name"]
             )
+        if availability == "any":
+            saved_frames = references.saved(self.session.home, page)
+        else:
+            saved_frames = [item["id"] for item in page] if availability == "present" else []
         return {
             "items": page,
             "offset": offset,
             "pending_clips": len(waiting),
-            "saved_frames": references.saved(self.session.home, page),
+            "saved_frames": saved_frames,
             "archive": bool(self.dest),
             "files": len(items),
             "warnings": library.describe_silent(silent, include=True)

@@ -658,6 +658,12 @@ copies the open canvas and its clip label in the browser. The pin
 requires no server request, catalog field or additional JPEG. Only
 the current selection participates in reconnect.
 
+The CLI and browser [saved frame filters](../decisions/0023-offline-reference.md#filter-on-local-frame-availability)
+check local entries for the matching clip IDs before pagination.
+Only an explicit filter needs the full candidate list. Ordinary web
+searches still check frame availability on the current page alone.
+The temporary filter never enters the saved search format.
+
 The shared library query sets a playback offset from matching range text,
 matched tags and start time. It reads no media for this step. A spelling merge
 uses the existing revision store. Ambiguous reconnects use the content-verified

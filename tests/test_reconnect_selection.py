@@ -3,7 +3,7 @@
 import json
 from unittest.mock import patch
 
-from pyvidsort import catalog, library, suggestions
+from pyvidsort import catalog, library, references, suggestions
 from pyvidsort.library_web import Library
 from pyvidsort.review import Stale
 from tests.test_web import ReviewFixture
@@ -67,6 +67,46 @@ class ReconnectSelectionTests(ReviewFixture):
         self.assertEqual(result["items"][0]["id"], resume["id"])
         self.assertTrue(result["items"][0]["editable"])
         self.assertEqual(self.session.sources, sources)
+
+    def test_saved_frame_filter_applies_before_paging_pending_and_reconnect(self):
+        previews = self.home / "previews"
+        previews.mkdir()
+        with self.db, library.connect(self.home) as db, db:
+            db.executescript(suggestions.SCHEMA)
+            for n in range(103):
+                path = self.root / f"saved-{n:03d}.mp4"
+                path.write_bytes(b"test")
+                stamp = catalog.stamp(path.stat())
+                self.db.execute(
+                    """INSERT INTO clips(root,path,generation,size,stamp,protections,companions)
+                    VALUES ('Test',?,1,4,?,'[]','[]')""",
+                    (path.name, stamp),
+                )
+                uid = library.clip_id(self.session.root, path.name, stamp)
+                if n:
+                    (previews / references.filename(uid)).touch()
+                if n != 1:
+                    db.execute(
+                        "INSERT INTO suggestions(id,clip,label,category,evidence) VALUES(?,?,?,?,?)",
+                        (str(n), uid, "subject", "scene", "{}"),
+                    )
+        filtered = {"search": "saved-", "saved_frame": "present"}
+        first = self.find(**filtered)
+        self.assertEqual((first["files"], first["bytes"], first["pending_clips"]), (102, 408, 101))
+        self.assertEqual(first["items"][0]["path"], "saved-001.mp4")
+        self.assertEqual(len(first["items"]), 100)
+        self.assertEqual(first["saved_frames"], [row["id"] for row in first["items"]])
+        last = self.find(**filtered, pending=True, offset=100)
+        self.assertEqual((last["files"], last["bytes"], last["offset"]), (101, 404, 100))
+        self.assertEqual([row["path"] for row in last["items"]], ["saved-102.mp4"])
+        resume = self.offline_selection("saved-101.mp4", **filtered, offset=100)
+        self.assertEqual(self.reconnect(resume, **filtered)["offset"], 100)
+        self.assertEqual(self.reconnect(resume, **filtered, pending=True)["offset"], 0)
+        (previews / references.filename(resume["id"])).unlink()
+        (previews / references.filename(last["items"][0]["id"])).unlink()
+        self.assertEqual(self.find(**filtered, offset=100)["offset"], 0)
+        with self.assertRaisesRegex(Stale, "missing from this search"):
+            self.reconnect(resume, **filtered)
 
     def test_results_distinguish_a_matching_select_from_default_playback(self):
         self.save_ranges()

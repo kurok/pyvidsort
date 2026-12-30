@@ -4,6 +4,12 @@ This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
 go at the top. Earlier counts describe the project on the date shown.
 
+- 30 December 2026 · [Saved frame filters](0023-offline-reference.md#filter-on-local-frame-availability)
+  use the existing cache entry checks for the CLI and web library.
+  [Reconnect](0065-offline-range-choice.md) still checks the selected
+  clip and range. The filter neither creates pictures nor changes
+  [eviction](0029-preview-eviction.md).
+
 - 30 December 2026 · [Pinned frame comparison](0023-offline-reference.md#compare-two-saved-frames-in-the-library)
   keeps a single browser snapshot and leaves [cache eviction](0029-preview-eviction.md)
   unchanged. The [reconnect check](../development/testing.md#local-browser-review)
