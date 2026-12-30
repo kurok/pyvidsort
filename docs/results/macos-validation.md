@@ -7,7 +7,7 @@ If you need to recover files now, go to the [recovery runbook](#recovery-runbook
 | Question | Answer |
 | --- | --- |
 | What was measured | Whether scan, quarantine, restore and permanent removal keep files intact after interruptions, low space, a changed mount and a pulled USB cable, and what each step costs. |
-| On what | Generated clips on macOS 27.2.1 and Apple silicon: a local APFS folder, disposable 256 MiB APFS and exFAT images, a 32 GB FAT32 USB drive and an APFS image stored on that drive. |
+| On what | Generated clips on Apple silicon with macOS 27.2.1 and 27.3.1, using a local APFS folder, disposable 256 MiB APFS and exFAT images, a 32 GB FAT32 USB drive and an APFS image stored on that drive. |
 | What it means | On APFS every tested recovery returned the original bytes, and a purge freed about the size of the removed files. On the tested exFAT and FAT32 drivers cleanup is blocked before anything is written. A cable pulled during a read-only scan lost no catalog record. |
 | What it does not show | Power loss during a write, faults in the drive itself, other drivers or real footage. |
 
@@ -49,8 +49,9 @@ Keep a separate backup.
 ## USB recovery checks still open
 
 [Issue #162](https://github.com/kurok/pyvidsort/issues/162) covers changes made after the
-physical tests below. No physical USB result is available for the five cases in this table.
-The earlier cable pull tested inventory. It did not compare an unreadable file with a lost drive.
+physical tests below. The [scan comparison](#one-denied-read-and-a-disconnected-drive) passed on a
+physical USB drive. Four recovery cases still need a driver that supports
+exclusive moves. The FAT32 volume failed this preflight before any cleanup.
 
 On 28 December 2026 the [device number check](../development/testing.md#check-a-changed-device-number)
 passed on macOS 27.2.1 with two disposable 256 MiB APFS images and four generated files.
@@ -70,7 +71,10 @@ number changed, and the outcome for each step. Keep identifiers and paths privat
 | Nested volume | Protect a clip in a separately cataloged subfolder. After reconnect, verify that cleanup through the parent refuses the clip and leaves it intact. |
 | Interrupted purge | With an independent verified survivor, stop the test process immediately after removal and before the journal records completion. Reconnect at the original identity. [Preview closure](../guide/cleanup.md#close-a-purge-whose-file-is-missing), check the survivor, confirm closure and verify zero savings credit. |
 | Finder Trash | In a separate interrupted purge, put the still-existing staged file in Finder Trash. Keep the Trash intact. The closure preview must refuse. Recover the file before ending the trial. |
-| Unreadable file and disconnect | Check that the test account genuinely lacks read access to one generated clip. Inventory must finish with the clip protected. In a separate read-only scan, disconnect the drive during inventory. Only this scan should be incomplete. |
+
+Follow the [return and nested volume procedure](../development/testing.md#check-a-returned-drive-and-scan-errors)
+for the first two cases. A refusal because the filesystem lacks exclusive moves
+does not demonstrate nested protection.
 
 The [interrupted purge helper](../development/testing.md#prepare-an-interrupted-purge-on-usb)
 prepares the third and fourth cases without timing a process kill. On 30 December
@@ -80,6 +84,43 @@ scanned folder. No physical reconnect or Finder Trash action was tested.
 
 Do not disconnect during a write. Stopping a process is different from losing power.
 Power failure during a write and macOS privacy restrictions remain untested.
+
+### One denied read and a disconnected drive
+
+On 30 December 2026 at [`31f4917`](https://github.com/kurok/pyvidsort/commit/31f4917c527315c7c637d840bc1df50b140d49f6),
+a Mac running macOS 27.3.1 scanned two generated copies of 108,590 bytes each
+in separate folders on a physical 32 GB FAT32 USB drive. Each trial used a
+private catalog on the Mac and a recursive light scan.
+
+| Scan | Complete | Files seen | Errors | Elapsed seconds | CPU seconds |
+| --- | --- | ---: | ---: | ---: | ---: |
+| One denied read | Yes | 2 | 1 | 0.2193 | 0.0682 |
+| Read-only baseline with both copies readable | Yes | 2 | 0 | 0.2204 | 0.0943 |
+| Physical removal during inventory | No | 1 | 2 | 30.4545 | 0.1062 |
+| Forced light scan after reconnect | Yes | 2 | 0 | 0.1683 | 0.0959 |
+
+**Denied read.** The test account could still read the generated file after
+`chmod 000` on FAT32. We restored its mode and restricted the scanner process
+with a temporary macOS sandbox rule denying `file-read-data` for that one
+literal path. A separate read under the same rule returned `EPERM` while
+the file's metadata and the other copy remained readable. The scanner
+reported a permission error, protected the failed clip and probed the
+other copy. It exited with status 1 even though inventory completed. This
+tested an OS-enforced read denial. Finder permissions and macOS privacy
+prompts remain untested.
+
+**Physical removal.** We verified that the drive's only partition was
+mounted read-only. After the baseline, a local wrapper paused the real
+`os.fwalk` iterator after the first subfolder, before visiting the second.
+The operator unplugged the drive. Traversal resumed only when both the
+mount and physical disk had disappeared. Elapsed time includes 30.25
+seconds waiting for removal. Both clip IDs were still searchable offline.
+
+**Return.** We verified the volume identity, private marker and both files
+against the local original. A busy media worker delayed the first rescan
+attempt. The retry read both clips and retained both IDs. The drive was
+writable again. We removed the generated trial folder and its sidecars.
+No quarantine, restore or purge ran on this volume.
 
 ## Nearly full physical USB volume
 

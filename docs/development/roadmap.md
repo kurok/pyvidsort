@@ -56,8 +56,8 @@ interrupted before their final rename. These changes landed in [#300](https://gi
 clearer refusals for damaged data, unavailable volumes and a busy catalog.
 
 The device-number rehearsal now has a timeout and validates responses
-([#301](https://github.com/kurok/pyvidsort/pull/301)). A physical drive trial is
-still needed for #162. The tag argument order check passed on Python 3.9.6.
+([#301](https://github.com/kurok/pyvidsort/pull/301)). The tag argument order check
+passed on Python 3.9.6.
 
 After [PR #304](https://github.com/kurok/pyvidsort/pull/304), a
 [light scan](../guide/scanning.md#a-clip-that-could-not-be-read) retries a
@@ -87,15 +87,22 @@ not count as creator evidence, see [ADR
 
 ### Physical drive follow-up
 
-The [USB checklist](../results/macos-validation.md#usb-recovery-checks-still-open)
-tracks [#162](https://github.com/kurok/pyvidsort/issues/162). The changed device number
-and nested volume checks passed with APFS images. The physical cases remain open.
+On 30 December 2026 the [physical scan comparison](../results/macos-validation.md#one-denied-read-and-a-disconnected-drive)
+passed on a FAT32 USB drive. A light scan protected one unreadable clip and
+finished. Unplugging the read-only drive interrupted a second scan. Both
+clip IDs remained available offline.
 
-[Prepare the two interrupted purge trials](testing.md#prepare-an-interrupted-purge-on-usb)
-with fresh generated copies. The helper stops just before removal for Finder
-Trash, or just before the journal records completion for missing-file
-closure. Both stops were exercised in local temporary folders. The five
-physical checks in #162 still need hardware.
+Four [recovery checks](../results/macos-validation.md#usb-recovery-checks-still-open)
+remain in [#162](https://github.com/kurok/pyvidsort/issues/162). They need
+a disposable USB volume that supports exclusive moves. The tested FAT32
+driver refused that operation.
+
+- [Restore after a device number change and check a nested volume](testing.md#check-a-returned-drive-and-scan-errors).
+  These cases passed on APFS images only.
+- [Prepare the interrupted purge trials](testing.md#prepare-an-interrupted-purge-on-usb)
+  with the helper from [#308](https://github.com/kurok/pyvidsort/pull/308).
+  It stops before removal for Finder Trash or before the journal update for
+  missing-file closure. Local tests covered both stops.
 
 [PR #303](https://github.com/kurok/pyvidsort/pull/303) covers interrupted
 [macOS image rehearsals](testing.md#use-disposable-disk-images).
@@ -106,10 +113,10 @@ under [ADR 0062](../decisions/0062-generated-image-layouts.md).
 A flushed sample survived cloning and remount on all four filesystems.
 
 The remaining checks in [#293](https://github.com/kurok/pyvidsort/issues/293)
-are the physical trials in #162 and a hosted CI run on `main` when GitHub
-Actions is available again.
-A maintainer can [run CI manually](testing.md#what-ci-does) and record the
-commit, run URL and three job results in the issue.
+are those four trials and one hosted CI run on `main`. GitHub Actions was
+disabled on 30 December 2026. Once enabled, a maintainer can use the
+[manual trigger](testing.md#what-ci-does) from [#307](https://github.com/kurok/pyvidsort/pull/307)
+and record the commit, run URL and three job results in #293.
 
 ## Known limits
 
