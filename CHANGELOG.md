@@ -13,6 +13,11 @@ separate backup.
 
 ### Added
 
+- The [timed review](docs/development/creator-trial.md#use-existing-exact-reports)
+  checks how many individual copies and exact groups can meet the storage
+  goal alone. If those counts differ, you can still read each completed
+  review separately.
+
 - In the [offline library](docs/guide/library.md#reconnect-a-selected-clip),
   choose a saved range before reconnecting the drive. The clip opens paused
   at that time and the search still shows why the clip matched.

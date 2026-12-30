@@ -95,3 +95,4 @@ came with the segment feature.
 | [0063](0063-creator-trial-evidence.md) | Accepted | Check tag inputs, keep completed lookup reports and collect optional feedback after timed review |
 | [0064](0064-measuring-trial-passes.md) | Accepted | Measure live process-tree memory per trial stage and compare the same exact searches across tagging passes |
 | [0065](0065-offline-range-choice.md) | Accepted | Verify a saved range chosen offline and preserve the original search match |
+| [0066](0066-review-goal-counts.md) | Accepted | Match the number of copies and exact groups that can each satisfy the storage goal |

@@ -4,6 +4,13 @@ This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
 go at the top. Earlier counts describe the project on the date shown.
 
+- 30 December 2026 · [Review goal counts](0066-review-goal-counts.md)
+  extend [0053](0053-review-comparisons.md). Generated sets with equal
+  totals and minimum counts exposed different chances of finishing with
+  one copy or one group. Checks covered organizer holds and scoring
+  past reviews without revealing any clips. The observation requirements
+  in [0054](0054-unverified-closure.md) still apply.
+
 - 30 December 2026 · [Offline range choice](0065-offline-range-choice.md)
   extends [0049](0049-creator-rehearsals.md). Chrome paused at the default
   and alternative start times on generated clips without requesting media

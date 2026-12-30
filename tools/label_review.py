@@ -19,7 +19,15 @@ from tools.benchmark_readonly import (
     trial_directory,
     within_source,
 )
-from tools.evaluate_review import count, matched_media, minimum_to_goal, require, score, span
+from tools.evaluate_review import (
+    count,
+    matched_media,
+    minimum_to_goal,
+    reaching_goal_alone,
+    require,
+    score,
+    span,
+)
 
 MODES = observe_review.MODES
 LIMIT = 1800
@@ -30,9 +38,17 @@ COUNTS = {
     "eligible_copies_per_group": "Copies that can go in each group, highest first",
     "minimum_copies_to_goal": "Fewest copies that reach the goal",
     "minimum_keepers_to_goal": "Fewest groups that reach the goal",
+    "copies_reaching_goal_alone": "Copies that reach the goal on their own",
+    "groups_reaching_goal_alone": "Groups that reach the goal on their own",
     "eligible_logical_bytes": "Bytes in copies that can go",
 }
-SIZES = {"minimum_copies_to_goal", "minimum_keepers_to_goal", "eligible_logical_bytes"}
+SIZES = {
+    "minimum_copies_to_goal",
+    "minimum_keepers_to_goal",
+    "copies_reaching_goal_alone",
+    "groups_reaching_goal_alone",
+    "eligible_logical_bytes",
+}
 CLOSED = "The labeling window was closed or the browser stopped. Nothing was saved."
 
 
@@ -185,7 +201,13 @@ def profile(copies, sizes, goal):
     """Return what the matching rules compare for the removable copies of each group."""
     single = [size for n, size in zip(copies, sizes) for _ in range(n)]
     groups = [n * size for n, size in zip(copies, sizes)]
-    key = tuple(sorted(copies)), minimum_to_goal(single, goal), minimum_to_goal(groups, goal)
+    key = (
+        tuple(sorted(copies)),
+        minimum_to_goal(single, goal),
+        minimum_to_goal(groups, goal),
+        reaching_goal_alone(single, goal),
+        reaching_goal_alone(groups, goal),
+    )
     return key, sum(groups)
 
 
