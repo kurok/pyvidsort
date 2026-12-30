@@ -431,6 +431,102 @@ def example(base):
     return labels, roots
 
 
+def quantity(total, noun):
+    return f"{total:,} {noun}{'s' if total != 1 else ''}"
+
+
+def debrief_outcomes(arm):
+    if arm["shortfall_bytes"]:
+        print(
+            f"The review was {quantity(arm['shortfall_bytes'], 'byte')} short of the goal.",
+            file=sys.stderr,
+        )
+    elif arm["seconds_to_goal"] is None:
+        reason = {
+            "claimed": "Every rejection must qualify for credit to complete the goal.",
+            "stopped": "The review ended before the goal was claimed.",
+            "timeout": "No goal claim was recorded within the time limit.",
+        }.get(arm["end"], "The review ended before the goal was claimed.")
+        print(f"The byte target was met. {reason}", file=sys.stderr)
+    if arm["uncredited_rejections"]:
+        uncredited = quantity(arm["uncredited_rejections"], "uncredited rejection")
+        protected = arm["protected_rejections"]
+        subset = f", including {quantity(protected, 'protected clip')}" if protected else ""
+        print(
+            f"{uncredited}{subset}. Credit requires an eligible exact copy and its retained keeper.",
+            file=sys.stderr,
+        )
+    rated = arm["suggestions_reviewed"]
+    ratings = (
+        f"{arm['wrong_suggestions']:,} of {quantity(rated, 'rated suggestion')} marked wrong"
+        if rated
+        else "No suggestions rated"
+    )
+    print(f"{quantity(arm['rescued'], 'clip')} rescued. {ratings}.", file=sys.stderr)
+    coverage = arm["unique_moment_coverage"]
+    if coverage is None:
+        print("No moments labeled outside exact copy groups.", file=sys.stderr)
+    else:
+        labeled = quantity(arm["labeled_unique_moments"], "labeled moment")
+        rejected = arm["unique_moments_in_rejected_clips"]
+        print(
+            f"Of {labeled} outside exact copy groups, "
+            f"{coverage['partial']:,} had partial mark coverage and "
+            f"{coverage['no_overlap']:,} had no overlap with marks. "
+            f"Rejected clips account for {rejected:,} of those with no overlap.",
+            file=sys.stderr,
+        )
+
+
+def debrief_comparison(report):
+    saved = report.get("seconds_saved")
+    change = report.get("resource_change")
+    if (
+        report["mismatches"]
+        or any(report[mode]["seconds_to_goal"] is None for mode in MODES)
+        or (saved is None and change is None)
+    ):
+        print("Paired comparison unavailable.", file=sys.stderr)
+        return
+
+    if saved is None:
+        print("Paired time comparison unavailable.", file=sys.stderr)
+    elif saved == 0:
+        print("Time to goal was equal for both reviews.", file=sys.stderr)
+    else:
+        direction = "sooner" if saved > 0 else "later"
+        print(
+            f"Assisted review reached the goal {abs(saved):,} s {direction} than manual review.",
+            file=sys.stderr,
+        )
+
+    if change is None:
+        print("Paired resource comparison unavailable.", file=sys.stderr)
+        return
+    cpu = change["cpu_seconds"]
+    catalog = change["catalog_bytes"]
+    usb = change["usb_read_bytes"]
+    cpu_change = (
+        f"{abs(cpu):,} s {'more' if cpu > 0 else 'less'} CPU" if cpu else "the same CPU time"
+    )
+    catalog_change = (
+        f"Its catalog was {abs(catalog):,} bytes {'larger' if catalog > 0 else 'smaller'}"
+        if catalog
+        else "Its catalog size was equal"
+    )
+    if usb is None:
+        usb_change = "USB read comparison unavailable"
+    elif usb == 0:
+        usb_change = "USB reads were equal"
+    else:
+        usb_change = f"It read {abs(usb):,} {'more' if usb > 0 else 'fewer'} bytes from USB"
+    print(
+        f"Assisted review used {cpu_change} compared with manual review. "
+        f"{catalog_change}. {usb_change}.",
+        file=sys.stderr,
+    )
+
+
 def debrief(report, feedback):
     print(f"\nReview debrief ({report['limit_seconds']} s limit per pass)", file=sys.stderr)
     print("Reviewed bytes are potential savings. No space was freed.", file=sys.stderr)
@@ -443,6 +539,11 @@ def debrief(report, feedback):
         f"CPU {preparation['cpu_seconds']} s, USB reads {usb}.",
         file=sys.stderr,
     )
+    endings = {
+        "claimed": "goal claimed",
+        "stopped": "stopped early",
+        "timeout": "time limit reached",
+    }
     for mode in MODES:
         arm = report[mode]
         resources = arm["resources"]
@@ -456,13 +557,16 @@ def debrief(report, feedback):
             rss = "unavailable" if peak is None else f"{peak:,} bytes"
             memory = f" Sampled peak RSS {rss}."
         print(
-            f"{mode.capitalize()} review credited {arm['reviewed_logical_bytes']:,} of "
+            f"\n{mode.capitalize()} review credited {arm['reviewed_logical_bytes']:,} of "
             f"{report['goal_bytes']:,} reviewed logical bytes ({goal_status}). "
-            f"Total elapsed {arm['review_seconds']} s ({arm['end']}). "
+            f"Total elapsed {arm['review_seconds']} s ({endings[arm['end']]}). "
             f"CPU {resources['cpu_seconds']} s, catalog {resources['catalog_bytes']:,} bytes, "
             f"USB reads {usb}.{memory}",
             file=sys.stderr,
         )
+        debrief_outcomes(arm)
+    print(file=sys.stderr)
+    debrief_comparison(report)
 
     questions = (
         (

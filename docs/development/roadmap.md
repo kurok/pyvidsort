@@ -299,6 +299,25 @@ In the two-clip fixture, a saved range added one unwanted match to an
 otherwise exact search. Whole-clip tags were unchanged. [ADR 0075](../decisions/0075-offline-search-errors.md)
 explains the counts. Independent tagging and timing remain unverified.
 
+[PR #329](https://github.com/kurok/pyvidsort/pull/329) merged at
+[`b1ff2df`](https://github.com/kurok/pyvidsort/commit/b1ff2df4a8f166ffa3bb910f9e6d785b3fc46d01)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52822809963).
+[PR #330](https://github.com/kurok/pyvidsort/pull/330) followed at
+[`88f5a70`](https://github.com/kurok/pyvidsort/commit/88f5a708a0dd152524f910746c86edd0ac8773c2)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52822832170).
+Both merged trees matched the reviewed changes on their respective bases.
+
+### Review the trade-off before giving feedback
+
+For [#2](https://github.com/kurok/pyvidsort/issues/2), the
+[optional debrief](creator-trial.md#ask-the-reviewer-about-cost)
+shows why a pass fell short, how the reviewer rated suggestions and
+how their marks covered moments outside exact groups. It displays
+valid time and resource differences after both timers stop.
+[ADR 0063](../decisions/0063-creator-trial-evidence.md#review-outcomes-before-feedback)
+keeps these results separate from the reviewer's judgment. No change
+to the default follows from a rehearsal.
+
 ### Physical drive follow-up
 
 The four direct recovery tests of [#162](https://github.com/kurok/pyvidsort/issues/162)

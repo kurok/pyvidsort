@@ -18,7 +18,7 @@ from pyvidsort import library, priority
 from pyvidsort.media import tool
 from tools import label_review
 from tools import observe_review as study
-from tools.evaluate_review import evaluate
+from tools.evaluate_review import evaluate, score
 
 try:
     from playwright.sync_api import Error as PlaywrightError
@@ -29,25 +29,67 @@ except ImportError:
 
 class DebriefTests(unittest.TestCase):
     def setUp(self):
-        self.report = {
-            "goal_bytes": 1000,
+        self.report = self.make_report()
+
+    def make_report(
+        self, *, assisted_end="timeout", assisted_goal=False, extra_rejection=False, moments=True
+    ):
+        labels = {"schema": 1, "goal_bytes": 1000}
+        observations = {"schema": 1, "first": "manual"}
+        exports = []
+        for mode in study.MODES:
+            assisted = mode == "assisted"
+            names = ("a", "b", "c", "d", "e", "f", "g")
+            clips = {name: {"path": f"private-{name}.mp4", "protected": False} for name in names}
+            if moments:
+                clips["e"]["good_seconds"] = [[1, 3], [4, 5]]
+                clips["f"]["good_seconds"] = [[1, 3]]
+            labels[mode] = {
+                "volume": f"private-{mode}",
+                "clips": clips,
+                "expected_exact": [
+                    {"members": ["a", "b"], "preferred": "a", "bytes": 1000},
+                    {"members": ["c", "d"], "preferred": "c", "bytes": 800},
+                ],
+            }
+            if assisted and not assisted_goal:
+                rejected = {"d", "g"}
+                if moments:
+                    rejected.add("f")
+            else:
+                rejected = {"b"}
+                if assisted and extra_rejection:
+                    rejected.add("g")
+            exports.append(
+                [
+                    {
+                        "volume": labels[mode]["volume"],
+                        "id": f"{mode}-{name}",
+                        "path": clip["path"],
+                        "choice": "reject" if name in rejected else "keep",
+                        "evidence": [[1, 2]] if name == "e" and moments else [],
+                    }
+                    for name, clip in clips.items()
+                ]
+            )
+            observations[mode] = {
+                "elapsed_seconds": 20 if assisted and assisted_end == "timeout" else 12,
+                "end": assisted_end if assisted else "claimed",
+                "rescued": ["e"] if assisted else [],
+                "suggestions": 3 if assisted else 0,
+                "wrong": 1 if assisted else 0,
+                "resources": {
+                    "cpu_seconds": 5 if assisted else 1,
+                    "catalog_bytes": 8000 if assisted else 4000,
+                    "usb_read_bytes": 0 if assisted else None,
+                },
+            }
+        return {
+            **score(labels, observations, *exports),
             "limit_seconds": 20,
             "preflight_totals": {"elapsed_seconds": 3, "cpu_seconds": 1},
             "preflight_usb": None,
-            "manual": {
-                "reviewed_logical_bytes": 1000,
-                "review_seconds": 12,
-                "seconds_to_goal": 12,
-                "end": "claimed",
-                "resources": {"cpu_seconds": 1, "catalog_bytes": 4000, "usb_read_bytes": None},
-            },
-            "assisted": {
-                "reviewed_logical_bytes": 800,
-                "review_seconds": 20,
-                "seconds_to_goal": None,
-                "end": "timeout",
-                "resources": {"cpu_seconds": 5, "catalog_bytes": 8000, "usb_read_bytes": 0},
-            },
+            "scripted": False,
         }
 
     def run_observer(self, answers, options, *, terminal=None, save_report=False):
@@ -114,6 +156,94 @@ class DebriefTests(unittest.TestCase):
             "USB reads 0 bytes",
         ):
             self.assertIn(text, output)
+        self.assertNotIn("private-", output)
+
+    def test_debrief_explains_timeout_and_counts_protected_rejections_in_total(self):
+        _, output = self.run_observer("", ["--debrief"])
+        self.assertIn("time limit reached", output)
+        self.assertIn("200 bytes short", output)
+        self.assertIn("2 uncredited rejections, including 1 protected clip", output)
+        self.assertIn("Paired comparison unavailable", output)
+
+    def test_debrief_explains_early_stop_even_when_the_byte_target_was_met(self):
+        self.report = self.make_report(assisted_end="stopped", assisted_goal=True)
+        _, output = self.run_observer("", ["--debrief"])
+        self.assertIn("stopped early", output)
+        self.assertIn("The byte target was met", output)
+        self.assertNotIn("0 bytes short", output)
+        self.assertIn("Paired comparison unavailable", output)
+
+    def test_debrief_explains_timeout_even_when_the_byte_target_was_met(self):
+        self.report = self.make_report(assisted_end="timeout", assisted_goal=True)
+        _, output = self.run_observer("", ["--debrief"])
+        self.assertIn("No goal claim was recorded within the time limit.", output)
+        self.assertNotIn("The review ended before the goal was claimed", output)
+
+    def test_debrief_explains_why_a_claim_with_enough_bytes_can_fail(self):
+        self.report = self.make_report(
+            assisted_end="claimed", assisted_goal=True, extra_rejection=True
+        )
+        _, output = self.run_observer("", ["--debrief"])
+        self.assertIn("goal incomplete", output)
+        self.assertIn("The byte target was met", output)
+        self.assertIn("Every rejection must qualify for credit", output)
+        self.assertIn("1 uncredited rejection", output)
+        self.assertIn("Paired comparison unavailable", output)
+
+    def test_debrief_reports_rescues_ratings_and_moment_coverage(self):
+        _, output = self.run_observer("", ["--debrief"])
+        self.assertIn("1 clip rescued", output)
+        self.assertIn("No suggestions rated", output)
+        self.assertIn("1 of 3 rated suggestions marked wrong", output)
+        self.assertIn("Of 3 labeled moments outside exact copy groups", output)
+        self.assertIn("1 had partial mark coverage and 2 had no overlap with marks", output)
+        self.assertIn("Rejected clips account for 1 of those with no overlap", output)
+
+    def test_debrief_distinguishes_missing_moment_labels_from_zero_misses(self):
+        self.report = self.make_report(moments=False)
+        _, output = self.run_observer("", ["--debrief"])
+        self.assertIn("No moments labeled outside exact copy groups", output)
+        self.assertNotIn("had no overlap", output)
+
+    def test_debrief_gives_paired_directions_and_distinguishes_unavailable_usb(self):
+        self.report = self.make_report(assisted_end="claimed", assisted_goal=True)
+        for saved, usb, time_text, usb_text in (
+            (2, 0, "2 s sooner", "USB reads were equal"),
+            (-2, -512, "2 s later", "512 fewer bytes from USB"),
+            (0, None, "Time to goal was equal", "USB read comparison unavailable"),
+            (1, 512, "1 s sooner", "512 more bytes from USB"),
+        ):
+            with self.subTest(saved=saved, usb=usb):
+                self.report["seconds_saved"] = saved
+                self.report["assisted"]["review_seconds"] = 12 - saved
+                self.report["assisted"]["seconds_to_goal"] = 12 - saved
+                self.report["resource_change"]["usb_read_bytes"] = usb
+                self.report["manual"]["resources"]["usb_read_bytes"] = (
+                    None if usb is None else max(-usb, 0)
+                )
+                self.report["assisted"]["resources"]["usb_read_bytes"] = (
+                    0 if usb is None else max(usb, 0)
+                )
+                _, output = self.run_observer("", ["--debrief"])
+                self.assertIn(time_text, output)
+                self.assertIn("4 s more CPU", output)
+                self.assertIn("catalog was 4,000 bytes larger", output)
+                self.assertIn(usb_text, output)
+
+    def test_debrief_does_not_infer_missing_paired_differences(self):
+        self.report = self.make_report(assisted_end="claimed", assisted_goal=True)
+        del self.report["seconds_saved"], self.report["resource_change"]
+        _, output = self.run_observer("", ["--debrief"])
+        self.assertIn("Paired comparison unavailable", output)
+        self.assertNotIn("4 s more CPU", output)
+
+    def test_debrief_ignores_paired_differences_when_workloads_are_unmatched(self):
+        self.report = self.make_report(assisted_end="claimed", assisted_goal=True)
+        self.report["mismatches"] = ["private-mismatch"]
+        _, output = self.run_observer("", ["--debrief"])
+        self.assertIn("Paired comparison unavailable", output)
+        self.assertNotIn("private-mismatch", output)
+        self.assertNotIn("4 s more CPU", output)
 
     def test_debrief_retains_accepted_choices_after_skip_and_eof(self):
         report, _ = self.run_observer("\n2\n", ["--debrief"])
