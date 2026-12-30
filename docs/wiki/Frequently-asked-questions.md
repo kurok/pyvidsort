@@ -124,7 +124,7 @@ Follow [getting started](../guide/getting-started.md). The guide also shows how 
 
 ### Which browser can I use?
 
-Chrome or Chromium. Safari and Firefox are [not tested](../guide/getting-started.md#which-browser-to-use).
+Use Chrome or Chromium. [Firefox coverage](../guide/getting-started.md#which-browser-to-use) is limited to two guided trials. Safari is untested.
 
 ### Why does the terminal say `command not found: pyvidsort`?
 

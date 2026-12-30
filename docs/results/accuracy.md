@@ -508,6 +508,8 @@ Use this route to prepare a small worksheet without editing JSON. Set up the
 in a checkout. Use originals that your browser can play. H.264 video with
 AAC audio in MP4 is a good starting point. The optional first command
 rehearses on four generated clips and saves nothing.
+Chromium is the default. To try [Playwright Firefox](../development/testing.md#try-the-two-firefox-workflows),
+add `--browser firefox` to either command.
 
 ```sh
 python -m tools.label_accuracy --check

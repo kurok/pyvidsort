@@ -15,7 +15,7 @@ from contextlib import (
 )
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from pyvidsort import catalog, library
 from tools import evaluate_accuracy, label_accuracy
@@ -111,9 +111,11 @@ class SessionTests(unittest.TestCase):
         )
         stack.enter_context(patch.object(self.command.observe_review, "player", self.player))
         stack.enter_context(patch.object(self.command, "trial_directory", self.trial_directory))
-        pw = SimpleNamespace(chromium=SimpleNamespace(launch=lambda **kw: self))
+        self.pw = SimpleNamespace(chromium=Mock(), firefox=Mock())
+        self.pw.chromium.launch.return_value = self
         spa = ModuleType("playwright.sync_api")
-        spa.sync_playwright = lambda: nullcontext(pw)
+        spa.sync_playwright = lambda: nullcontext(self.pw)
+        spa.Error = RuntimeError
         stack.enter_context(patch.dict("sys.modules", {"playwright.sync_api": spa}))
 
     def close(self):
@@ -235,12 +237,39 @@ class SessionTests(unittest.TestCase):
         self.assertFalse((self.root / "labels.json").exists())
         self.assertFalse((moved / "labels.json").exists())
 
+    def test_check_with_firefox_stays_headless_and_saves_no_worksheet(self):
+        for args in (["--check", "--browser", "firefox"], ["--browser=firefox", "--check"]):
+            self.pw.firefox.reset_mock()
+            with (
+                self.subTest(args=args),
+                patch("tools.benchmark_samples.generate") as generate,
+                patch.object(
+                    self.command, "trial", return_value=({"clips": [1, 2, 3]}, {}, 4)
+                ) as trial,
+                redirect_stdout(io.StringIO()) as out,
+            ):
+                self.command.main(args)
+                self.pw.firefox.launch.assert_called_once_with(headless=True)
+                self.pw.chromium.launch.assert_not_called()
+                base, browser, root, _ = trial.call_args.args
+                self.assertIs(browser, self.pw.firefox.launch.return_value)
+                self.assertEqual(root, base / "generated")
+                generate.assert_called_once_with(root)
+                self.assertEqual(
+                    out.getvalue(), "Sampled clips: 4. Labeled clips: 3. Skipped clips: 1.\n"
+                )
+                self.assertFalse(self.output.exists())
+
     def test_invalid_cli_arguments_are_redacted(self):
         for args in (
             [str(self.root), "--output", str(self.output), "--limit", "21"],
             [str(self.root), "--output", str(self.output), "--limit", "path-secret"],
             ["--check", "--limit", "16"],
             ["--check", str(self.root)],
+            ["--check", "--browser", "firefox", "--output", str(self.output)],
+            ["--check", "--browser", "firefox", "--limit", "16"],
+            ["--check", "--browser", "firefox", str(self.root)],
+            ["--check", "--browser", "path-secret"],
         ):
             with self.subTest(args=args), redirect_stderr(io.StringIO()) as err:
                 with self.assertRaises(SystemExit) as error:

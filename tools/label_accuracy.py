@@ -17,6 +17,7 @@ from tools.benchmark_readonly import (
 )
 from tools.evaluate_accuracy import SIGNALS, Interrupted, invoke, read_labels, require, snapshot
 from tools.label_review import Unfinished, stopped
+from tools.trial_browser import add_browser_option, launch_browser
 from tools.trial_report import destination
 
 DEFAULT_LIMIT = 16
@@ -169,6 +170,7 @@ def main(argv=None):
     parser = PrivateArgumentParser(
         prog="python -m tools.label_accuracy", description=__doc__, allow_abbrev=False
     )
+    add_browser_option(parser)
     parser.add_argument("root", type=Path, nargs="?")
     parser.add_argument("--output", type=Path, metavar="NEW.json")
     parser.add_argument(
@@ -181,8 +183,8 @@ def main(argv=None):
     parser.add_argument("--check", action="store_true", help="rehearse with generated media")
     args = parser.parse_args(argv)
     if args.check:
-        if tuple(argv) != ("--check",):
-            parser.error("Use --check by itself.")
+        if any(value is not None for value in (args.root, args.output, args.limit)):
+            parser.error("Use --check without a clip folder, output file or sample limit.")
     elif args.root is None or args.output is None:
         parser.error("Choose a clip folder and a new private worksheet.")
 
@@ -208,9 +210,7 @@ def main(argv=None):
                     root = base / "generated"
                     generate(root)
                 with sync_playwright() as pw:
-                    browser = pw.chromium.launch(
-                        headless=args.check, executable_path=os.getenv("CHROME_PATH")
-                    )
+                    browser = launch_browser(pw, args.browser, headless=args.check)
                     try:
                         labels, initial, sampled = trial(
                             base, browser, root, args.limit or DEFAULT_LIMIT, scripted=args.check

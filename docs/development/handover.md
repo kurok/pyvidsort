@@ -1,7 +1,8 @@
 # Handover: resume the creator checks
 
-The software work is complete. Five checks are open, and all five need a person
-who reviews or tags real footage. Use this page if you want to run one of them.
+All six milestones have software in place. Five acceptance criteria remain
+unverified in closed issues. They require independent observations from
+people reviewing or tagging real footage.
 
 | Item | State |
 | --- | --- |
@@ -15,6 +16,10 @@ section below. The [roadmap](roadmap.md#remaining-release-checks) explains why
 the checks are still missing.
 
 ## Prepare locally
+
+For offline lookup and accuracy labeling, an organizer can [rehearse
+with Firefox](testing.md#try-the-two-firefox-workflows) on generated clips
+before choosing a browser for a participant. Record which browser you use.
 
 Use the [local trial options](roadmap.md#creator-trials-without-usb) to verify
 an existing tag worksheet, retain a completed lookup or ask about costs after

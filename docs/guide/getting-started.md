@@ -268,11 +268,15 @@ you want a list of all copies, make it before you decide about clips.
 
 ### Which browser to use
 
-Use Google Chrome or Chromium. All tests of the web pages run in these two browsers.
+Use Google Chrome or Chromium for the workspace, sorting and cleanup.
+If your Mac opens a private link in Safari, paste the whole link into
+Chrome on the same computer.
 
-**Safari and Firefox are not tested.** Nobody has checked playback, the confirmation
-dialogs or the keyboard shortcuts there. On a Mac, a link opens in Safari unless you chose
-another default browser. Copy the whole link and paste it into the address bar of Chrome.
+Firefox has limited coverage in two [guided trial tools](../development/testing.md#try-the-two-firefox-workflows).
+On Linux, those checks cover offline lookup and independent labeling with
+generated clips. On macOS, Firefox failed to open its temporary profile.
+The checks do not cover the full workspace, cleanup confirmations or
+keyboard shortcuts. Safari is untested.
 
 ## Where your data is
 

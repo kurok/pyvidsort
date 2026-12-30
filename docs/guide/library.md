@@ -45,8 +45,9 @@ cleanup previews. Try it first with a folder of disposable copies.
 pyvidsort web --workspace --volume SHOOT --scan-folder /Volumes/SHOOT
 ```
 
-Open the private link that the terminal prints in Chrome or Chromium. Safari and Firefox are
-[not tested](getting-started.md#which-browser-to-use). The terminal stays busy while the page
+Open the private link that the terminal prints in Chrome or Chromium.
+See [browser coverage](getting-started.md#which-browser-to-use).
+The terminal stays busy while the page
 is open. Press Ctrl-C there to stop. **Workspace** at the top of each
 view brings you back. **Refresh** checks the connection and the latest decisions.
 

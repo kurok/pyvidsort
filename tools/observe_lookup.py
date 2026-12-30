@@ -20,6 +20,7 @@ from tools.benchmark_samples import generate
 from tools.benchmark_similarity import state
 from tools.evaluate_review import HELPERS, require, seconds
 from tools.evaluate_tags import PrivateArgumentParser
+from tools.trial_browser import add_browser_option, launch_browser
 from tools.trial_report import run_with_report
 
 LIMIT = 96 << 20
@@ -306,9 +307,7 @@ def run_trial(args, sync_playwright):
             args.files = sorted((base / "generated").glob("*.LRF"))
         sources = inputs(args.files)
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(
-                headless=args.check, executable_path=os.getenv("CHROME_PATH")
-            )
+            browser = launch_browser(pw, args.browser, headless=args.check)
             try:
                 report = trial(base, browser, sources, args.apfs, args.check, image=image)
             finally:
@@ -326,6 +325,7 @@ def main():
     p = PrivateArgumentParser(
         prog="python -m tools.observe_lookup", description=__doc__, allow_abbrev=False
     )
+    add_browser_option(p)
     p.add_argument("--report", type=Path, help="also save the aggregate JSON in a new private file")
     p.add_argument(
         "files",

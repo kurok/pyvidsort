@@ -655,8 +655,9 @@ kind of session can do only its own step:
 | `pyvidsort web --volume SHOOT --allow-purge` | Purge only |
 
 Stop one session with Ctrl-C before you start the next. Open the full private
-link that the terminal prints in Chrome or Chromium. Safari and Firefox are
-[not tested](getting-started.md#which-browser-to-use), so do not confirm a cleanup there.
+link that the terminal prints in Chrome or Chromium. Cleanup confirmations
+remain [untested in Safari and Firefox](getting-started.md#which-browser-to-use).
+Use Chrome or Chromium for this step.
 Closing the tab does not stop a job that already runs.
 
 Two open tabs can each show a valid preview. When you apply the first one, the

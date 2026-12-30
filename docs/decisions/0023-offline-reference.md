@@ -38,6 +38,8 @@ search terms or inferring preferences from clicks. Verify a presented
 frame on the selected clip after reconnection. Report a wrong clip,
 a failed search and an unverified replay separately. A scripted run
 always carries a marker and provides no evidence about a human.
+[0074](0074-firefox-creator-trials.md) keeps these rules for the optional
+Firefox session.
 
 In the scripted check, read the same keyword hint and saved frames a
 reviewer can see. Use a unique pixel match at the reference dimensions

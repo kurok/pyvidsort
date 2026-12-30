@@ -6,7 +6,7 @@ import os
 import sys
 import tempfile
 import unittest
-from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from contextlib import contextmanager, nullcontext, redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -131,7 +131,7 @@ class ObservationTests(unittest.TestCase):
             lookup.scripted_lookup(page, 2)
 
     @contextmanager
-    def report_session(self):
+    def report_session(self, *options, pw=None):
         with tempfile.TemporaryDirectory() as folder:
             base = Path(folder)
             clips = base / "private-shots"
@@ -141,9 +141,16 @@ class ObservationTests(unittest.TestCase):
                 path.write_bytes(b"shot")
             output = base / "private-report.json"
             stdout, stderr = io.StringIO(), io.StringIO()
-            playwright = SimpleNamespace(sync_playwright=MagicMock())
+            if pw is None:
+                pw = MagicMock()
+            playwright = SimpleNamespace(
+                sync_playwright=lambda: nullcontext(pw), Error=RuntimeError
+            )
             with (
-                patch("sys.argv", ["observe_lookup", "--report", str(output), *map(str, files)]),
+                patch(
+                    "sys.argv",
+                    ["observe_lookup", *options, "--report", str(output), *map(str, files)],
+                ),
                 patch.dict("sys.modules", {"playwright.sync_api": playwright}),
                 patch.object(
                     lookup, "trial", return_value={"scripted": False, "selected": False}
@@ -159,6 +166,61 @@ class ObservationTests(unittest.TestCase):
             self.assertEqual(json.loads(output.read_text()), run.return_value)
             self.assertEqual(output.read_text(), stdout.getvalue())
             self.assertEqual(output.stat().st_mode & 0o077, 0)
+
+    def test_browser_selection_preserves_chrome_override_for_chromium(self):
+        for options in ((), ("--browser", "chromium"), ("--browser", "firefox")):
+            pw = MagicMock()
+            with (
+                self.subTest(options=options),
+                self.report_session(*options, pw=pw) as (_, run, stdout, _),
+                patch.dict(os.environ, CHROME_PATH="/private/chrome"),
+            ):
+                lookup.main()
+                if options == ("--browser", "firefox"):
+                    pw.firefox.launch.assert_called_once_with(headless=False)
+                    pw.chromium.launch.assert_not_called()
+                    self.assertIs(run.call_args.args[1], pw.firefox.launch.return_value)
+                    self.assertNotIn("/private/chrome", stdout.getvalue())
+                else:
+                    pw.chromium.launch.assert_called_once_with(
+                        headless=False, executable_path="/private/chrome"
+                    )
+                    pw.firefox.launch.assert_not_called()
+
+    def test_missing_firefox_suggests_install_without_revealing_paths(self):
+        pw = MagicMock()
+        pw.firefox.launch.side_effect = RuntimeError("Executable doesn't exist at /private/browser")
+        with self.report_session("--browser", "firefox", pw=pw) as (output, run, stdout, _):
+            with self.assertRaises(SystemExit) as error:
+                lookup.main()
+            self.assertIn("python -m playwright install firefox", str(error.exception))
+            self.assertNotIn("/private/browser", str(error.exception))
+            self.assertFalse(output.exists())
+            self.assertEqual(stdout.getvalue(), "")
+            pw.chromium.launch.assert_not_called()
+            run.assert_not_called()
+
+    def test_firefox_startup_failure_keeps_launch_details_private(self):
+        for message, advice in (
+            ("Could not find profile folder.", "temporary profile"),
+            ("Browser exited early.", "Check the Playwright-managed Firefox installation"),
+        ):
+            pw = MagicMock()
+            pw.firefox.launch.side_effect = RuntimeError(f"{message} /private/launch-details")
+            with (
+                self.subTest(message=message),
+                self.report_session("--browser", "firefox", pw=pw) as (output, run, stdout, _),
+            ):
+                with self.assertRaises(SystemExit) as error:
+                    lookup.main()
+                self.assertIn(advice, str(error.exception))
+                self.assertIn("--browser chromium", str(error.exception))
+                self.assertNotIn("install firefox", str(error.exception))
+                self.assertNotIn("/private/launch-details", str(error.exception))
+                self.assertFalse(output.exists())
+                self.assertEqual(stdout.getvalue(), "")
+                pw.chromium.launch.assert_not_called()
+                run.assert_not_called()
 
     def test_unsafe_report_path_stops_before_trial(self):
         for location in ("existing", "media", "checkout"):
