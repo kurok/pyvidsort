@@ -164,6 +164,15 @@ retained the scripted marker and withheld comparative savings.
 preserve a completed result if another file takes the name. The five
 creator observations remain outstanding.
 
+### Record the test environment
+
+For #31, add [`--system-info`](../results/test-history.md#record-the-system-used-for-a-benchmark)
+to the read-only benchmark to keep the reported OS family, architecture,
+logical CPU count and physical memory with the format and sample counts.
+The local smoke check used one generated clip and all six scan passes.
+[ADR 0068](../decisions/0068-benchmark-system-info.md) limits what the
+tool records. Creator timings and physical disk reads remain separate.
+
 ### Physical drive follow-up
 
 The four direct recovery tests are deferred. They stay on

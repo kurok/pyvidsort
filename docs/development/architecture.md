@@ -752,6 +752,10 @@ scanner's list of excluded folders. The exact comparison has its own read and
 time limits, and an unfinished one reports unknown duplicates, see [ADR
 0051](../decisions/0051-trial-coverage.md).
 
+After the stages finish, [`--system-info`](../decisions/0068-benchmark-system-info.md)
+can add four system details to the aggregate report. The benchmark skips
+this collection by default.
+
 An opt-in worker samples only the current temporary profile. It reads directory
 entries and file sizes without following links. The main thread checks sampler
 errors before publishing the counters. The first in-memory preview takes the

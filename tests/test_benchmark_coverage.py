@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from pyvidsort import duplicates, needs
@@ -126,6 +127,59 @@ class CoverageTests(unittest.TestCase):
         self.assertFalse(out)
         execute.assert_not_called()
         roster.assert_not_called()
+
+    def test_system_info_is_opt_in_and_uses_aggregate_fields(self):
+        with (
+            patch.object(sys, "platform", "darwin"),
+            patch.object(benchmark.os, "uname", return_value=SimpleNamespace(machine="AMD64")),
+            patch.object(benchmark.os, "cpu_count", return_value=12) as cpu_count,
+            patch.object(
+                benchmark.os,
+                "sysconf",
+                {"SC_PHYS_PAGES": 2_097_152, "SC_PAGE_SIZE": 4096}.__getitem__,
+                create=True,
+            ),
+        ):
+            status, out, _, _, _ = self.run_main("--scans-only")
+            self.assertEqual(status, 0)
+            self.assertNotIn("system_info", json.loads(out))
+            cpu_count.assert_not_called()
+            status, out, _, _, _ = self.run_main("--scans-only", "--system-info")
+        self.assertEqual(status, 0)
+        self.assertEqual(
+            json.loads(out)["system_info"],
+            {
+                "os_family": "macos",
+                "cpu_architecture": "x86_64",
+                "logical_cpu_count": 12,
+                "physical_memory_bytes": 8_589_934_592,
+            },
+        )
+
+    def test_system_info_nulls_unknown_values(self):
+        for memory in ([-1, 4096], [2097152, True], OSError("private message")):
+            with (
+                self.subTest(memory=memory),
+                patch.object(sys, "platform", "private-os"),
+                patch.object(
+                    benchmark.os, "uname", return_value=SimpleNamespace(machine="private-model")
+                ),
+                patch.object(benchmark.os, "cpu_count", return_value=0),
+                patch.object(benchmark.os, "sysconf", side_effect=memory, create=True),
+            ):
+                status, out, _, _, _ = self.run_main("--scans-only", "--system-info")
+                self.assertEqual(status, 0)
+                self.assertEqual(
+                    json.loads(out)["system_info"],
+                    dict.fromkeys(
+                        (
+                            "os_family",
+                            "cpu_architecture",
+                            "logical_cpu_count",
+                            "physical_memory_bytes",
+                        )
+                    ),
+                )
 
     def test_ranking_cannot_reenable_a_rejected_preview(self):
         report = self.measure()

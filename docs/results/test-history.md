@@ -1895,6 +1895,29 @@ image gives `null`. No frame is saved. Run
 a proxy, transient journal and cache sizes, symlink exclusion and error
 propagation using only generated fixtures.
 
+### Record the system used for a benchmark
+
+Add `--system-info` to the read-only benchmark to keep the machine context
+with the measurements. For a short local check, use a folder of test copies.
+
+```sh
+python -m tools.benchmark_readonly "$HOME/Movies/pyvidsort-test/input" --scans-only --limit 1 --system-info
+```
+
+The command collects `system_info` once after the measured stages. Without
+the flag it skips this step and omits the field. Unknown readings are `null`.
+
+| Field | How to read it |
+| --- | --- |
+| `os_family` | A recognized platform family such as `macos` or `linux` |
+| `cpu_architecture` | A normalized architecture such as `arm64` or `x86_64`. Translation can affect what the process sees. |
+| `logical_cpu_count` | Logical CPUs reported by Python. Runtime settings can override the count. |
+| `physical_memory_bytes` | Physical page count times page size where available. Container limits can be lower. |
+
+These values describe the test environment. Read the per-stage counters
+for actual CPU time and memory use. Keep the output private. The tool
+omits the hostname, hardware model, serial number and OS build.
+
 ### Sample memory for each stage
 
 Install `psutil` in the checkout environment only if you want live memory

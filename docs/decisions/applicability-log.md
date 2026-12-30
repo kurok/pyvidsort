@@ -4,6 +4,13 @@ This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
 go at the top. Earlier counts describe the project on the date shown.
 
+- 30 December 2026 · [Benchmark system details](0068-benchmark-system-info.md)
+  preserve the coverage checks in [0051](0051-trial-coverage.md) and the
+  timing boundaries of [0064](0064-measuring-trial-passes.md). Six scan
+  passes on a generated clip on macOS completed without source changes.
+  Focused tests covered default omission, unrecognized labels and missing
+  memory readings. The USB trials remain deferred.
+
 - 30 December 2026 · [Private trial reports](0067-private-trial-reports.md)
   extend [0063](0063-creator-trial-evidence.md). A scripted Chrome review
   saved exactly the JSON printed on stdout, with mode 0600 and no change to
