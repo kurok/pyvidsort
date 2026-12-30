@@ -4,6 +4,13 @@ This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
 go at the top. Earlier counts describe the project on the date shown.
 
+- 30 December 2026 · The [volume of a saved search](../guide/commands.md#decide-tag-and-history)
+  keeps record [0014](0014-verified-archives.md) in force. A command that changes,
+  exports or copies clips refuses a volume that differs from the saved one. Tests
+  cover the refusal for every such command. For a search without a volume and for
+  the same volume, they cover `tag`. `find` and `review` can still replace the
+  saved volume. No saved data changes.
+
 - 30 December 2026 · The [hosted CI findings](https://github.com/kurok/pyvidsort/actions/runs/52720735993)
   retain [0018](0018-local-proposals.md). If Python can decode suggestion
   evidence but cannot safely encode it again, the pending suggestion

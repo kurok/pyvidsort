@@ -28,9 +28,8 @@ FAVORITES = {"favorite": True}
 SUPPORTED = SIDECARS - {".lrv", ".smi", ".cpi"}
 BLOCK = 1024 * 1024
 OVERLAP = "Volume {} can overlap the archive folder."
-OTHERS = (
-    " Nothing was copied. To copy only the clips of another volume, use --volume with its name."
-)
+UNCHANGED = " Nothing was copied."
+OTHERS = " To copy only the clips of another volume, use --volume with its name."
 UNMATCHED = (
     " To copy such a file with its clip, give it the matching name, scan again and repeat the "
     "archive, in the terminal with --resume. A file that you copy by hand is reported again."
@@ -583,11 +582,11 @@ def selected(db, args):
     if args.clip:
         return {}
     if args.saved_search is not None:
-        return searches.collection(db, args.saved_search)
+        return searches.collection(db, args.saved_search, args.volume)
     if not args.favorite:
         # Upper and lower case do not matter in the name of a saved search.
         if library.key(args.collection) != "favorites":
-            return searches.collection(db, args.collection)
+            return searches.collection(db, args.collection, args.volume)
         for row in searches.load(db):
             if library.key(row.name) == "favorites":
                 raise Stale(
@@ -602,18 +601,22 @@ def execute(index, home, args):
     dest = destination(index, home, args.dest)
     with library.connect(home) as db:
         q = selected(db, args)
-        favorites = q == FAVORITES
+        others = "" if searches.has_volume(args, q) else OTHERS
         q["include_offline"] = True
         if args.volume:
             q["volume"] = args.volume
+        volume = q.get("volume")
+        favorites = {**q, "volume": None} == {**FAVORITES, "include_offline": True, "volume": None}
         # Without --resume, a second run stops at the copies of the first one. A copy must not leave
         # out a clip because its volume did not answer.
-        step = library.Step("then repeat this command with --resume", RECONNECT + OTHERS)
+        step = library.Step(
+            "then repeat this command with --resume", RECONNECT + UNCHANGED + others
+        )
         items, damaged = library.selection(index, db, q, args.clip, step=step)
         if args.clip and len(items) != len(args.clip):
             raise Stale("Unknown or repeated keeper." + library.hidden_id(index, args.volume))
         if favorites and not items:
-            where = f" on the volume {args.volume!r}" if args.volume else ""
+            where = f" on the volume {volume!r}" if volume else ""
             raise Stale(
                 f"No clip{where} is marked as a favorite, so there is nothing to copy. To mark one: "
                 + command("decide", "CLIP_ID", "--keep", "--favorite")

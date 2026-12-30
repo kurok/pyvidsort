@@ -14,9 +14,8 @@ from .searches import FILTERS, collection
 from .wording import count, record, safe
 
 COMMANDS = ("find", "review", "decide", "tag", "history", "collection")
-OTHERS = (
-    " Nothing was changed. To change only the clips of another volume, use --volume with its name."
-)
+UNCHANGED = " Nothing was changed."
+OTHERS = " To change only the clips of another volume, use --volume with its name."
 
 
 CHOICE_HELP = {
@@ -454,11 +453,10 @@ def execute(catalog, home, args):
             if errors:
                 return {"files": 0, "errors": errors, "applied": False}
         elif args.collection:
-            filters = collection(db, args.collection)
-            if args.volume:
-                filters["volume"] = args.volume
+            filters = collection(db, args.collection, args.volume)
             # A change must not leave out a clip because its volume did not answer.
-            step = lib.Step(unanswered=RECONNECT + OTHERS)
+            others = "" if searches.has_volume(args, filters) else OTHERS
+            step = lib.Step(unanswered=RECONNECT + UNCHANGED + others)
             items, warnings = lib.selection(catalog, db, filters, step=step)
         else:
             items, _ = lib.selection(catalog, db, {"volume": args.volume}, args.ids)
