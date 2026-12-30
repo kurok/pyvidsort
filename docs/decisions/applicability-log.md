@@ -2,8 +2,16 @@
 
 This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
-go at the top. An entry describes the project on its date, so numbers in older
-entries can differ from the current state.
+go at the top. Counts in earlier entries reflect the project on the date shown.
+
+- 30 December 2026 · [Disk image commands](https://github.com/kurok/pyvidsort/issues/293)
+  retain records 0009, 0010 and 0011. Choose the available commands before
+  creating a fixture. Match the generated image path to its whole disk before
+  ejection. Preserve the folder if detachment cannot be confirmed. Disposable
+  APFS and exFAT images passed a write, read-only remount and eject on macOS
+  27.2.1. A changed-device rehearsal restored the original bytes. A mocked
+  formatting failure left the image marked as possibly attached. Physical
+  power loss remains untested.
 
 - 30 December 2026 · [Failed light scans](https://github.com/kurok/pyvidsort/issues/293)
   still follow record [0060](0060-unreadable-clips.md). When a saved size is zero,

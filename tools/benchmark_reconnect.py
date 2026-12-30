@@ -397,23 +397,13 @@ def main():
 
 
 def image_trial(browser, source, fs):
-    from tools.benchmark_macos import Image, command
+    from tools.benchmark_macos import Image
 
     # Never recurse into a mount on failure. Remove only the new, detached image tree.
     base = Path(tempfile.mkdtemp(prefix="pyvidsort-replay-", dir="/private/tmp"))
     image = Image(base, fs)
     try:
-        command(
-            "/usr/bin/hdiutil",
-            "create",
-            "-size",
-            "256m",
-            "-fs",
-            fs,
-            "-volname",
-            image.name,
-            image.path,
-        )
+        image.create()
         image.attach()
         root = image.mount / "clips"
         root.mkdir()

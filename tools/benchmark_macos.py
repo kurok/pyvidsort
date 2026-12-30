@@ -14,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 from contextlib import ExitStack, closing, contextmanager, redirect_stdout
-from functools import partial
+from functools import lru_cache, partial
 from pathlib import Path
 from unittest.mock import patch
 
@@ -72,6 +72,28 @@ def command(*args):
     subprocess.run(args, check=True, stdout=subprocess.DEVNULL)
 
 
+@lru_cache(maxsize=1)
+def supports_diskutil_images():
+    """Select a command set before creating anything. Never retry a failed operation with another tool."""
+    for verbs, flags in (
+        (("create", "blank"), ("--volumeName", "--fs", "ExFAT", "APFS")),
+        (("attach",), ("--nobrowse", "--readOnly", "--mountPoint", "--plist")),
+    ):
+        try:
+            help_text = subprocess.check_output(
+                ["/usr/sbin/diskutil", "image", *verbs, "--help"],
+                start_new_session=True,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=10,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return False
+        if not all(flag in help_text for flag in flags):
+            return False
+    return True
+
+
 class Image:
     """Own a single generated image. Never force an unmount or use a caller's device."""
 
@@ -84,8 +106,27 @@ class Image:
         self.attached = False
         self.attach_completed = False
 
-    def create(self, *options):
-        command(
+    @property
+    def modern(self):
+        return supports_diskutil_images()
+
+    def create_command(self, *options):
+        # The flush fixtures require a specific partition map or journaled HFS+.
+        if self.modern and not options and self.fs in ("APFS", "ExFAT"):
+            return (
+                "/usr/sbin/diskutil",
+                "image",
+                "create",
+                "blank",
+                "--size",
+                str(256 * MIB),
+                "--fs",
+                self.fs,
+                "--volumeName",
+                self.name,
+                self.path,
+            )
+        return (
             "/usr/bin/hdiutil",
             "create",
             "-size",
@@ -97,6 +138,46 @@ class Image:
             *options,
             self.path,
         )
+
+    def create(self, *options):
+        # Formatting can attach the image temporarily. Until the command succeeds,
+        # callers must treat the image as possibly attached and preserve its folder.
+        args = self.create_command(*options)
+        with finish_image_command():
+            self.attach_completed = False
+            self.attached = True
+            command(*args)
+            self.attached = False
+
+    def attach_command(self, readonly=False, *, plist=False):
+        if self.modern:
+            return (
+                "/usr/sbin/diskutil",
+                "image",
+                "attach",
+                *(("--plist",) if plist else ()),
+                "--nobrowse",
+                *(("--readOnly",) if readonly else ()),
+                "--mountPoint",
+                self.mount,
+                self.path,
+            )
+        return (
+            "/usr/bin/hdiutil",
+            "attach",
+            *(("-plist",) if plist else ()),
+            "-nobrowse",
+            "-noautoopen",
+            "-readonly" if readonly else "-readwrite",
+            "-mountpoint",
+            self.mount,
+            self.path,
+        )
+
+    def detach_command(self, device):
+        if self.modern:
+            return "/usr/sbin/diskutil", "eject", device
+        return "/usr/bin/hdiutil", "detach", device
 
     def check(self, path):
         d = disk_info(path)
@@ -123,16 +204,7 @@ class Image:
             self.mount.mkdir(exist_ok=True)
             self.attach_completed = False
             self.attached = True
-            command(
-                "/usr/bin/hdiutil",
-                "attach",
-                "-nobrowse",
-                "-noautoopen",
-                "-readonly" if readonly else "-readwrite",
-                "-mountpoint",
-                self.mount,
-                self.path,
-            )
+            command(*self.attach_command(readonly))
             self.attach_completed = True
             assert bool(self.verify()["WritableVolume"]) != readonly
 
@@ -165,7 +237,7 @@ class Image:
                 self.verify()
             device = self.image_device()
             if device:
-                command("/usr/bin/hdiutil", "detach", device)
+                command(*self.detach_command(device))
             elif not self.attach_completed:
                 # A failed attach can leave DiskImages working after hdiutil exits.
                 raise RuntimeError(f"Cannot confirm detachment of {self.path}. See hdiutil info.")

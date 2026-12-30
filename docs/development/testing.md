@@ -257,11 +257,18 @@ scans. The third one needs the browser setup. If an image cannot be detached, it
 `/private/tmp`. Find the mount with `hdiutil info` and detach that exact path before you delete the
 folder. Compare your run with the [recorded results](../results/macos-validation.md).
 
-The older image helpers run disk management commands in a separate process
-session. After Ctrl-C, let the active image command finish so the tool can
-check what mounted and detach its own image. macOS 27.2 warns about deprecated
-`hdiutil` operations. The helpers still use them for compatibility with the
-image layouts and filesystems in the recovery tests.
+The helpers check the available commands before creating an image. On supported
+Macs they use `diskutil image create blank` for ordinary APFS and exFAT images,
+`diskutil image attach` to mount them and `diskutil eject` to release them.
+They look up the exact image path with `hdiutil info` before ejection. After
+Ctrl-C, allow the active disk command to finish and the helper to check the mount.
+Formatting can also attach an image temporarily. If creation fails and the
+tool cannot confirm detachment, keep the folder until you verify the image.
+
+Older systems use `hdiutil`. The flush and label tests also use `hdiutil create`
+for journaled HFS+ or a specific GPT or MBR layout. A deprecation warning is
+expected for these fixtures on macOS 27.2. A failed disk operation never
+triggers a second attempt with a different utility.
 
 ### Check a changed device number
 
@@ -303,8 +310,9 @@ command detaches only its own images and never uses force.
 
 If macOS does not release an image, for example because another program reads it, the command ends
 with status 1 and keeps the folder. The last lines name the image file, its current device and the
-folder, with the `hdiutil detach` command to run before you delete the folder. If macOS does not
-say whether an image is attached, they tell you to look for the image file in `hdiutil info`.
+folder. Check the exact image path again in `hdiutil info` before running the
+suggested `diskutil eject` or `hdiutil detach` command. Device numbers can change.
+If the listing is ambiguous, leave the folder and device alone.
 
 Nothing is cleaned up after `kill -9` or a crash of the Mac. Then look for a folder
 `/private/tmp/pyvidsort-device-*`, and detach its images before you delete it.
