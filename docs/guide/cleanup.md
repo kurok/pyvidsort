@@ -61,6 +61,7 @@ pyvidsort checks this before it moves anything.
 | Drive on macOS | Scan, compare and review | Quarantine, restore and purge |
 | --- | --- | --- |
 | APFS | Yes | Yes, tested with generated files in a local folder and on disk images |
+| Mac OS Extended (Journaled) | Yes | Yes, recovery tested with generated files on [one USB drive](../results/macos-validation.md#direct-usb-recovery-trials) |
 | exFAT, FAT32 | Yes | No, the tested macOS drivers cannot guarantee the move |
 
 Linux gets the same check. See the [Docker tests](../results/test-history.md#docker-desktop).

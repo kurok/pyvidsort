@@ -18,6 +18,10 @@ separate backup.
   and false alarms changed and what each pass cost. Use `--report` to
   keep an aggregate score in a new private file.
 
+- Recovery is now [tested directly on a USB drive](docs/results/macos-validation.md#direct-usb-recovery-trials)
+  with Mac OS Extended (Journaled). FAT32 and exFAT drives are still refused
+  for cleanup.
+
 - [Label a small video sample in a local browser](docs/results/accuracy.md#label-clips-in-the-browser)
   before testing detection accuracy. Pin a reference, assign byte and
   picture groups, mark technical conditions and skip uncertain clips.
