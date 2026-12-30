@@ -16,7 +16,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from pyvidsort import catalog, edits, library, library_web, previews, visual
+from pyvidsort import catalog, edits, library, library_web, previews, suggestions, visual
 from pyvidsort.cli import main
 from pyvidsort.review import Session
 from tests import test_auto_runtime, test_shared_samples, test_suggestions
@@ -429,6 +429,14 @@ EVIDENCE = (
     '{"model": "m", "digest": "a", "prompt": "p", "moments": "x"}',
     '{"model": "\\ud800", "digest": "a", "prompt": "p", "moments": [{"source": "x", "at": 1}]}',
 )
+
+
+class SavedEvidenceTests(unittest.TestCase):
+    def test_evidence_that_exceeds_the_json_encoder_stack_is_damaged(self):
+        raw = json.dumps(GOOD)
+        # The decoder and encoder can hit their stack limits at different depths.
+        with patch.object(json, "dumps", side_effect=RecursionError):
+            self.assertIsNone(suggestions.saved_evidence(raw))
 
 
 class DamagedEvidenceTests(test_suggestions.ReviewFixture):

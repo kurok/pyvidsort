@@ -1399,18 +1399,21 @@ with retire_volume.locked(home) as index:
         self.choose("NEW", "x/a.mp4", "--reject")
         self.retire()
         self.browse("web", "--volume", "NEW", "--workspace", "--allow-cleanup")
-        rows = self.post("/api/batch", {"action": "list"})[1]["rows"]
-        ids = [row["id"] for row in rows if not row["blocked"]]
-        code, answer = self.post("/api/batch", {"action": "preview", "ids": ids})
-        self.assertEqual(code, 409)
-        lines = answer["error"].split("\0")
+        code, answer = self.post("/api/batch", {"action": "list"})
+        self.assertEqual(code, 200)
+        (row,) = answer["rows"]
+        self.assertEqual(row["path"], "x/a.mp4")
+        reason = row["blocked"]
+        lines = reason.split("\0")
         self.assertIn("'x/a.mp4' must stay. Volume 'OLD' was retired", lines[0])
         self.assertIn("pyvidsort tag release", "".join(lines[1:]))
-        self.assertNotIn("\n", answer["error"])
-        self.assertEqual(lines, self.error()["error"].splitlines())
+        self.assertNotIn("\n", reason)
         # Only the commands name the work folder.
-        shown = answer["error"].replace(f" --work-dir {self.home}", "")
+        shown = reason.replace(f" --work-dir {self.home}", "")
         self.assertNotIn(str(self.base), shown)
+        code, _ = self.post("/api/batch", {"action": "preview", "ids": [row["id"]]})
+        self.assertEqual(code, 409)
+        self.assertEqual(lines, self.error()["error"].splitlines())
 
     def test_open_page_of_the_retired_volume_stops(self):
         page = Library(Session.recovery(self.db, self.home, "OLD"))

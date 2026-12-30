@@ -4,6 +4,17 @@ This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
 go at the top. Earlier counts describe the project on the date shown.
 
+- 30 December 2026 · The [hosted CI findings](https://github.com/kurok/pyvidsort/actions/runs/52720735993)
+  retain [0018](0018-local-proposals.md). If Python can decode suggestion
+  evidence but cannot safely encode it again, the pending suggestion
+  is damaged and can be retried. The browser checks follow
+  [0021](0021-browser-batches.md) and [0050](0050-drive-workspace.md).
+  A damaged journal blocks a fresh selection and a preview of a selection
+  made before the damage. The scan message test now uses the current
+  drive availability check. The image fixture now models creation before
+  attachment. The Python job gets 35 minutes to run the same checks
+  after the previous 20-minute limit interrupted the suite.
+
 - 30 December 2026 · The [USB-backed APFS trial](../results/macos-validation.md#usb-backed-apfs-recovery-after-ejection)
   follows [0009](0009-reversible-cleanup.md), [0010](0010-permanent-purge.md)
   and [0011](0011-volume-capabilities.md). Closure verified the survivor

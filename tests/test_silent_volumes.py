@@ -933,15 +933,8 @@ class RefusalTests(unittest.TestCase):
     del base, name
 
     def overlap(self):
-        self.mark("keep", "v/b.mp4", None)
         self.invoke("scan", self.root / "v", "--volume", "N", "--profile", "inventory")
-        ((evidence,),) = self.sql("SELECT evidence FROM mark_context")
-        row = self.db.execute("SELECT name,path,device,inode FROM roots WHERE name='N'").fetchone()
-        data = json.loads(evidence)
-        data["root"] = dict(row)
-        for source in data["sources"].values():
-            source["path"] = source["path"].replace("v/", "")
-        self.sql("UPDATE mark_context SET volume='N',evidence=?", json.dumps(data))
+        self.mark("keep", "b.mp4", volume="N")
         self.decide("T", "v/b.mp4", "--reject")
 
     def error(self):

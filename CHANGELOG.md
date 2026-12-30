@@ -125,6 +125,9 @@ separate backup.
 
 ### Fixed
 
+- [Local suggestions](docs/guide/local-tags.md) can be listed and retried
+  when a damaged record is nested too deeply for Python to display.
+
 - A light scan keeps a failed recording protected even if the catalog lists
   zero bytes alongside stale video details for a nonempty file. A successful
   probe clears the protection. See [#293](https://github.com/kurok/pyvidsort/issues/293).

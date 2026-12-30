@@ -606,7 +606,11 @@ run URL and conclusion of each job. A queued run or an older result leaves this
 check open.
 
 The three jobs run in parallel. A new push to a pull request cancels the older run of that pull
-request. Runs on `main` always finish.
+request. A new push does not cancel a run on `main`. The Python suite has
+a 35-minute limit. Its previous 20-minute limit stopped the
+[run after #310](https://github.com/kurok/pyvidsort/actions/runs/52720735993)
+during the synthetic tests, before lint. The browser and audio job has
+20 minutes and the wheel job has 10.
 
 | Job | What it does |
 | --- | --- |

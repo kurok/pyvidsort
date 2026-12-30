@@ -367,7 +367,7 @@ def saved_evidence(text):
                 for moment in evidence["moments"]
             )
         )
-    except (TypeError, ValueError, LookupError):
+    except (TypeError, ValueError, LookupError, RecursionError):
         return None
     return evidence if good else None
 
