@@ -1,5 +1,6 @@
 """Reconnect the exact offline selection through the Library request boundary."""
 
+import json
 from unittest.mock import patch
 
 from pyvidsort import catalog, library, suggestions
@@ -86,6 +87,93 @@ class ReconnectSelectionTests(ReviewFixture):
             db.execute("UPDATE library SET revision=revision+1 WHERE id=?", (resume["id"],))
         with self.assertRaises(Stale):
             self.reconnect(resume, search="alternate")
+
+    def test_reconnect_uses_an_explicit_select_without_changing_the_ranked_match(self):
+        self.save_ranges()
+        resume = self.offline_selection(self.target.name, search="alternate")
+        selected = {"index": 0, "start": 1.25, "end": 2}
+        index_before = list(self.db.iterdump())
+        with library.connect(self.home) as db:
+            library_before = list(db.iterdump())
+
+        (item,) = self.reconnect({**resume, "range": selected}, search="alternate")["items"]
+        self.assertEqual(item["resume_at"], 1.25)
+        self.assertEqual(item["seek"], 3.25)
+        self.assertEqual(item["matched_range"], 1)
+        self.assertTrue(item["editable"])
+
+        # A general search can return multiple items. Only the selected one gets a resume point.
+        resume = self.offline_selection(self.target.name)
+        selected = {"index": 1, "start": 3.25, "end": 4}
+        target, other = self.reconnect({**resume, "range": selected})["items"]
+        self.assertEqual(target["resume_at"], 3.25)
+        self.assertEqual(target["seek"], 1.25)
+        self.assertNotIn("matched_range", target)
+        self.assertNotIn("resume_at", other)
+        self.assertNotIn("resume_at", self.reconnect(resume)["items"][0])
+        self.assertEqual(list(self.db.iterdump()), index_before)
+        with library.connect(self.home) as db:
+            self.assertEqual(list(db.iterdump()), library_before)
+        self.assertEqual(self.target.read_bytes(), b"0123456789")
+
+    def test_reconnect_requires_an_exact_saved_select(self):
+        self.save_ranges()
+        resume = self.offline_selection(self.target.name, search="alternate")
+        selected = {"index": 0, "start": 1.25, "end": 2}
+        for changed in [
+            {**selected, "index": 1},
+            {**selected, "index": 2},
+            {**selected, "start": 1.5},
+            {**selected, "end": 2.5},
+        ]:
+            with self.subTest(changed=changed), self.assertRaises(Stale):
+                self.reconnect({**resume, "range": changed}, search="alternate")
+        with self.assertRaises(Stale):
+            self.reconnect({**resume, "range": selected}, search="landmark")
+        with library.connect(self.home) as db, db:
+            db.execute("UPDATE library SET revision=revision+1 WHERE id=?", (resume["id"],))
+        with self.assertRaises(Stale):
+            self.reconnect({**resume, "range": selected}, search="alternate")
+
+    def test_reconnect_rejects_an_explicit_select_without_current_duration_bounds(self):
+        self.save_ranges()
+        resume = self.offline_selection(self.target.name)
+        selected = {"index": 1, "start": 3.25, "end": 4}
+        for metadata in ({"duration": 3.5}, {}):
+            with self.db:
+                self.db.execute(
+                    "UPDATE clips SET metadata=? WHERE path=?",
+                    (json.dumps(metadata), self.target.name),
+                )
+            with self.subTest(metadata=metadata), self.assertRaises(Stale):
+                self.reconnect({**resume, "range": selected})
+
+    def test_reconnect_rejects_malformed_explicit_selects(self):
+        self.save_ranges()
+        resume = self.offline_selection(self.target.name)
+        selected = {"index": 0, "start": 1.25, "end": 2}
+        bad = [
+            None,
+            [],
+            {**selected, "extra": 0},
+            {**selected, "index": -1},
+            {**selected, "index": 0.0},
+            {**selected, "index": False},
+            {**selected, "start": False},
+            {**selected, "start": "1.25"},
+            {**selected, "start": -1},
+            {**selected, "start": float("nan")},
+            {**selected, "end": True},
+            {**selected, "end": float("inf")},
+            {**selected, "end": 1.25},
+        ]
+        bad.extend({k: v for k, v in selected.items() if k != missing} for missing in selected)
+        for malformed in bad:
+            with (
+                self.subTest(malformed=malformed),
+                self.assertRaisesRegex(ValueError, "Invalid reconnect range"),
+            ):
+                self.reconnect({**resume, "range": malformed})
 
     def test_reconnect_requires_exact_typed_fields_and_cannot_save(self):
         resume = self.offline_selection(self.target.name)

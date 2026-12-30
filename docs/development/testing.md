@@ -148,6 +148,11 @@ python -m tools.check_web
 `check_web` generates its own clips and runs without a window. It covers review, marks, Undo,
 cleanup, recovery and purge, and it ends with "Browser review, recovery and purge checks passed."
 
+The reconnect check hides a folder of generated copies and searches for
+`sea`. It checks that no video is requested while offline, including after
+a failed reconnect. Once the folder returns, the player must pause at the
+4-second match or the chosen 1-second range. Both runs keep the same match label.
+
 To use an installed Chrome, set `CHROME_PATH` to its program file. The browser tests in the unit
 suite run **only** if `CHROME_PATH` is set, even with Playwright's own Chromium.
 

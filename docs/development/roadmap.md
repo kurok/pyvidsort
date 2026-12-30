@@ -105,7 +105,11 @@ can be saved and when. No trial can approve cleanup or change a default.
 [PR #315](https://github.com/kurok/pyvidsort/pull/315) merged at
 [`ed3b9c2`](https://github.com/kurok/pyvidsort/commit/ed3b9c2d562631cb7292f4b44c44eb02f606f86b)
 after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52749186319).
-The merged tree matches the tested revision.
+[PR #316](https://github.com/kurok/pyvidsort/pull/316) added the measurements
+below and merged at
+[`ff9e230`](https://github.com/kurok/pyvidsort/commit/ff9e23000cd7c2c20924ded63c07710d5f2f9496)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52759278202).
+Both merged trees match their tested revisions.
 
 - **#2 and #31** — [Sample memory separately for each stage](../results/test-history.md#sample-memory-for-each-stage)
   of a local benchmark or timed comparison. A generated browser rehearsal
@@ -119,6 +123,16 @@ The merged tree matches the tested revision.
 [ADR 0064](../decisions/0064-measuring-trial-passes.md) defines the scope.
 These checks add no independent creator observations. The milestone counts
 are unchanged.
+
+### Offline range selection
+
+For [#31](https://github.com/kurok/pyvidsort/issues/31), the
+[Library](../guide/library.md#reconnect-a-selected-clip) can reopen a
+different saved moment in the selected clip. A generated Chrome check
+replayed the 4-second search match and a 1-second alternative with zero
+offline video requests. [ADR 0065](../decisions/0065-offline-range-choice.md)
+keeps the search result and the temporary playback choice separate.
+The guided creator lookup still needs an independent observation.
 
 ### Physical drive follow-up
 

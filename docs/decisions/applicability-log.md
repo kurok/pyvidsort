@@ -4,6 +4,12 @@ This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
 go at the top. Earlier counts describe the project on the date shown.
 
+- 30 December 2026 · [Offline range choice](0065-offline-range-choice.md)
+  extends [0049](0049-creator-rehearsals.md). Chrome paused at the default
+  and alternative start times on generated clips without requesting media
+  offline. Focused tests rejected stale selections and checked that the
+  files and catalog stayed unchanged. This adds no creator observations.
+
 - 30 December 2026 · [Trial measurements](0064-measuring-trial-passes.md)
   extend [0030](0030-tag-trials.md) and [0037](0037-timed-review.md).
   Generated local scans and a Chrome rehearsal produced separate memory

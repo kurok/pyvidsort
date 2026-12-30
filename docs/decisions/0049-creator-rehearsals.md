@@ -22,6 +22,9 @@ Check the same session, volume, scan, clip, source stamp, metadata revision
 and matching time. Locate the page containing that clip. Check the revision
 again when opening media. Stop on any mismatch. Keep saved searches intact.
 
+[0065](0065-offline-range-choice.md) lets a Library user choose another
+saved range for playback while retaining the original match and its checks.
+
 The guided lookup requires a clip-name click and a successful saved-frame
 read for that selection. A failed refresh invalidates the preview.
 Allow an unsuccessful lookup to finish. Use the library reconnect action

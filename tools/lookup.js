@@ -67,6 +67,8 @@ async ({ picture, duration, group }) => {
   document.getElementById("save").hidden = true;
   const reconnect = document.getElementById("reconnect");
   if (reconnect) reconnect.style.display = "none";
+  // The guided task verifies the search result at its assigned position.
+  $("reconnectPosition").style.display = "none";
   const aside = document.querySelector("main aside");
   aside.style.maxHeight = "none";
   aside.querySelector("footer").hidden = true;

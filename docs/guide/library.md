@@ -167,10 +167,11 @@ You can enter it as the old spelling, without quotation marks around it, to repl
 If your search matches a saved range, the result shows it before you open the
 clip, for example **Match · 4–6 s · sea**. This also works offline.
 
-A match in the name, note or keywords of a range wins over a match on the whole
-clip. Among several ranges, the one with the most requested keywords wins, then
-the earliest. If nothing matches a range, a keyword result opens at the start of
-the clip. Without a filter, a clip opens at its first range.
+A text match in a range name, note or keyword comes first. Next the library
+prefers the range with the most requested keywords. With **Any**, one matching
+keyword is enough and extra hits carry no weight. The earliest range wins a
+tie. If no range matches a keyword search, the clip opens at the start.
+Without a filter, a clip opens at its earliest saved range.
 
 ### Review suggested keywords
 
@@ -184,11 +185,16 @@ you save a search.
 
 1. While the drive is away, choose a clip from that drive. If you
    [saved a frame](#save-a-private-reference-frame) of it, **View saved frame** shows it.
-2. Connect the drive at its original path. Clear checked rows and choose
+2. Clear checked rows. If a saved range starts at a different time, you can
+   choose it under **Start after reconnect**. For example, leave **Search
+   position** selected to see the sea at 4 seconds, or choose **1–2 s · sun**
+   to see the earlier shot. This uses only the catalog. The choice survives
+   a failed reconnect and resets when you select a clip or refresh the results.
+3. Connect the drive at its original path and choose
    **Reconnect selected clip**. The library repeats the last search without
    **Offline only** and finds the clip, even on another page. Filters that you
    changed but did not submit wait until you choose **Find**.
-3. Check the paused picture before you play. If the drive, scan, file, metadata or
+4. Check the paused picture before you play. If the drive, scan, file, metadata or
    range changed, the library stops. Search again, or restart the session after a
    new scan.
 

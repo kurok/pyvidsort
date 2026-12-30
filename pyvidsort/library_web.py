@@ -282,12 +282,13 @@ class Library:
         if not isinstance(sort, str) or sort not in SORTS:
             raise ValueError("Unknown library sort.")
         resume = body.get("resume")
+        selected_range = None
         if "resume" in body:
             if "save" in body:
                 raise ValueError("Reconnect cannot save a collection.")
             if (
                 not isinstance(resume, dict)
-                or set(resume) != {"id", "revision", "seek"}
+                or set(resume) - {"range"} != {"id", "revision", "seek"}
                 or not isinstance(resume["id"], str)
                 or not re.fullmatch(r"[0-9a-f]{32}", resume["id"])
                 or type(resume["revision"]) is not int
@@ -296,6 +297,19 @@ class Library:
                 or not 0 <= resume["seek"] < float("inf")
             ):
                 raise ValueError("Invalid reconnect selection.")
+            if "range" in resume:
+                selected_range = resume["range"]
+                if (
+                    not isinstance(selected_range, dict)
+                    or set(selected_range) != {"index", "start", "end"}
+                    or type(selected_range["index"]) is not int
+                    or selected_range["index"] < 0
+                    or any(
+                        type(selected_range[key]) not in (int, float) for key in ("start", "end")
+                    )
+                    or not 0 <= selected_range["start"] < selected_range["end"] < float("inf")
+                ):
+                    raise ValueError("Invalid reconnect range.")
         q = {}
         if body.get("collection"):
             q = searches.collection(db, body["collection"])
@@ -395,6 +409,20 @@ class Library:
             if not item["online"]:
                 raise Stale("Reconnect the same volume and finish a scan first.")
             library.checked(index, item)
+            if selected_range is not None:
+                ranges = item["data"]["ranges"]
+                range_index = selected_range["index"]
+                if range_index >= len(ranges):
+                    raise Stale("The selected range changed. Refresh the library.")
+                saved_range = ranges[range_index]
+                if (
+                    saved_range["start"] != selected_range["start"]
+                    or saved_range["end"] != selected_range["end"]
+                    or item["duration"] is None
+                    or saved_range["end"] > item["duration"]
+                ):
+                    raise Stale("The selected range changed. Refresh the library.")
+                item["resume_at"] = saved_range["start"]
             offset = position // 100 * 100
         page = items[offset : offset + 100]
         if page and body.get("pending") is True:
