@@ -29,6 +29,7 @@ from tools.evaluate_tags import (
 )
 from tools.observe_lookup import copy_clips, inputs
 from tools.trial_memory import observe_memory, require_sampler
+from tools.trial_report import run_with_report
 
 VOLUME = ("--volume", "Trial")
 STAGES = {"reference": "Reference", "manual": "Manual", "assisted": "Assisted"}
@@ -396,12 +397,17 @@ def main():
     p.add_argument(
         "--sample-memory", action="store_true", help="sample process-tree RSS during timed passes"
     )
+    p.add_argument(
+        "--report", type=Path, metavar="PATH", help="save the aggregate to a new private file"
+    )
     p.add_argument("files", nargs="*", type=Path)
     args = p.parse_args()
     if not __debug__ or bool(args.files) == args.check:
         p.usage_error("Provide 3–8 short MP4 or LRF files, or use --check alone with a model.")
     if args.sample_memory and (args.label or args.verify_labels):
         p.usage_error("--sample-memory requires --compare or --check.")
+    if args.report and (args.label or args.verify_labels):
+        p.usage_error("--report requires --compare or --check.")
     if args.label:
         if args.model or args.first or args.auto_policy:
             p.usage_error("Label independently, without a model, routing policy or review order.")
@@ -421,6 +427,11 @@ def main():
         p.usage_error("--auto-policy requires --model gemma4-auto.")
     elif not args.model or not args.first:
         p.usage_error("Choose an installed local model and the first timed method.")
+    result = run_with_report(args.report, files=args.files, run=lambda: _run_trial(args))
+    print(json.dumps(result, indent=2, allow_nan=False))
+
+
+def _run_trial(args):
     if args.sample_memory:
         require_sampler()
     try:
@@ -442,7 +453,7 @@ def main():
                     headless=args.check, executable_path=os.getenv("CHROME_PATH")
                 )
                 try:
-                    result = trial(base, browser, sources, args)
+                    return trial(base, browser, sources, args)
                 finally:
                     browser.close()
     except PrivateFileError as exc:
@@ -451,7 +462,6 @@ def main():
         raise SystemExit(
             "No result. Check the clips, worksheet, browser and local model privately."
         ) from None
-    print(json.dumps(result, indent=2, allow_nan=False))
 
 
 if __name__ == "__main__":

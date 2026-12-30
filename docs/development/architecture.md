@@ -795,6 +795,12 @@ Labels and the exact preflight remain in Python. Choices use the decision export
 structure in memory. They never enter the library, cleanup journal or approval
 flow. See [ADR 0037](../decisions/0037-timed-review.md).
 
+[`tools/trial_report.py`](../../tools/trial_report.py) handles exclusive
+publication of the organizer worksheet and the optional aggregate reports
+for guided lookup, review and tagging. It keeps an open directory descriptor
+throughout a trial and publishes only after the trial returns. See
+[ADR 0067](../decisions/0067-private-trial-reports.md).
+
 ### Tagging comparison
 
 For a private trial, the CLI reports completed clip IDs and new proposal IDs

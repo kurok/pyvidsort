@@ -76,6 +76,7 @@ You do not run these directly.
 
 | File | Used for |
 | --- | --- |
+| [trial_report.py](trial_report.py) | Saves the organizer worksheet and [private trial results](../docs/development/creator-trial.md#save-a-private-trial-report) using a new filename |
 | [trial_memory.py](trial_memory.py) | Samples resident memory for [`--sample-memory`](../docs/results/test-history.md#sample-memory-for-each-stage) in the read-only benchmark and timed review and tagging tools |
 | [device_reads.py](device_reads.py) | Reads whole-disk counters for the options `--device-reads` and `--usb-reads`, see [whole-disk reads](../docs/results/test-history.md#whole-disk-read-measurements) |
 | [timed_review.html](timed_review.html) | The player page of `label_review`, `observe_review` and `rehearse_review` |

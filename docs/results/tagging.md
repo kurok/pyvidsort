@@ -108,6 +108,12 @@ python -m tools.observe_tags --compare "$trial/answers.json" \
   --model gemma4-fast --first manual clip1.LRF clip2.LRF clip3.LRF
 ```
 
+To [save the aggregate result](../development/creator-trial.md#save-a-private-trial-report),
+add `--report "$trial/tagging.json"` before the clips. Use a new name each
+time. This option works with `--compare` and scripted `--check` runs.
+Keep the answer file separate. The labeling and verification commands
+refuse `--report`.
+
 Each pass opens a new library. Choose **Start** when ready. The manual
 pass accepts your own words. In the assisted pass, inspect the displayed
 sample times, accept, rename or dismiss every proposal and add any missing

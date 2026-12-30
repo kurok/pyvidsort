@@ -145,6 +145,25 @@ comparison now stops before timing. [ADR 0066](../decisions/0066-review-goal-cou
 explains which results remain available for earlier reviews. No real
 review time or savings can be inferred from these fixtures.
 
+[PR #317](https://github.com/kurok/pyvidsort/pull/317) merged at
+[`e1d2d26`](https://github.com/kurok/pyvidsort/commit/e1d2d26c61116994c57f13f715f62af2b31afb10)
+after [three successful checks](https://github.com/kurok/pyvidsort/actions/runs/52762979699).
+[PR #318](https://github.com/kurok/pyvidsort/pull/318) followed at
+[`2759b52`](https://github.com/kurok/pyvidsort/commit/2759b52538bd6b5ee105079b32f1c371d12449ba)
+after [fresh checks on the new base](https://github.com/kurok/pyvidsort/actions/runs/52766989496).
+Both merged trees matched their reviewed revisions. The follow-up audit
+still found 114 of 119 criteria verified.
+
+### Keep results from local trials
+
+For #2, #30 and #31, [save a private report](creator-trial.md#save-a-private-trial-report)
+from a timed review, a tagging comparison or an offline lookup. A generated
+Chrome review produced an owner-only file identical to stdout. The report
+retained the scripted marker and withheld comparative savings.
+[ADR 0067](../decisions/0067-private-trial-reports.md) describes how to
+preserve a completed result if another file takes the name. The five
+creator observations remain outstanding.
+
 ### Physical drive follow-up
 
 The four direct recovery tests are deferred. They stay on

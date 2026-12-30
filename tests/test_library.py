@@ -2,11 +2,11 @@ import io
 import json
 import os
 import unicodedata
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from unittest import skipUnless
 from unittest.mock import patch
 
-from pyvidsort import archive, library, suggestions
+from pyvidsort import archive, cli, library, suggestions
 from pyvidsort.cleanup import Cleanup
 from pyvidsort.cli import main, parser, run
 from pyvidsort.library_web import Library
@@ -208,6 +208,20 @@ class LibraryTests(ReviewFixture):
                 message = f"{label} can have up to 250 characters, not 251."
                 with self.assertRaisesRegex(Stale, message):
                     page.request({"action": "find", field: "é" * 251})
+
+    def test_interrupted_browser_request_keeps_cli_json_readable(self):
+        self.launch(library_only=True)
+        display = cli.display
+        errors = io.StringIO()
+
+        def interrupted(*args, **kwargs):
+            # A request can end while another command is printing its result.
+            self.server.handle_error(None, ("127.0.0.1", 0))
+            display(*args, **kwargs)
+
+        with redirect_stderr(errors), patch.object(cli, "display", interrupted):
+            self.assertEqual(self.invoke("find")["files"], 2)
+        self.assertEqual(errors.getvalue(), "Local review request interrupted.\n")
 
     def test_browser_revisions_and_session_limits(self):
         self.launch(library_only=True)
