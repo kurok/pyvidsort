@@ -478,13 +478,33 @@ def selection_query(item, query):
         and (not date or date > query["until"])
     ):
         return False
-    if query.get("search"):
+    if query.get("search") and not query.get("same_range"):
         words = [item["path"], *d["keywords"], *(d[f] for f in FIELDS)]
         for saved in d["ranges"]:
             words.extend([saved["name"], saved["notes"], *saved["keywords"]])
         if key(query["search"]) not in key(" ".join(words)):
             return False
     return True
+
+
+def range_words(saved):
+    return key(" ".join([saved["name"], saved["notes"], *saved["keywords"]]))
+
+
+def same_range_target(ranges, query):
+    """Return (start, index) of the first qualifying range, or None."""
+    tags = {key(tag) for tag in query.get("tag", [])}
+    search = key(query.get("search") or "")
+    candidates = []
+    for index, saved in enumerate(ranges):
+        if search and search not in range_words(saved):
+            continue
+        if tags:
+            found = set(map(key, saved["keywords"]))
+            if not (tags & found if query.get("any_tag") else tags <= found):
+                continue
+        candidates.append((saved["start"], index))
+    return min(candidates, default=None)
 
 
 def playback_target(ranges, query):
@@ -495,8 +515,7 @@ def playback_target(ranges, query):
     search = key(query.get("search") or "")
     candidates = []
     for index, saved in enumerate(ranges):
-        words = [saved["name"], saved["notes"], *saved["keywords"]]
-        text_match = bool(search and search in key(" ".join(words)))
+        text_match = bool(search and search in range_words(saved))
         hits = len(tags.intersection(map(key, saved["keywords"])))
         if tags and not (hits or text_match):
             continue
@@ -606,7 +625,13 @@ def can_match(item, versions, query):
         found = tagset(data)
         wanted = tags & found if query.get("any_tag") else tags <= found
         labeled = (wanted or not tags) and not without & found
-        if labeled and selection_query({**item, "data": data}, query):
+        if (
+            labeled
+            and selection_query({**item, "data": data}, query)
+            and (
+                not query.get("same_range") or same_range_target(data["ranges"], query) is not None
+            )
+        ):
             return True
     return False
 
@@ -739,7 +764,14 @@ def records(
             if damaged is not None and DAMAGED in item["protections"]:
                 broken.append((volume, row["path"], DAMAGED))
             if selection_query(item, q):
-                item["seek"], matched = playback_target(item["data"]["ranges"], q)
+                ranges = item["data"]["ranges"]
+                if q.get("same_range"):
+                    target = same_range_target(ranges, q)
+                    if target is None:
+                        continue
+                else:
+                    target = playback_target(ranges, q)
+                item["seek"], matched = target
                 if include_match and matched is not None:
                     item["matched_range"] = matched
                 result.append(item)

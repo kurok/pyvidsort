@@ -859,7 +859,8 @@ async function reconnectSelected() {
 }
 $("reconnect").onclick = reconnectSelected;
 function updateSaveSearch() {
-  $("save").disabled = $("pendingOnly").checked || $("savedFrameFilter").value !== "any";
+  $("save").disabled =
+    $("pendingOnly").checked || $("sameRange").checked || $("savedFrameFilter").value !== "any";
 }
 async function search(save, resume, page, done) {
   closeFrameSheet();
@@ -880,6 +881,7 @@ async function search(save, resume, page, done) {
       since: $("since").value,
       until: $("until").value,
       offline: $("offlineOnly").checked,
+      same_range: $("sameRange").checked,
       pending: $("pendingOnly").checked,
       saved_frame: $("savedFrameFilter").value,
       choice: $("decisionFilter").value,
@@ -959,6 +961,7 @@ $("pendingOnly").onchange = () => {
   search();
 };
 $("savedFrameFilter").onchange = updateSaveSearch;
+$("sameRange").onchange = updateSaveSearch;
 $("sort").onchange = () => {
   offset = 0;
   search();

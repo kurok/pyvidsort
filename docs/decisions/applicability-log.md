@@ -4,6 +4,12 @@ This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
 go at the top. Earlier counts describe the project on the date shown.
 
+- 30 December 2026 · [Search within one range](0079-same-range-search.md)
+  reuses [versioned labels](0012-creator-library.md) and the existing
+  [reconnect checks](0065-offline-range-choice.md). The CLI and
+  browser tests distinguish a matching range from terms spread
+  across a clip.
+
 - 30 December 2026 · The [saved frame grid](0078-saved-frame-grid.md)
   reuses [opt-in JPEGs](0023-offline-reference.md) and keeps
   [reconnect verification](0065-offline-range-choice.md) separate.

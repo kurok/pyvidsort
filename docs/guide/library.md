@@ -135,6 +135,33 @@ To play or edit a clip, you need its drive online at the original path, a comple
 scan, and a session for that drive. pyvidsort refuses a file that changed since the
 scan.
 
+### Find a shot within one saved range
+
+Suppose a clip shows the sun at 1–2 seconds and the sea at 4–6 seconds.
+A normal search for both keywords finds the clip. To find shots you
+tagged with both words together, choose **More filters** →
+**Match within one saved range**. Enter `sun, sea` under keywords,
+leave **All** selected and click **Find**. Those two separate ranges
+no longer qualify.
+
+The same search works from the terminal, including on offline drives.
+
+```sh
+pyvidsort find --include-offline --same-range --tag sun --tag sea
+```
+
+- **Any** (`--any-tag`) accepts either keyword within the range.
+  Search text (`--search`) must also occur in that range's name, notes
+  or keywords. A filename or whole-clip keyword alone cannot match.
+- Leave both fields empty to find clips with at least one saved range.
+  Excluded keywords still rule out the entire clip, even when they
+  occur in another range. Camera, project and rating still filter clips.
+- Each clip appears once. **Match** in the browser and `seek` in the
+  terminal point to the earliest qualifying range. You can still
+  [choose another start after reconnect](#reconnect-a-selected-clip).
+- This filter works with saved collections and saved frames. Clear it
+  before saving a search. It applies only to the current query.
+
 ### Play a clip and save a range
 
 1. Choose a clip. If the player cannot show its format, choose **Inspect

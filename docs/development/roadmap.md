@@ -413,6 +413,24 @@ so a creator can find a take by sight. [ADR 0078](../decisions/0078-saved-frame-
 limits each group to nine local pictures. The guided lookup still
 needs a creator to find and replay the intended shot independently.
 
+[PR #337](https://github.com/kurok/pyvidsort/pull/337) merged at
+[`6f2d36a`](https://github.com/kurok/pyvidsort/commit/6f2d36a1f2690209e0db9e3e0bc09adf6db94827)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52850046008).
+[PR #338](https://github.com/kurok/pyvidsort/pull/338) followed at
+[`1b3176a`](https://github.com/kurok/pyvidsort/commit/1b3176a587f0a3a25fc20be74f78384bf6ec31ab)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52850058659).
+Both merged trees matched the reviewed changes on their respective bases.
+
+### Find a shot by matching one saved range
+
+For [#31](https://github.com/kurok/pyvidsort/issues/31) and
+[#2](https://github.com/kurok/pyvidsort/issues/2), the library and
+`find` can [require one range to match](../guide/library.md#find-a-shot-within-one-saved-range).
+This avoids combining words from different shots in a long clip.
+[ADR 0079](../decisions/0079-same-range-search.md) preserves clip-wide
+exclusions and the existing reconnect checks. A creator still needs
+to identify and replay the intended shot independently.
+
 ### Physical drive follow-up
 
 The four direct recovery tests of [#162](https://github.com/kurok/pyvidsort/issues/162)

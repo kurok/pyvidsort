@@ -1,0 +1,40 @@
+# 0079 · Find a shot within one saved range
+
+Status — Accepted
+
+## Context
+
+For [#31](https://github.com/kurok/pyvidsort/issues/31), a creator
+needs to find a tagged moment while the original is offline. A clip
+can match several terms even if each describes a different shot.
+The default search remains useful when the goal is to find a file.
+
+## Decision
+
+Offer [a temporary filter](../guide/library.md#find-a-shot-within-one-saved-range)
+in the library and `find`. Match the search text against the range name,
+notes and keywords. Require all positive keywords in that same range,
+or at least one in **Any** mode. With no text or positive keywords,
+require a saved range. Preserve whole-clip exclusions and metadata
+filters. Select the earliest matching range, using saved order for ties.
+
+Apply this rule before counts, pagination and result limits. Keep a
+single result per clip. Use the same query when [reconnecting](0065-offline-range-choice.md)
+and verify the selected version and start as before. Refuse to save
+the option as a collection. No change to ordinary searches or edits.
+
+## Alternatives and consequences
+
+Searching every saved range as a separate result could count one clip's
+bytes several times and make bulk selections ambiguous. Filtering only
+the displayed page could miss valid results. Checking the existing
+range metadata needs no extra media reads, index or catalog migration.
+Two nearby ranges still count separately, even if they overlap.
+
+## Verification
+
+Run the [focused search and reconnect checks](../development/testing.md#local-browser-review).
+[CLI examples](../../tests/test_library.py) cover combined terms, empty
+queries, exclusions and collections. [Web checks](../../tests/test_reconnect_selection.py)
+cover offline selection and stale reconnects. The browser check uses
+generated clips with keywords at different times.

@@ -193,6 +193,15 @@ offline. The pinned picture matched the selected frame pixel for pixel
 and stayed unchanged while viewing the other clip. This check measures
 neither creator accuracy nor the time needed to identify a shot.
 
+Run `python -m unittest -k same_range tests.test_library tests.test_reconnect_selection`
+to check [search within one saved range](../guide/library.md#find-a-shot-within-one-saved-range).
+Check separate ranges, tag combinations, text, excluded keywords and
+the earliest match. The browser reconnect case with a chosen start
+searches for `sun` and `sea` on separate ranges while offline. Both
+clips match the ordinary search and neither matches the stricter one.
+Searching for `sea` alone finds the 4-second match. The reviewer can
+still select the 1-second start.
+
 Run `python -m unittest -k reference_sheet tests.test_reconnect_selection`
 to check the [saved frame grid](../guide/library.md#browse-saved-frames-together).
 The server rejects repeated or malformed IDs and oversized groups.

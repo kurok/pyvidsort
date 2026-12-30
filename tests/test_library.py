@@ -115,6 +115,117 @@ class LibraryTests(ReviewFixture):
         with self.assertRaises(Stale):
             library.check_hold(self.home, "Test", "edit.mp4")
 
+    def test_find_same_range_matches_text_and_keywords_in_the_earliest_select(self):
+        clip = self.ids[0]
+        self.invoke("tag", "add", clip, "--tag", "clip keyword", "--camera", "Osmo")
+        for start in (4, 2):
+            self.invoke(
+                "tag",
+                "add",
+                clip,
+                "--in",
+                start,
+                "--out",
+                start + 1,
+                "--notes",
+                "Café de nuit",
+                "--tag",
+                "night",
+                "--tag",
+                "wide",
+            )
+        self.invoke(
+            "tag",
+            "add",
+            clip,
+            "--in",
+            1,
+            "--out",
+            2,
+            "--name",
+            "Café façade",
+            "--tag",
+            "night",
+            "--tag",
+            "excluded",
+        )
+        filters = ("--search", "CAFE\u0301", "--tag", "night", "--tag", "wide")
+        (item,) = self.invoke("find", "--same-range", "--camera", "osmo", *filters)["items"]
+        self.assertEqual((item["id"], item["seek"]), (clip, 2))
+        (item,) = self.invoke("find", "--same-range", "--any-tag", *filters)["items"]
+        self.assertEqual(item["seek"], 1)
+        (item,) = self.invoke("find", "--same-range", "--search", "wide")["items"]
+        self.assertEqual(item["seek"], 2)
+        (item,) = self.invoke("find", "--same-range")["items"]
+        self.assertEqual((item["id"], item["seek"]), (clip, 1))
+
+        for extra in (
+            ("--tag", "night", "--tag", "excluded", "--tag", "wide"),
+            ("--search", "façade", "--tag", "wide"),
+            ("--tag", "clip keyword", "--search", "Café"),
+            ("--search", self.target.name),
+            ("--camera", "other"),
+            (*filters, "--exclude-tag", "excluded"),
+            (*filters, "--exclude-tag", "clip keyword"),
+        ):
+            with self.subTest(extra=extra):
+                self.assertEqual(self.invoke("find", "--same-range", *extra)["items"], [])
+        self.assertEqual(self.invoke("find", "--tag", "clip keyword", *filters)["files"], 1)
+
+    def test_find_same_range_can_use_but_cannot_save_a_collection(self):
+        self.invoke("find", "--tag", "night", "--save-as", "Night")
+        self.invoke("find", "--same-range", "--save-as", "Ranges", code=2)
+        self.invoke("find", "--same-range", "--save-as", "Night", "--replace", code=2)
+        self.invoke(
+            "tag",
+            "add",
+            self.ids[0],
+            "--in",
+            1,
+            "--out",
+            2,
+            "--tag",
+            "night",
+        )
+        self.invoke(
+            "tag",
+            "add",
+            self.ids[1],
+            "--in",
+            2,
+            "--out",
+            3,
+            "--tag",
+            "day",
+        )
+        (item,) = self.invoke("find", "--collection", "Night", "--same-range")["items"]
+        self.assertEqual(item["id"], self.ids[0])
+        self.assertEqual(self.invoke("find", "--collection", "Night")["files"], 1)
+        self.invoke("find", "--collection", "Ranges", code=2)
+
+    def test_find_same_range_warns_if_a_damaged_catalog_entry_could_have_matched(self):
+        self.invoke(
+            "tag",
+            "add",
+            self.ids[0],
+            "--in",
+            1,
+            "--out",
+            2,
+            "--name",
+            "pier",
+            "--tag",
+            "night",
+        )
+        self.invoke("tag", "add", self.ids[0], "--tag", "wide")
+        with self.db:
+            self.db.execute("UPDATE clips SET stamp='null' WHERE path=?", (self.target.name,))
+        filters = ("find", "--same-range", "--search", "pier", "--tag", "night")
+        result = self.invoke(*filters, code=1)
+        self.assertEqual(result["items"], [])
+        self.assertIn("damaged catalog entry", result["warnings"][0])
+        self.assertNotIn("warnings", self.invoke(*filters, "--tag", "wide"))
+
     def test_incomplete_scan_invalidates_an_open_cleanup_preview(self):
         self.session.mark(dict(self.body, choice="delete"))
         cleanup = Cleanup(self.session, True)
