@@ -392,6 +392,24 @@ class TagTrialTests(unittest.TestCase):
         counts = score(self.truth, self.export, self.export, review, run, 5, 7)
         self.assertEqual((counts["accepted"], counts["edited"]), (1, 0))
 
+    def test_equal_hit_totals_preserve_gained_and_lost_queries_privately(self):
+        from tests.test_tag_retrieval import reports
+
+        run, review = reports(("", "", ""))
+        self.truth["clips"]["a"]["tags"] = ["café", "river", "lane", "unfound"]
+        self.row.update(id=run["analyzed_clips"][0]["id"], keywords=["river"])
+        assisted = {**self.export, "rows": [{**self.row, "keywords": ["CAFÉ", "lane"]}]}
+        self.row["ranges"] = [{"keywords": ["Cafe\u0301", "river"]}]
+        report = score(self.truth, self.export, assisted, review, run, 5, 7)
+        self.assertEqual(report["manual"]["exact_retrievals"], 2)
+        self.assertEqual(report["assisted"]["exact_retrievals"], 2)
+        self.assertEqual(
+            report["retrieval_comparison"],
+            {"both": 1, "manual_only": 1, "assisted_only": 1, "neither": 1},
+        )
+        self.assertNotIn("river", json.dumps(report))
+        self.assertNotIn("retrieval_comparison", manual_baseline(self.truth, self.export, 5))
+
     def test_optional_ranges_and_repeated_normalized_keywords(self):
         before = manual_baseline(self.truth, self.export, 5)["manual"]
         self.assertEqual(before["exact_retrievals"], 0)

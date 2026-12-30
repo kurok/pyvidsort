@@ -537,6 +537,13 @@ Each pass's `device_reads` reports the two counter samples that bracket
 its timer. The sample count and observer elapsed and CPU seconds exclude
 the initial device probe and both preflight samples.
 
+Add [`--sample-memory`](../results/test-history.md#sample-memory-for-each-stage)
+to measure resident memory separately for the two passes, including the
+browser and decoder processes visible to the observer. The assisted pass
+includes queue construction. The optional debrief shows the sampled peak
+or reports it as unavailable. The earlier `process_high_water_bytes` can
+include peaks from a previous pass. Keep the two measurements separate.
+
 For each pass, `first_preview_seconds` measures the time to the first
 main-player video frame submitted to the browser compositor. This includes
 building the assisted queue. The clock adds the observer's setup time
