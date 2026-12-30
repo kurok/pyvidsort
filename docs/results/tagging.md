@@ -78,6 +78,25 @@ set needs at least one reference keyword. Single clips can stay empty.
 No model runs during labeling. The new owner-only file contains numbered
 names, content checksums and keywords. Keep it off GitHub.
 
+### Verify the labels before review
+
+Before inviting the reviewer, check the private answer file against the same
+clips in the same order. This step works without a browser, FFmpeg or Gemma.
+
+```sh
+python -m tools.observe_tags --verify-labels "$trial/answers.json" clip1.LRF clip2.LRF clip3.LRF
+```
+
+The command reads up to 96 MiB of clip data, compares each checksum with
+its numbered entry and checks that the files stayed unchanged during the
+read. It makes no copies and creates no catalog. For these three matching
+clips it prints `{"verified_clips": 3, "source_changes": 0}`. No keywords,
+hashes or paths appear in the result. If it refuses, check the order, the
+clip versions and the worksheet. At least one clip must have a keyword.
+
+This verifies the inputs only. The timed comparison checks them again.
+Only an independent reviewer can tell whether the terms are useful.
+
 ### Time both methods
 
 Have a different person review the same files. Start with either method.

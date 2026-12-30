@@ -1,6 +1,7 @@
 """Private timed review checks. Synthetic media only."""
 
 import importlib.util
+import io
 import json
 import os
 import resource
@@ -24,6 +25,126 @@ try:
     from playwright.sync_api import sync_playwright
 except ImportError:
     sync_playwright = None
+
+
+class DebriefTests(unittest.TestCase):
+    def setUp(self):
+        self.report = {
+            "goal_bytes": 1000,
+            "limit_seconds": 20,
+            "preflight_totals": {"elapsed_seconds": 3, "cpu_seconds": 1},
+            "preflight_usb": None,
+            "manual": {
+                "reviewed_logical_bytes": 1000,
+                "review_seconds": 12,
+                "seconds_to_goal": 12,
+                "end": "claimed",
+                "resources": {"cpu_seconds": 1, "catalog_bytes": 4000, "usb_read_bytes": None},
+            },
+            "assisted": {
+                "reviewed_logical_bytes": 800,
+                "review_seconds": 20,
+                "seconds_to_goal": None,
+                "end": "timeout",
+                "resources": {"cpu_seconds": 5, "catalog_bytes": 8000, "usb_read_bytes": 0},
+            },
+        }
+
+    def run_observer(self, answers, options, *, terminal=None):
+        stdin, stderr, stdout = io.StringIO(answers), terminal or io.StringIO(), io.StringIO()
+        stdin.isatty = stderr.isatty = lambda: True
+        browser = SimpleNamespace(close=lambda: None)
+        chromium = SimpleNamespace(launch=lambda **_: browser)
+        playwright = SimpleNamespace(
+            sync_playwright=lambda: nullcontext(SimpleNamespace(chromium=chromium))
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            labels = Path(folder, "labels.json")
+            labels.write_text("{}")
+            with (
+                patch("sys.argv", ["observe_review", str(labels), folder, folder, *options]),
+                patch.dict("sys.modules", {"playwright.sync_api": playwright}),
+                patch("sys.stdin", stdin),
+                patch("sys.stderr", stderr),
+                patch("sys.stdout", stdout),
+                patch.object(study, "trial", return_value=self.report.copy()),
+            ):
+                try:
+                    study.main()
+                except SystemExit as error:
+                    self.fail(f"Observation exited with {error}. {stderr.getvalue()}")
+        return json.loads(stdout.getvalue()), stderr.getvalue()
+
+    def test_debrief_reports_both_passes_and_records_only_fixed_choices(self):
+        report, output = self.run_observer("private text\n1\n3\n2\n", ["--debrief"])
+        self.assertEqual(
+            report.pop("creator_feedback"),
+            {
+                "worth_cost": "yes",
+                "surprise": "misleading_cues",
+                "recommended_default": "assisted",
+            },
+        )
+        self.assertEqual(report, self.report)
+        self.assertNotIn("private text", output)
+        for text in (
+            "1,000 of 1,000 reviewed logical bytes",
+            "800 of 1,000 reviewed logical bytes",
+            "goal reached in 12",
+            "goal incomplete",
+            "elapsed 20",
+            "CPU 5",
+            "catalog 8,000 bytes",
+            "USB reads unmeasured",
+            "USB reads 0 bytes",
+        ):
+            self.assertIn(text, output)
+
+    def test_debrief_retains_accepted_choices_after_skip_and_eof(self):
+        report, _ = self.run_observer("\n2\n", ["--debrief"])
+        self.assertEqual(report.pop("creator_feedback"), {"surprise": "helpful_cues"})
+        self.assertEqual(report, self.report)
+        self.assertEqual(self.run_observer("", ["--debrief"])[0], self.report)
+
+    def test_lost_terminal_preserves_the_comparison_and_accepted_answers(self):
+        class LostTerminal(io.StringIO):
+            def write(self, value):
+                if "What surprised" in value:
+                    raise OSError("disconnected")
+                return super().write(value)
+
+        result, _ = self.run_observer("3\n", ["--debrief"], terminal=LostTerminal())
+        self.assertEqual(result, {**self.report, "creator_feedback": {"worth_cost": "unsure"}})
+
+    def test_malformed_debrief_options_do_not_disclose_input(self):
+        stderr = io.StringIO()
+        with (
+            patch("sys.argv", ["observe_review", "--debrief=private-name"]),
+            patch("sys.stderr", stderr),
+            self.assertRaises(SystemExit),
+        ):
+            study.main()
+        self.assertNotIn("private-name", stderr.getvalue())
+
+    def test_observer_omits_debrief_without_opt_in(self):
+        self.assertEqual(self.run_observer("", []), (self.report, ""))
+
+    def test_debrief_rejects_scripted_or_noninteractive_use_before_reading_inputs(self):
+        for args, message in (
+            (["--check", "--debrief"], "cannot combine --check and --debrief"),
+            (["--debrief", "missing", "missing", "missing"], "requires an interactive terminal"),
+        ):
+            stderr = io.StringIO()
+            with (
+                self.subTest(args=args),
+                patch("sys.argv", ["observe_review", *args]),
+                patch("sys.stdin", io.StringIO()),
+                patch("sys.stderr", stderr),
+                self.assertRaises(SystemExit) as error,
+            ):
+                study.main()
+            self.assertEqual(error.exception.code, 2)
+            self.assertIn(message, stderr.getvalue())
 
 
 class TimedReviewTests(unittest.TestCase):

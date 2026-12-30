@@ -9,7 +9,7 @@ This page shows what is finished, what nobody has verified, and where the tool
 stops. The evidence for each issue, with test runs and measurements, is in the
 [release checks](../results/release-checks.md).
 
-| Measure | Status on 23 December 2026 |
+| Measure | GitHub audit on 30 December 2026 |
 | --- | --- |
 | Implementation issues | 27 of 30 complete |
 | Acceptance items | 114 of 119 verified |
@@ -85,7 +85,26 @@ trial](creator-trial.md). Scripted runs and agent labels are rehearsals. They do
 not count as creator evidence, see [ADR
 0049](../decisions/0049-creator-rehearsals.md).
 
+### Creator trials without USB
+
+The [30 December roadmap audit](testing.md#verify-the-github-roadmap) found five
+unchecked criteria in the three closed issues above. These steps work on local
+copies and leave those criteria open for independent observations.
+
+| Issue | What you can do locally | What remains unknown |
+| --- | --- | --- |
+| [#2](https://github.com/kurok/pyvidsort/issues/2) | [Ask the reviewer about cost](creator-trial.md#ask-the-reviewer-about-cost) after both timers stop with `--debrief`. | Whether assistance is worthwhile for a creator. Local runs leave USB reads unmeasured. |
+| [#30](https://github.com/kurok/pyvidsort/issues/30) | [Check the label file](../results/tagging.md#verify-the-labels-before-review) against the ordered clips with `--verify-labels` before opening a model. | Whether an independent review improves tagging accuracy, retrieval or time. |
+| [#31](https://github.com/kurok/pyvidsort/issues/31) | [Keep an offline lookup result](creator-trial.md#try-an-offline-lookup-by-itself) with `--report`, including a missed shot. | How often a creator finds and replays the right range, and the full cost of the reviewed workflow. |
+
+[ADR 0063](../decisions/0063-creator-trial-evidence.md) describes which results
+can be saved and when. No trial can approve cleanup or change a default.
+
 ### Physical drive follow-up
+
+The four direct recovery tests are deferred. They stay on
+[#162](https://github.com/kurok/pyvidsort/issues/162) and are separate from the
+milestone counts above.
 
 On 30 December 2026 the [physical scan comparison](../results/macos-validation.md#one-denied-read-and-a-disconnected-drive)
 passed on a FAT32 USB drive. A light scan protected one unreadable clip and
@@ -143,8 +162,10 @@ and when a journal changes before preview.
 The [push run on `main`](https://github.com/kurok/pyvidsort/actions/runs/52730823606)
 at [`e0cc3bb`](https://github.com/kurok/pyvidsort/commit/e0cc3bbc55401c886f732138a64f66b6db9930aa)
 passed all three jobs on 30 December 2026. This completes hosted verification
-for [#293](https://github.com/kurok/pyvidsort/issues/293). Only the
-[four direct USB trials](#physical-drive-follow-up) remain open.
+for [#293](https://github.com/kurok/pyvidsort/issues/293). The [push run after
+#312](https://github.com/kurok/pyvidsort/actions/runs/52742026445) also passed
+all three jobs at `794a472`. Only the [four deferred USB trials](#physical-drive-follow-up)
+remain in that handover.
 
 ## Known limits
 

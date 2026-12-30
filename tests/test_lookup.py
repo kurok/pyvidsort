@@ -1,10 +1,12 @@
 """Offline creator observations without any physical drive or participant."""
 
+import io
 import json
 import os
+import sys
 import tempfile
 import unittest
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -126,6 +128,104 @@ class ObservationTests(unittest.TestCase):
             self.assertRaises(ValueError),
         ):
             lookup.scripted_lookup(page, 2)
+
+    @contextmanager
+    def report_session(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            clips = base / "private-shots"
+            clips.mkdir()
+            files = [clips / f"private-{i}.LRF" for i in range(3)]
+            for path in files:
+                path.write_bytes(b"shot")
+            output = base / "private-report.json"
+            stdout, stderr = io.StringIO(), io.StringIO()
+            playwright = SimpleNamespace(sync_playwright=MagicMock())
+            with (
+                patch("sys.argv", ["observe_lookup", "--report", str(output), *map(str, files)]),
+                patch.dict("sys.modules", {"playwright.sync_api": playwright}),
+                patch.object(
+                    lookup, "trial", return_value={"scripted": False, "selected": False}
+                ) as run,
+                redirect_stdout(stdout),
+                redirect_stderr(stderr),
+            ):
+                yield output, run, stdout, stderr
+
+    def test_private_report_keeps_a_completed_miss(self):
+        with self.report_session() as (output, run, stdout, _):
+            lookup.main()
+            self.assertEqual(json.loads(output.read_text()), run.return_value)
+            self.assertEqual(output.read_text(), stdout.getvalue())
+            self.assertEqual(output.stat().st_mode & 0o077, 0)
+
+    def test_unsafe_report_path_stops_before_trial(self):
+        for location in ("existing", "media", "checkout"):
+            with self.subTest(location=location), self.report_session() as (output, run, _, err):
+                if location == "existing":
+                    output.write_text("keep")
+                elif location == "media":
+                    output = output.parent / "private-shots" / output.name
+                else:
+                    output = Path(__file__).parent / output.name
+                with (
+                    patch("sys.argv", ["observe_lookup", "--report", str(output), *sys.argv[3:]]),
+                    self.assertRaises(SystemExit),
+                ):
+                    lookup.main()
+                run.assert_not_called()
+                self.assertNotIn("private-", err.getvalue())
+                if location == "existing":
+                    self.assertEqual(output.read_text(), "keep")
+                else:
+                    self.assertFalse(output.exists())
+
+    def test_late_collision_keeps_both_the_other_file_and_stdout(self):
+        with self.report_session() as (output, run, stdout, _):
+
+            def collision(*args, **kwargs):
+                output.write_text("keep")
+                return run.return_value
+
+            run.side_effect = collision
+            with self.assertRaisesRegex(SystemExit, "stdout"):
+                lookup.main()
+            self.assertEqual(output.read_text(), "keep")
+            self.assertEqual(json.loads(stdout.getvalue()), run.return_value)
+
+    def test_redirected_clip_folder_cannot_receive_the_report(self):
+        with self.report_session() as (output, run, stdout, _):
+            base = output.parent
+            alias = base / "alias"
+            alias.symlink_to(base / "private-shots", target_is_directory=True)
+            files = [alias / Path(name).name for name in sys.argv[3:]]
+            for path in files:
+                (base / path.name).write_bytes(b"other shot")
+            original = lookup.destination
+
+            @contextmanager
+            def redirect(*args):
+                with original(*args) as publish:
+                    alias.unlink()
+                    alias.symlink_to(base, target_is_directory=True)
+                    yield publish
+
+            with (
+                patch("sys.argv", ["observe_lookup", "--report", str(output), *map(str, files)]),
+                patch.object(lookup, "destination", redirect),
+                self.assertRaisesRegex(SystemExit, "stdout"),
+            ):
+                lookup.main()
+            self.assertFalse(output.exists())
+            self.assertEqual(json.loads(stdout.getvalue()), run.return_value)
+
+    def test_no_report_for_cancelled_trial(self):
+        with self.report_session() as (output, run, stdout, _):
+            run.side_effect = RuntimeError("private-name")
+            with self.assertRaisesRegex(SystemExit, "No result"):
+                lookup.main()
+            self.assertFalse(output.exists())
+            self.assertEqual(stdout.getvalue(), "")
 
     def test_preserves_attached_image_even_when_mountpoint_is_offline(self):
         for failure in ("attach", "remount"):

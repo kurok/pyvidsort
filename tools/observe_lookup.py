@@ -1,6 +1,5 @@
 """Time an offline shot lookup on temporary copies. Print aggregate observations only."""
 
-import argparse
 import io
 import json
 import os
@@ -10,16 +9,19 @@ import stat
 import sys
 import tempfile
 import threading
-from contextlib import contextmanager, redirect_stderr
+from contextlib import contextmanager, nullcontext, redirect_stderr
 from pathlib import Path
 
 from pyvidsort import catalog, media, references
 from pyvidsort.cli import parser, run
 from pyvidsort.web import Server
+from tools.benchmark_readonly import PrivateFileError
 from tools.benchmark_reconnect import missing
 from tools.benchmark_samples import generate
 from tools.benchmark_similarity import state
 from tools.evaluate_review import HELPERS, require, seconds
+from tools.evaluate_tags import PrivateArgumentParser
+from tools.label_review import destination
 
 LIMIT = 96 << 20
 
@@ -288,28 +290,7 @@ def trial(base, browser, sources, apfs, scripted, *, image=None):
     }
 
 
-def main():
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument(
-        "files",
-        type=Path,
-        nargs="*",
-        help="3–8 short, distinct MP4 or LRF test files, at most 96 MiB combined",
-    )
-    p.add_argument("--check", action="store_true", help="use generated files and scripted answers")
-    p.add_argument(
-        "--apfs", action="store_true", help="unmount and remount only a new disposable macOS image"
-    )
-    args = p.parse_args()
-    if not __debug__ or args.apfs and sys.platform != "darwin":
-        p.error("Use assertions and request APFS only on macOS.")
-    if args.check == bool(args.files):
-        p.error("Supply test files or use --check alone.")
-    try:
-        from playwright.sync_api import sync_playwright
-    except ImportError:
-        raise SystemExit("Install Playwright in the browser test environment.") from None
-
+def run_trial(args, sync_playwright):
     base = Path(
         tempfile.mkdtemp(
             prefix="pyvidsort-lookup-", dir="/private/tmp" if sys.platform == "darwin" else "/tmp"
@@ -333,16 +314,67 @@ def main():
                 report = trial(base, browser, sources, args.apfs, args.check, image=image)
             finally:
                 browser.close()
-    except Exception:  # noqa: BLE001 - never expose media paths or the session link
-        raise SystemExit(
-            "No result. Check media, browser and drive availability privately."
-        ) from None
     finally:
         if image is not None and (image.attached or image.mount.is_mount()):
             raise SystemExit(
                 "Temporary image detachment unverified. Preserved the trial directory."
             )
         shutil.rmtree(base)
+    return report
+
+
+def main():
+    p = PrivateArgumentParser(
+        prog="python -m tools.observe_lookup", description=__doc__, allow_abbrev=False
+    )
+    p.add_argument("--report", type=Path, help="also save the aggregate JSON in a new private file")
+    p.add_argument(
+        "files",
+        type=Path,
+        nargs="*",
+        help="3–8 short, distinct MP4 or LRF test files, at most 96 MiB combined",
+    )
+    p.add_argument("--check", action="store_true", help="use generated files and scripted answers")
+    p.add_argument(
+        "--apfs", action="store_true", help="unmount and remount only a new disposable macOS image"
+    )
+    args = p.parse_args()
+    if not __debug__ or args.apfs and sys.platform != "darwin":
+        p.usage_error("Use assertions and request APFS only on macOS.")
+    if args.check == bool(args.files):
+        p.usage_error("Supply test files or use --check without media.")
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        raise SystemExit("Install Playwright in the browser test environment.") from None
+
+    report = None
+    try:
+        output = nullcontext()
+        if args.report:
+            roots = {path: path.resolve(strict=True).parent for path in args.files}
+            output = destination(args.report, roots)
+        with output as publish:
+            report = run_trial(args, sync_playwright)
+            if publish:
+                # An ancestor of an input folder could have been redirected during setup.
+                require(
+                    all(path.resolve(strict=True).parent == root for path, root in roots.items())
+                )
+                publish(report)
+    except Exception as exc:  # noqa: BLE001 - never expose media paths or the session link
+        if report is not None:
+            print(json.dumps(report, indent=2, allow_nan=False))
+            raise SystemExit(
+                "Could not confirm the private report. Keep the JSON on stdout."
+            ) from None
+        if isinstance(exc, PrivateFileError):
+            raise SystemExit(f"No result. {exc}") from None
+        if isinstance(exc, FileExistsError):
+            raise SystemExit("No result. Choose a new private report filename.") from None
+        raise SystemExit(
+            "No result. Check media, browser, drive and report folder privately."
+        ) from None
     print(json.dumps(report, indent=2, allow_nan=False))
 
 
