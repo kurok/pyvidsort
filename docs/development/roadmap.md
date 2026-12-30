@@ -120,6 +120,18 @@ but loses another, even with identical totals. [ADR 0075](../decisions/0075-offl
 keeps the keywords and clip identities private. The independent
 comparison remains outstanding.
 
+### Compare repeat costs on local copies
+
+For [#31](https://github.com/kurok/pyvidsort/issues/31), the
+[read-only benchmark](../results/test-history.md#compare-first-and-repeat-costs)
+reports how CPU time, elapsed time, reads, storage and sampled memory
+changed on a second pass. [ADR 0077](../decisions/0077-repeat-scan-costs.md)
+separates missing readings from measured zeros and excludes incomparable
+pairs. The creator walkthrough remains unverified.
+A [four-clip check](../results/test-history.md#generated-four-clip-check)
+used 0.5900 CPU seconds for visual analysis and 0.0517 on repeat
+with all four results reused. The catalog stayed at 36 KiB.
+
 ### Local measurements for the remaining criteria
 
 [PR #315](https://github.com/kurok/pyvidsort/pull/315) merged at

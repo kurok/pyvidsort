@@ -1904,6 +1904,73 @@ image gives `null`. No frame is saved. Run
 a proxy, transient journal and cache sizes, symlink exclusion and error
 propagation using only generated fixtures.
 
+### Compare first and repeat costs
+
+Run the read-only benchmark on a dedicated local test folder. Use
+`--scans-only` for a quick check. Add `--sample-memory` with psutil
+installed to measure resident memory in each stage.
+
+```sh
+python -m tools.benchmark_readonly "$clips" --limit 4 --scans-only --sample-memory --system-info
+```
+
+Read `repeat_costs` after checking the overall `complete` flag. Each
+value is **warm minus cold**. A negative time means the second pass
+used fewer seconds. A positive size means the file or cache grew.
+Here, cold means a first pass with this catalog. The operating system
+may already have cached some files.
+
+| Field | Difference between the two passes |
+| --- | --- |
+| `elapsed_seconds` | Wall time |
+| `cpu_seconds` | CPU time of the process and children it waited for |
+| `catalog_bytes`, `cache_bytes` | Logical size at the end of the pass |
+| `measured_read_bytes` | Direct application reads, excluding decoder activity |
+| `device_read_bytes` | Whole-device reads when measured, including unrelated traffic |
+| `sampled_peak_rss_bytes` | Difference between [observed process-tree peaks](#sample-memory-for-each-stage) |
+
+The scan pairs are `inventory`, `light` and `deep`. A longer run adds
+`analyze` and, with `--rank`, `rank`. The one-off exact comparison and
+first preview have no repeat. A single `null` field means at least one
+reading was unavailable. Zero means both values were equal. A whole
+stage set to `null` means the pair could not be compared. Inspect the
+original stages before drawing conclusions. [ADR 0077](../decisions/0077-repeat-scan-costs.md)
+describes the comparison rules.
+
+#### Generated four-clip check
+
+On 30 December 2026 the local macOS arm64 run used 18 logical CPUs,
+128 GiB of physical memory and psutil 7.2.2. To reproduce the input
+from a checkout, use a fresh temporary folder with FFmpeg available.
+
+```sh
+trial=$(mktemp -d)
+python -c 'from pathlib import Path; from sys import argv; from tools.benchmark_samples import generate; generate(Path(argv[1]))' "$trial/clips"
+python -m tools.benchmark_readonly "$trial/clips" --limit 4 --sample-memory --system-info
+```
+
+The four eight-second H.264 masters totaled 3,437,344 bytes. Each
+had a paired LRF preview. Timings below are in seconds.
+
+| Stage | First wall | Repeat wall | First CPU | Repeat CPU | CPU difference |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Inventory | 0.0742 | 0.0546 | 0.0062 | 0.0042 | −0.0020 |
+| Light scan | 0.3020 | 0.1427 | 0.2091 | 0.0589 | −0.1502 |
+| Deep scan | 0.3379 | 0.1146 | 0.2163 | 0.0630 | −0.1533 |
+| Visual analysis | 0.6091 | 0.0526 | 0.5900 | 0.0517 | −0.5383 |
+
+The first visual pass sampled 12 frames from four LRFs. The repeat
+reused all four results and sampled no frames. The catalog stayed at
+36,864 bytes (9,216 per clip) with no preview cache bytes. Sampled
+peak resident memory during analysis was 39,632,896 bytes on the first
+pass and 39,600,128 bytes on repeat. Four samples and two samples,
+respectively, can miss short-lived processes.
+
+The first in-memory LRF image took 0.0473 seconds. All stages
+completed and the source stamp checks found no changes. Device reads
+were unmeasured. This single local run illustrates reuse and report
+arithmetic. It provides no USB or independent creator measurements.
+
 ### Record the system used for a benchmark
 
 Add `--system-info` to the read-only benchmark to keep the machine context

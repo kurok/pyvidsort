@@ -106,3 +106,4 @@ came with the segment feature.
 | [0074](0074-firefox-creator-trials.md) | Accepted | Offer a managed Firefox session for offline lookup and accuracy labeling |
 | [0075](0075-offline-search-errors.md) | Accepted | Count missing and extra clips and compare offline search errors across passes |
 | [0076](0076-guided-manual-tagging.md) | Accepted | Time a standalone manual tagging pass without an inference runtime |
+| [0077](0077-repeat-scan-costs.md) | Accepted | Report signed repeat costs for comparable benchmark stages |

@@ -21,6 +21,12 @@ go at the top. Earlier counts describe the project on the date shown.
   [two-catalog check](../../tests/test_tag_workflow.py) exercises a
   range that adds an unexpected clip to an otherwise exact search.
 
+- 30 December 2026 · [Repeat costs](0077-repeat-scan-costs.md) preserve
+  the [coverage checks](0051-trial-coverage.md) and use only
+  [stage samples](0064-measuring-trial-passes.md) for memory differences.
+  The [benchmark fixtures](../../tests/test_benchmark_coverage.py) keep
+  missing readings distinct from measured zero.
+
 - 30 December 2026 · [Paired search errors](0075-offline-search-errors.md#compare-errors-across-passes)
   follow [the same reference and range rules](0030-tag-trials.md).
   The [scorer tests](../../tests/test_tag_workflow.py) distinguish

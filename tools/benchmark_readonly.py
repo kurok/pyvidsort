@@ -205,6 +205,29 @@ def totals(home, data):
     }
 
 
+def repeat_cost_delta(cold, warm):
+    """Subtract the measurements the two passes have in common."""
+
+    def readings(stats):
+        return {
+            "elapsed_seconds": stats["metrics"].get("elapsed_seconds"),
+            "cpu_seconds": stats["metrics"].get("cpu_seconds"),
+            "measured_read_bytes": stats["metrics"].get("measured_read_bytes"),
+            "catalog_bytes": stats["catalog_bytes"],
+            "cache_bytes": stats["cache_bytes"],
+            "device_read_bytes": stats.get("device_read_bytes"),
+            "sampled_peak_rss_bytes": stats.get("sampled_memory", {}).get("peak_rss_bytes"),
+        }
+
+    first = readings(cold)
+    delta = {}
+    for key, repeated in readings(warm).items():
+        initial = first[key]
+        value = repeated - initial if initial is not None and repeated is not None else None
+        delta[key] = round(value, 4) if value is not None and key.endswith("_seconds") else value
+    return delta
+
+
 def exact_estimate(clips, excluded):
     """Estimate reads for same-size clips, assuming every one is an identical copy."""
     sizes = Counter(c["size"] for c in clips if c["size"] and c["path"] not in excluded)
@@ -425,6 +448,8 @@ def measure(
     def stage(home, *args, **options):
         return observed(lambda: execute(home, *args, sample_storage=sample_storage, **options))
 
+    changed_coverage = set()
+
     def finish():
         check()
         stages = dict(report["scans"])
@@ -438,6 +463,16 @@ def measure(
                 incomplete.append(key)
         if not scans_only and report["first_jpeg"] is None:
             incomplete.append("first_jpeg")
+        repeat_costs = {}
+        for name in ("inventory", "light", "deep", "analyze", "rank"):
+            cold, warm = f"{name}_cold", f"{name}_warm"
+            if cold in stages and warm in stages:
+                repeat_costs[name] = (
+                    None
+                    if name in changed_coverage or cold in incomplete or warm in incomplete
+                    else repeat_cost_delta(stages[cold], stages[warm])
+                )
+        report["repeat_costs"] = repeat_costs
         report["incomplete_stages"] = incomplete
         report["complete"] = not incomplete
         report["source_stat_changes"] = 0
@@ -462,6 +497,7 @@ def measure(
     metadata_paths = None
     for profile in ("inventory", "light", "deep"):
         home = folder / profile
+        probe_coverage = []
         for attempt in ("cold", "warm"):
             data = stage(home, "scan", str(root), "-r", "--details", "--profile", profile, *exclude)
             if not data["complete"] or {c["path"] for c in data["clips"]} != selected:
@@ -471,18 +507,22 @@ def measure(
                 for k in ("probes", "sampled_frames", "measured_read_bytes", "charged_bytes")
             ):
                 raise ValueError("Unexpected media work during inventory.")
-            if usb_trial and profile != "inventory":
+            if profile != "inventory":
                 probed = {c["path"] for c in data["clips"] if c["metadata"] is not None}
-                if data["errors"] or data["warnings"] or not probed:
-                    raise USBTrialError(
-                        "USB trial needs successful metadata probes. Check ffprobe and inputs."
-                    )
-                if metadata_paths is None:
-                    metadata_paths = probed
-                elif probed != metadata_paths:
-                    raise USBTrialError("USB trial metadata coverage changed between scans.")
+                probe_coverage.append(probed)
+                if usb_trial:
+                    if data["errors"] or data["warnings"] or not probed:
+                        raise USBTrialError(
+                            "USB trial needs successful metadata probes. Check ffprobe and inputs."
+                        )
+                    if metadata_paths is None:
+                        metadata_paths = probed
+                    elif probed != metadata_paths:
+                        raise USBTrialError("USB trial metadata coverage changed between scans.")
             report["scans"][profile + "_" + attempt] = totals(home, data)
             check()
+        if probe_coverage and probe_coverage[0] != probe_coverage[1]:
+            changed_coverage.add(profile)
         if profile == "light":
             clips = data["clips"]
             report["master_bytes"] = data["logical_bytes"]
@@ -515,6 +555,7 @@ def measure(
     report["exact"] = exact_report(home, copies, clips, exact_gib, exact_seconds)
     coverage = {}
     for command in ["analyze", "rank"] if rank else ["analyze"]:
+        work_coverage = []
         for attempt in ("cold", "warm"):
             data = stage(home, command, "--max-bytes", str(128 << 30))
             stats = totals(home, data)
@@ -524,10 +565,20 @@ def measure(
                 # Ranking has separate coverage and can omit a rejected LRF.
                 # Only the visual pass can establish its eligibility here.
                 coverage = data["coverage"]
+                outcome = (
+                    {
+                        path: (entry["source"], entry.get("usable"))
+                        for path, entry in coverage.items()
+                    },
+                    set(data["insufficient"]),
+                )
             else:
-                stats["ranked"] = data["ranked"]
+                stats["ranked"] = outcome = data["ranked"]
+            work_coverage.append((stats["sources"], set(data.get("skipped", {})), outcome))
             report[command + "_" + attempt] = stats
             check()
+        if work_coverage[0] != work_coverage[1]:
+            changed_coverage.add(command)
     report["first_jpeg"] = observed(lambda: first_preview(home, root, clips, initial, coverage))
     return finish()
 
