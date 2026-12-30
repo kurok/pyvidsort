@@ -12,6 +12,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from pyvidsort import catalog, visual
 from pyvidsort.resources import Budget
@@ -37,6 +38,9 @@ class WatchedHandler(Handler):
 
 class WatchedServer(Server):
     """Know the requests at work. One goes on, and keeps its locks, after its page is closed."""
+
+    # server_close joins these workers before the fixture removes the catalog.
+    daemon_threads = False
 
     def __init__(self, *args, **options):
         self.changed = threading.Condition()
@@ -167,6 +171,48 @@ class ReviewFixture(unittest.TestCase):
 
 
 class ReviewTests(ReviewFixture):
+    def test_cleanup_drains_a_request_whose_page_is_closed(self):
+        self.launch(library_only=True)
+        began, release = threading.Event(), threading.Event()
+        finished, workers = [], []
+
+        def slow(body):
+            worker = threading.current_thread()
+            join = worker.join
+
+            def release_and_join():
+                release.set()
+                join(10)
+
+            # Hold the request until teardown joins its worker, even though the client has gone.
+            with patch.object(worker, "join", release_and_join):
+                workers.append((worker, join))
+                began.set()
+                if release.wait(10):
+                    finished.append(body)
+            return {}
+
+        self.server.library.request = slow
+        page = http.client.HTTPConnection(*self.server.server_address, timeout=10)
+        try:
+            page.request(
+                "POST",
+                "/api/library",
+                "{}",
+                {**self.auth, "Origin": self.server.origin, "Content-Type": "application/json"},
+            )
+            page.close()
+            self.assertTrue(began.wait(10))
+            self.assertTrue(self.doCleanups())
+            self.assertEqual(finished, [{}])
+            self.assertFalse(workers[0][0].is_alive())
+        finally:
+            release.set()
+            page.close()
+            for worker, join in workers:
+                join(10)
+                self.assertFalse(worker.is_alive())
+
     def test_settle_waits_for_a_request_whose_page_is_closed(self):
         self.launch(library_only=True)
         began, finish, done = threading.Event(), threading.Event(), []

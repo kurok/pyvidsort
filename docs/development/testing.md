@@ -678,6 +678,12 @@ This job uses the Google Chrome of the
 It plays H.264 and AAC, so CI downloads no browser. The Chrome version changes with the image, and
 the job prints it.
 
+Closing a tab can leave a request running. Stopping the test server's
+accept loop alone does not stop those handlers. The [review fixture](../../tests/test_web.py)
+waits for them before closing the database and removing its temporary
+directory. Keep teardown errors visible. A delay or a second attempt
+to remove the directory can hide a write after the test ends.
+
 The job starts the modules through [`tools.require_tests`](../../tools/require_tests.py). That script
 fails when a test is skipped or marked as an expected failure, or when a module has no tests. It
 names the test and the reason. To check your own computer in the same way, install the
