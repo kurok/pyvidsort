@@ -13,6 +13,10 @@ separate backup.
 
 ### Added
 
+- The [read-only benchmark](docs/results/test-history.md#record-the-system-used-for-a-benchmark)
+  can include OS family, CPU architecture, logical CPU count and physical
+  memory with `--system-info`.
+
 - [Timed review and tagging comparisons](docs/development/creator-trial.md#save-a-private-trial-report)
   now accept `--report PATH`. A new report keeps the aggregate results and
   any review feedback without overwriting an earlier trial. The local
