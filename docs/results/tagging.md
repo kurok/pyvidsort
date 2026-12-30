@@ -267,6 +267,28 @@ The export scorer predicts results within the labeled set.
 The guided comparison also runs the searches offline. Scripted checks
 and inference-only reports omit these scores.
 
+### Compare search errors across passes
+
+Two searches can miss the same number of clips and still miss different shots.
+Suppose **coast** should find A, B and C. Manual tagging finds only A
+and assisted tagging finds only B. Both searches miss C. Only the
+manual search misses B, and only the assisted search misses A.
+
+In a paired report, open `retrieval_error_comparison`. Read the counts
+once for `missing_matches` and again for `extra_matches`.
+
+| Field | Meaning | Missing matches in the example |
+| --- | --- | --- |
+| `both` | The same clip for the same keyword was wrong in both passes | 1 (C) |
+| `manual_only` | The error occurred only with manual tagging | 1 (B) |
+| `assisted_only` | The error occurred only with assisted tagging | 1 (A) |
+
+For each kind of error, add `both` to one method's count to get that
+method's total under `retrieval_errors`. The example has two misses per
+method and one failed query per method. Use `retrieval_comparison` for
+whole queries. The counts compare the two final exports, regardless of
+which pass ran first. They cannot identify the cause of a mistake.
+
 ### Check which tag errors remain
 
 In a paired `tools.evaluate_tags` report or a completed

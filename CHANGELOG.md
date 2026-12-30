@@ -21,6 +21,10 @@ separate backup.
   show how often offline searches miss clips, return extras or do both.
   Each pass also counts the missing and extra matches.
 
+- [Paired tagging reports](docs/results/tagging.md#compare-search-errors-across-passes)
+  show how many missing and extra matches the two methods have in
+  common and how many occur with only one method.
+
 - [Time a manual tagging pass](docs/results/tagging.md#time-manual-tagging-without-a-model)
   with `tools.observe_tags --manual-only`. Check how well the keywords
   find clips offline without installing or starting a vision model.

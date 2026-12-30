@@ -16,6 +16,12 @@ go at the top. Earlier counts describe the project on the date shown.
   [two-catalog check](../../tests/test_tag_workflow.py) exercises a
   range that adds an unexpected clip to an otherwise exact search.
 
+- 30 December 2026 · [Paired search errors](0075-offline-search-errors.md#compare-errors-across-passes)
+  follow [the same reference and range rules](0030-tag-trials.md).
+  The [scorer tests](../../tests/test_tag_workflow.py) distinguish
+  different missed clips when the totals agree. The standalone
+  [manual baseline](0076-guided-manual-tagging.md) stays independent.
+
 - 30 December 2026 · [Guided manual tagging](0076-guided-manual-tagging.md)
   reuses [tag scoring](0030-tag-trials.md), [private report publication](0067-private-trial-reports.md)
   and the [offline error counts](0075-offline-search-errors.md). The

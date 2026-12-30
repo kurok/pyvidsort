@@ -111,6 +111,15 @@ The creator comparison still requires both methods.
 A [generated browser check](../results/test-history.md#guided-tagging-checks)
 verified two offline searches on four clips with inference blocked.
 
+### Compare the clips missed by each tagging method
+
+For [#30](https://github.com/kurok/pyvidsort/issues/30), a paired report
+now [counts search errors shared by both methods](../results/tagging.md#compare-search-errors-across-passes)
+and those unique to each. This shows when assistance recovers one shot
+but loses another, even with identical totals. [ADR 0075](../decisions/0075-offline-search-errors.md#compare-errors-across-passes)
+keeps the keywords and clip identities private. The independent
+comparison remains outstanding.
+
 ### Local measurements for the remaining criteria
 
 [PR #315](https://github.com/kurok/pyvidsort/pull/315) merged at

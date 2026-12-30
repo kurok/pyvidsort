@@ -88,6 +88,8 @@ success.
   even if the total number of errors stayed the same.
   For each pass, [count missing and extra search results](../results/tagging.md#why-an-offline-search-failed)
   separately. Include matches on saved ranges.
+  [Compare the same keyword and clip](../results/tagging.md#compare-search-errors-across-passes)
+  across passes even when the total number of misses is unchanged.
 
 An organizer can [run a manual baseline](../results/tagging.md#time-manual-tagging-without-a-model)
 without an installed model. Save fresh material for the paired trial.

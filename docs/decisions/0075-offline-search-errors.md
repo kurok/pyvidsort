@@ -23,6 +23,20 @@ Publish only [aggregate counts](../results/tagging.md#why-an-offline-search-fail
 A manual baseline needs no assisted export. The scripted browser check
 and inference-only report provide no measures of creator accuracy.
 
+### Compare errors across passes
+
+For a paired report, compare the identities of missing matches and
+extra matches separately. Each identity consists of a normalized
+reference keyword and the labeled clip path. Count the intersection
+and each method's exclusive errors. A clip can contribute to several
+keywords. Repeated hits on the same clip and keyword count once.
+
+Only the [six totals](../results/tagging.md#compare-search-errors-across-passes)
+leave the scorer for this comparison. The order of the two passes
+does not affect which method owns an error. Keep this field out of
+standalone, scripted and inference-only results. Older reports without
+it cannot reveal the overlap from the per-pass totals alone.
+
 ## Alternatives and consequences
 
 A change in result count alone would hide one clip replacing another.

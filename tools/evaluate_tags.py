@@ -299,8 +299,8 @@ def checked_proposals(review, run, identities, assisted):
     return rows
 
 
-def score_pass(gold, whole, searchable, seconds, reference_hash_matches):
-    """Return aggregate scores and private exact query keys for the paired comparison."""
+def score_pass(gold, whole, searchable, seconds, reference_hash_matches, *, collect_errors=False):
+    """Return aggregate scores and private query keys and error pairs."""
 
     def by_term(data):
         index = defaultdict(set)
@@ -320,6 +320,7 @@ def score_pass(gold, whole, searchable, seconds, reference_hash_matches):
         "missing_matches": 0,
         "extra_matches": 0,
     }
+    error_pairs = {"missing_matches": set(), "extra_matches": set()}
     for term, paths in expected.items():
         matches = search.get(term, set())
         if matches == paths:
@@ -327,8 +328,10 @@ def score_pass(gold, whole, searchable, seconds, reference_hash_matches):
             continue
         missing = paths - matches
         extra = matches - paths
-        retrieval_errors["missing_matches"] += len(missing)
-        retrieval_errors["extra_matches"] += len(extra)
+        for field, clips in (("missing_matches", missing), ("extra_matches", extra)):
+            retrieval_errors[field] += len(clips)
+            if collect_errors:
+                error_pairs[field].update((term, path) for path in clips)
         if missing and extra:
             retrieval_errors["mixed"] += 1
         elif missing:
@@ -336,7 +339,7 @@ def score_pass(gold, whole, searchable, seconds, reference_hash_matches):
         else:
             retrieval_errors["extra_only"] += 1
     correct = sum(len(paths & observed.get(term, set())) for term, paths in expected.items())
-    return {
+    summary = {
         "elapsed_seconds": measured(seconds),
         "reference_hash_matches": reference_hash_matches,
         "correct": correct,
@@ -348,7 +351,8 @@ def score_pass(gold, whole, searchable, seconds, reference_hash_matches):
             observed.get(term) == paths for term, paths in expected.items()
         ),
         "retrieval_errors": retrieval_errors,
-    }, hits
+    }
+    return summary, hits, error_pairs
 
 
 def reference_data(truth):
@@ -372,7 +376,7 @@ def manual_baseline(truth, manual, seconds):
     _, baseline, searchable, manual_hashes = roster(manual, gold)
     matches = matching_hashes(reference_hashes, manual_hashes)
     require(measured(seconds) > 0)
-    summary, _ = score_pass(gold, baseline, searchable, seconds, matches)
+    summary, _, _ = score_pass(gold, baseline, searchable, seconds, matches)
     return {"clips": len(gold), "manual": summary}
 
 
@@ -466,10 +470,21 @@ def score(truth, manual, assisted, review, run, manual_s, assisted_s):
     usage = costs(run)
     require(measured(manual_s) > 0 and measured(assisted_s) > 0)
     require(assisted_s >= usage["inference_elapsed_seconds"])
-    before, manual_hits = score_pass(gold, baseline, manual_search, manual_s, manual_matches)
-    after, assisted_hits = score_pass(
-        gold, assisted_labels, assisted_search, assisted_s, assisted_matches
+    before, manual_hits, manual_errors = score_pass(
+        gold, baseline, manual_search, manual_s, manual_matches, collect_errors=True
     )
+    after, assisted_hits, assisted_errors = score_pass(
+        gold, assisted_labels, assisted_search, assisted_s, assisted_matches, collect_errors=True
+    )
+    error_comparison = {}
+    for field, manual_pairs in manual_errors.items():
+        assisted_pairs = assisted_errors[field]
+        shared = len(manual_pairs & assisted_pairs)
+        error_comparison[field] = {
+            "both": shared,
+            "manual_only": len(manual_pairs) - shared,
+            "assisted_only": len(assisted_pairs) - shared,
+        }
     expected = {(path, term) for path, terms in gold.items() for term in terms}
     final = {(path, term) for path, terms in assisted_labels.items() for term in terms}
     correct = suggested & expected
@@ -485,6 +500,7 @@ def score(truth, manual, assisted, review, run, manual_s, assisted_s):
             "assisted_only": len(assisted_hits - manual_hits),
             "neither": before["queries"] - len(manual_hits | assisted_hits),
         },
+        "retrieval_error_comparison": error_comparison,
         "export_hash_matches": export_matches,
         "seconds_saved": round(manual_s - assisted_s, 4),
         "accepted": accepted,

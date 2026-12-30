@@ -148,6 +148,11 @@ The fixture uses two generated clips with the same filename in different
 folders, a simulated model and two temporary catalogs. It compares the
 exports with actual offline searches after renaming the temporary folder.
 
+For [paired error counts](../results/tagging.md#compare-search-errors-across-passes),
+run `python -m unittest tests.test_tag_workflow.TagTrialTests`.
+Check that equal totals can hide different errors, repeated range
+hits count once and neither paths nor keywords appear in the report.
+
 The [accuracy memory tests](../results/accuracy.md#sample-memory-during-accuracy-checks)
 in `tests.test_accuracy` and `tests.test_accuracy_comparison` use simulated
 readings. For real samples, install psutil and enable `--sample-memory`.

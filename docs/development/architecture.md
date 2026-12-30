@@ -854,6 +854,9 @@ For each pass, the scorer compares the clip sets for each reference
 keyword, including hits on saved ranges. It reports aggregate
 [search errors](../decisions/0075-offline-search-errors.md) from the
 same exports without another scan or model call.
+Paired reports also [compare individual errors](../decisions/0075-offline-search-errors.md#compare-errors-across-passes)
+by keyword and clip within the scorer. Only aggregate counts reach
+the report. A failed query can contain several errors.
 
 The [guided comparison](../results/tagging.md#guided-browser-trial) uses
 [`tools/observe_tags.py`](../../tools/observe_tags.py) to open fresh library

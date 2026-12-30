@@ -222,6 +222,7 @@ class InferenceCostTests(unittest.TestCase):
                 "seconds_saved",
                 "missed",
                 "retrieval_errors",
+                "retrieval_error_comparison",
                 "analyzed_clips",
             ):
                 self.assertNotIn(name, data)
@@ -480,6 +481,46 @@ class TagTrialTests(unittest.TestCase):
                 "new_incorrect": 2,
             },
         )
+
+    def test_equal_retrieval_error_totals_preserve_distinct_clip_keyword_pairs(self):
+        from tests.test_tag_retrieval import reports
+
+        entries = (
+            (["café"], ["river", "unlisted"], ["ＲＩＶＥＲ", "unlisted"]),
+            (["café"], ["river"], ["CAFÉ", "summit"]),
+            (["café"], ["Cafe\u0301", "summit"], ["River"]),
+            (["river", "summit"], ["river", "summit", "café"], ["river", "summit", "café"]),
+        )
+        run, review = reports(*[("", "", "") for _ in entries])
+        truth = {"clips": {}}
+        manual = {**self.export, "rows": []}
+        assisted = {**self.export, "rows": []}
+        for i, (gold, before, after) in enumerate(entries):
+            row = {
+                **self.row,
+                "id": run["analyzed_clips"][i]["id"],
+                "path": f"private/{i}.mp4",
+            }
+            truth["clips"][str(i)] = {"path": row["path"], "tags": gold}
+            manual["rows"].append({**row, "ranges": [{"keywords": before}]})
+            assisted["rows"].append({**row, "ranges": [{"keywords": after}]})
+
+        report = score(truth, manual, assisted, review, run, 5, 7)
+
+        for side in ("manual", "assisted"):
+            errors = report[side]["retrieval_errors"]
+            self.assertEqual((errors["missing_matches"], errors["extra_matches"]), (2, 4))
+        self.assertEqual(
+            report.get("retrieval_error_comparison"),
+            {
+                "missing_matches": {"both": 1, "manual_only": 1, "assisted_only": 1},
+                "extra_matches": {"both": 2, "manual_only": 2, "assisted_only": 2},
+            },
+        )
+        serialized = json.dumps(report, ensure_ascii=False)
+        for private in ("private/", "café", "river", "summit", "unlisted"):
+            self.assertNotIn(private, serialized)
+        self.assertNotIn("retrieval_error_comparison", manual_baseline(truth, manual, 5))
 
     def test_retrieval_errors_classify_reference_queries_and_count_clip_matches(self):
         entries = {
