@@ -389,6 +389,66 @@ def trial(base, browser, sources, args):
     return {**result, "source_changes": 0}
 
 
+def print_summary(result):
+    """Render only aggregate scores and costs from a completed human trial."""
+    paired = "assisted" in result
+    stages = ("manual", "assisted") if paired else ("manual",)
+    lines = []
+    peaks = {}
+    for stage in stages:
+        metrics = result[stage]
+        errors = metrics["retrieval_errors"]
+        sampled = metrics.get("sampled_memory")
+        peak = sampled["peak_rss_bytes"] if sampled is not None else None
+        peaks[stage] = peak
+        if peak is not None:
+            memory = f"{peak:,} bytes"
+        else:
+            memory = "not sampled" if sampled is None else "unavailable"
+        tags = (
+            f"{stage.title()} whole-clip tags · {metrics['correct']} correct, "
+            f"{metrics['wrong']} wrong, {metrics['missed']} missed"
+        )
+        exact = f"{metrics['offline_exact_retrievals']}/{metrics['queries']}"
+        searches = (
+            f"  Offline searches · {exact} exact · Missing matches {errors['missing_matches']}"
+            f" · Extra matches {errors['extra_matches']}"
+        )
+        cost = (
+            f"  Cost · {metrics['elapsed_seconds']:.4f} s elapsed"
+            f" · {metrics['cpu_seconds']:.4f} s CPU · Work {metrics['work_bytes']:,} bytes"
+            f" · Sampled peak RSS {memory}"
+        )
+        lines.extend((tags, searches, cost))
+    if paired:
+        comparison = result["retrieval_comparison"]
+        manual, assisted = result["manual"], result["assisted"]
+        elapsed = assisted["elapsed_seconds"] - manual["elapsed_seconds"]
+        cpu = assisted["cpu_seconds"] - manual["cpu_seconds"]
+        work = assisted["work_bytes"] - manual["work_bytes"]
+        difference = (
+            f"Assisted minus manual · {elapsed:+.4f} s elapsed · {cpu:+.4f} s CPU "
+            f"· Work {work:+,} bytes"
+        )
+        if peaks["manual"] is not None and peaks["assisted"] is not None:
+            peak_difference = peaks["assisted"] - peaks["manual"]
+            difference += f" · Sampled peak RSS {peak_difference:+,} bytes"
+        inference_time = f"Inference · {result['inference_elapsed_seconds']:.4f} s"
+        if result["gpu_usage"] is None:
+            inference_time += " · GPU usage unavailable"
+        proposals = (
+            f"Proposals · {result['accepted']} accepted, {result['edited']} edited, "
+            f"{result['dismissed']} dismissed, {result['missed_proposals']} missed, "
+            f"{result['incorrect_proposals']} incorrect"
+        )
+        search_change = (
+            f"Exact offline searches · {comparison['assisted_only']} gained, "
+            f"{comparison['manual_only']} lost"
+        )
+        lines.extend((proposals, inference_time, search_change, difference))
+    print("\n".join(lines), file=sys.stderr)
+
+
 def main():
     p = PrivateArgumentParser(
         prog="python -m tools.observe_tags", description=__doc__, allow_abbrev=False
@@ -432,8 +492,11 @@ def main():
     p.add_argument(
         "--report", type=Path, metavar="PATH", help="save the aggregate to a new private file"
     )
+    p.add_argument("--summary", action="store_true", help="print a human trial summary to stderr")
     p.add_argument("files", nargs="*", type=Path)
     args = p.parse_args()
+    if args.summary and not (args.compare or args.manual_only):
+        p.usage_error("--summary requires --compare or --manual-only.")
     if not __debug__ or bool(args.files) == args.check:
         p.usage_error("Provide 3–8 short MP4 or LRF files, or use --check alone with a model.")
     if args.sample_memory and (args.label or args.verify_labels):
@@ -464,6 +527,8 @@ def main():
         p.usage_error("Choose an installed local model and the first timed method.")
     result = run_with_report(args.report, files=args.files, run=lambda: _run_trial(args))
     print(json.dumps(result, indent=2, allow_nan=False))
+    if args.summary:
+        print_summary(result)
 
 
 def _run_trial(args):

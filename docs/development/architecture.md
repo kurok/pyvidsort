@@ -882,6 +882,11 @@ Paired reports also [compare individual errors](../decisions/0075-offline-search
 by keyword and clip within the scorer. Only aggregate counts reach
 the report. A failed query can contain several errors.
 
+The optional [terminal summary](../decisions/0030-tag-trials.md#summarize-completed-trials)
+reads the completed trial result after any requested report has been
+published. It formats selected counts and cost differences on standard
+error outside the timed passes. This adds no queries or model requests.
+
 The [guided comparison](../results/tagging.md#guided-browser-trial) uses
 [`tools/observe_tags.py`](../../tools/observe_tags.py) to open fresh library
 sessions on the same numbered copies. Playwright adds trial controls only to

@@ -216,6 +216,38 @@ time minus assisted time. Check both retrieval counts and errors before
 deciding whether any time saving is useful. See the
 [measurement notes](test-history.md#guided-tagging-checks).
 
+### Read the tagging summary
+
+Add `--summary` before the clips in a manual or paired trial. For example,
+after the organizer has [verified the labels](#verify-the-labels-before-review),
+run the following with a different reviewer.
+
+```sh
+python -m tools.observe_tags --compare "$trial/answers.json" \
+  --model gemma4-fast --first manual --sample-memory --summary \
+  clip1.LRF clip2.LRF clip3.LRF
+```
+
+The summary goes to standard error after the trial succeeds. Standard
+output and any `--report` file still contain the same JSON. You can also
+use `--summary` with `--manual-only`. Labeling, verification and scripted
+checks refuse it.
+
+Read whole-clip errors separately from offline searches. A search can
+miss two expected clips even when the remaining clips have the right
+tags.
+In a paired run, **gained** counts searches that returned exactly the
+right clips only with assistance. **Lost** counts the reverse. One gain
+and one loss can leave the total unchanged. Proposal errors describe
+the model's original suggestions, before the reviewer fixed any tags.
+
+The cost difference subtracts manual from assisted. For example,
+`-3.0000 s elapsed` means the assisted pass took three seconds less.
+Inference is already part of that pass. **Work** measures files in the
+work directory at the end of each pass. Compare peak resident memory
+only when both passes have samples. An unavailable reading differs
+from a measured zero. Keep the JSON for the full trial details.
+
 ### Compare the same searches
 
 In a paired report from `tools.evaluate_tags` or a completed human

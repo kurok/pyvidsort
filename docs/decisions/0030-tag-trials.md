@@ -198,6 +198,23 @@ This tests whether a clip can be identified across samples. Stable but
 incorrect words can succeed and accurate common words can tie. Keep the
 independently labeled evaluation and the product's keyword search unchanged.
 
+### Summarize completed trials
+
+Keep the [terminal summary](../results/tagging.md#read-the-tagging-summary)
+opt-in for manual and paired sessions. Use the same validated totals
+as the JSON report after source checks, cleanup and any requested
+[private publication](0067-private-trial-reports.md). Print only
+aggregates on standard error so tools can still parse standard output.
+Do not expose reference terms or clip names. Exclude scripted checks
+to keep rehearsals separate from observations.
+
+Show gains and losses separately. An unchanged total can hide a
+regression for a particular search. Compute cost differences in one
+direction, assisted minus manual. Compare sampled peaks only if both
+readings exist. A session-wide peak cannot stand in for either pass.
+The [focused checks](../../tests/test_observe_tags.py) use synthetic
+results and leave the trial evidence requirement unchanged.
+
 ## Alternatives and consequences
 
 Inferring coverage from the number of labels would drop clips that

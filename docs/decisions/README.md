@@ -60,7 +60,7 @@ came with the segment feature.
 | [0027](0027-original-soundtracks.md) | Accepted | Audition a checked original track with the selected picture in a bounded preview |
 | [0028](0028-named-keepers.md) | Accepted | Named keeper preference, target-only estimates and invalidation on disconnect |
 | [0029](0029-preview-eviction.md) | Accepted | Managed preview names, explicit access times and checked eviction |
-| [0030](0030-tag-trials.md) | Accepted | Match completed clips and proposal IDs before scoring local tag trials |
+| [0030](0030-tag-trials.md) | Accepted | Verify clips and proposal IDs before scoring and summarizing local tag trials |
 | [0031](0031-keyword-sources.md) | Accepted | Resolve each whole-clip keyword to its local source and revision on demand |
 | [0032](0032-generated-edits.md) | Accepted | Filter generated trim outputs from inventory using local operation records |
 | [0033](0033-shared-samples.md) | Accepted | Reuse opt-in color samples under the shared preview cap for local tagging |

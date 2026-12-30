@@ -93,6 +93,10 @@ success.
   [Compare the same keyword and clip](../results/tagging.md#compare-search-errors-across-passes)
   across passes even when the total number of misses is unchanged.
 
+Use [`--summary`](../results/tagging.md#read-the-tagging-summary) to
+discuss gains and losses with the reviewer after the trial. Keep the
+aggregate report for model details and comparison across sessions.
+
 An organizer can [run a manual baseline](../results/tagging.md#time-manual-tagging-without-a-model)
 without an installed model. Save fresh material for the paired trial.
 The baseline alone leaves the criterion above unverified.

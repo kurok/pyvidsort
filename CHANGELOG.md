@@ -37,6 +37,10 @@ separate backup.
   in the read-only benchmark. The report shows signed differences for
   each comparable stage using measurements already collected.
 
+- [Read a tagging summary](docs/results/tagging.md#read-the-tagging-summary)
+  with `tools.observe_tags --summary`. Compare exact offline searches,
+  tag errors and costs in the terminal while keeping the JSON output.
+
 - [Paired tagging reports](docs/results/tagging.md#compare-search-errors-across-passes)
   show how many missing and extra matches the two methods have in
   common and how many occur with only one method.
