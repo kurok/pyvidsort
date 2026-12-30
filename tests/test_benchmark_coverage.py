@@ -120,6 +120,145 @@ class CoverageTests(unittest.TestCase):
         )
         self.assertNotIn("sampled_memory", self.run_main("--rank")[1])
 
+    def test_repeat_costs_are_signed_deltas_of_the_existing_stage_measurements(self):
+        seen = set()
+
+        def stage(home, command, *args, **kwargs):
+            key = home, command
+            warm = key in seen
+            seen.add(key)
+            data = self.stage(home, command, *args, **kwargs)
+            data["metrics"].update(
+                elapsed_seconds=1.00024 if warm else 2.00048,
+                cpu_seconds=0.72226 if warm else 0.0,
+                measured_read_bytes=0 if command == "scan" or warm else 30,
+                peak_rss_bytes=10000 if warm else 5000,
+            )
+            data["cache_bytes"] = 0 if warm else 30
+            (home / "catalog.sqlite").write_bytes(bytes(640 if warm else 512))
+            data["device_read_bytes"] = 52 if warm else 0
+            data["sampled_memory"] = {"peak_rss_bytes": 0 if warm else 100}
+            return data
+
+        with (
+            patch.object(benchmark, "execute", side_effect=stage) as execute,
+            patch.object(benchmark, "first_preview", return_value={"source": "master"}),
+        ):
+            report = benchmark.measure(self.source, self.home, 1, rank=True)
+        self.assertEqual(execute.call_count, 12)
+        scans = {
+            "elapsed_seconds": -1.0002,
+            "cpu_seconds": 0.7223,
+            "measured_read_bytes": 0,
+            "catalog_bytes": 128,
+            "cache_bytes": -30,
+            "device_read_bytes": 52,
+            "sampled_peak_rss_bytes": -100,
+        }
+        analysis = {**scans, "measured_read_bytes": -30}
+        self.assertEqual(
+            report.get("repeat_costs"),
+            {
+                "inventory": scans,
+                "light": scans,
+                "deep": scans,
+                "analyze": analysis,
+                "rank": analysis,
+            },
+        )
+        self.assertNotIn(str(self.source), json.dumps(report))
+        self.assertNotIn(self.master, json.dumps(report))
+
+    def test_repeat_costs_preserve_unknown_readings_without_inventing_a_peak(self):
+        def stage(home, command, *args, **kwargs):
+            warm = (home / "catalog.sqlite").exists()
+            data = self.stage(home, command, *args, **kwargs)
+            data["metrics"].update(elapsed_seconds=0, cpu_seconds=None, peak_rss_bytes=200)
+            if warm:
+                data["sampled_memory"] = {"peak_rss_bytes": None}
+                data["device_read_bytes"] = 0
+            else:
+                data["sampled_memory"] = {"peak_rss_bytes": 0}
+            return data
+
+        with patch.object(benchmark, "execute", side_effect=stage):
+            report = benchmark.measure(self.source, self.home, 1, scans_only=True)
+        expected = {
+            "elapsed_seconds": 0.0,
+            "cpu_seconds": None,
+            "measured_read_bytes": 0,
+            "catalog_bytes": 0,
+            "cache_bytes": 0,
+            "device_read_bytes": None,
+            "sampled_peak_rss_bytes": None,
+        }
+        self.assertEqual(
+            report.get("repeat_costs"), dict.fromkeys(("inventory", "light", "deep"), expected)
+        )
+
+    def test_repeat_costs_are_null_for_error_warning_or_incomplete_pairs(self):
+        seen = set()
+
+        def stage(home, command, *args, **kwargs):
+            key = home, command
+            warm = key in seen
+            seen.add(key)
+            data = self.stage(home, command, *args, **kwargs)
+            if warm and command == "rank":
+                data["errors"] = [{"error": self.master}]
+            if not warm and command == "analyze":
+                data["complete"] = False
+            if not warm and command == "scan" and "light" in args:
+                data["warnings"] = [self.master]
+            return data
+
+        with (
+            patch.object(benchmark, "first_preview", return_value={"source": "master"}),
+            patch.object(benchmark, "execute", side_effect=stage),
+        ):
+            report = benchmark.measure(self.source, self.home, 1, rank=True)
+        self.assertEqual(report["incomplete_stages"], ["light_cold", "analyze_cold", "rank_warm"])
+        costs = report["repeat_costs"]
+        for name in ("light", "analyze", "rank"):
+            self.assertIsNone(costs[name])
+        self.assertIsNotNone(costs["deep"])
+        self.assertNotIn(self.master, json.dumps(report))
+
+    def test_repeat_costs_are_null_when_coverage_changes(self):
+        seen = set()
+        other = "other.mp4"
+
+        def stage(home, command, *args, **kwargs):
+            key = home, command
+            warm = key in seen
+            seen.add(key)
+            data = self.stage(home, command, *args, **kwargs)
+            if command == "scan":
+                data["clips"].append({**data["clips"][0], "path": other, "lrf": None})
+                if "light" in args:
+                    # Metadata coverage counts stay equal while the covered clip changes.
+                    data["clips"][1 if warm else 0]["metadata"] = None
+            elif warm and command == "analyze":
+                data["insufficient"] = [self.master]
+            elif warm and command == "rank":
+                data["sources"] = {"lrf": 1}
+            return data
+
+        with (
+            patch.object(benchmark, "execute", side_effect=stage),
+            patch.object(benchmark, "first_preview", return_value={"source": "master"}),
+        ):
+            report = benchmark.measure(self.source, self.home, 2, rank=True)
+        self.assertTrue(report["complete"])
+        costs = report.get("repeat_costs", {})
+        for stage in ("light", "analyze", "rank"):
+            with self.subTest(stage=stage):
+                self.assertIn(stage, costs)
+                self.assertIsNone(costs[stage])
+        self.assertIn("deep", costs)
+        self.assertIsNotNone(costs["deep"])
+        self.assertNotIn(self.master, json.dumps(report))
+
     def test_missing_memory_sampler_stops_before_media_access(self):
         with patch.dict(sys.modules, psutil=None):
             status, out, _, execute, roster = self.run_main("--sample-memory")
@@ -243,6 +382,7 @@ class CoverageTests(unittest.TestCase):
         self.assertIsNone(report["exact"]["groups"])
         self.assertFalse(report["complete"])
         self.assertEqual(report["incomplete_stages"], ["exact"])
+        self.assertEqual(set(report["repeat_costs"]), {"inventory", "light", "deep", "analyze"})
         self.assertNotIn(self.master, out.getvalue())
 
     def test_bad_arguments_do_not_echo_private_names(self):
@@ -331,6 +471,9 @@ class CoverageTests(unittest.TestCase):
             report["incomplete_stages"], ["light_cold", "light_warm", "deep_cold", "deep_warm"]
         )
         self.assertNotIn("first_jpeg", report)
+        self.assertIsNotNone(report["repeat_costs"]["inventory"])
+        self.assertIsNone(report["repeat_costs"]["light"])
+        self.assertIsNone(report["repeat_costs"]["deep"])
 
     def compare_large_pair(self, **limits):
         """Run the real comparison on sparse files. Simulate its reads, keep its budget."""

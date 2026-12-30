@@ -29,6 +29,10 @@ separate backup.
   show how often offline searches miss clips, return extras or do both.
   Each pass also counts the missing and extra matches.
 
+- [Compare the cost of a repeat scan](docs/results/test-history.md#compare-first-and-repeat-costs)
+  in the read-only benchmark. The report shows signed differences for
+  each comparable stage using measurements already collected.
+
 - [Paired tagging reports](docs/results/tagging.md#compare-search-errors-across-passes)
   show how many missing and extra matches the two methods have in
   common and how many occur with only one method.
