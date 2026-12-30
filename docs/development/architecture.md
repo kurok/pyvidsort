@@ -860,6 +860,12 @@ keyword](../decisions/0052-tag-corrections.md) on the open clip. The library
 preview and single-use ticket still apply. A reviewed suggestion that supplied
 the word changes in the same transaction.
 
+For a [manual baseline](../results/tagging.md#time-manual-tagging-without-a-model),
+the same tool opens only the manual session. It checks the reference
+against the copies, scores the export with `manual_baseline` and verifies
+actual offline search results. [ADR 0076](../decisions/0076-guided-manual-tagging.md)
+keeps this path independent of model setup and paired measurements.
+
 ## Change history
 
 Read the [architecture decision records](../decisions/README.md) for

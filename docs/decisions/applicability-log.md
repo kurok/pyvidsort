@@ -10,6 +10,12 @@ go at the top. Earlier counts describe the project on the date shown.
   [two-catalog check](../../tests/test_tag_workflow.py) exercises a
   range that adds an unexpected clip to an otherwise exact search.
 
+- 30 December 2026 · [Guided manual tagging](0076-guided-manual-tagging.md)
+  reuses [tag scoring](0030-tag-trials.md), [private report publication](0067-private-trial-reports.md)
+  and the [offline error counts](0075-offline-search-errors.md). The
+  [trial tests](../../tests/test_observe_tags.py) cover mode selection,
+  worksheet checks and offline agreement without a model.
+
 - 30 December 2026 · [Firefox for two creator trials](0074-firefox-creator-trials.md)
   retains the [offline lookup](0023-offline-reference.md) request restrictions
   and the [labeling](0069-guided-accuracy-labels.md) worksheet format.

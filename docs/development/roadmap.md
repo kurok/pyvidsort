@@ -100,6 +100,17 @@ copies and leave those criteria open for independent observations.
 [ADR 0063](../decisions/0063-creator-trial-evidence.md) describes which results
 can be saved and when. No trial can approve cleanup or change a default.
 
+### Time manual tagging without a model
+
+For [#30](https://github.com/kurok/pyvidsort/issues/30), a reviewer can
+[time a manual pass](../results/tagging.md#time-manual-tagging-without-a-model)
+on numbered copies and check offline search against independent labels.
+[ADR 0076](../decisions/0076-guided-manual-tagging.md) keeps the result
+separate from a paired comparison. No model or USB drive is needed.
+The creator comparison still requires both methods.
+A [generated browser check](../results/test-history.md#guided-tagging-checks)
+verified two offline searches on four clips with inference blocked.
+
 ### Local measurements for the remaining criteria
 
 [PR #315](https://github.com/kurok/pyvidsort/pull/315) merged at

@@ -89,6 +89,10 @@ success.
   For each pass, [count missing and extra search results](../results/tagging.md#why-an-offline-search-failed)
   separately. Include matches on saved ranges.
 
+An organizer can [run a manual baseline](../results/tagging.md#time-manual-tagging-without-a-model)
+without an installed model. Save fresh material for the paired trial.
+The baseline alone leaves the criterion above unverified.
+
 ## 3. Compare like-for-like reviews · [#2](https://github.com/kurok/pyvidsort/issues/2)
 
 - [ ] Have an organizer

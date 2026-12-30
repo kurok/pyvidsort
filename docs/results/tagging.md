@@ -97,6 +97,39 @@ clip versions and the worksheet. At least one clip must have a keyword.
 This verifies the inputs only. The timed comparison checks them again.
 Only an independent reviewer can tell whether the terms are useful.
 
+### Time manual tagging without a model
+
+Use this mode to measure manual tagging and offline search before setting
+up a model. Have an organizer [prepare the answers](#prepare-independent-answers)
+and a different person tag the same clips in the same order. The reviewer
+should have no access to the answers.
+
+```sh
+python -m tools.observe_tags --manual-only "$trial/answers.json" \
+  --report "$trial/manual-baseline.json" clip1.LRF clip2.LRF clip3.LRF
+```
+
+Use a new report name in a private directory outside the checkout and
+clip folders. Omit `--report` for terminal output only. Add
+`--sample-memory` before the clips for optional process-tree sampling.
+Leave out `--model`, `--auto-policy` and `--first`.
+
+Click **Start manual pass**. Play each numbered copy, enter the words
+you would search for, preview and apply changes, then confirm the clip.
+Finish the pass after the last clip. Closing the browser cancels the trial.
+
+Read the `manual` section for elapsed time, CPU seconds, work directory
+size and label counts. The timer excludes clip preparation, export and
+the offline check. The tool temporarily hides the numbered copies and
+checks actual offline searches against the export. Compare
+`offline_exact_retrievals` with `queries`, then check [missing and extra
+matches](#why-an-offline-search-failed). The report omits the search terms
+and clip names.
+
+A standalone pass cannot establish time saved. To compare methods, use
+the paired command below with fresh material or another reviewer. Reusing
+the same reviewer and clips can give the second session an advantage.
+
 ### Time both methods
 
 Have a different person review the same files. Start with either method.
@@ -110,7 +143,7 @@ python -m tools.observe_tags --compare "$trial/answers.json" \
 
 To [save the aggregate result](../development/creator-trial.md#save-a-private-trial-report),
 add `--report "$trial/tagging.json"` before the clips. Use a new name each
-time. This option works with `--compare` and scripted `--check` runs.
+time. This option works with `--manual-only`, `--compare` and scripted `--check` runs.
 Keep the answer file separate. The labeling and verification commands
 refuse `--report`.
 
@@ -228,8 +261,9 @@ outside the reference never creates a query. Compare the counts across
 passes before interpreting a change in search accuracy. The report
 keeps the keywords and clip names private.
 
-The [manual baseline](#measure-usefulness-privately) works without a
-model. The export scorer predicts results within the labeled set.
+Both the [guided manual pass](#time-manual-tagging-without-a-model)
+and [manual export scorer](#measure-usefulness-privately) work without a model.
+The export scorer predicts results within the labeled set.
 The guided comparison also runs the searches offline. Scripted checks
 and inference-only reports omit these scores.
 

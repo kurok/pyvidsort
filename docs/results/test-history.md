@@ -1547,6 +1547,15 @@ model terms in the source library.
 
 ### Guided tagging checks
 
+On 30 December 2026, a headless Chrome rehearsal exercised the
+[standalone manual pass](tagging.md#time-manual-tagging-without-a-model)
+on four generated LRF previews in a temporary folder. The test supplied
+a matching worksheet, drove the existing manual controls and blocked
+inference. Only the manual stage ran. Both offline queries returned
+the expected clip sets, with zero model calls and zero observed source
+changes. No report was retained. These scripted actions provide no
+measurement of human accuracy or tagging time.
+
 Run `python -m unittest -v tests.test_observe_tags tests.test_tag_workflow tests.test_tag_retrieval`
 with the browser environment. The generated Chrome test cancels an
 edit, refuses empty or unchanged corrections and applies a real rename.
@@ -1561,8 +1570,8 @@ times and an overfull frame. A reviewer can still rename a term to a
 word outside the suggestion vocabulary.
 
 The [guided browser trial](tagging.md#guided-browser-trial)
-collects independent reference labels first and measures two fresh
-review catalogs. For a rehearsal on macOS, use the
+uses independent reference labels and measures two fresh review
+catalogs in paired mode. For a rehearsal on macOS, use the
 [browser environment](#local-browser-review) and the installed MLX
 models. The following commands accept generated inputs only.
 
