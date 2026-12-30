@@ -508,6 +508,10 @@ dialog::backdrop {
   margin: 10px 0;
   font-size: 13px;
 }
+#reconnectPosition {
+  width: min(100%, 22rem);
+  min-width: 0;
+}
 #referenceState {
   color: var(--hint);
 }

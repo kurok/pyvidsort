@@ -13,6 +13,10 @@ separate backup.
 
 ### Added
 
+- In the [offline library](docs/guide/library.md#reconnect-a-selected-clip),
+  choose a saved range before reconnecting the drive. The clip opens paused
+  at that time and the search still shows why the clip matched.
+
 - The [local trial tools](docs/results/test-history.md#sample-memory-for-each-stage)
   can sample memory separately for each scan, review and tagging pass.
   [Paired tag reports](docs/results/tagging.md#compare-the-same-searches)

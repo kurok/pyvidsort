@@ -13,7 +13,8 @@ let active,
   lastBatch,
   ticket,
   seq = 0,
-  opening = 0;
+  opening = 0,
+  reconnectingAt;
 const selected = new Set();
 const fields = {
   project: "Project",
@@ -86,7 +87,7 @@ $("pair").onclick = async () => {
 };
 function updateSelection() {
   groupReview();
-  $("reconnect").disabled = !!selected.size;
+  updateReconnect();
   $("pair").disabled = selected.size !== 2;
   $("editHeading").textContent = selected.size
     ? "Edit " + amount(selected.size, "checked clip")
@@ -503,6 +504,25 @@ $("keywordSources").ontoggle = async () => {
     if (id === opening) target.replaceChildren(showMessage(node("li"), error.message));
   }
 };
+function updateReconnect() {
+  const disabled = !!selected.size || reconnectingAt === opening;
+  $("reconnect").disabled = disabled;
+  $("reconnectRange").disabled = disabled;
+}
+function reconnectPositions(item) {
+  const menu = $("reconnectRange");
+  menu.replaceChildren();
+  $("reconnectPosition").hidden = true;
+  if (!item?.duration || item.data.choice === "unknown") return;
+  menu.add(new Option("Search position · " + item.seek + " s", ""));
+  item.data.ranges.forEach((range, index) => {
+    if (range.start === item.seek || range.end > item.duration) return;
+    const span = range.start + "–" + range.end + " s";
+    const label = visibleText([span, range.name, ...range.keywords].filter(Boolean).join(" · "));
+    menu.add(new Option(label.length > 120 ? label.slice(0, 119) + "…" : label, String(index)));
+  });
+  $("reconnectPosition").hidden = menu.length < 2;
+}
 async function choose(item, reconnecting = false) {
   ++evidenceRequest;
   $("findings").replaceChildren();
@@ -539,6 +559,7 @@ async function choose(item, reconnecting = false) {
   $("offline").hidden = !!item?.editable;
   const canReconnect = item?.complete && !item.online && item.volume === $("volume").textContent;
   $("reconnect").hidden = !canReconnect;
+  reconnectPositions(canReconnect ? item : null);
   $("offline").textContent = !item
     ? "Change your search to see more clips."
     : item.data.choice === "unknown"
@@ -585,6 +606,7 @@ async function choose(item, reconnecting = false) {
     $("selects").append(b);
   }
   if (!item.editable) return true;
+  const seek = reconnecting ? (item.resume_at ?? item.seek) : item.seek;
   try {
     const r = await request("open", {
       id: item.id,
@@ -597,13 +619,13 @@ async function choose(item, reconnecting = false) {
       $("openPlayer").hidden = false;
       $("openPlayer").onclick = () => {
         video.pause();
-        const startAt = video.readyState ? video.currentTime : item.seek;
+        const startAt = video.readyState ? video.currentTime : seek;
         window.inspectPair([{ ...r.card, startAt }], request, () => search(), item.volume);
       };
     }
     video.onloadedmetadata = () => {
       if (id === opening) {
-        video.currentTime = item.seek;
+        video.currentTime = seek;
         $("storeStill").disabled = false;
       }
     };
@@ -624,16 +646,21 @@ async function choose(item, reconnecting = false) {
 async function reconnectSelected() {
   const item = active;
   if (!item || item.online || !item.complete || selected.size || !lastQuery) return false;
-  $("reconnect").disabled = true;
+  const version = opening;
+  reconnectingAt = version;
+  updateReconnect();
   try {
     return await search(undefined, item);
   } finally {
-    if (active === item) $("reconnect").disabled = !!selected.size;
+    if (reconnectingAt === version) {
+      reconnectingAt = undefined;
+      updateReconnect();
+    }
   }
 }
 $("reconnect").onclick = reconnectSelected;
 async function search(save, resume, page, done) {
-  const id = ++seq;
+  const id = ++seq, version = opening;
   notice();
   try {
     let query = {
@@ -663,12 +690,25 @@ async function search(save, resume, page, done) {
     if (resume) query = { ...lastQuery, offline: false };
     else if (page !== undefined) query = { ...lastQuery, offset: page };
     const body = { ...query, save };
-    if (resume) body.resume = { id: resume.id, revision: resume.revision, seek: resume.seek };
+    if (resume) {
+      body.resume = { id: resume.id, revision: resume.revision, seek: resume.seek };
+      const choice = $("reconnectRange").value;
+      if (choice !== "") {
+        const index = Number(choice);
+        const { start, end } = resume.data.ranges[index];
+        body.resume.range = { index, start, end };
+      }
+    }
     const r = await request("find", body);
-    if (seq !== id || (resume && (active !== resume || selected.size))) return false;
+    if (seq !== id || (resume && (version !== opening || selected.size))) return false;
     const match = r.items.find((i) => i.id === active?.id);
     if (resume) {
-      if (!match?.editable || match.revision !== resume.revision || match.seek !== resume.seek) {
+      if (
+        !match?.editable ||
+        match.revision !== resume.revision ||
+        match.seek !== resume.seek ||
+        match.resume_at !== body.resume.range?.start
+      ) {
         notice("This clip or range changed. Search again.");
         return false;
       }
@@ -705,7 +745,7 @@ async function search(save, resume, page, done) {
     else if (r.warnings.length) notice(r.warnings.join(" "));
     return opened;
   } catch (e) {
-    if (seq === id && (!resume || active === resume)) notice(e.message);
+    if (seq === id && (!resume || opening === version)) notice(e.message);
     return false;
   }
 }
