@@ -288,11 +288,12 @@ class ReferenceTests(unittest.TestCase):
 
         playwright = SimpleNamespace(sync_playwright=MagicMock())
         with tempfile.TemporaryDirectory() as outputs:
-            for sample in (False, True):
-                destination = Path(outputs) / f"report-{sample}.json"
+            for sample, summary in ((False, False), (False, True), (True, True)):
+                destination = Path(outputs) / f"report-{sample}-{summary}.json"
                 memory = ["--sample-memory"] if sample else []
+                options = ["--summary"] if summary else []
                 with (
-                    self.subTest(sample=sample),
+                    self.subTest(sample=sample, summary=summary),
                     patch(
                         "sys.argv",
                         [
@@ -302,6 +303,7 @@ class ReferenceTests(unittest.TestCase):
                             "--report",
                             str(destination),
                             *memory,
+                            *options,
                             *map(str, self.files),
                         ],
                     ),
@@ -311,6 +313,7 @@ class ReferenceTests(unittest.TestCase):
                     patch.object(trial, "require_sampler"),
                     patch.object(trial, "inference", side_effect=AssertionError),
                     redirect_stdout(io.StringIO()) as out,
+                    redirect_stderr(io.StringIO()) as err,
                 ):
                     trial.main()
                 manual = {
@@ -345,8 +348,19 @@ class ReferenceTests(unittest.TestCase):
                 self.assertEqual(json.loads(out.getvalue()), expected)
                 self.assertEqual(json.loads(destination.read_text()), expected)
                 self.assertEqual(destination.stat().st_mode & 0o077, 0)
+                if summary:
+                    peak = "100 bytes" if sample else "not sampled"
+                    self.assertEqual(
+                        err.getvalue(),
+                        "Manual whole-clip tags · 1 correct, 0 wrong, 1 missed\n"
+                        "  Offline searches · 1/2 exact · Missing matches 1 · Extra matches 0\n"
+                        "  Cost · 4.0000 s elapsed · 1.0000 s CPU · Work 2 bytes"
+                        f" · Sampled peak RSS {peak}\n",
+                    )
+                else:
+                    self.assertEqual(err.getvalue(), "")
         self.assertEqual(
-            reviewed, [("manual", None, 3, False, False), ("manual", None, 3, False, True)]
+            reviewed, [("manual", None, 3, False, False)] * 2 + [("manual", None, 3, False, True)]
         )
         self.assertEqual([path.read_bytes() for path in self.files], [b"\x01", b"\x02", b"\x03"])
 
@@ -809,6 +823,138 @@ class ReferenceTests(unittest.TestCase):
             self.assertEqual(error.exception.code, 2)
             self.assertIn("--report requires --compare or --check", err.getvalue())
             self.assertNotIn(destination.name, err.getvalue())
+            self.assertFalse(destination.exists())
+
+    def test_cli_rejects_summary_before_reference_or_scripted_trial_starts(self):
+        for mode, options in (
+            ("--label", ["private-key.json", *map(str, self.files)]),
+            ("--verify-labels", ["private-key.json", *map(str, self.files)]),
+            ("--check", ["--model", "gemma4-fast", "--first", "manual"]),
+        ):
+            with (
+                self.subTest(mode=mode),
+                patch("sys.argv", ["observe_tags", "--summary", mode, *options]),
+                patch.object(trial, "verify_labels", side_effect=AssertionError),
+                patch.object(trial, "_run_trial", side_effect=AssertionError),
+                redirect_stdout(io.StringIO()) as out,
+                redirect_stderr(io.StringIO()) as err,
+                self.assertRaises(SystemExit) as error,
+            ):
+                trial.main()
+            self.assertEqual(error.exception.code, 2)
+            self.assertIn("--summary requires --compare or --manual-only.", err.getvalue())
+            self.assertNotIn("private-", err.getvalue())
+            self.assertEqual(out.getvalue(), "")
+
+    def test_comparison_summary_reports_mixed_results_and_signed_cost_changes(self):
+        aggregate = {
+            "scripted": False,
+            "clips": 3,
+            "source_changes": 0,
+            "first": "assisted",
+            "model": "gemma4-fast",
+            "manual": {
+                "correct": 2,
+                "wrong": 1,
+                "missed": 3,
+                "queries": 5,
+                "offline_exact_retrievals": 2,
+                "retrieval_errors": {"missing_matches": 3, "extra_matches": 1},
+                "elapsed_seconds": 4,
+                "cpu_seconds": 2,
+                "work_bytes": 0,
+                "sampled_memory": {"samples": 1, "peak_rss_bytes": 100},
+            },
+            "assisted": {
+                "correct": 4,
+                "wrong": 2,
+                "missed": 1,
+                "queries": 5,
+                "offline_exact_retrievals": 3,
+                "retrieval_errors": {"missing_matches": 1, "extra_matches": 2},
+                "elapsed_seconds": 6,
+                "cpu_seconds": 1,
+                "work_bytes": 512,
+                "sampled_memory": {"samples": 1, "peak_rss_bytes": 100},
+            },
+            "accepted": 3,
+            "edited": 2,
+            "dismissed": 1,
+            "missed_proposals": 1,
+            "incorrect_proposals": 3,
+            "inference_elapsed_seconds": 2,
+            "gpu_usage": None,
+            "retrieval_comparison": {"both": 1, "manual_only": 1, "assisted_only": 2, "neither": 1},
+        }
+        with tempfile.TemporaryDirectory() as outputs:
+            destination = Path(outputs) / "private-output.json"
+            args = [
+                "observe_tags",
+                "--compare",
+                "private-key.json",
+                "--model",
+                "gemma4-fast",
+                "--first",
+                "assisted",
+                "--summary",
+                "--report",
+                str(destination),
+                *map(str, self.files),
+            ]
+            for peak, sampled in ((100, "100 bytes"), (0, "0 bytes"), (None, "unavailable")):
+                aggregate["assisted"]["sampled_memory"] = {
+                    "samples": int(peak is not None),
+                    "peak_rss_bytes": peak,
+                }
+                with (
+                    self.subTest(peak=peak),
+                    patch("sys.argv", args),
+                    patch.object(trial, "_run_trial", return_value=aggregate),
+                    redirect_stdout(io.StringIO()) as out,
+                    redirect_stderr(io.StringIO()) as err,
+                ):
+                    trial.main()
+                self.assertEqual(json.loads(out.getvalue()), aggregate)
+                self.assertEqual(json.loads(destination.read_text()), aggregate)
+                destination.unlink()
+                summary = err.getvalue()
+                self.assertIn("Manual whole-clip tags · 2 correct, 1 wrong, 3 missed", summary)
+                self.assertIn(
+                    "Offline searches · 2/5 exact · Missing matches 3 · Extra matches 1", summary
+                )
+                self.assertIn("Work 0 bytes", summary)
+                self.assertIn("Assisted whole-clip tags · 4 correct, 2 wrong, 1 missed", summary)
+                self.assertIn(
+                    "Offline searches · 3/5 exact · Missing matches 1 · Extra matches 2", summary
+                )
+                self.assertIn(f"Sampled peak RSS {sampled}", summary)
+                self.assertIn(
+                    "Proposals · 3 accepted, 2 edited, 1 dismissed, 1 missed, 3 incorrect", summary
+                )
+                self.assertIn("Inference · 2.0000 s · GPU usage unavailable", summary)
+                self.assertIn("Exact offline searches · 2 gained, 1 lost", summary)
+                self.assertIn(
+                    "Assisted minus manual · +2.0000 s elapsed · -1.0000 s CPU · Work +512 bytes",
+                    summary,
+                )
+                if peak is None:
+                    self.assertNotIn("Sampled peak RSS -", summary)
+                else:
+                    self.assertIn(f"Sampled peak RSS {peak - 100:+d} bytes", summary)
+                for private in ("private-", "Café", "Shot-", "gemma4-fast"):
+                    self.assertNotIn(private, summary)
+
+            with (
+                patch("sys.argv", args),
+                patch.object(trial, "_run_trial", return_value=aggregate),
+                patch("tools.trial_report.save", side_effect=OSError),
+                redirect_stdout(io.StringIO()) as out,
+                redirect_stderr(io.StringIO()) as err,
+                self.assertRaisesRegex(SystemExit, "Could not confirm the private report"),
+            ):
+                trial.main()
+            self.assertEqual(json.loads(out.getvalue()), aggregate)
+            self.assertEqual(err.getvalue(), "")
             self.assertFalse(destination.exists())
 
     def test_selected_policy_reaches_only_assisted_review_and_is_reported(self):

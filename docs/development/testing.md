@@ -142,6 +142,12 @@ Run `python -m unittest tests.test_observe_review.DebriefTests` for the
 tests use synthetic reports and terminal input. No browser, model or
 external drive is needed.
 
+Run `python -m unittest -k summary -k manual_only_scores tests.test_observe_tags` to check
+the [terminal summary](../results/tagging.md#read-the-tagging-summary)
+with synthetic results. Check that gains and losses stay separate,
+costs keep their signs and missing memory readings stay distinct.
+The summary must leave JSON output intact and omit clip names and keywords.
+
 Run `python -m unittest tests.test_tag_workflow.TagWorkflowTests` to
 [check offline search errors](../results/tagging.md#why-an-offline-search-failed).
 The fixture uses two generated clips with the same filename in different

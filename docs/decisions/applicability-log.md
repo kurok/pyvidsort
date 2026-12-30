@@ -10,6 +10,12 @@ go at the top. Earlier counts describe the project on the date shown.
   clip and range. The filter neither creates pictures nor changes
   [eviction](0029-preview-eviction.md).
 
+- 30 December 2026 · [Tagging summaries](0030-tag-trials.md#summarize-completed-trials)
+  use the existing [offline search counts](0075-offline-search-errors.md)
+  and [pass measurements](0064-measuring-trial-passes.md).
+  [Synthetic checks](../../tests/test_observe_tags.py) cover output
+  separation, mixed search outcomes and optional memory sampling.
+
 - 30 December 2026 · [Pinned frame comparison](0023-offline-reference.md#compare-two-saved-frames-in-the-library)
   keeps a single browser snapshot and leaves [cache eviction](0029-preview-eviction.md)
   unchanged. The [reconnect check](../development/testing.md#local-browser-review)

@@ -132,6 +132,16 @@ A [four-clip check](../results/test-history.md#generated-four-clip-check)
 used 0.5900 CPU seconds for visual analysis and 0.0517 on repeat
 with all four results reused. The catalog stayed at 36 KiB.
 
+### Read the results of a tagging trial
+
+For [#30](https://github.com/kurok/pyvidsort/issues/30), an organizer
+can [read a terminal summary](../results/tagging.md#read-the-tagging-summary)
+after manual tagging or a paired trial. It separates tag errors from
+missed clips and shows when an exact search improved or regressed.
+[ADR 0030](../decisions/0030-tag-trials.md#summarize-completed-trials)
+keeps the full report available. Independent labels and a timed
+comparison are still needed.
+
 ### Local measurements for the remaining criteria
 
 [PR #315](https://github.com/kurok/pyvidsort/pull/315) merged at
