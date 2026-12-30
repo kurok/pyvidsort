@@ -305,6 +305,12 @@ for [#293](https://github.com/kurok/pyvidsort/issues/293). The [push run after
 all three jobs at `794a472`. The [four USB trials](#physical-drive-follow-up)
 passed later that day.
 
+The [first browser job for the updated #326](https://github.com/kurok/pyvidsort/actions/runs/52808960019/job/163465449397)
+failed while removing a temporary catalog after the saved-choice check.
+The [test server](testing.md#browser-and-audio-tests-in-ci) now waits for
+accepted requests before the fixture removes its files. Production
+review and cleanup behavior stays the same.
+
 ## Known limits
 
 | Area | Limit |

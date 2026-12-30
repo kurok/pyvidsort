@@ -78,3 +78,9 @@ original sound with a silent proxy. Run the [browser check](../development/testi
 to compare shifted synthetic clips with distinct tones, switch tracks,
 cross a compatibility chunk boundary, save and export marks and verify
 unchanged source bytes.
+
+For [browser tests](../development/testing.md#browser-and-audio-tests-in-ci),
+wait for request handlers to finish before disposing of the catalog.
+A closed page can still have a request in progress. This changes only
+the test server's lifetime. The local review server keeps its existing
+shutdown behavior.
