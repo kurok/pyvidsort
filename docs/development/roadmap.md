@@ -101,6 +101,8 @@ A flushed sample survived cloning and remount on all four filesystems.
 The remaining checks in [#293](https://github.com/kurok/pyvidsort/issues/293)
 are the physical trials in #162 and a hosted CI run on `main` when GitHub
 Actions is available again.
+A maintainer can [run CI manually](testing.md#what-ci-does) and record the
+commit, run URL and three job results in the issue.
 
 ## Known limits
 

@@ -452,7 +452,18 @@ gh issue list --repo kurok/pyvidsort --state all --limit 1000 \
 ## What CI does
 
 The [workflow](../../.github/workflows/ci.yml) runs for each pull request and each push to `main`,
-on Ubuntu 24.04 with Python 3.14.
+on Ubuntu 24.04 with Python 3.14. When Actions is enabled, maintainers can run the
+same jobs on `main` without a new commit. In Actions, choose **CI**, then **Run
+workflow** and select `main`. You can also use the GitHub CLI.
+
+```sh
+gh workflow run ci.yml --repo kurok/pyvidsort --ref main
+```
+
+Open that run and compare its commit with the intended revision of `main`.
+For [#293](https://github.com/kurok/pyvidsort/issues/293), record the exact commit,
+run URL and conclusion of each job. A queued run or an older result leaves this
+check open.
 
 The three jobs run in parallel. A new push to a pull request cancels the older run of that pull
 request. Runs on `main` always finish.
