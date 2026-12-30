@@ -72,7 +72,9 @@ separate backup.
 
 - On supported Macs, the [disk image checks](docs/development/testing.md#use-disposable-disk-images)
   use `diskutil` to create ordinary APFS and exFAT images, attach them and
-  eject the verified disk. Specific partition layouts still use `hdiutil create`.
+  eject the verified disk. The flush and label checks now also create
+  journaled HFS+ and FAT32 images and preserve the required GPT or MBR
+  partition layout. See [ADR 0062](docs/decisions/0062-generated-image-layouts.md).
 - When you interrupt a disposable macOS rehearsal, the image helpers finish
   the active disk command before handling Ctrl-C. They verify the backing
   image before detaching and keep it if release is uncertain.

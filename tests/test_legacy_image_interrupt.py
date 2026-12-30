@@ -79,8 +79,8 @@ class LegacyImageInterruptTests(unittest.TestCase):
         )
         self.assertEqual(eject, ("/usr/sbin/diskutil", "eject", "/dev/disk9"))
 
-    def test_explicit_layout_and_journaled_hfs_keep_their_format(self):
-        self.modern.return_value = True
+    def test_legacy_explicit_layout_and_journaled_hfs_keep_their_format(self):
+        self.modern.return_value = False
         for fs, layout in (("HFS+J", "GPTSPUD"), ("ExFAT", "MBRSPUD")):
             image = macos.Image(self.image.path.parent, fs)
             with patch.object(macos, "command") as run:
