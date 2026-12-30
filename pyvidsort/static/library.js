@@ -710,8 +710,12 @@ async function reconnectSelected() {
   }
 }
 $("reconnect").onclick = reconnectSelected;
+function updateSaveSearch() {
+  $("save").disabled = $("pendingOnly").checked || $("savedFrameFilter").value !== "any";
+}
 async function search(save, resume, page, done) {
   const id = ++seq, version = opening;
+  updateSaveSearch();
   notice();
   try {
     let query = {
@@ -728,6 +732,7 @@ async function search(save, resume, page, done) {
       until: $("until").value,
       offline: $("offlineOnly").checked,
       pending: $("pendingOnly").checked,
+      saved_frame: $("savedFrameFilter").value,
       choice: $("decisionFilter").value,
       any: $("match").value === "Any",
       favorite: $("fav").checked,
@@ -802,9 +807,9 @@ async function search(save, resume, page, done) {
 }
 $("pendingOnly").onchange = () => {
   offset = 0;
-  $("save").disabled = $("pendingOnly").checked;
   search();
 };
+$("savedFrameFilter").onchange = updateSaveSearch;
 $("sort").onchange = () => {
   offset = 0;
   search();

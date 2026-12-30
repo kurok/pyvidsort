@@ -115,6 +115,11 @@ def add_commands(commands, common):
         p.add_argument("--limit", type=int, default=0, help="maximum results, default 0 for all")
         if name == "find":
             p.add_argument(
+                "--saved-frame",
+                choices=("present", "missing"),
+                help="filter by whether a saved frame is in the local preview cache",
+            )
+            p.add_argument(
                 "--references", action="store_true", help="include paths to available cached JPEGs"
             )
             p.add_argument(
@@ -364,6 +369,9 @@ def execute(catalog, home, args):
         if args.command == "collection":
             return searches.execute(db, args, place)
         if args.command in ("find", "review"):
+            availability = getattr(args, "saved_frame", None)
+            if availability and args.save_as is not None:
+                raise ValueError("Saved-frame availability is a temporary filter.")
             filters = query(args, db)
             if args.command == "review":
                 from . import priority
@@ -372,6 +380,10 @@ def execute(catalog, home, args):
                     return priority.run(catalog, db, home, args, filters)
             damaged, silent = [], []
             result = lib.records(catalog, db, filters, damaged=damaged, silent=silent)
+            if availability:
+                from .references import filter_saved
+
+                result = filter_saved(home, result, availability)
             saved = {}
             if args.save_as is not None:
                 saved["collection"] = searches.save(db, args.save_as, filters, args.replace, place)

@@ -830,6 +830,86 @@ class ClipLabels(Labels, unittest.TestCase):
         code, found = self.post("/api/library", {"action": "find"})
         self.assertEqual((code, found["saved_frames"]), (200, [ids[0]]))
 
+    def test_find_filters_saved_frame_metadata_before_limit(self):
+        self.clips("a.mp4", "b.mp4", "c.mp4", "d.mp4", "e.mp4")
+        rows = self.report("find", "--search", "x/", "--save-as", "All clips")["items"]
+        ids = {row["path"]: row["id"] for row in rows}
+        # Even damaged JPEG data counts as a saved frame. Only the entry is checked.
+        frame = self.frame(ids["x/b.mp4"], b"damaged")
+        self.frame(ids["x/d.mp4"])
+        (frame.parent / references.filename(ids["x/c.mp4"])).symlink_to(frame)
+        os.link(frame, frame.parent / references.filename(ids["x/e.mp4"]))
+        self.assertEqual(self.report("find", "--saved-frame", "present")["files"], 1)
+        (frame.parent / references.filename(ids["x/e.mp4"])).unlink()
+        self.frame("0" * 32)
+        self.browse("web", "--volume", "Test", "--workspace")
+        with patch("pyvidsort.previews.read", side_effect=AssertionError("Picture read")):
+            filtered = self.report(
+                "find", "--collection", "All clips", "--saved-frame", "present", "--limit", "1"
+            )
+            self.assertEqual(filtered["files"], 2)
+            self.assertEqual([row["path"] for row in filtered["items"]], ["x/b.mp4"])
+            code, missing = self.post(
+                "/api/library",
+                {"action": "find", "collection": "All clips", "saved_frame": "missing"},
+            )
+        self.assertEqual(code, 200)
+        self.assertEqual(
+            [row["path"] for row in missing["items"]], ["x/a.mp4", "x/c.mp4", "x/e.mp4"]
+        )
+        self.assertEqual(missing["files"], 3)
+        self.assertEqual(missing["bytes"], sum(row["bytes"] for row in missing["items"]))
+        self.assertEqual(missing["saved_frames"], [])
+        with_paths = self.report("find", "--saved-frame", "present", "--references")
+        self.assertNotIn("reference", with_paths["items"][0])
+        self.assertIn("reference", with_paths["items"][1])
+        moved = frame.parent.rename(self.home / "moved-previews")
+        frame.parent.symlink_to(moved, target_is_directory=True)
+        self.assertEqual(self.report("find", "--saved-frame", "present")["files"], 0)
+
+    def test_saved_frame_filter_is_temporary(self):
+        self.clips("a.mp4")
+        result = self.report("find", "--saved-frame", "missing", "--save-as", "Temporary", code=2)
+        self.assertIn("temporary", result["errors"][0]["error"].lower())
+        self.browse("web", "--volume", "Test", "--workspace")
+        for invalid in (None, True, "", "available", [], {}):
+            with self.subTest(invalid=invalid):
+                code, _ = self.post("/api/library", {"action": "find", "saved_frame": invalid})
+                self.assertEqual(code, 400)
+        code, _ = self.post(
+            "/api/library", {"action": "find", "saved_frame": "missing", "save": "Temporary"}
+        )
+        self.assertEqual(code, 400)
+        code, ordinary = self.post("/api/library", {"action": "find", "saved_frame": "any"})
+        self.assertEqual((code, ordinary["collections"], ordinary["files"]), (200, [], 2))
+
+    @browser_only
+    def test_saved_frame_filter_refreshes_search_membership(self):
+        self.clips("a.mp4", "b.mp4")
+        ids = {row["path"]: row["id"] for row in self.report("find")["items"]}
+        path = self.frame(ids["x/b.mp4"])
+        page = self.open(path="/library")
+        page.get_by_label("Search library").fill("x/")
+        page.get_by_text("More filters", exact=True).click()
+        select = page.get_by_label("Saved frame", exact=True)
+        save = self.button("Save search", page)
+        clips = page.locator(".clip button")
+        for choice, shown in (("With saved frame", "x/b.mp4"), ("Without saved frame", "x/a.mp4")):
+            select.select_option(label=choice)
+            self.assertTrue(save.is_disabled())
+            self.button("Find", page).click()
+            page.locator('#count:text-is("1")').wait_for()
+            clips.filter(has_text=shown).wait_for()
+            self.assertEqual(clips.count(), 1)
+        path.unlink()
+        self.assertEqual(clips.count(), 1)
+        self.button("Find", page).click()
+        clips.filter(has_text="x/b.mp4").wait_for()
+        self.assertEqual(clips.count(), 2)
+        select.select_option(label="Any")
+        self.assertTrue(save.is_enabled())
+        self.assertEqual(self.problems, [])
+
     @browser_only
     def test_suggestion_shows_the_file_and_the_action_on_two_lines(self):
         self.clips("a.mp4")

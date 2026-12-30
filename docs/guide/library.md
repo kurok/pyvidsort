@@ -114,6 +114,8 @@ Search by name, keyword or note, filter by rating and favorites, and sort by
 size, duration, date, rating, path or undecided first. **More filters** adds
 excluded keywords, camera, project, dates, dimensions, duration, decisions and
 **Offline only**. **All drives** includes other drives in your catalog.
+Use [Saved frame](#find-clips-with-or-without-a-saved-frame) to narrow
+the list to clips with a picture or to clips that still need one.
 
 - A search reads only the saved catalog. It opens no videos.
 - Sorting covers all results, not only the current page. Clips without a date,
@@ -251,6 +253,33 @@ or delete it. It proves nothing about the source file and allows no cleanup.
   32 hexadecimal digits and the checksum has 64. Other names and links are ignored.
 - If a preview changes while it is being pruned, the command stops. Look at the
   work directory before you try again.
+
+### Find clips with or without a saved frame
+
+Before you leave the drive behind, open **More filters**, choose
+**Without saved frame** under **Saved frame**, then click **Find**.
+For example, combine it with **Favorites** to see which favorites
+still need a picture. Select a clip, pause at the shot you want and
+choose **Save offline frame**. Click **Find** again to refresh the list.
+
+With the drive away, choose **With saved frame** and **Offline only**.
+Use **View saved frame** to check the picture or [compare two takes](#compare-two-saved-frames-offline).
+You can run the same searches in a terminal.
+
+```sh
+pyvidsort find --volume SHOOT --favorite --saved-frame missing
+pyvidsort find --volume SHOOT --offline-only --saved-frame present --tag coast
+```
+
+The filter checks the local cache entry for each matching clip before
+applying the page size or `--limit`. The check opens no pictures or recordings.
+A damaged picture can still appear in the list. Add `--references` to
+include the paths of pictures that pass the cache read check.
+
+You can narrow a saved collection this way. To enable **Save search**,
+return the filter to **Any** and clear **Pending suggestions**. In the
+terminal, omit `--saved-frame` when using `--save-as`. This filter is
+temporary because the pictures can change independently of your labels.
 
 ### Compare two saved frames offline
 

@@ -13,6 +13,10 @@ separate backup.
 
 ### Added
 
+- [Find clips with or without a saved frame](docs/guide/library.md#find-clips-with-or-without-a-saved-frame)
+  in the web library or with `find --saved-frame present` and
+  `find --saved-frame missing`.
+
 - [Compare two saved frames offline](docs/guide/library.md#compare-two-saved-frames-offline).
   Pin one picture in the library while you search for a similar take.
   Clip rows show which recordings have a saved frame.

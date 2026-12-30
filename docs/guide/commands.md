@@ -384,7 +384,7 @@ pyvidsort review --volume SHOOT --interactive --resume
 pyvidsort review --volume SHOOT --goal 20GiB --list
 ```
 
-`find` prints matching clips with their IDs. `review` accepts the same filters. It can
+`find` prints matching clips with their IDs. `review` accepts the shared filters below. It can
 also ask you clip by clip, or list clips for a storage goal. See
 [organize footage](library.md) and
 [review against a storage goal](duplicates.md#review-against-a-storage-goal).
@@ -413,6 +413,7 @@ Only for `find`:
 
 | Option | What it does |
 | --- | --- |
+| `--saved-frame present`, `--saved-frame missing` | [Filter by the local frame cache](library.md#find-clips-with-or-without-a-saved-frame) before `--limit`. Cannot be combined with `--save-as`. |
 | `--references` | Shows the paths of saved reference frames. |
 | `--origins` | Shows where each keyword came from first. |
 

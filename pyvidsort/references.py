@@ -1,12 +1,12 @@
 """One optional local JPEG per clip version, in the disposable preview cache."""
 
 import base64
+import errno
 import math
 import os
 import re
 import secrets
 import stat
-from contextlib import suppress
 from pathlib import Path
 
 from . import catalog, library, media, previews, unused_frames
@@ -27,15 +27,39 @@ def read(home, uid):
     return base64.b64encode(data).decode("ascii") if data else None
 
 
-def saved(home, items):
+def saved(home, items, *, strict=False):
     """Return the IDs of the clips that have a saved frame. No picture is read."""
     found = []
-    for item in items:
-        name = filename(item["id"])
-        with suppress(OSError):
-            if catalog.managed_preview(name, os.lstat(home / "previews" / name)):
-                found.append(item["id"])
+    if not items:
+        return found
+    try:
+        directory = os.open(home / "previews", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            for item in items:
+                name = filename(item["id"])
+                try:
+                    info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+                except FileNotFoundError:
+                    continue
+                except OSError:
+                    if strict:
+                        raise
+                    continue
+                if catalog.managed_preview(name, info):
+                    found.append(item["id"])
+        finally:
+            os.close(directory)
+    except OSError as exc:
+        if strict and exc.errno not in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
+            raise Stale("Unable to check saved-frame availability in the preview cache.") from exc
     return found
+
+
+def filter_saved(home, items, availability):
+    """Filter by cache metadata while preserving the order of the search."""
+    available = set(saved(home, items, strict=True))
+    want_present = availability == "present"
+    return [item for item in items if (item["id"] in available) == want_present]
 
 
 def refuse(others, new):

@@ -187,6 +187,19 @@ offline. The pinned picture matched the selected frame pixel for pixel
 and stayed unchanged while viewing the other clip. This check measures
 neither creator accuracy nor the time needed to identify a shot.
 
+To check the [saved frame filter](../guide/library.md#find-clips-with-or-without-a-saved-frame)
+with Chrome configured, run these focused checks.
+
+```sh
+python -m unittest -k saved_frame tests.test_page_labels.ClipLabels tests.test_reconnect_selection
+```
+
+The library checks cover both filters, a removed picture, a linked
+directory and a damaged file. The pagination fixture starts with 103
+clips. After filtering it has 102 with saved frames, 101 of which
+have pending suggestions. Check the selected clip after reconnect
+as well as the result count.
+
 Run `python -m tools.observe_lookup --check` for a generated
 [offline lookup](creator-trial.md#read-the-lookup-timings). Check for
 zero offline media requests, an in-range replay and a nonnegative

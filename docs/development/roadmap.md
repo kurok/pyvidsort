@@ -356,6 +356,24 @@ and compare similar takes across searches in the library.
 limits the pin to one browser snapshot. The guided lookup retains
 its own reference. The previous creator result remains unchanged.
 
+[PR #333](https://github.com/kurok/pyvidsort/pull/333) merged at
+[`4e2c2c6`](https://github.com/kurok/pyvidsort/commit/4e2c2c6a4799251b93818d934c3e95c591ad14fc)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52842122799).
+[PR #334](https://github.com/kurok/pyvidsort/pull/334) followed at
+[`424f945`](https://github.com/kurok/pyvidsort/commit/424f94505c172502710c27813a132b8291df503a)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52842584598).
+Both merged trees matched the reviewed changes on their respective bases.
+
+### Find clips ready for offline comparison
+
+For [#2](https://github.com/kurok/pyvidsort/issues/2) and
+[#31](https://github.com/kurok/pyvidsort/issues/31), [filter by saved frame](../guide/library.md#find-clips-with-or-without-a-saved-frame)
+in the library or with `find`. Check for missing pictures before
+disconnecting and narrow an offline search to clips with a picture.
+[ADR 0023](../decisions/0023-offline-reference.md#filter-on-local-frame-availability)
+keeps the check local and separate from reconnect verification.
+A creator still needs to find and replay the intended shot.
+
 ### Physical drive follow-up
 
 The four direct recovery tests of [#162](https://github.com/kurok/pyvidsort/issues/162)

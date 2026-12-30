@@ -25,6 +25,21 @@ metadata from [0013](0013-batches-and-exchange.md). Require one
 content-verified target and human selection for ambiguous matches.
 No stale-path remapping or transfer of destructive authority is allowed.
 
+### Filter on local frame availability
+
+For [offline lookup](../guide/library.md#find-clips-with-or-without-a-saved-frame),
+apply the same presence rule as the library badge to matching catalog
+IDs. A single-link regular file with the expected name counts. Skip
+links and directories. No image content, playback or media decode is
+needed for the filter. Reading a frame remains a separate operation.
+
+Filter before computing totals, limiting results or locating a clip
+for reconnect. A picture alone cannot satisfy reconnect checks. Use
+a temporary view over any saved collection. Refuse to save the view
+because local cache changes can alter membership without a label edit.
+Saving a picture does not remove the selected row while the reviewer
+is using it. A new search checks the cache again.
+
 ### Compare two saved frames in the library
 
 The [library comparison](../guide/library.md#compare-two-saved-frames-offline)
