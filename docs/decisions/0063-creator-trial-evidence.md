@@ -31,6 +31,9 @@ copies, without a physical USB device or a change to the application catalog.
   answers. Keep the responses separate from ratings, verified goals, timings
   and resource differences. Scripted sessions cannot submit this feedback.
 
+[0067](0067-private-trial-reports.md) extends private report saving to
+timed review and tagging comparisons and rechecks source folder identities.
+
 ## Alternatives and consequences
 
 Shell redirection can truncate an earlier result before a trial starts.

@@ -96,3 +96,4 @@ came with the segment feature.
 | [0064](0064-measuring-trial-passes.md) | Accepted | Measure live process-tree memory per trial stage and compare the same exact searches across tagging passes |
 | [0065](0065-offline-range-choice.md) | Accepted | Verify a saved range chosen offline and preserve the original search match |
 | [0066](0066-review-goal-counts.md) | Accepted | Match the number of copies and exact groups that can each satisfy the storage goal |
+| [0067](0067-private-trial-reports.md) | Accepted | Save aggregate results of completed local creator trials without overwriting earlier reports |

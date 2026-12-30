@@ -13,6 +13,10 @@ separate backup.
 
 ### Added
 
+- [Timed review and tagging comparisons](docs/development/creator-trial.md#save-a-private-trial-report)
+  now accept `--report PATH`. A new report keeps the aggregate results and
+  any review feedback without overwriting an earlier trial.
+
 - The [timed review](docs/development/creator-trial.md#use-existing-exact-reports)
   checks how many individual copies and exact groups can meet the storage
   goal alone. If those counts differ, you can still read each completed

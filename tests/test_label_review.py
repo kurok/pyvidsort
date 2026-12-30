@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 from types import ModuleType
 from unittest.mock import Mock, patch
 
-from tools import benchmark_readonly
+from tools import benchmark_readonly, trial_report
 from tools import label_review as organizer
 
 
@@ -370,23 +370,23 @@ class OrganizerTests(unittest.TestCase):
             repo = Path(organizer.__file__).resolve().parents[1]
             for output in (alias / "labels.json", repo / "labels.json"):
                 with self.assertRaises(ValueError):
-                    organizer.output_path(output, roots)
-            target = organizer.output_path(base / "labels.json", roots)
-            with organizer.destination(target, roots) as publish:
+                    trial_report.output_path(output, roots)
+            target = trial_report.output_path(base / "labels.json", roots)
+            with trial_report.destination(target, roots) as publish:
                 publish({"schema": 2})
             self.assertEqual(set(base.iterdir()), {root, alias, target})
             self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
             self.assertEqual(json.loads(target.read_text()), {"schema": 2})
             with (
                 self.assertRaises(FileExistsError),
-                organizer.destination(target, roots) as publish,
+                trial_report.destination(target, roots) as publish,
             ):
                 publish({"schema": 1})
             self.assertEqual(json.loads(target.read_text()), {"schema": 2})
             dangling = base / "dangling"
             dangling.symlink_to(root / "outside")
             with self.assertRaises(FileExistsError):
-                organizer.output_path(dangling, roots)
+                trial_report.output_path(dangling, roots)
             self.assertFalse((root / "outside").exists())
 
     def test_destination_refuses_redirected_or_replaced_ancestor(self):
@@ -402,7 +402,7 @@ class OrganizerTests(unittest.TestCase):
             for redirect in (True, False):
                 with (
                     self.subTest(redirect=redirect),
-                    organizer.destination(target, roots) as publish,
+                    trial_report.destination(target, roots) as publish,
                 ):
                     moved = base / "moved"
                     ancestor.rename(moved)
@@ -428,12 +428,12 @@ class OrganizerTests(unittest.TestCase):
 
             def partial_write(data):
                 fd = staged.call_args.args[0]
-                organizer.os.write(fd, data[:5])
+                trial_report.os.write(fd, data[:5])
                 raise OSError(errno.ENOSPC, "disk is full")
 
             with (
-                organizer.destination(target, {}) as publish,
-                patch.object(organizer.os, "fdopen") as staged,
+                trial_report.destination(target, {}) as publish,
+                patch.object(trial_report.os, "fdopen") as staged,
                 self.assertRaises(OSError) as error,
             ):
                 staged.return_value.__enter__.return_value.write.side_effect = partial_write
@@ -445,8 +445,10 @@ class OrganizerTests(unittest.TestCase):
         with TemporaryDirectory() as folder:
             base = Path(folder).resolve()
             with (
-                organizer.destination(base / "labels.json", {}) as publish,
-                patch.object(organizer.os, "fsync", side_effect=OSError(errno.EIO, "sync failed")),
+                trial_report.destination(base / "labels.json", {}) as publish,
+                patch.object(
+                    trial_report.os, "fsync", side_effect=OSError(errno.EIO, "sync failed")
+                ),
                 self.assertRaises(OSError),
             ):
                 publish({"schema": 2})
@@ -465,8 +467,8 @@ class OrganizerTests(unittest.TestCase):
                 parent.mkdir()
 
             with (
-                organizer.destination(target, {}) as publish,
-                patch.object(organizer.os, "fsync", side_effect=replace_parent),
+                trial_report.destination(target, {}) as publish,
+                patch.object(trial_report.os, "fsync", side_effect=replace_parent),
                 self.assertRaises(ValueError),
             ):
                 publish({"schema": 2})
@@ -484,8 +486,8 @@ class OrganizerTests(unittest.TestCase):
                 link(src, dst, **kwargs)
 
             with (
-                organizer.destination(target, {}) as publish,
-                patch.object(organizer.os, "link", side_effect=install_competing_file),
+                trial_report.destination(target, {}) as publish,
+                patch.object(trial_report.os, "link", side_effect=install_competing_file),
                 self.assertRaises(FileExistsError),
             ):
                 publish({"schema": 2})
@@ -503,9 +505,9 @@ class OrganizerTests(unittest.TestCase):
                 staged.write_bytes(b"unrelated file")
 
             with (
-                organizer.destination(target, {}) as publish,
-                patch.object(organizer.secrets, "token_hex", return_value="test"),
-                patch.object(organizer.os, "fsync", side_effect=replace_staged),
+                trial_report.destination(target, {}) as publish,
+                patch.object(trial_report.secrets, "token_hex", return_value="test"),
+                patch.object(trial_report.os, "fsync", side_effect=replace_staged),
                 self.assertRaises(ValueError),
             ):
                 publish({"schema": 2})
@@ -607,7 +609,7 @@ class OrganizerTests(unittest.TestCase):
                         "example",
                         return_value=({"goal_bytes": 10, "max_byte_difference": 0}, roots),
                     ),
-                    patch.object(organizer, "save") as save,
+                    patch.object(trial_report, "save") as save,
                 ):
                     organizer.main()
                     self.assertTrue(trial.call_args.kwargs["scripted"])

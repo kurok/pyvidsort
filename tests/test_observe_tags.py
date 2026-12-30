@@ -549,6 +549,64 @@ class ReferenceTests(unittest.TestCase):
                 trial.main()
             self.assertEqual(started.call_args.args[-1].auto_policy, "clip-combined-v5")
 
+    def test_cli_saves_the_aggregate_for_compare_and_check(self):
+        reports = tempfile.TemporaryDirectory()
+        self.addCleanup(reports.cleanup)
+        for mode, files in ((["--check"], []), (["--compare", "key"], self.files)):
+            destination = Path(reports.name, f"{mode[0]}.json")
+            aggregate = {"scripted": not files, "source_changes": 0}
+            playwright = SimpleNamespace(sync_playwright=MagicMock())
+            with (
+                self.subTest(mode=mode[0]),
+                patch(
+                    "sys.argv",
+                    [
+                        "observe_tags",
+                        *mode,
+                        "--model",
+                        "gemma4",
+                        "--first",
+                        "manual",
+                        "--report",
+                        str(destination),
+                        *map(str, files),
+                    ],
+                ),
+                patch.dict("sys.modules", {"playwright.sync_api": playwright}),
+                patch.object(trial, "generate"),
+                patch.object(trial, "inputs", return_value=tuple(files)),
+                patch.object(trial, "trial", return_value=aggregate),
+                redirect_stdout(io.StringIO()) as out,
+            ):
+                trial.main()
+                self.assertEqual(json.loads(out.getvalue()), aggregate)
+                self.assertEqual(json.loads(destination.read_text()), aggregate)
+
+    def test_cli_rejects_reports_in_reference_modes(self):
+        for mode in ("--label", "--verify-labels"):
+            destination = self.base / "private-report.json"
+            with (
+                self.subTest(mode=mode),
+                patch(
+                    "sys.argv",
+                    [
+                        "observe_tags",
+                        mode,
+                        "key",
+                        "--report",
+                        str(destination),
+                        *map(str, self.files),
+                    ],
+                ),
+                redirect_stderr(io.StringIO()) as err,
+                self.assertRaises(SystemExit) as error,
+            ):
+                trial.main()
+            self.assertEqual(error.exception.code, 2)
+            self.assertIn("--report requires --compare or --check", err.getvalue())
+            self.assertNotIn(destination.name, err.getvalue())
+            self.assertFalse(destination.exists())
+
     def test_selected_policy_reaches_only_assisted_review_and_is_reported(self):
         combined = "clip-combined-v5"
         measured = {"elapsed_seconds": 2, "cpu_seconds": 1, "work_bytes": 1, "peak_rss_bytes": 1}

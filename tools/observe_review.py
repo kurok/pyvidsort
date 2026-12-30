@@ -23,6 +23,7 @@ from tools.device_reads import DeviceReads
 from tools.evaluate_review import ENDS, held_clips, require, score, seconds, span
 from tools.evaluate_tags import PrivateArgumentParser
 from tools.trial_memory import observe_memory, require_sampler
+from tools.trial_report import run_with_report
 
 MODES = ("manual", "assisted")
 EVIDENCE = ("auto", "all")
@@ -528,6 +529,9 @@ def main():
     p.add_argument(
         "--debrief", action="store_true", help="ask for optional feedback after both human reviews"
     )
+    p.add_argument(
+        "--report", type=Path, metavar="PATH", help="save the aggregate to a new private file"
+    )
     args = p.parse_args()
     if args.debrief:
         if args.check:
@@ -541,6 +545,12 @@ def main():
         p.usage_error("Choose a labels file and two separate test folders.")
     if not 10 <= args.seconds <= 3600:
         p.usage_error("Use a time limit from 10 to 3600 seconds.")
+    folders = () if args.check else (args.manual, args.assisted)
+    report = run_with_report(args.report, folders=folders, run=lambda: _run_trial(args))
+    print(json.dumps(report, indent=2, allow_nan=False))
+
+
+def _run_trial(args):
     options = {}
     if args.sample_memory:
         require_sampler()
@@ -592,7 +602,7 @@ def main():
             pass
         if feedback:
             report["creator_feedback"] = feedback
-    print(json.dumps(report, indent=2, allow_nan=False))
+    return report
 
 
 if __name__ == "__main__":

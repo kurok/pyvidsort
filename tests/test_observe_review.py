@@ -50,7 +50,7 @@ class DebriefTests(unittest.TestCase):
             },
         }
 
-    def run_observer(self, answers, options, *, terminal=None):
+    def run_observer(self, answers, options, *, terminal=None, save_report=False):
         stdin, stderr, stdout = io.StringIO(answers), terminal or io.StringIO(), io.StringIO()
         stdin.isatty = stderr.isatty = lambda: True
         browser = SimpleNamespace(close=lambda: None)
@@ -59,10 +59,18 @@ class DebriefTests(unittest.TestCase):
             sync_playwright=lambda: nullcontext(SimpleNamespace(chromium=chromium))
         )
         with tempfile.TemporaryDirectory() as folder:
-            labels = Path(folder, "labels.json")
+            base = Path(folder)
+            labels = base / "labels.json"
             labels.write_text("{}")
+            manual, assisted = base / "manual", base / "assisted"
+            manual.mkdir()
+            assisted.mkdir()
+            destination = base / "private-report.json"
+            args = [str(labels), str(manual), str(assisted), *options]
+            if save_report:
+                args.extend(["--report", str(destination)])
             with (
-                patch("sys.argv", ["observe_review", str(labels), folder, folder, *options]),
+                patch("sys.argv", ["observe_review", *args]),
                 patch.dict("sys.modules", {"playwright.sync_api": playwright}),
                 patch("sys.stdin", stdin),
                 patch("sys.stderr", stderr),
@@ -73,7 +81,14 @@ class DebriefTests(unittest.TestCase):
                     study.main()
                 except SystemExit as error:
                     self.fail(f"Observation exited with {error}. {stderr.getvalue()}")
-        return json.loads(stdout.getvalue()), stderr.getvalue()
+            aggregate = json.loads(stdout.getvalue())
+            if save_report:
+                self.assertEqual(json.loads(destination.read_text()), aggregate)
+        return aggregate, stderr.getvalue()
+
+    def test_report_includes_completed_debrief(self):
+        report, _ = self.run_observer("1\n", ["--debrief"], save_report=True)
+        self.assertEqual(report, {**self.report, "creator_feedback": {"worth_cost": "yes"}})
 
     def test_debrief_reports_both_passes_and_records_only_fixed_choices(self):
         report, output = self.run_observer("private text\n1\n3\n2\n", ["--debrief"])

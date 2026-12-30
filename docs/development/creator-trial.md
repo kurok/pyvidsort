@@ -43,6 +43,30 @@ never opens footage or the catalog. It cannot authenticate a report, measure fre
 space or authorize a file operation. The [tools index](../../tools/README.md)
 lists every script on this page.
 
+## Save a private trial report
+
+Use `--report` to keep a completed trial. Pick a new name in an existing
+private folder outside the checkout and all folders containing the input
+clips. The filesystem must support hard links. Try this example with
+generated clips to check the destination before inviting a reviewer.
+
+```sh
+python -m tools.observe_review --check --report "$trial/rehearsal.json"
+```
+
+The same option works with the [timed player](#use-the-timed-player),
+[offline lookup](#try-an-offline-lookup-by-itself) and
+[tag comparison](../results/tagging.md#time-both-methods). Keep the
+independent label worksheet separate. Choose a new name for each run.
+
+The tool checks the destination before the trial. It saves the aggregate
+JSON printed on stdout after cleanup and any optional feedback. It asks
+for owner-only permissions. Completed misses and shortfalls count.
+Cancellation saves nothing. If another file takes the name or an input
+folder changes before publication, the tool preserves the finished JSON
+on stdout and exits with an error. Keep that output privately.
+A report marked `scripted: true` is a software rehearsal.
+
 ## Try an offline lookup by itself
 
 To try [#2](https://github.com/kurok/pyvidsort/issues/2) without running
@@ -88,13 +112,8 @@ moving its temporary folder. Neither mode unmounts the source drive.
    window close itself. Closing Chrome early cancels the run. The lookup and
    survey together have a ten-minute timeout.
 
-The terminal prints aggregate JSON. With `--report`, the tool also writes
-that JSON after the trial finishes and the temporary workspace is removed.
-Use an existing private directory outside the checkout and all input folders
-on a filesystem that supports hard links. The tool refuses an existing name
-and requests owner-only permissions. Cancellation produces no report. If a
-file appears at that name during the trial, it stays intact. The command
-exits with an error and the finished result is still available on stdout.
+The terminal prints aggregate JSON. Use
+[`--report`](#save-a-private-trial-report) to keep a private copy.
 
 Check
 `scripted`, `correct_clip`, `replayed_in_range`, `offline_seconds`
@@ -639,8 +658,9 @@ Press Enter to skip a question. Only answered choices appear under
 Skipping every question leaves the original report unchanged. The answers
 cannot change a score, a default or a cleanup decision.
 
-Keep stdin and stderr connected to an interactive terminal. You can redirect
-stdout to a new private JSON file. Scripted `--check` runs refuse `--debrief`.
+Keep stdin and stderr connected to an interactive terminal. You can
+save the answers with [`--report "$trial/review.json"`](#save-a-private-trial-report).
+Scripted `--check` runs refuse `--debrief`.
 
 ## Run the two methods
 

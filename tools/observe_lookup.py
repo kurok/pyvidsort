@@ -9,19 +9,18 @@ import stat
 import sys
 import tempfile
 import threading
-from contextlib import contextmanager, nullcontext, redirect_stderr
+from contextlib import contextmanager, redirect_stderr
 from pathlib import Path
 
 from pyvidsort import catalog, media, references
 from pyvidsort.cli import parser, run
 from pyvidsort.web import Server
-from tools.benchmark_readonly import PrivateFileError
 from tools.benchmark_reconnect import missing
 from tools.benchmark_samples import generate
 from tools.benchmark_similarity import state
 from tools.evaluate_review import HELPERS, require, seconds
 from tools.evaluate_tags import PrivateArgumentParser
-from tools.label_review import destination
+from tools.trial_report import run_with_report
 
 LIMIT = 96 << 20
 
@@ -348,30 +347,11 @@ def main():
     except ImportError:
         raise SystemExit("Install Playwright in the browser test environment.") from None
 
-    report = None
     try:
-        output = nullcontext()
-        if args.report:
-            roots = {path: path.resolve(strict=True).parent for path in args.files}
-            output = destination(args.report, roots)
-        with output as publish:
-            report = run_trial(args, sync_playwright)
-            if publish:
-                # An ancestor of an input folder could have been redirected during setup.
-                require(
-                    all(path.resolve(strict=True).parent == root for path, root in roots.items())
-                )
-                publish(report)
-    except Exception as exc:  # noqa: BLE001 - never expose media paths or the session link
-        if report is not None:
-            print(json.dumps(report, indent=2, allow_nan=False))
-            raise SystemExit(
-                "Could not confirm the private report. Keep the JSON on stdout."
-            ) from None
-        if isinstance(exc, PrivateFileError):
-            raise SystemExit(f"No result. {exc}") from None
-        if isinstance(exc, FileExistsError):
-            raise SystemExit("No result. Choose a new private report filename.") from None
+        report = run_with_report(
+            args.report, files=args.files, run=lambda: run_trial(args, sync_playwright)
+        )
+    except Exception:  # noqa: BLE001 - never expose media paths or the session link
         raise SystemExit(
             "No result. Check media, browser, drive and report folder privately."
         ) from None

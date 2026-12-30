@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from tools import observe_lookup as lookup
+from tools import trial_report
 
 
 class ObservationTests(unittest.TestCase):
@@ -201,7 +202,7 @@ class ObservationTests(unittest.TestCase):
             files = [alias / Path(name).name for name in sys.argv[3:]]
             for path in files:
                 (base / path.name).write_bytes(b"other shot")
-            original = lookup.destination
+            original = trial_report.destination
 
             @contextmanager
             def redirect(*args):
@@ -212,7 +213,7 @@ class ObservationTests(unittest.TestCase):
 
             with (
                 patch("sys.argv", ["observe_lookup", "--report", str(output), *map(str, files)]),
-                patch.object(lookup, "destination", redirect),
+                patch.object(trial_report, "destination", redirect),
                 self.assertRaisesRegex(SystemExit, "stdout"),
             ):
                 lookup.main()
