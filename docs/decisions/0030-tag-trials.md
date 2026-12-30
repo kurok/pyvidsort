@@ -48,6 +48,8 @@ wall times and allow the assisted duration to include inference plus
 review and correction time. Report the signed difference, manual minus
 assisted. A separate manual-only mode needs no model records and emits
 no comparison.
+[ADR 0076](0076-guided-manual-tagging.md) applies this rule to a
+standalone manual pass in the guided browser trial.
 
 For each reference term, compare the expected paths with the paths
 that `find --tag` would return within the export. Use the library's

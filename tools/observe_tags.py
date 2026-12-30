@@ -1,4 +1,4 @@
-"""Collect or verify independent labels, or time manual and local MLX review."""
+"""Collect or verify independent labels, or time manual review with optional MLX comparison."""
 
 import hashlib
 import io
@@ -22,6 +22,7 @@ from tools.benchmark_samples import generate
 from tools.evaluate_tags import (
     PrivateArgumentParser,
     inference_cost,
+    manual_baseline,
     read_report,
     reference,
     require,
@@ -279,6 +280,26 @@ def retrievals(home, gold, export):
     return hits
 
 
+def manual_only(browser, root, truth, before, *, sample_memory=False):
+    gold = validate_reference(truth, before)
+    home = root.parent / "manual"
+    export, measured, _ = review(
+        browser, root, home, "manual", None, len(gold), False, sample_memory=sample_memory
+    )
+    result = manual_baseline(truth, export, measured["elapsed_seconds"])
+    with missing(root):
+        actual = retrievals(home, gold, export)
+    require(actual == result["manual"]["exact_retrievals"])
+    result["manual"].update(
+        offline_exact_retrievals=actual,
+        cpu_seconds=measured["cpu_seconds"],
+        work_bytes=measured["work_bytes"],
+    )
+    if sample_memory:
+        result["manual"]["sampled_memory"] = measured["sampled_memory"]
+    return {"scripted": False, **result, "session_peak_rss_bytes": measured["peak_rss_bytes"]}
+
+
 def compare(
     browser, root, truth, before, model, first, scripted, *, auto_policy=None, sample_memory=False
 ):
@@ -335,15 +356,20 @@ def trial(base, browser, sources, args):
     copy_clips(sources, root)
     before = fingerprints(root)
     require(len(set(before.values())) == len(before))
+    worksheet = getattr(args, "manual_only", None)
     if args.check or args.label:
         export, _, _ = review(
             browser, root, base / "reference", "reference", None, len(sources), args.check
         )
         truth = make_reference(export, before)
     else:
-        truth = read_report(args.compare)
+        truth = read_report(worksheet or args.compare)
     if args.label:
         result = {"labeled_clips": len(sources)}
+    elif worksheet:
+        result = manual_only(
+            browser, root, truth, before, sample_memory=getattr(args, "sample_memory", False)
+        )
     else:
         options = {"sample_memory": True} if getattr(args, "sample_memory", False) else {}
         result = compare(
@@ -377,6 +403,12 @@ def main():
         "--compare", type=Path, help="measure both passes against a private reference"
     )
     modes.add_argument(
+        "--manual-only",
+        type=Path,
+        metavar="ANSWERS",
+        help="measure one guided manual pass against a private reference",
+    )
+    modes.add_argument(
         "--verify-labels",
         type=Path,
         metavar="ANSWERS",
@@ -405,9 +437,9 @@ def main():
     if not __debug__ or bool(args.files) == args.check:
         p.usage_error("Provide 3–8 short MP4 or LRF files, or use --check alone with a model.")
     if args.sample_memory and (args.label or args.verify_labels):
-        p.usage_error("--sample-memory requires --compare or --check.")
+        p.usage_error("--sample-memory requires --compare or --check or --manual-only.")
     if args.report and (args.label or args.verify_labels):
-        p.usage_error("--report requires --compare or --check.")
+        p.usage_error("--report requires --compare or --check or --manual-only.")
     if args.label:
         if args.model or args.first or args.auto_policy:
             p.usage_error("Label independently, without a model, routing policy or review order.")
@@ -423,6 +455,9 @@ def main():
             ) from None
         print(json.dumps(result, indent=2, allow_nan=False))
         return
+    elif args.manual_only:
+        if args.model or args.first or args.auto_policy:
+            p.usage_error("Use --manual-only without a model, routing policy or review order.")
     elif args.auto_policy and args.model != routing.AUTO:
         p.usage_error("--auto-policy requires --model gemma4-auto.")
     elif not args.model or not args.first:
@@ -459,6 +494,10 @@ def _run_trial(args):
     except PrivateFileError as exc:
         raise SystemExit(f"No result. {exc}") from None
     except Exception:  # noqa: BLE001 - keep all trial data and temporary URLs private
+        if getattr(args, "manual_only", None):
+            raise SystemExit(
+                "No result. Check the clips, worksheet and browser privately."
+            ) from None
         raise SystemExit(
             "No result. Check the clips, worksheet, browser and local model privately."
         ) from None

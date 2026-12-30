@@ -301,6 +301,12 @@ Run `python -m unittest tests.test_tag_workflow.TagTrialTests` to check
 [review outcomes](../results/tagging.md#check-which-tag-errors-remain)
 with in-memory exports, including corrections at equal error totals.
 
+For the [guided manual baseline](../results/tagging.md#time-manual-tagging-without-a-model),
+check that the supplied worksheet matches the ordered copies and that
+offline queries agree with the manual export. The report must contain no
+assisted score, model details or time saving. The `--check` command below
+exercises a separate paired rehearsal that requires an installed model.
+
 The unit tests use simulated replies and need no model. To test an installed MLX model on one
 generated clip, use a Mac with Apple silicon and the setup in
 [Gemma 4 with MLX](../guide/local-tags.md#gemma-4-with-mlx). The first command loads no model.

@@ -105,3 +105,4 @@ came with the segment feature.
 | [0073](0073-accuracy-stage-memory.md) | Accepted | Sample resident memory separately for each scoring stage and compare observed peaks |
 | [0074](0074-firefox-creator-trials.md) | Accepted | Offer a managed Firefox session for offline lookup and accuracy labeling |
 | [0075](0075-offline-search-errors.md) | Accepted | Count missing and extra clips in offline keyword searches |
+| [0076](0076-guided-manual-tagging.md) | Accepted | Time a standalone manual tagging pass without an inference runtime |
