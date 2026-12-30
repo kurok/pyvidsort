@@ -211,7 +211,9 @@ class MountTests(Share, unittest.TestCase):
     def test_device_numbers_of_macos(self):
         for path in ("/System/Volumes/Data", "/dev"):
             mount = mounts.table().way(path)[1][-1]
-            self.assertEqual((mount.point, mount.device), (path, os.stat(path).st_dev), path)
+            # The list has 32-bit numbers without a sign. After some starts, the highest bit is set.
+            device = os.stat(path).st_dev & 0xFFFFFFFF
+            self.assertEqual((mount.point, mount.device), (path, device), path)
         # Both paths show the data volume, but the files of / have another number than its mount.
         drives = mounts.Drives(Path("/Users"))
         with patch.object(mounts, "Reader", side_effect=AssertionError):
