@@ -750,6 +750,13 @@ Python supplies the file identities, validates the answers and rechecks
 the source before saving the worksheet. See
 [ADR 0069](../decisions/0069-guided-accuracy-labels.md).
 
+For [paired source checks](../results/accuracy.md#compare-previews-with-originals),
+the evaluator shares one exact comparison and gives each visual and
+quality pass a fresh catalog. [The comparison helper](../../tools/accuracy_comparison.py)
+counts changes by unordered pair or by clip before the scorer discards
+identifiers. [ADR 0070](../decisions/0070-paired-source-accuracy.md)
+defines the common measurement set and the direction of cost differences.
+
 ### Read-only benchmark
 
 `tools/benchmark_readonly.py` restricts private input to the scan, exact

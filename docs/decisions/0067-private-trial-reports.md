@@ -14,6 +14,8 @@ A filename collision at the end should leave both results recoverable.
 Use one optional `--report PATH` for the three guided trials. The tagging
 tool accepts it for comparison and scripted checks only. A tag worksheet
 contains private answers and has its own separate creation step.
+[0070](0070-paired-source-accuracy.md) extends the same publication
+rules to aggregate accuracy scores.
 
 Before opening a trial, check that the destination is new and outside the
 checkout and the source folders. Keep its directory open. After temporary

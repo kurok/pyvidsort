@@ -4,6 +4,13 @@ This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
 go at the top. Earlier counts describe the project on the date shown.
 
+- 30 December 2026 · [Paired source accuracy](0070-paired-source-accuracy.md)
+  builds on [0035](0035-aligned-comparison.md), [0067](0067-private-trial-reports.md)
+  and [0069](0069-guided-accuracy-labels.md). With five generated clips,
+  one shared exact check found the copy pair. Both passes found the same
+  five expected visual pairs. The private report matched stdout and the
+  sources were unchanged. No creator observation was collected.
+
 - 30 December 2026 · [Guided accuracy labels](0069-guided-accuracy-labels.md)
   use the sample and version checks of [0035](0035-aligned-comparison.md)
   and the private file creation rules of [0067](0067-private-trial-reports.md).

@@ -31,6 +31,8 @@ and versions from the checked inventory. Validate the same schema as the
 existing scorer and recheck the source roster before publishing a new
 [private worksheet](0067-private-trial-reports.md). The worksheet contains
 paths and labels. Keep it off GitHub. Scoring remains a separate command.
+[0070](0070-paired-source-accuracy.md) uses that same worksheet to
+compare preview selection with original decoding.
 No label changes a library decision or authorizes a file operation.
 
 ## Alternatives and consequences

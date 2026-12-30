@@ -211,6 +211,38 @@ class EditWorksheetTests(unittest.TestCase):
         self.assertEqual(out.getvalue(), "")
         self.assertNotIn(str(self.root), str(stop.exception))
 
+    def test_paired_originals_rejects_proxy_evidence_before_publishing(self):
+        report = self.base / "result.json"
+
+        def stage(args):
+            data = self.stage(args)
+            if args.command == "quality" or (args.command == "duplicates" and args.similar):
+                data["mode"] = "original" if args.originals else "auto"
+                data["metrics"] = {"cpu_seconds": 1, "elapsed_seconds": 1}
+            if args.command == "quality" and args.originals:
+                data["sources"] = {"lrf": 1}
+            return data
+
+        with (
+            patch.object(trial, "run", side_effect=stage),
+            patch(
+                "sys.argv",
+                [
+                    "accuracy",
+                    str(self.root),
+                    str(self.path),
+                    "--compare-sources",
+                    "--report",
+                    str(report),
+                ],
+            ),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+            self.assertRaisesRegex(SystemExit, "No score"),
+        ):
+            trial.main()
+        self.assertEqual(out.getvalue(), "")
+        self.assertFalse(report.exists())
+
     def test_edit_checks_cannot_prepare_a_worksheet(self):
         unused = self.base / "unused.json"
         with self.assertRaises(ValueError):
@@ -629,6 +661,23 @@ class WorksheetTests(unittest.TestCase):
     def test_new_unrelated_file_discards_the_result(self):
         self.assert_late_change_rejected(self.root / "private-notes.txt")
 
+    def test_compare_sources_and_report_option_conflicts(self):
+        cases = (
+            ["--compare-sources", "--prepare"],
+            ["--compare-sources", "--originals"],
+            ["--prepare", "--report", str(self.base / "result.json")],
+        )
+        for flags in cases:
+            with (
+                self.subTest(flags=flags),
+                patch("sys.argv", ["accuracy", str(self.root), str(self.path), *flags]),
+                contextlib.redirect_stderr(io.StringIO()) as err,
+                self.assertRaises(SystemExit) as stop,
+            ):
+                trial.main()
+            self.assertEqual(stop.exception.code, 2)
+            self.assertRegex(err.getvalue(), r"cannot be used|not allowed with")
+
     def test_false_exact_causes_nonzero_exit_after_aggregate_report(self):
         r = {"exact": {"false_positives": 1, "misses": 0}}
         with (
@@ -688,4 +737,38 @@ class WorksheetTests(unittest.TestCase):
                 self.assertEqual(report["sources"]["visual"].get("lrf", 0), int(not original))
                 for private in (str(self.base), "private-label", ".mp4", "private[0]"):
                     self.assertNotIn(private, json.dumps(report))
+        report_path = self.base / "comparison.json"
+        with (
+            patch(
+                "sys.argv",
+                [
+                    "accuracy",
+                    str(root),
+                    str(path),
+                    "--compare-sources",
+                    "--report",
+                    str(report_path),
+                ],
+            ),
+            patch.object(trial, "invoke", wraps=trial.invoke) as stages,
+            contextlib.redirect_stdout(io.StringIO()) as out,
+        ):
+            trial.main()
+        payload = out.getvalue()
+        paired = json.loads(payload)
+        self.assertEqual(json.loads(report_path.read_text()), paired)
+        self.assertEqual(report_path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(sum("--exact" in call.args for call in stages.call_args_list), 1)
+        visual_homes = {call.args[0] for call in stages.call_args_list if "--similar" in call.args}
+        self.assertEqual(len(visual_homes), 2)
+        self.assertEqual(paired["source_stat_changes"], 0)
+        self.assertEqual(paired["exact"]["hits"], 1)
+        for method, lrfs in (("automatic", 1), ("originals", 0)):
+            with self.subTest(method=method):
+                self.assertEqual(paired[method]["sources"]["visual"].get("lrf", 0), lrfs)
+                self.assertEqual(paired[method]["visual"]["hits"], 5)
+                self.assertEqual(paired[method]["signals"]["underexposure"]["hits"], 1)
+        self.assertIn("comparison", paired)
+        for private in (str(self.base), "private-label", ".mp4", "private[0]"):
+            self.assertNotIn(private, payload)
         self.assertEqual(before, {p.name: p.read_bytes() for p in root.iterdir()})

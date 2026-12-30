@@ -14,6 +14,7 @@ from pyvidsort import catalog
 from pyvidsort.cli import parser, run
 from pyvidsort.edit_windows import SOFTWARE, VIDEOTOOLBOX
 from pyvidsort.exchange import read_json
+from tools import accuracy_comparison
 from tools.benchmark_readonly import (
     PrivateFileError,
     TrialDirectoryError,
@@ -23,6 +24,7 @@ from tools.benchmark_readonly import (
     trial_directory,
     within_source,
 )
+from tools.trial_report import run_with_report
 
 SIGNALS = (
     "underexposure",
@@ -273,12 +275,64 @@ def require_edit_coverage(visual, *, adaptive):
     )
 
 
+def _score_source(home, labels, scan, exact, *, originals, aligned, check_edits, adaptive, seconds):
+    options = ["--originals"] if originals else []
+    sampling = ["--aligned"] if aligned else []
+    if adaptive:
+        sampling.append("--adaptive")
+    elif check_edits:
+        sampling.append("--check-edits")
+    visual = invoke(home, "duplicates", "--similar", *sampling, *options, seconds=seconds)
+    if check_edits or adaptive:
+        require_edit_coverage(visual, adaptive=adaptive)
+    quality = invoke(home, "quality", *options, seconds=seconds)
+    result = score(labels, exact, visual, quality)
+    if check_edits or adaptive:
+        edits = visual["edit_checks"]
+        result["edit_checks"] = {
+            "changed_pairs": edits["changed_pairs"],
+            "inconclusive_pairs": edits["inconclusive_pairs"],
+            "checked_clips": edits["checked_clips"],
+            "reused_clips": edits["reused_clips"],
+            "sources": {
+                key: edits["sources"][key] for key in ("lrf", "original") if key in edits["sources"]
+            },
+        }
+        if adaptive:
+            if edits.get("decoder_request") in (SOFTWARE, VIDEOTOOLBOX):
+                result["edit_checks"]["decoder_request"] = edits["decoder_request"]
+            result["edit_checks"].update(
+                (key, edits[key])
+                for key in (
+                    "adaptive",
+                    "screen_hz",
+                    "rate_hz",
+                    "sampled_seconds",
+                    "refined_seconds",
+                )
+            )
+    stages = {"scan": scan, "exact": exact, "visual": visual, "quality": quality}
+    result.update(
+        mode=visual["mode"],
+        aligned=visual["aligned"],
+        max_seconds_per_stage=seconds,
+        sources={key: dict(stages[key]["sources"]) for key in ("visual", "quality")},
+        fallbacks={key: len(stages[key]["fallbacks"]) for key in ("visual", "quality")},
+        comparisons=visual["comparisons"],
+        metrics={key: stage["metrics"] for key, stage in stages.items()},
+        catalog_bytes=(home / "catalog.sqlite").stat().st_size,
+        cache_bytes=quality["cache_bytes"],
+    )
+    return result, visual, quality
+
+
 def measure(
     root,
     path,
     *,
     create=False,
     originals=False,
+    compare_sources=False,
     aligned=False,
     check_edits=False,
     adaptive=False,
@@ -287,6 +341,7 @@ def measure(
 ):
     require(limit is None or (create and type(limit) is int and 2 <= limit <= 64))
     require(not (create and (check_edits or adaptive)))
+    require(not compare_sources or not (create or originals))
     require(type(seconds) is int and 1 <= seconds <= 600)
     require(not root.is_symlink() and not path.is_symlink())
     root = root.resolve(strict=True)
@@ -313,66 +368,72 @@ def measure(
 
         labels = read_labels(sheet, inventory)
         selected = {p: inventory[p] for p in labels}
-        options = ["--originals"] if originals else []
-        home = base / "trial"
         exclude = ["--exclude=" + glob.escape(p) for p in inventory if p not in labels]
-        scan = invoke(home, "scan", root, "-r", "--profile", "light", *exclude, seconds=seconds)
-        require(snapshot(home, initial) == selected and scan["files"] == len(labels))
+
+        def scan_subset(home):
+            scan = invoke(home, "scan", root, "-r", "--profile", "light", *exclude, seconds=seconds)
+            require(snapshot(home, initial) == selected and scan["files"] == len(labels))
+            return scan
+
+        home = base / "trial"
+        scan = scan_subset(home)
         exact = invoke(home, "duplicates", "--exact", "--skip-excluded", seconds=seconds)
-        sampling = ["--aligned"] if aligned else []
-        if adaptive:
-            sampling.append("--adaptive")
-        elif check_edits:
-            sampling.append("--check-edits")
-        visual = invoke(home, "duplicates", "--similar", *sampling, *options, seconds=seconds)
-        if check_edits or adaptive:
-            require_edit_coverage(visual, adaptive=adaptive)
-        quality = invoke(home, "quality", *options, seconds=seconds)
-        result = score(labels, exact, visual, quality)
-        if check_edits or adaptive:
-            edits = visual["edit_checks"]
-            result["edit_checks"] = {
-                "changed_pairs": edits["changed_pairs"],
-                "inconclusive_pairs": edits["inconclusive_pairs"],
-                "checked_clips": edits["checked_clips"],
-                "reused_clips": edits["reused_clips"],
-                "sources": {
-                    key: edits["sources"][key]
-                    for key in ("lrf", "original")
-                    if key in edits["sources"]
-                },
-            }
-            if adaptive:
-                if edits.get("decoder_request") in (SOFTWARE, VIDEOTOOLBOX):
-                    result["edit_checks"]["decoder_request"] = edits["decoder_request"]
-                result["edit_checks"].update(
-                    (key, edits[key])
-                    for key in (
-                        "adaptive",
-                        "screen_hz",
-                        "rate_hz",
-                        "sampled_seconds",
-                        "refined_seconds",
-                    )
-                )
+        settings = {
+            "aligned": aligned,
+            "check_edits": check_edits,
+            "adaptive": adaptive,
+            "seconds": seconds,
+        }
+        result, visual, quality = _score_source(
+            home, labels, scan, exact, originals=originals, **settings
+        )
+        if compare_sources:
+            other = base / "originals"
+            original_scan = scan_subset(other)
+            original_result, original_visual, original_quality = _score_source(
+                other, labels, original_scan, exact, originals=True, **settings
+            )
+            expected_alignment = bool(aligned or check_edits or adaptive)
+            require(visual["mode"] == quality["mode"] == "auto")
+            require(original_visual["mode"] == original_quality["mode"] == "original")
+            require(visual["aligned"] == original_visual["aligned"] == expected_alignment)
+            original_stages = [original_visual, original_quality]
+            if check_edits or adaptive:
+                original_stages.append(original_visual["edit_checks"])
+            require(all(not stage["sources"].get("lrf") for stage in original_stages))
+
         # Also check files outside the catalog, including unpaired previews and notes.
         invoke(scout, "scan", root, "-r", seconds=seconds)
         final = roster(root)
         require(final == initial and snapshot(scout, final) == inventory)
-        stages = {"scan": scan, "exact": exact, "visual": visual, "quality": quality}
-        result.update(
-            mode=visual["mode"],
-            aligned=visual["aligned"],
-            max_seconds_per_stage=seconds,
-            sources={key: dict(stages[key]["sources"]) for key in ("visual", "quality")},
-            fallbacks={key: len(stages[key]["fallbacks"]) for key in ("visual", "quality")},
-            comparisons=visual["comparisons"],
-            metrics={key: stage["metrics"] for key, stage in stages.items()},
-            catalog_bytes=(home / "catalog.sqlite").stat().st_size,
-            cache_bytes=quality["cache_bytes"],
-            source_stat_changes=0,
+        if not compare_sources:
+            result["source_stat_changes"] = 0
+            return result
+
+        require(snapshot(home, final) == selected and snapshot(other, final) == selected)
+        shared = {}
+        for key in ("clips", "exact", "exact_agreement", "max_seconds_per_stage"):
+            shared[key] = result.pop(key)
+            original_result.pop(key)
+        shared["exact_metrics"] = result["metrics"].pop("exact")
+        original_result["metrics"].pop("exact")
+        comparison = accuracy_comparison.compare_sources(
+            labels,
+            result,
+            original_result,
+            visual,
+            original_visual,
+            quality,
+            original_quality,
+            available,
         )
-        return result
+        return {
+            **shared,
+            "automatic": result,
+            "originals": original_result,
+            "comparison": comparison,
+            "source_stat_changes": 0,
+        }
 
 
 def main():
@@ -416,23 +477,36 @@ def main():
         help="create a private worksheet outside the source and checkout",
     )
     options.add_argument("--originals", action="store_true", help="bypass LRF sampling")
+    options.add_argument(
+        "--compare-sources",
+        action="store_true",
+        help="compare automatic LRF preference with originals-only sampling",
+    )
+    p.add_argument("--report", type=Path, help="save the score to a new private JSON file")
     args = p.parse_args()
     if args.prepare and args.adaptive:
         p.error("--adaptive cannot be used with --prepare")
     if args.prepare and args.check_edits:
         p.error("--check-edits cannot be used with --prepare")
-    try:
-        result = measure(
+    if args.prepare and args.report is not None:
+        p.error("--report cannot be used with --prepare")
+
+    def evaluate():
+        return measure(
             args.root,
             args.worksheet,
             create=args.prepare,
             originals=args.originals,
+            compare_sources=args.compare_sources,
             aligned=args.aligned,
             check_edits=args.check_edits,
             adaptive=args.adaptive,
             seconds=args.max_seconds,
             limit=args.limit,
         )
+
+    try:
+        result = run_with_report(args.report, folders=(args.root,), run=evaluate)
     except (Interrupted, PrivateFileError, TrialDirectoryError, Unfilled) as exc:
         raise SystemExit(f"No score. {exc}") from None
     except Exception as exc:  # noqa: BLE001 - keep paths, labels and decoder diagnostics private.
