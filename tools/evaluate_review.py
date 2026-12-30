@@ -12,6 +12,7 @@ from pyvidsort.library import CHOICES
 HELPERS = ("keyword", "filter", "thumbnail", "notes", "other")
 KEPT = ("keep", "protected")
 ENDS = ("claimed", "stopped", "timeout")
+COVERAGE = ("single_mark", "combined_marks", "partial", "no_overlap")
 
 
 def require(ok):
@@ -125,6 +126,41 @@ def held_clips(labels):
     return held | {group["preferred"] for group in labels["expected_exact"]}
 
 
+def classify_moments(moments, marks):
+    """Classify one clip's intervals using forward scans of marks and their union."""
+    marks = sorted(marks)
+    merged = []
+    for start, end in marks:
+        if merged and start <= merged[-1][1]:
+            previous_start, previous_end = merged[-1]
+            merged[-1] = previous_start, max(previous_end, end)
+        else:
+            merged.append((start, end))
+
+    individual = iter(marks)
+    mark = next(individual, None)
+    longest_end = 0
+    continuous = iter(merged)
+    block = next(continuous, None)
+    for start, end in sorted(moments):
+        # Among marks that start by this moment, only the farthest end matters.
+        while mark is not None and mark[0] <= start:
+            longest_end = max(longest_end, mark[1])
+            mark = next(individual, None)
+        if longest_end >= end:
+            yield "single_mark"
+            continue
+
+        while block is not None and block[1] <= start:
+            block = next(continuous, None)
+        if block is None or end <= block[0]:
+            yield "no_overlap"
+        elif block[0] <= start and end <= block[1]:
+            yield "combined_marks"
+        else:
+            yield "partial"
+
+
 def evaluate(labels, log, rows, goal, exact):
     require(isinstance(labels, dict))
     clips = labels["clips"]
@@ -134,7 +170,11 @@ def evaluate(labels, log, rows, goal, exact):
     require(len(names) == len(clips) and all(isinstance(p, str) and p for p in names))
     require(all(type(c["protected"]) is bool for c in clips.values()))
     require(all(isinstance(c.get("good_seconds", []), list) for c in clips.values()))
-    moments = [(uid, *span(s)) for uid, c in clips.items() for s in c.get("good_seconds", [])]
+    moments = {
+        uid: [span(s) for s in clip["good_seconds"]]
+        for uid, clip in clips.items()
+        if clip.get("good_seconds")
+    }
     expected = {}
     eligible = {}
     grouped = set()
@@ -158,7 +198,8 @@ def evaluate(labels, log, rows, goal, exact):
     for keeper, size in eligible.values():
         sizes.append(size)
         bytes_by_keeper[keeper] = bytes_by_keeper.get(keeper, 0) + size
-    unique_moments = sum(uid not in grouped for uid, _, _ in moments)
+    labeled_moments = sum(map(len, moments.values()))
+    unique_moments = sum(len(intervals) for uid, intervals in moments.items() if uid not in grouped)
     workload = {
         "clips": len(clips),
         "exact_groups": len(groups),
@@ -169,7 +210,7 @@ def evaluate(labels, log, rows, goal, exact):
         "minimum_keepers_to_goal": minimum_to_goal(bytes_by_keeper.values(), goal),
         "copies_reaching_goal_alone": reaching_goal_alone(sizes, goal),
         "groups_reaching_goal_alone": reaching_goal_alone(bytes_by_keeper.values(), goal),
-        "labeled_moments": len(moments),
+        "labeled_moments": labeled_moments,
         "labeled_unique_moments": unique_moments,
     }
     if exact is not None:
@@ -220,10 +261,19 @@ def evaluate(labels, log, rows, goal, exact):
     if "end" in log:
         workload["end"] = end
     reached = end == "claimed" and confirmed >= goal and rejected <= credited
-    rejected_moments = [uid for uid, _, _ in moments if uid in rejected]
-    missed_moments = [
-        uid for uid, a, b in moments if not any(x <= a and b <= y for x, y in marked[uid])
-    ]
+    coverage = dict.fromkeys(COVERAGE, 0)
+    unique_coverage = dict.fromkeys(COVERAGE, 0)
+    rejected_moments = rejected_unique_moments = 0
+    for uid, intervals in moments.items():
+        unique = uid not in grouped
+        if uid in rejected:
+            rejected_moments += len(intervals)
+            if unique:
+                rejected_unique_moments += len(intervals)
+        for category in classify_moments(intervals, marked[uid]):
+            coverage[category] += 1
+            if unique:
+                unique_coverage[category] += 1
     if "resources" in log:
         workload["resources"] = resources(log["resources"], confirmed)
     return {
@@ -234,13 +284,13 @@ def evaluate(labels, log, rows, goal, exact):
         "shortfall_bytes": max(goal - confirmed, 0),
         "protected_rejections": len(unsafe),
         "uncredited_rejections": len(rejected - credited),
-        "moments_in_rejected_clips": len(rejected_moments),
-        "moments_without_full_mark": len(missed_moments),
-        "unique_moments_in_rejected_clips": (
-            sum(uid not in grouped for uid in rejected_moments) if unique_moments else None
-        ),
+        "moment_coverage": coverage if labeled_moments else None,
+        "unique_moment_coverage": unique_coverage if unique_moments else None,
+        "moments_in_rejected_clips": rejected_moments,
+        "moments_without_full_mark": labeled_moments - coverage["single_mark"],
+        "unique_moments_in_rejected_clips": rejected_unique_moments if unique_moments else None,
         "unique_moments_without_full_mark": (
-            sum(uid not in grouped for uid in missed_moments) if unique_moments else None
+            unique_moments - unique_coverage["single_mark"] if unique_moments else None
         ),
         "rescued": len(rescued),
         "suggestions_reviewed": reviewed,

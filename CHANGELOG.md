@@ -13,6 +13,10 @@ separate backup.
 
 ### Added
 
+- [Review reports](docs/development/creator-trial.md#check-coverage-of-important-moments)
+  show when several marks cover a moment together, when a gap remains
+  and when the reviewer left the moment unmarked.
+
 - [Tag review outcomes](docs/results/tagging.md#check-which-tag-errors-remain)
   show which model errors survived review, which missed keywords were
   recovered and whether the final export introduced other errors.

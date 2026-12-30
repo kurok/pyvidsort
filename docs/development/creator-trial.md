@@ -634,10 +634,33 @@ Compare `labeled_unique_moments` across both sets. This counts intervals
 on recordings outside every labeled exact-copy group. A difference
 means the two reviews involved different workloads. The scorer withholds
 paired time and cost differences even if the total number of moments
-agrees. `unique_moments_without_full_mark` counts intervals missing
-full coverage. `unique_moments_in_rejected_clips` counts those on rejected
-recordings. Both are `null` if there were no such intervals to test.
+agrees. `unique_moments_without_full_mark` counts intervals without one
+covering mark, even if several marks cover the whole interval together.
+`unique_moments_in_rejected_clips` counts those on rejected recordings.
+Both are `null` if there were no such intervals to test.
 A distinct recording can still show content seen elsewhere.
+
+### Check coverage of important moments
+
+For each pass, read `moment_coverage` for all labeled intervals and
+`unique_moment_coverage` for the subset on clips outside exact-copy groups.
+A breakdown is `null` when there are no labels in that set. Each labeled
+interval counts once, using only marks on the same clip.
+
+For a labeled moment from 10 to 15 seconds, the results look like this.
+
+| Report field | Example marks in seconds | What the marks cover |
+| --- | --- | --- |
+| `single_mark` | 9–16 | One mark covers the entire moment. |
+| `combined_marks` | 9–12 and 12–16 | Together the marks cover the moment without a gap. |
+| `partial` | 9–12 and 13–16 | One second remains uncovered. |
+| `no_overlap` | 8–10 and 15–17 | Touching either endpoint alone covers none of the moment. |
+
+The last three rows still count toward `moments_without_full_mark`.
+The same rule applies to the unique subset. A kept clip can have no
+mark. Check `moments_in_rejected_clips` separately to see how many
+moments were on rejected clips. The breakdown cannot establish whether
+the reviewer saw the footage or meant to keep it.
 
 ### Ask the reviewer about cost
 

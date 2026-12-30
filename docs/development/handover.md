@@ -85,6 +85,8 @@ success.
   different person [run the timed player](creator-trial.md#use-the-timed-player).
   Record manual and assisted time, wrong suggestions, missed unique moments and
   rescues. A rescue is a rejected clip that the reviewer finally keeps.
+  [Separate partial marks from complete misses](creator-trial.md#check-coverage-of-important-moments)
+  before interpreting the unique-moment count.
 - [ ] Ask whether the reviewed storage benefit justified USB reads, CPU and
   catalog size. Record surprises and the resulting default decision. Separate
   projected savings from measured free space. Quarantine alone frees zero bytes.

@@ -219,6 +219,26 @@ tags and wrong tags that remain or appear during review. [ADR 0071](../decisions
 keeps whole-clip accuracy separate from offline search. No timed creator
 comparison has been completed.
 
+[PR #322](https://github.com/kurok/pyvidsort/pull/322) merged at
+[`7fbe66d`](https://github.com/kurok/pyvidsort/commit/7fbe66dee7e0fab357c2479070e6dbb5b54e84fe)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52787738129).
+[PR #323](https://github.com/kurok/pyvidsort/pull/323) followed at
+[`dfa13d0`](https://github.com/kurok/pyvidsort/commit/dfa13d0249b45e3095427e6e9551fc33494fa420)
+with the same tag changes reviewed on top of #322. The [PR run](https://github.com/kurok/pyvidsort/actions/runs/52792321456)
+reached its 35-minute limit in the Python job. The browser and wheel
+jobs passed. See the [run on the merged revision](https://github.com/kurok/pyvidsort/actions/runs/52798792270).
+The five creator criteria remain unverified.
+
+### Check what the reviewer marked
+
+For [#2](https://github.com/kurok/pyvidsort/issues/2), [inspect the coverage
+of important moments](creator-trial.md#check-coverage-of-important-moments)
+in each review. The scorer distinguishes marks that cover a moment
+together from partial or absent marks. It also reports the subset outside
+exact groups. [ADR 0072](../decisions/0072-review-moment-coverage.md)
+preserves the earlier requirement for a single covering mark. Independent
+review times and outcomes are still missing.
+
 ### Physical drive follow-up
 
 The four direct recovery tests of [#162](https://github.com/kurok/pyvidsort/issues/162)

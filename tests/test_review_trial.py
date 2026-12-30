@@ -81,6 +81,60 @@ class TrialTests(unittest.TestCase):
         self.assertEqual(result["manual"]["moments_without_full_mark"], 1)
         self.assertEqual(result["manual"]["unique_moments_without_full_mark"], 1)
 
+    def test_moment_coverage_counts_saved_marks_per_clip(self):
+        for mode in ("manual", "assisted"):
+            clips = self.truth[mode]["clips"]
+            clips["a"]["good_seconds"] = [[1, 3]]
+            clips["c"]["good_seconds"] = [[14, 16], [1, 3], [11, 12], [7, 9], [4, 6], [17, 18]]
+            del self.notes[mode]["lookup"]
+        self.manual[2]["evidence"] = [
+            [12, 13],
+            [2, 3],
+            [1, 2],
+            [5, 6],
+            [4, 5.5],
+            [7, 8],
+            [8.000001, 9],
+            [10, 11],
+            [14, 16],
+            [14.5, 15],
+            [17.5, 18],
+        ]
+        result = self.result()
+        self.assertEqual(
+            result["manual"].get("moment_coverage"),
+            {"single_mark": 1, "combined_marks": 2, "partial": 2, "no_overlap": 2},
+        )
+        self.assertEqual(
+            result["manual"]["unique_moment_coverage"],
+            {"single_mark": 1, "combined_marks": 2, "partial": 2, "no_overlap": 1},
+        )
+        self.assertEqual(
+            result["assisted"]["moment_coverage"],
+            {"single_mark": 1, "combined_marks": 0, "partial": 0, "no_overlap": 6},
+        )
+        self.assertEqual(result["manual"]["moments_without_full_mark"], 6)
+        self.assertEqual(result["manual"]["unique_moments_without_full_mark"], 5)
+        self.assertEqual(result["manual"]["reviewed_logical_bytes"], 200)
+        self.assertEqual(result["manual"]["review_seconds"], 22)
+        self.assertEqual(result["manual"]["seconds_to_goal"], 22)
+        self.assertEqual(result["seconds_saved"], 6)
+        serialized = json.dumps(result)
+        self.assertNotIn(".mp4", serialized)
+        for row in self.manual + self.assisted:
+            self.assertNotIn(row["id"], serialized)
+
+    def test_moment_coverage_is_null_without_labeled_intervals(self):
+        for mode in ("manual", "assisted"):
+            del self.truth[mode]["clips"]["c"]["good_seconds"]
+            del self.notes[mode]["lookup"]
+        result = self.result()
+        for mode in ("manual", "assisted"):
+            self.assertIn("moment_coverage", result[mode])
+            self.assertIsNone(result[mode]["moment_coverage"])
+            self.assertIsNone(result[mode]["unique_moment_coverage"])
+            self.assertEqual(result[mode]["moments_without_full_mark"], 0)
+
     def test_equal_total_can_hide_unmatched_unique_moment_workloads(self):
         clips = self.truth["assisted"]["clips"]
         clips["a"]["good_seconds"] = clips["c"].pop("good_seconds")
@@ -96,6 +150,8 @@ class TrialTests(unittest.TestCase):
         self.assertEqual(result["assisted"]["labeled_unique_moments"], 0)
         self.assertIsNone(result["assisted"]["unique_moments_without_full_mark"])
         self.assertIsNone(result["assisted"]["unique_moments_in_rejected_clips"])
+        self.assertIn("unique_moment_coverage", result["assisted"])
+        self.assertIsNone(result["assisted"]["unique_moment_coverage"])
 
     def test_incomplete_arm_never_claims_goal_even_with_enough_credited_bytes(self):
         for mode in ("manual", "assisted"):
@@ -290,6 +346,10 @@ class TrialTests(unittest.TestCase):
         self.assertEqual(result["manual"]["protected_rejections"], 1)
         self.assertEqual(result["manual"]["moments_in_rejected_clips"], 1)
         self.assertEqual(result["manual"]["unique_moments_in_rejected_clips"], 1)
+        self.assertEqual(
+            result["manual"].get("moment_coverage"),
+            {"single_mark": 0, "combined_marks": 0, "partial": 0, "no_overlap": 1},
+        )
         self.assertIsNone(result["seconds_saved"])
 
     def test_malformed_or_overlapping_inputs(self):
@@ -345,6 +405,9 @@ class TrialTests(unittest.TestCase):
         self.assertEqual(compare(a)["seconds_saved"], 6)
         self.assertTrue(compare(a)["exact_reports_checked"])
         self.assertFalse(self.result()["exact_reports_checked"])
+        preflight = trial.score(self.truth, exact=[m, a])
+        self.assertNotIn("moment_coverage", preflight["manual"])
+        self.assertNotIn("unique_moment_coverage", preflight["manual"])
         for edit in (
             {"schema": True},
             {"command": "analyze"},
