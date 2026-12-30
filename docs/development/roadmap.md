@@ -173,6 +173,28 @@ The local smoke check used one generated clip and all six scan passes.
 [ADR 0068](../decisions/0068-benchmark-system-info.md) limits what the
 tool records. Creator timings and physical disk reads remain separate.
 
+[PR #319](https://github.com/kurok/pyvidsort/pull/319) merged at
+[`0ffab8c`](https://github.com/kurok/pyvidsort/commit/0ffab8c4b03e07d20be656e43fa300e8ca696c7d)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52775186525).
+Interrupted browser requests now send their diagnostic to stderr so a
+command's JSON output stays readable. [PR #320](https://github.com/kurok/pyvidsort/pull/320)
+followed at [`6d45111`](https://github.com/kurok/pyvidsort/commit/6d4511137360c943e51e4e9cb419fac49260f9df)
+after [fresh checks on the new base](https://github.com/kurok/pyvidsort/actions/runs/52778868772).
+Both merged trees matched the reviewed revisions.
+
+### Label detection accuracy locally
+
+For [#31](https://github.com/kurok/pyvidsort/issues/31), an independent
+reviewer can [label a benchmark sample in the browser](../results/accuracy.md#label-clips-in-the-browser).
+The player keeps a pinned reference at the chosen time. It records exact
+and picture groups, seven technical conditions and explicit skips. The
+scorer uses the resulting private worksheet. [ADR 0069](../decisions/0069-guided-accuracy-labels.md)
+keeps detector output out of the labeling session.
+
+The generated rehearsal confirmed three clips and skipped one. That
+checks the workflow only. The five independent observations remain
+outstanding.
+
 ### Physical drive follow-up
 
 The four direct recovery tests are deferred. They stay on

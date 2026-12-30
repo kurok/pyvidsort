@@ -13,6 +13,10 @@ separate backup.
 
 ### Added
 
+- [Label a small video sample in a local browser](docs/results/accuracy.md#label-clips-in-the-browser)
+  before testing detection accuracy. Pin a reference, assign byte and
+  picture groups, mark technical conditions and skip uncertain clips.
+
 - The [read-only benchmark](docs/results/test-history.md#record-the-system-used-for-a-benchmark)
   can include OS family, CPU architecture, logical CPU count and physical
   memory with `--system-info`.

@@ -56,6 +56,10 @@ trial.
   false alarms separately. Include the creator comparison from #2 and an offline
   lookup of a tagged range with playback after reconnect.
 
+For the accuracy check, a reviewer can [label a sample in the browser](../results/accuracy.md#label-clips-in-the-browser)
+before seeing any detector results. Keep the worksheet private and report
+how many clips the reviewer skipped.
+
 In the [previous guided attempt](creator-trial.md#creator-lookup-result) the
 creator chose another clip. Six scripted successes do not establish creator
 success.

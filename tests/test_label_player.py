@@ -269,3 +269,13 @@ class LabelPlayerTests(unittest.TestCase):
         self.choice("reject").click()
         page.click("#claim")
         self.assertEqual(page.evaluate("window.answer.end"), "claimed")
+
+
+@unittest.skipUnless(
+    sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required"
+)
+class AccuracyPlayerTests(unittest.TestCase):
+    def test_check_uses_the_isolated_player_and_generated_clips(self):
+        from tools import label_accuracy
+
+        label_accuracy.main(["--check"])
