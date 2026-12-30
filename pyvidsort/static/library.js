@@ -106,7 +106,14 @@ function updateSelection() {
   $("range").hidden = !!selected.size;
   if (selected.size) for (const k of ["start", "end", "name"]) $(k).value = "";
 }
+function matchedRangeHint(item) {
+  const hit = item.data.ranges[item.matched_range];
+  if (!hit) return "";
+  const span = hit.start + "–" + hit.end + " s";
+  return ["Match", span, hit.name, ...hit.keywords].filter(Boolean).join(" · ");
+}
 function list() {
+  updateSavedFrameBrowse();
   const entries = $("clips");
   entries.replaceChildren();
   if (!items.length) entries.append(node("p", "No matches. Try fewer filters."));
@@ -164,12 +171,8 @@ function list() {
     savedFrame.className = "savedFrame";
     savedFrame.hidden = !item.frame;
     b.firstElementChild.append(savedFrame);
-    const hit = item.data.ranges[item.matched_range];
-    if (hit) {
-      const span = hit.start + "–" + hit.end + " s";
-      const label = ["Match", span, hit.name, ...hit.keywords].filter(Boolean).join(" · ");
-      b.append(node("small", label));
-    }
+    const match = matchedRangeHint(item);
+    if (match) b.append(node("small", match));
     b.onclick = () => choose(item);
     card.append(check, b);
     entries.append(card);
@@ -379,6 +382,16 @@ function updateSavedFrame(id, available) {
     active.frame = available;
     $("readStill").hidden = !available;
   }
+  updateSavedFrameBrowse();
+}
+async function decodeReference(jpeg) {
+  if (!jpeg) return null;
+  try {
+    const raw = Uint8Array.from(atob(jpeg), (c) => c.charCodeAt(0));
+    return await createImageBitmap(new Blob([raw], { type: "image/jpeg" }));
+  } catch {
+    return null;
+  }
 }
 $("pinStill").onclick = () => {
   const canvas = $("still");
@@ -423,11 +436,7 @@ async function showReference(save = false) {
     }
     const r = await request("reference", { id: item.id });
     if (!current()) return;
-    let image;
-    if (r.image) {
-      const raw = Uint8Array.from(atob(r.image), (c) => c.charCodeAt(0));
-      image = await createImageBitmap(new Blob([raw], { type: "image/jpeg" })).catch(() => null);
-    }
+    const image = await decodeReference(r.image);
     try {
       if (!current()) return;
       if (!image) {
@@ -457,6 +466,144 @@ async function showReference(save = false) {
 }
 $("storeStill").onclick = () => showReference(true);
 $("readStill").onclick = () => showReference(false);
+const frameGroupSize = 9;
+const frameSheet = $("savedFrameSheet");
+const frameGrid = $("frameSheetGrid");
+let frameSheetItems = [],
+  frameGroup = 0,
+  frameSheetRequest = 0,
+  loadingFrameGroup = false,
+  pendingFrameGroup;
+
+function updateSavedFrameBrowse() {
+  // The guided lookup moves the library's canvas into its own comparison.
+  $("browseSavedFrames").hidden =
+    !$("currentFrame").contains($("still")) || !items.some((item) => item.frame);
+}
+function clearFrameSheetImages() {
+  for (const canvas of frameGrid.querySelectorAll("canvas")) canvas.width = canvas.height = 0;
+  frameGrid.replaceChildren();
+}
+function closeFrameSheet() {
+  if (!frameSheet.open) return;
+  ++frameSheetRequest;
+  pendingFrameGroup = undefined;
+  frameSheetItems = [];
+  clearFrameSheetImages();
+  $("frameSheetStatus").textContent = "";
+  frameSheet.close();
+}
+function frameTile(item, index) {
+  const tile = node("button", "");
+  const picture = node("span", "Loading…");
+  const caption = node("span", visibleText(item.volume + " · " + item.path));
+  const match = matchedRangeHint(item);
+  const rangeCount = item.data.ranges.length;
+  const hint = node("small", match || (rangeCount ? amount(rangeCount, "saved range") : ""));
+  tile.type = "button";
+  tile.disabled = true;
+  tile.className = "frameTile";
+  picture.className = "frameTilePicture";
+  caption.className = "frameTileCaption";
+  caption.dir = "auto";
+  caption.id = "frameTileCaption" + index;
+  picture.id = "frameTilePicture" + index;
+  hint.id = "frameTileHint" + index;
+  tile.setAttribute("aria-labelledby", caption.id);
+  tile.setAttribute("aria-describedby", hint.textContent ? hint.id + " " + picture.id : picture.id);
+  tile.append(picture, caption);
+  if (hint.textContent) tile.append(hint);
+  tile.onclick = () => {
+    choose(item);
+    $("clips").querySelector(`[data-clip-id="${CSS.escape(item.id)}"] button`)?.focus();
+  };
+  frameGrid.append(tile);
+  return picture;
+}
+function renderFrameGroup(group) {
+  frameGroup = group;
+  const attempt = ++frameSheetRequest;
+  const current = () => frameSheet.open && frameSheetRequest === attempt;
+  const start = group * frameGroupSize;
+  const entries = frameSheetItems.slice(start, start + frameGroupSize);
+  clearFrameSheetImages();
+  frameGrid.scrollTop = 0;
+  $("prevFrameGroup").disabled = group === 0;
+  $("nextFrameGroup").disabled = start + entries.length >= frameSheetItems.length;
+  const position = entries.length === 1
+    ? "Frame " + (start + 1)
+    : "Frames " + (start + 1) + "–" + (start + entries.length);
+  $("frameSheetStatus").textContent = position + " of " + frameSheetItems.length;
+  const pictures = entries.map(frameTile);
+  pendingFrameGroup = () => loadFrameGroup(entries, pictures, current);
+  loadFrameGroups();
+}
+async function loadFrameGroups() {
+  if (loadingFrameGroup) return;
+  loadingFrameGroup = true;
+  try {
+    // The catalog accepts one job at a time. Only the latest visible group waits.
+    while (pendingFrameGroup) {
+      const load = pendingFrameGroup;
+      pendingFrameGroup = undefined;
+      await load();
+    }
+  } finally {
+    loadingFrameGroup = false;
+  }
+}
+async function loadFrameGroup(entries, pictures, current) {
+  let images;
+  try {
+    ({ images } = await request("reference-sheet", { ids: entries.map((item) => item.id) }));
+  } catch {
+    if (current()) $("frameSheetStatus").textContent = "Unable to load this group of saved frames.";
+  }
+  if (!current()) return;
+  await Promise.all(entries.map(async (item, index) => {
+    const image = await decodeReference(images?.[item.id]);
+    try {
+      if (!current()) return;
+      const picture = pictures[index];
+      if (!image) {
+        picture.textContent = "Frame unavailable";
+        return;
+      }
+      const scale = Math.min(1, 320 / image.width, 180 / image.height);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      canvas.setAttribute("aria-hidden", "true");
+      canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+      picture.replaceChildren(canvas);
+    } finally {
+      image?.close();
+    }
+  }));
+  if (current()) {
+    for (const picture of pictures) picture.parentElement.disabled = false;
+  }
+}
+$("browseSavedFrames").onclick = () => {
+  if ($("browseSavedFrames").hidden || frameSheet.open) return;
+  frameSheetItems = items.filter((item) => item.frame);
+  if (!frameSheetItems.length) return;
+  frameSheet.showModal();
+  renderFrameGroup(0);
+};
+$("closeFrameSheet").onclick = closeFrameSheet;
+frameSheet.oncancel = (event) => {
+  event.preventDefault();
+  closeFrameSheet();
+};
+for (const [id, step] of [["prevFrameGroup", -1], ["nextFrameGroup", 1]]) {
+  $(id).onclick = () => {
+    renderFrameGroup(frameGroup + step);
+    if ($(id).disabled) {
+      $(step < 0 ? "nextFrameGroup" : "prevFrameGroup").focus();
+    }
+  };
+}
 let evidenceRequest = 0;
 async function inspectClip(options) {
   if (!active?.editable) return;
@@ -576,6 +723,7 @@ function reconnectPositions(item) {
   $("reconnectPosition").hidden = menu.length < 2;
 }
 async function choose(item, reconnecting = false) {
+  closeFrameSheet();
   ++evidenceRequest;
   $("findings").replaceChildren();
   $("technical").hidden = !item?.editable;
@@ -714,6 +862,7 @@ function updateSaveSearch() {
   $("save").disabled = $("pendingOnly").checked || $("savedFrameFilter").value !== "any";
 }
 async function search(save, resume, page, done) {
+  closeFrameSheet();
   const id = ++seq, version = opening;
   updateSaveSearch();
   notice();

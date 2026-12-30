@@ -386,6 +386,23 @@ disconnecting and narrow an offline search to clips with a picture.
 keeps the check local and separate from reconnect verification.
 A creator still needs to find and replay the intended shot.
 
+[PR #335](https://github.com/kurok/pyvidsort/pull/335) merged at
+[`38a9d88`](https://github.com/kurok/pyvidsort/commit/38a9d882af06f9545c743d41ba32bce432dfd1c8)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52846876132).
+[PR #336](https://github.com/kurok/pyvidsort/pull/336) followed at
+[`0ccc9b4`](https://github.com/kurok/pyvidsort/commit/0ccc9b4585dcc5bb36dab0568cd4a6ee5f5b4bb5)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52846892324).
+Both merged trees matched the reviewed changes on their respective bases.
+
+### Browse a page of saved frames
+
+For [#2](https://github.com/kurok/pyvidsort/issues/2) and
+[#31](https://github.com/kurok/pyvidsort/issues/31), the library can
+[show saved pictures together](../guide/library.md#browse-saved-frames-together)
+so a creator can find a take by sight. [ADR 0078](../decisions/0078-saved-frame-grid.md)
+limits each group to nine local pictures. The guided lookup still
+needs a creator to find and replay the intended shot independently.
+
 ### Physical drive follow-up
 
 The four direct recovery tests of [#162](https://github.com/kurok/pyvidsort/issues/162)

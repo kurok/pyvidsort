@@ -769,22 +769,34 @@ def check_reconnect(browser, original, *, pick_range=False):
             )
 
         invoke("scan", str(root), "--profile", "light")
+        frame_paths = {}
         for clip in invoke("find")["items"]:
             invoke("tag", "add", clip["id"], "--tag", "sun", "--in", "1", "--out", "2")
             invoke("tag", "add", clip["id"], "--tag", "sea", "--in", "4", "--out", "6")
             if not pick_range:
                 at = "1" if clip["path"] == "first.mp4" else "4"
-                run(
+                result = run(
                     parser().parse_args(
                         ["reference", clip["id"], "--at", at, "--work-dir", str(base / "db")]
                     )
                 )
+                frame_paths[clip["path"]] = Path(result["reference"])
         with Server(invoke("web", "--library"), library_only=True) as server:
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             page = browser.new_page()
             opened = []
-            page.on("request", lambda req: opened.append(req.url) if "/media/" in req.url else None)
+            sheets = []
+
+            def track(req):
+                if "/media/" in req.url:
+                    opened.append(req.url)
+                elif req.url.endswith("/api/library") and req.method == "POST":
+                    body = req.post_data_json
+                    if body["action"] == "reference-sheet":
+                        sheets.append(body["ids"])
+
+            page.on("request", track)
             try:
                 away = root.rename(base / "away")
                 page.goto(f"{server.origin}/#{server.token}")
@@ -815,6 +827,35 @@ def check_reconnect(browser, original, *, pick_range=False):
                     expect(caption).to_be_visible()
                     snapshot = still.evaluate("(canvas) => canvas.toDataURL()")
                     assert pinned.evaluate("(canvas) => canvas.toDataURL()") == snapshot
+
+                    browse = page.get_by_role("button", name="Browse saved frames")
+                    sheet = page.get_by_role("dialog", name="Saved frames on this page")
+                    expect(browse).to_be_visible()
+                    expect(sheet).to_be_hidden()
+                    assert not sheets
+                    browse.click()
+                    expect(sheet.locator("canvas:visible")).to_have_count(2)
+                    expect(sheet.get_by_role("button", name="Trial · first.mp4")).to_contain_text(
+                        "4–6 s"
+                    )
+                    assert len(sheets) == 1 and len(sheets[0]) == 2
+                    page.keyboard.press("Escape")
+                    expect(sheet).to_be_hidden()
+                    expect(browse).to_be_focused()
+                    assert page.locator("#savedFrameSheet canvas").count() == 0
+
+                    frame = frame_paths["first.mp4"]
+                    withheld = frame.rename(base / "withheld-frame")
+                    browse.click()
+                    missing = sheet.get_by_role("button", name="Trial · first.mp4")
+                    expect(missing).to_contain_text("Frame unavailable")
+                    expect(sheet.locator("canvas:visible")).to_have_count(1)
+                    missing.click()
+                    expect(sheet).to_be_hidden()
+                    expect(page.locator("#title")).to_have_text("first.mp4")
+                    assert pinned.evaluate("(canvas) => canvas.toDataURL()") == snapshot
+                    assert not opened
+                    withheld.rename(frame)
 
                     page.fill("#search", "first.mp4")
                     page.click("#searchForm .primary")
@@ -871,6 +912,79 @@ def check_reconnect(browser, original, *, pick_range=False):
                 expect(reconnect).to_be_hidden()
                 expect(page.locator("#selects button")).to_have_count(2)
                 assert opened
+            finally:
+                page.close()
+                server.shutdown()
+                thread.join()
+
+
+def check_frame_groups(browser, original):
+    """Only the latest visible group loads after a pending sheet request."""
+    with tempfile.TemporaryDirectory() as folder:
+        base = Path(folder).resolve()
+        root = base / "clips"
+        root.mkdir()
+        for i in range(10):
+            shutil.copyfile(original, root / f"clip-{i}.mp4")
+
+        def invoke(*cmd):
+            return run(parser().parse_args([*cmd, "--work-dir", str(base / "db")]))
+
+        invoke("scan", str(root), "--volume", "Trial", "--profile", "light")
+        ids = [clip["id"] for clip in invoke("find", "--volume", "Trial")["items"]]
+        for uid in ids:
+            invoke("reference", uid, "--at", "1")
+        with Server(invoke("web", "--volume", "Trial", "--library"), library_only=True) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            page = browser.new_page()
+            # Record dispatch synchronously while Playwright holds the first request.
+            page.add_init_script("""
+                window.sheetLoads = [];
+                const fetchLibrary = window.fetch;
+                window.fetch = (url, options) => {
+                  if (url === "/api/library") {
+                    const body = JSON.parse(options.body);
+                    if (body.action === "reference-sheet") window.sheetLoads.push(body.ids);
+                  }
+                  return fetchLibrary(url, options);
+                };
+            """)
+            held = []
+
+            def delay_first(route):
+                if route.request.post_data_json["action"] == "reference-sheet" and not held:
+                    held.append(route)
+                else:
+                    route.continue_()
+
+            page.route("**/api/library", delay_first)
+            try:
+                page.goto(f"{server.origin}/#{server.token}")
+                browse = page.get_by_role("button", name="Browse saved frames")
+                sheet = page.get_by_role("dialog", name="Saved frames on this page")
+                next_group = sheet.get_by_role("button", name="Next group")
+                last = sheet.get_by_role("button", name="Trial · clip-9.mp4")
+                browse.click()
+                next_group.click()
+                expect(last).to_be_visible()
+                sheet.get_by_role("button", name="Previous group").click()
+                page.keyboard.press("Escape")
+                browse.click()
+                next_group.click()
+                expect(last).to_be_visible()
+                assert page.evaluate("window.sheetLoads") == [ids[:9]]
+                expect(last).to_be_disabled()
+                held[0].continue_()
+                expect(sheet.locator("canvas")).to_have_count(1)
+                expect(last).to_be_enabled()
+                assert page.evaluate("window.sheetLoads") == [ids[:9], ids[9:]]
+                last.click()
+                expect(sheet).to_be_hidden()
+                expect(page.locator("#title")).to_have_text("clip-9.mp4")
+                page.wait_for_function(
+                    "() => document.querySelector('video').currentSrc.includes('/media/')"
+                )
             finally:
                 page.close()
                 server.shutdown()
@@ -1118,6 +1232,7 @@ def main():
                 check_incomplete_scan(browser, root / "master.mp4")
                 check_reconnect(browser, root / "master.mp4")
                 check_reconnect(browser, root / "master.mp4", pick_range=True)
+                check_frame_groups(browser, root / "master.mp4")
                 check_workspace(browser, root / "master.mp4")
                 check_library(browser, args)
                 check(browser.new_page(), server)

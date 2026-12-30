@@ -281,6 +281,29 @@ return the filter to **Any** and clear **Pending suggestions**. In the
 terminal, omit `--saved-frame` when using `--save-as`. This filter is
 temporary because the pictures can change independently of your labels.
 
+### Browse saved frames together
+
+When several clips have similar names, look for the shot by sight.
+
+1. Search in the library. Choose **With saved frame** to see only
+   clips with a saved picture, or keep the rest of the results too.
+2. Click **Browse saved frames**. The button appears when at least
+   one result on this page has a saved picture. Use **Next group**
+   and **Previous group** to browse up to nine at a time. To change
+   result pages, close the pictures first.
+3. Check the volume and path under each picture. If the search
+   matched a saved range, the label shows that range. The picture
+   may show a different moment in the same clip.
+4. Choose a picture to select its clip. You can still choose a clip
+   marked **Frame unavailable** if the picture disappeared or cannot
+   be read. Use **Close** or Escape to return without choosing.
+
+Browsing uses only pictures you already saved. It leaves checked clips
+and a [pinned picture](#compare-two-saved-frames-offline) in place.
+Opening a group counts as viewing its pictures for cache pruning.
+Selecting an online clip can load the player. For an offline clip,
+[reconnect](#reconnect-a-selected-clip) before playing it.
+
 ### Compare two saved frames offline
 
 Use this when two takes have similar names or share the same keywords.

@@ -187,6 +187,19 @@ offline. The pinned picture matched the selected frame pixel for pixel
 and stayed unchanged while viewing the other clip. This check measures
 neither creator accuracy nor the time needed to identify a shot.
 
+Run `python -m unittest -k reference_sheet tests.test_reconnect_selection`
+to check the [saved frame grid](../guide/library.md#browse-saved-frames-together).
+The server rejects repeated or malformed IDs and oversized groups.
+A stale ID cannot expose a picture left in the cache.
+
+The browser reconnect check opens the grid with two generated clips
+offline. Verify that opening the grid requests one group, Escape clears
+its pictures and a missing picture leaves the other one visible.
+Selecting the unavailable tile must keep the pin and request no video.
+With ten entries and a delayed reply, navigate between groups and reopen
+the grid. Only one group request may run at once. Check that the final
+group displays the requested picture.
+
 To check the [saved frame filter](../guide/library.md#find-clips-with-or-without-a-saved-frame)
 with Chrome configured, run these focused checks.
 

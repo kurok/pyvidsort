@@ -4,6 +4,12 @@ This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
 go at the top. Earlier counts describe the project on the date shown.
 
+- 30 December 2026 · The [saved frame grid](0078-saved-frame-grid.md)
+  reuses [opt-in JPEGs](0023-offline-reference.md) and keeps
+  [reconnect verification](0065-offline-range-choice.md) separate.
+  [Library checks](../../tests/test_reconnect_selection.py) cover
+  stale IDs and group limits. The browser check uses generated clips.
+
 - 30 December 2026 · [Saved frame filters](0023-offline-reference.md#filter-on-local-frame-availability)
   use the existing cache entry checks for the CLI and web library.
   [Reconnect](0065-offline-range-choice.md) still checks the selected

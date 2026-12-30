@@ -13,6 +13,10 @@ separate backup.
 
 ### Added
 
+- [Browse saved frames together](docs/guide/library.md#browse-saved-frames-together)
+  in the web library. Pick a take from up to nine pictures at a time
+  while the drive is offline.
+
 - [Find clips with or without a saved frame](docs/guide/library.md#find-clips-with-or-without-a-saved-frame)
   in the web library or with `find --saved-frame present` and
   `find --saved-frame missing`.

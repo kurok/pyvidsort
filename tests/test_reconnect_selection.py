@@ -68,6 +68,39 @@ class ReconnectSelectionTests(ReviewFixture):
         self.assertTrue(result["items"][0]["editable"])
         self.assertEqual(self.session.sources, sources)
 
+    def test_reference_sheet_reads_only_current_cache_entries_while_offline(self):
+        first, second = [item["id"] for item in self.find()["items"]]
+        stale = "a" * 32
+        folder = self.home / "previews"
+        folder.mkdir()
+        for uid in (first, stale):
+            (folder / references.filename(uid)).write_bytes(b"\xff\xd8\xff\xd9")
+        (folder / references.filename(second)).write_bytes(b"damaged")
+        self.root.rename(self.root.with_name("disconnected"))
+        with (
+            patch("pyvidsort.library_web.Library.check_volume", side_effect=AssertionError),
+            patch("pyvidsort.catalog.online", side_effect=AssertionError),
+            patch("pyvidsort.media.open_checked", side_effect=AssertionError),
+            patch.object(library, "records", wraps=library.records) as records,
+            patch.object(references, "read", wraps=references.read) as read,
+        ):
+            result = self.browser.request(
+                {"action": "reference-sheet", "ids": [second, stale, first]}
+            )
+        self.assertEqual(result, {"images": {second: None, stale: None, first: "/9j/2Q=="}})
+        records.assert_called_once()
+        self.assertFalse(records.call_args.kwargs["look"])
+        self.assertEqual({call.args[1] for call in read.call_args_list}, {first, second})
+
+    def test_reference_sheet_bounds_and_validates_ids_before_any_read(self):
+        ids = [f"{i:032x}" for i in range(10)]
+        with patch.object(references, "read", side_effect=AssertionError):
+            for bad in (None, [], ids, ids[0], ids[:1] * 2, [{}], ["bad"], ["A" * 32]):
+                with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "clip IDs"):
+                    self.browser.request({"action": "reference-sheet", "ids": bad})
+            result = self.browser.request({"action": "reference-sheet", "ids": ids[:9]})
+            self.assertEqual(result["images"], dict.fromkeys(ids[:9]))
+
     def test_saved_frame_filter_applies_before_paging_pending_and_reconnect(self):
         previews = self.home / "previews"
         previews.mkdir()
