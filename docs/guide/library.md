@@ -845,8 +845,8 @@ Nothing that pyvidsort saved about the volume changes.
 | --- | --- |
 | `find` | The list leaves out the clips of the volume, and a warning names it. With `--include-offline` you see them with the state `did not answer`. |
 | `tags export`, `export selects` | The file leaves out the clips of the volume, and a warning names it. |
-| `archive` | It copies nothing, because the archive would lack clips. To copy only the clips of another volume, use `--volume`. |
-| `decide`, `tag`, `suggestions accept`, `tags import` | The command stops if it needs a clip there, also with `--collection`, and changes nothing. To change only the clips of another volume, use `--volume`. `tags import --match-by-content` asks a volume only if it has a clip with the size of a row that matches nothing else. |
+| `archive` | It copies nothing, because the archive would lack clips. To copy only the clips of another volume, use `--volume`. This does not work with a saved search that has its own volume. |
+| `decide`, `tag`, `suggestions accept`, `tags import` | The command stops if it needs a clip there, also with `--collection`, and changes nothing. To change only the clips of another volume, use `--volume`, but not with a saved search that has its own volume. `tags import --match-by-content` asks a volume only if it has a clip with the size of a row that matches nothing else. |
 | `suggest-tags` | It makes no suggestions for the clips of the volume, and a warning names it. No label changes. |
 | `history --marks`, `tag release` for a mark | They work, because a mark is saved in the work folder. The text says what pyvidsort cannot tell without the volume. In JSON, `unanswered` names it. |
 | Library page | You see the clips as **Did not answer** and cannot play or edit them. The clips of other volumes work as usual. Only the first search waits. After you connect the share again, the next search shows the clips. |

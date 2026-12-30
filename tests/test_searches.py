@@ -12,7 +12,7 @@ from contextlib import closing, redirect_stderr, redirect_stdout
 from unittest import skipUnless
 from unittest.mock import patch
 
-from pyvidsort import library, searches
+from pyvidsort import catalog, library, searches
 from pyvidsort.cli import main
 from tests.test_commands import read_by_shells
 from tests.test_web import ReviewFixture
@@ -394,6 +394,77 @@ class SearchTests(SearchFixture):
                 self.assertIn("'best', 'bidi\\u202egnp', 'c', 'd', 'e' and 2 more", error)
                 self.assertIn("pyvidsort collection list", error)
         self.assertEqual(list(out.iterdir()), [])
+
+    def second_volume(self):
+        """Add a volume with one clip that has the same name as a clip of the first one."""
+        root = self.home.parent / "other"
+        root.mkdir()
+        clip = root / self.target.name
+        clip.write_bytes(b"other clip")
+        catalog.begin(self.db, "Other", root, False)
+        with self.db:
+            self.db.execute("UPDATE roots SET complete=1")
+            self.db.execute(
+                """INSERT INTO clips
+                (root,path,generation,size,stamp,protections,companions,metadata)
+                SELECT 'Other',path,1,?,?,protections,companions,metadata
+                FROM clips WHERE root='Test' AND path=?""",
+                (clip.stat().st_size, catalog.stamp(clip.stat()), clip.name),
+            )
+
+    def test_a_volume_never_replaces_the_one_of_a_saved_search(self):
+        self.label()
+        self.second_volume()
+        out = self.home.parent / "out"
+        out.mkdir()
+        tags, choices = out / "tags.json", out / "choices.json"
+        self.invoke("tags", "export", "--output", tags)
+        self.invoke("decisions", "export", "--output", choices)
+        self.invoke("find", "--volume", "Test", "--save-as", "here")
+        commands = (
+            ("tag", "add", "--tag", "x", "--apply", "--collection"),
+            ("tag", "add", "--tag", "x", "--preview", "--collection"),
+            ("tag", "merge", "--rename", "sunset", "x", "--apply", "--collection"),
+            ("tag", "release", "--apply", "--collection"),
+            ("decide", "--reject", "--apply", "--collection"),
+            ("decide", "--reject", "--preview", "--collection"),
+            ("tags", "export", "--output", out / "new.json", "--collection"),
+            ("tags", "import", tags, "--apply", "--collection"),
+            ("tags", "inspect", tags, "--collection"),
+            ("decisions", "export", "--output", out / "decisions.json", "--collection"),
+            ("decisions", "import", choices, "--apply", "--collection"),
+            ("export", "selects", "--output", out / "selects.csv", "--collection"),
+            ("archive", "--dest", out, "--apply", "--collection"),
+            ("archive", "--dest", out, "--apply", "--saved-search"),
+        )
+        for command in commands:
+            with self.subTest(command=command):
+                error = self.refused(*command, "here", "--volume", "Other")
+                self.assertIn("'here' is saved for the volume 'Test', not for 'Other'", error)
+                self.assertIn("Leave out --volume", error)
+        self.assertEqual(set(out.iterdir()), {tags, choices})
+
+    def test_a_volume_narrows_a_saved_search_without_one(self):
+        self.second_volume()
+        self.invoke("find", "--save-as", "all")
+        self.invoke("find", "--volume", "Other", "--save-as", "there")
+        self.invoke("find", "--volume", "Other", "--tag", "none", "--save-as", "tagged")
+        self.invoke("find", "--tag", "none", "--save-as", "anywhere")
+        words = "tag", "add", "--tag", "x", "--preview", "--volume", "Other", "--collection"
+        for name in ("all", "there"):
+            with self.subTest(name=name):
+                self.assertEqual(self.invoke(*words, name)["changed"], 1)
+        # The other saved filters must stay.
+        for name in ("tagged", "anywhere"):
+            with self.subTest(name=name):
+                self.assertIn("Select distinct matching", self.refused(*words, name))
+        # find and review change and copy no clip, so their options still replace saved filters.
+        self.invoke("find", "--volume", "Test", "--save-as", "here")
+        (item,) = self.invoke("find", "--collection", "here", "--volume", "Other")["items"]
+        self.assertEqual(item["volume"], "Other")
+        # The clip is no real video, so the list is partial.
+        words = "review", "--list", "--collection", "here", "--volume", "Other"
+        self.assertEqual(self.invoke(*words, code=1)["volume"], "Other")
 
     def test_damaged_searches_are_listed_and_never_used(self):
         first, _ = self.label()
