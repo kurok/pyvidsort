@@ -102,6 +102,8 @@ class Library:
         with media_job(enabled=analysis, wait=1), catalog_job(self.home, Stale):
             action = body["action"]
             with closing(catalog.connect(self.home)) as index, library.connect(self.home) as db:
+                if action == "reference-sheet":
+                    return self.reference_sheet(index, db, body.get("ids"))
                 if action in ("reference", "origins"):
                     uid = library.text(body["id"], 32)
                     # Both lookups use local data even if the drive is offline.
@@ -276,6 +278,23 @@ class Library:
                     self.last = result["batch"]
                     return result
                 raise ValueError("Unknown action")
+
+    def reference_sheet(self, index, db, ids):
+        if (
+            not isinstance(ids, list)
+            or not 1 <= len(ids) <= 9
+            or not all(isinstance(uid, str) and re.fullmatch(r"[0-9a-f]{32}", uid) for uid in ids)
+            or len(set(ids)) != len(ids)
+        ):
+            raise ValueError("Choose one to nine distinct clip IDs.")
+        # Check all versions in one catalog pass. A stale ID must never reveal an orphaned JPEG.
+        items = library.records(index, db, {"include_offline": True}, ids, look=False)
+        current = {item["id"] for item in items}
+        return {
+            "images": {
+                uid: references.read(self.home, uid) if uid in current else None for uid in ids
+            }
+        }
 
     def find(self, index, db, body):
         sort = body.get("sort", "path")

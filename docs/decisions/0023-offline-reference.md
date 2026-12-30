@@ -57,6 +57,9 @@ cache cannot change pixels already displayed in a tab.
 The guided lookup already supplies a fixed reference. Keep the pin
 out of that task so the reference and scoring rules stay the same.
 
+[ADR 0078](0078-saved-frame-grid.md) extends browsing to groups of
+saved pictures. The pin remains a separate snapshot.
+
 ### Observing an offline lookup
 
 The [private task](../development/creator-trial.md#try-an-offline-lookup-by-itself)

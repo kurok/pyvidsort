@@ -107,3 +107,4 @@ came with the segment feature.
 | [0075](0075-offline-search-errors.md) | Accepted | Count missing and extra clips and compare offline search errors across passes |
 | [0076](0076-guided-manual-tagging.md) | Accepted | Time a standalone manual tagging pass without an inference runtime |
 | [0077](0077-repeat-scan-costs.md) | Accepted | Report signed repeat costs for comparable benchmark stages |
+| [0078](0078-saved-frame-grid.md) | Accepted | Browse saved pictures in small groups without opening source clips |

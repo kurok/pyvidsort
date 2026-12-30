@@ -168,6 +168,9 @@
             <span id="checkedCount" role="status"></span>
           </div>
           <div class="line" id="pageNav">
+            <button type="button" id="browseSavedFrames" aria-haspopup="dialog" hidden>
+              Browse saved frames
+            </button>
             <button type="button" id="prev" disabled>Previous</button>
             <button type="button" id="next" disabled>Next</button>
           </div>
@@ -321,6 +324,20 @@
         </div>
       </section>
     </main>
+    <dialog id="savedFrameSheet" aria-labelledby="savedFrameSheetHeading">
+      <div class="line sheetHeading">
+        <h2 id="savedFrameSheetHeading">Saved frames on this page</h2>
+        <button type="button" id="closeFrameSheet" autofocus>Close</button>
+      </div>
+      <div id="frameSheetGrid"></div>
+      <div class="line sheetNavigation">
+        <span id="frameSheetStatus" role="status"></span>
+        <div class="line">
+          <button type="button" id="prevFrameGroup">Previous group</button>
+          <button type="button" id="nextFrameGroup">Next group</button>
+        </div>
+      </div>
+    </dialog>
     <dialog id="archiveDialog">
       <h2>Copy clips to the archive</h2>
       <p id="archiveStats"></p>

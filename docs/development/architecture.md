@@ -664,6 +664,13 @@ Only an explicit filter needs the full candidate list. Ordinary web
 searches still check frame availability on the current page alone.
 The temporary filter never enters the saved search format.
 
+The [saved frame grid](../decisions/0078-saved-frame-grid.md) sends
+one `reference-sheet` request per group of up to nine IDs. The library
+checks their catalog versions together without probing source files.
+It returns local pictures by ID and leaves unavailable entries empty.
+While a request is in flight, the browser keeps only the latest group
+requested. It discards late results when the group changes or closes.
+
 The shared library query sets a playback offset from matching range text,
 matched tags and start time. It reads no media for this step. A spelling merge
 uses the existing revision store. Ambiguous reconnects use the content-verified
