@@ -4,6 +4,15 @@ This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
 go at the top. Earlier counts describe the project on the date shown.
 
+- 30 December 2026 · The [USB-backed APFS trial](../results/macos-validation.md#usb-backed-apfs-recovery-after-ejection)
+  follows [0009](0009-reversible-cleanup.md), [0010](0010-permanent-purge.md)
+  and [0011](0011-volume-capabilities.md). Closure verified the survivor
+  and credited zero bytes. A staged copy in macOS Trash blocked closure
+  and was restored byte for byte. After a device number change, `--at-root`
+  restored the original and a parent plan respected the nested volume.
+  Exclusive moves were available only inside the image. Direct USB
+  recovery and the Finder interface remain unverified.
+
 - 30 December 2026 · The [physical scan comparison](../results/macos-validation.md#one-denied-read-and-a-disconnected-drive)
   confirms records [0001](0001-local-catalog.md) and [0060](0060-unreadable-clips.md).
   A denied read protected one clip. Loss of the read-only USB drive left

@@ -18,7 +18,8 @@ anything.
 
 - Get help: [recovery runbook](#recovery-runbook) and
   [a missing private catalog](#when-the-private-catalog-is-missing)
-- [USB recovery checks still open](#usb-recovery-checks-still-open)
+- [USB recovery checks still open](#usb-recovery-checks-still-open) and
+  [what passed on a USB-backed APFS image](#usb-backed-apfs-recovery-after-ejection)
 - USB drive: [nearly full drive](#nearly-full-physical-usb-volume),
   [reconnect during recovery](#recovery-across-a-physical-usb-reconnect),
   [unplugged during a scan](#physical-usb-disconnect-during-inventory) and
@@ -50,8 +51,10 @@ Keep a separate backup.
 
 [Issue #162](https://github.com/kurok/pyvidsort/issues/162) covers changes made after the
 physical tests below. The [scan comparison](#one-denied-read-and-a-disconnected-drive) passed on a
-physical USB drive. Four recovery cases still need a driver that supports
-exclusive moves. The FAT32 volume failed this preflight before any cleanup.
+physical USB drive. The [APFS image trial](#usb-backed-apfs-recovery-after-ejection)
+covered all four recovery paths. They still need a direct test on a physical
+USB filesystem that supports exclusive moves. The FAT32 driver refused that
+operation before cleanup.
 
 On 28 December 2026 the [device number check](../development/testing.md#check-a-changed-device-number)
 passed on macOS 27.2.1 with two disposable 256 MiB APFS images and four generated files.
@@ -80,7 +83,7 @@ The [interrupted purge helper](../development/testing.md#prepare-an-interrupted-
 prepares the third and fourth cases without timing a process kill. On 30 December
 2026 the two stop points were checked in local temporary folders with generated
 files. The moved-file test simulated a positive macOS file-ID lookup outside the
-scanned folder. No physical reconnect or Finder Trash action was tested.
+scanned folder. Those local tests used neither a cable nor Finder.
 
 Do not disconnect during a write. Stopping a process is different from losing power.
 Power failure during a write and macOS privacy restrictions remain untested.
@@ -121,6 +124,45 @@ against the local original. A busy media worker delayed the first rescan
 attempt. The retry read both clips and retained both IDs. The drive was
 writable again. We removed the generated trial folder and its sidecars.
 No quarantine, restore or purge ran on this volume.
+
+### USB-backed APFS recovery after ejection
+
+On 30 December 2026 at [`0584f96`](https://github.com/kurok/pyvidsort/commit/0584f96bb0d1e8584f99e7c57b0b2d05f59ad12e),
+macOS 27.3.1 stored a disposable 256 MiB APFS image in a new folder on the
+32 GB FAT32 USB drive. The image supported exclusive moves. All recordings
+were generated. The catalogs, journals and independent backup stayed on
+the Mac. A local script supplied confirmation phrases for the generated
+copies and used the [purge helper's](../../tools/prepare_usb_purge.py)
+two stop points. A busy media worker interrupted setup once. The retry
+used fresh copies for that case.
+
+**Physical reconnect.** We detached the image, verified a byte-for-byte
+backup and ejected the drive normally. After the operator unplugged and
+reconnected it, we checked the volume identity, private marker and SHA-256
+of the entire detached image against the backup. The APFS image mounted
+with the same device number. That allowed both interrupted operations to
+be checked against their original journals.
+
+| Stop point | Observed result |
+| --- | --- |
+| After file removal, before the final journal update | The filesystem reported the original file ID absent. The closure check verified the exact survivor. Separate confirmation recorded `missing` and credited zero bytes. |
+| Before removal, with the staged file still present | The macOS `FileManager.trashItem` API moved that file to the image's Trash. The closure check refused because the file still existed. We verified its ID and contents, returned it to its empty staging path with an exclusive move, then restored it. Both copies matched the original. |
+
+**Changed device number.** In a separate step, we detached the image,
+mounted a second local image first and reattached the USB-backed image
+at the same path. This changed the APFS device number. A scan with
+`--confirm-root` refused the pending quarantine. A plain restore preview
+refused the new device number. [Restore with `--at-root`](../guide/cleanup.md#restore-after-the-device-number-changed)
+reported the change and returned the original bytes. After the confirmed
+parent rescan, a plan for a rejected copy in a separately protected
+subfolder named the nested volume and refused to proceed. It wrote no plan.
+
+We compared the seven expected remaining recordings with their generated
+originals, detached the image and removed the trial folder. The host drive
+remained writable. The cable cycle involved a closed image. The device
+number changed only in the later remount. Direct recovery on a USB
+filesystem, Finder's **Put Back** action and power loss during a write
+remain untested.
 
 ## Nearly full physical USB volume
 
