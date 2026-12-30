@@ -1,17 +1,91 @@
 """Generate the interruption states entirely inside temporary test directories."""
 
 import io
+import os
 import shutil
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from pyvidsort import purge
 from pyvidsort.review import Stale
 from tools import prepare_usb_purge as trial
 from tools.benchmark_macos import simulated
+
+
+class PreflightTests(unittest.TestCase):
+    def setUp(self):
+        self.drive = Path("/Volumes/Synthetic USB")
+        create = patch.object(trial.tempfile, "mkdtemp", side_effect=AssertionError("created work"))
+        self.addCleanup(create.stop)
+        create.start()
+
+    def test_check_reports_preflight_without_a_terminal(self):
+        with (
+            patch("sys.argv", ["prepare_usb_purge", str(self.drive), "--check"]),
+            patch("sys.platform", "darwin"),
+            patch("sys.stdin.isatty", return_value=False),
+            redirect_stdout(io.StringIO()) as output,
+            patch.object(trial, "check_drive", return_value=nullcontext()) as check,
+        ):
+            trial.main()
+        check.assert_called_once_with(self.drive)
+        self.assertIn("preflight passed", output.getvalue())
+        self.assertNotIn(str(self.drive), output.getvalue())
+
+    def test_check_reports_exclusive_rename_refusal(self):
+        fd = 42
+        info = SimpleNamespace(st_dev=15, st_ino=2)
+        with (
+            patch("sys.argv", ["prepare_usb_purge", str(self.drive), "--check"]),
+            patch("sys.platform", "darwin"),
+            patch.object(Path, "resolve", return_value=self.drive),
+            patch.object(Path, "is_mount", return_value=True),
+            patch.object(Path, "lstat", return_value=info),
+            patch.object(os, "open", return_value=fd) as open_drive,
+            patch.object(os, "fstat", return_value=info),
+            patch.object(os, "close") as close_drive,
+            patch.object(trial.device_reads, "mac_reader", return_value=("ioreg", "usb", None)),
+            patch.object(
+                trial.quarantine, "require_moves", side_effect=Stale("No exclusive rename support.")
+            ) as require_moves,
+            redirect_stderr(io.StringIO()) as output,
+            self.assertRaises(SystemExit) as stopped,
+        ):
+            trial.main()
+        self.assertEqual(stopped.exception.code, 1)
+        self.assertIn("No exclusive rename support", output.getvalue())
+        open_drive.assert_called_once_with(self.drive, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        require_moves.assert_called_once_with(fd)
+        close_drive.assert_called_once_with(fd)
+
+    def test_check_reports_symlink_loop_without_opening_the_path(self):
+        with (
+            patch("sys.argv", ["prepare_usb_purge", str(self.drive), "--check"]),
+            patch("sys.platform", "darwin"),
+            patch.object(Path, "resolve", side_effect=RuntimeError("Symlink loop from 'drive'")),
+            patch.object(os, "open", side_effect=AssertionError("opened a symlink loop")),
+            redirect_stderr(io.StringIO()) as output,
+            self.assertRaises(SystemExit) as stopped,
+        ):
+            trial.main()
+        self.assertEqual(stopped.exception.code, 1)
+        self.assertIn("symlink loop", output.getvalue())
+
+    def test_modes_cannot_be_combined(self):
+        with (
+            patch(
+                "sys.argv", ["prepare_usb_purge", str(self.drive), "--check", "--prepare", "trash"]
+            ),
+            redirect_stderr(io.StringIO()) as output,
+            self.assertRaises(SystemExit) as stopped,
+        ):
+            trial.main()
+        self.assertEqual(stopped.exception.code, 2)
+        self.assertIn("not allowed with argument", output.getvalue())
 
 
 class PreparationTests(unittest.TestCase):

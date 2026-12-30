@@ -358,11 +358,32 @@ out of reports. The [USB procedure](../results/test-history.md#repeat-the-usb-wo
 [meaning of the counters](../results/test-history.md#whole-disk-read-measurements) are in the test
 history.
 
+### Check a USB drive before recovery trials
+
+On macOS, replace `/Volumes/SPARE` with the direct mount point of the candidate
+drive. Quote the path if it contains spaces.
+
+```sh
+python -m tools.prepare_usb_purge "/Volumes/SPARE" --check
+```
+
+This read-only check needs no interactive terminal. It verifies a physical
+USB mount, checks that the mount is writable and asks macOS about
+[exclusive rename support](../guide/cleanup.md#supported-drives). It creates
+no trial folder, catalog or media.
+A pass does not test an actual move, available space or Finder Trash.
+Always verify the selected drive before preparing a trial.
+
+Stop if the check refuses the drive. Use a different disposable volume for
+recovery, or use the current one for [read-only scans](#test-a-usb-drive).
+The tested FAT32 driver refused exclusive moves. An APFS image can rehearse
+recovery but cannot establish that its host filesystem supports the operation.
+
 ### Check a returned drive and scan errors
 
 Run these [hardware checks](../results/macos-validation.md#usb-recovery-checks-still-open)
 one at a time on a disposable Mac USB drive with no unique files. For quarantine and restore,
-use a filesystem that supports [exclusive moves](../guide/cleanup.md#supported-drives). Verify the
+[check the USB drive first](#check-a-usb-drive-before-recovery-trials). Verify the
 mount in Disk Utility before copying or scanning. Start each case with fresh
 [generated clips](#reproducible-check) in a new folder on that mount. Set `root` to the absolute path
 of this folder. Set and export `PYVIDSORT_HOME` to a new work directory on the Mac's internal disk.
@@ -449,9 +470,9 @@ pending restore, remove only the generated trial folders and eject normally.
 
 These two [physical trials](../results/macos-validation.md#usb-recovery-checks-still-open)
 need an interactive Mac terminal, FFmpeg, ffprobe and a disposable USB volume
-that supports exclusive moves. Use its direct mount path in place of
-`/Volumes/SPARE`. Do not use a drive with unique files. Leave it connected
-while the helper runs.
+that [passes the drive check](#check-a-usb-drive-before-recovery-trials).
+Use its direct mount path in place of `/Volumes/SPARE`. Do not use a drive
+with unique files. Leave it connected while the helper runs.
 
 Run one case at a time. Each run creates a new USB folder with two generated
 copies and a separate local work folder. It quarantines one copy and asks
@@ -482,9 +503,12 @@ python -m tools.prepare_usb_purge /Volumes/SPARE --prepare missing
 python -m tools.prepare_usb_purge /Volumes/SPARE --prepare trash
 ```
 
-1. Confirmation stops just before the removal. In Finder, show hidden files
-   with Command-Shift-Period. Move only the printed staged file to the Trash.
-   Stop if Finder offers only permanent deletion. Never empty the Trash.
+1. Confirmation stops just before removal. If Finder shows only
+   `recovery.json`, press Command-Shift-Period to show hidden files.
+   Leave `recovery.json` in place. Select only the file whose name matches
+   the printed `.purge-…` name exactly and choose **Move to Trash**.
+   Stop if you cannot identify it or Finder offers only permanent deletion.
+   Never empty the Trash.
 2. Run the printed closure preview. It must refuse because the file still
    exists. A successful preview or an unrelated refusal does not pass.
    **Never apply closure in this case.**
@@ -601,9 +625,11 @@ gh workflow run ci.yml --repo kurok/pyvidsort --ref main
 ```
 
 Open that run and compare its commit with the intended revision of `main`.
-For [#293](https://github.com/kurok/pyvidsort/issues/293), record the exact commit,
-run URL and conclusion of each job. A queued run or an older result leaves this
-check open.
+Record the exact commit, run URL and conclusion of each job. For example,
+the [push run after #311](https://github.com/kurok/pyvidsort/actions/runs/52730823606)
+passed all three jobs at `e0cc3bb` and completed the
+[hosted check for #293](roadmap.md#hosted-verification). Each later revision
+has its own run.
 
 The three jobs run in parallel. A new push to a pull request cancels the older run of that pull
 request. A new push does not cancel a run on `main`. The Python suite has

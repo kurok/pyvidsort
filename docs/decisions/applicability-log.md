@@ -4,6 +4,22 @@ This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
 go at the top. Earlier counts describe the project on the date shown.
 
+- 30 December 2026 · The [USB drive check](../development/testing.md#check-a-usb-drive-before-recovery-trials)
+  reuses the macOS capability query in [0011](0011-volume-capabilities.md).
+  It stops before creating trial files. A passing report grants no approval
+  for a move or removal. Preparation repeats the checks and keeps the
+  confirmations required by [0009](0009-reversible-cleanup.md) and
+  [0010](0010-permanent-purge.md). Focused tests covered a reported pass,
+  refusal, symlink loops and incompatible modes. The [Finder trial](../results/macos-validation.md#finder-trash-and-put-back-on-a-local-image)
+  confirmed that a file in Trash still blocks closure and remains recoverable
+  after Put Back. The four direct USB tests remain open.
+
+- 30 December 2026 · All three [hosted jobs on main after #311](https://github.com/kurok/pyvidsort/actions/runs/52730823606)
+  passed at `e0cc3bb`. This verifies the fixes under [0018](0018-local-proposals.md),
+  [0021](0021-browser-batches.md) and [0050](0050-drive-workspace.md).
+  The Linux jobs provide no evidence about macOS USB capabilities under
+  [0011](0011-volume-capabilities.md).
+
 - 30 December 2026 · The [volume of a saved search](../guide/commands.md#decide-tag-and-history)
   keeps record [0014](0014-verified-archives.md) in force. A command that changes,
   exports or copies clips refuses a volume that differs from the saved one. Tests

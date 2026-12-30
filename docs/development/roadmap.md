@@ -97,11 +97,15 @@ After [#309](https://github.com/kurok/pyvidsort/pull/309), the
 covered all four recovery paths. A physical cable cycle preserved the detached
 image. A file in macOS Trash blocked closure. A separate image remount
 changed the device number and exercised restore and nested protection.
+A [separate Finder trial](../results/macos-validation.md#finder-trash-and-put-back-on-a-local-image)
+verified Move to Trash, refusal of closure, Put Back and byte-for-byte
+restore on a local APFS image.
 
 Four [recovery checks](../results/macos-validation.md#usb-recovery-checks-still-open)
 remain in [#162](https://github.com/kurok/pyvidsort/issues/162). They need
-a direct test on a disposable USB volume that supports exclusive moves. The tested FAT32
-driver refused that operation.
+a direct test on a disposable USB volume that supports exclusive moves.
+[Check the candidate drive](testing.md#check-a-usb-drive-before-recovery-trials)
+before preparing any files. The tested FAT32 driver refused that operation.
 
 - [Restore after a device number change and check a nested volume](testing.md#check-a-returned-drive-and-scan-errors).
   These cases passed on APFS images only.
@@ -131,13 +135,16 @@ on `main` after #310.
 | Browser and audio tests | Failed with six errors in 440 tests. Four involved deeply nested suggestion evidence. Two tests expected the old drive and cleanup checks. |
 | Tests (Python 3.14) | Cancelled at the 20-minute limit before the full suite and lint finished. The partial log also showed failures in the lookup and volume tests. |
 
-The follow-up handles damaged suggestion evidence, updates the test
+[PR #311](https://github.com/kurok/pyvidsort/pull/311) handles damaged suggestion evidence, updates the test
 fixtures and allows 35 minutes for the Python job. All three jobs keep
 their existing checks. The browser tests cover refusals during selection
 and when a journal changes before preview.
 
-[#293](https://github.com/kurok/pyvidsort/issues/293) still needs a passing
-run on `main` after the fixes land, plus the four direct USB trials above.
+The [push run on `main`](https://github.com/kurok/pyvidsort/actions/runs/52730823606)
+at [`e0cc3bb`](https://github.com/kurok/pyvidsort/commit/e0cc3bbc55401c886f732138a64f66b6db9930aa)
+passed all three jobs on 30 December 2026. This completes hosted verification
+for [#293](https://github.com/kurok/pyvidsort/issues/293). Only the
+[four direct USB trials](#physical-drive-follow-up) remain open.
 
 ## Known limits
 
