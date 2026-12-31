@@ -9,14 +9,22 @@ from unittest.mock import patch
 
 from pyvidsort import exchange
 from pyvidsort.cli import main
+from pyvidsort.library_web import Library
 from tests.test_web import ReviewFixture
 
 
 class ExchangeTests(ReviewFixture):
-    def invoke(self, *args, code=0, work=None):
+    def invoke(self, *args, code=0, work=None, redact=False):
         buf = io.StringIO()
         with redirect_stdout(buf):
-            rc = main([*map(str, args), "--json", "--work-dir", str(work or self.home)])
+            rc = main(
+                [
+                    *map(str, args),
+                    "--redact" if redact else "--json",
+                    "--work-dir",
+                    str(work or self.home),
+                ]
+            )
         self.assertEqual(rc, code, buf.getvalue())
         return json.loads(buf.getvalue()) if code != 130 else None
 
@@ -86,6 +94,147 @@ class ExchangeTests(ReviewFixture):
         self.assertEqual(rows[0]["time_base"], "seconds")
         self.assertEqual(float(rows[0]["with_handle_in"]), 0)
         self.assertEqual(float(rows[0]["with_handle_out"]), 7)
+
+    def test_cli_selects_require_filters_on_the_same_range(self):
+        self.invoke(
+            "tag",
+            "add",
+            self.uid,
+            "--in",
+            4,
+            "--out",
+            5,
+            "--tag",
+            "BLUE",
+            "--tag",
+            "boat",
+            "--name",
+            "Harbor",
+            "--notes",
+            "private cue",
+        )
+        target = self.home / "matching.json"
+        self.invoke(
+            "export",
+            "selects",
+            "--clip",
+            self.uid,
+            "--range-tag",
+            "blue",
+            "--range-tag",
+            "boat",
+            "--range-search",
+            "PRIVATE CUE",
+            "--handles",
+            1,
+            "--format",
+            "json",
+            "--output",
+            target,
+        )
+        text = target.read_text()
+        self.assertNotIn("private cue", text)
+        rows = json.loads(text)["rows"]
+        self.assertEqual([(r["name"], r["in"], r["out"]) for r in rows], [("Harbor", 4, 5)])
+        self.assertEqual((rows[0]["with_handle_in"], rows[0]["with_handle_out"]), (3, 6))
+        split_match = self.home / "split-match.json"
+        self.invoke(
+            "export",
+            "selects",
+            "--clip",
+            self.uid,
+            "--range-tag",
+            "boat",
+            "--range-search",
+            "hidden",
+            "--output",
+            split_match,
+            code=2,
+        )
+        self.assertFalse(split_match.exists())
+
+    def test_cli_selects_any_tags_and_no_matches(self):
+        target = self.home / "matching.csv"
+        args = ("export", "selects", "--range-tag", "blue", "--range-tag", "unknown")
+        self.invoke(*args, "--output", target, code=2)
+        self.assertFalse(target.exists())
+        self.invoke(*args, "--any-range-tag", "--output", target)
+        rows = list(csv.DictReader(io.StringIO(target.read_text())))
+        self.assertEqual([float(r["in"]) for r in rows], [1, 2])
+        invalid = self.home / "invalid.csv"
+        for flags in (
+            ("--any-range-tag",),
+            ("--range-tag", " "),
+            ("--range-search", "\t"),
+            ("--range-search", "not found"),
+            ("--range-tag", "café"),
+        ):
+            with self.subTest(flags=flags):
+                self.invoke("export", "selects", *flags, "--output", invalid, code=2)
+                self.assertFalse(invalid.exists())
+
+    def test_cli_selects_redacted_summary_only_counts_matching_clips(self):
+        uid = self.invoke("find")["items"][1]["id"]
+        self.invoke("tag", "add", uid, "--in", 4, "--out", 5, "--tag", "orange")
+        target = self.home / "summary.json"
+        args = ("export", "selects", "--range-tag", "blue")
+        report = self.invoke(*args, "--output", target, redact=True)
+        self.assertEqual(report["files"], 1)
+        self.assertNotIn("blue", json.dumps(report))
+        self.assertNotIn(str(target), json.dumps(report))
+        self.assertEqual(
+            json.loads(target.read_text()), {"schema": 1, "kind": "summary", "files": 1}
+        )
+        missing = self.home / "missing.json"
+        self.invoke(*args, "--range-tag", "orange", "--output", missing, code=2, redact=True)
+        self.assertFalse(missing.exists())
+
+    def test_web_selects_matching_checks_indices_and_revision(self):
+        lib = Library(self.session)
+        revision = self.invoke("find", "--tag", "blue")["items"][0]["revision"]
+        body = {"action": "selects-matching", "ids": {self.uid: revision}}
+        data = lib.request({**body, "range_indices": {self.uid: [1]}})
+        rows = list(csv.DictReader(io.StringIO(data["csv"])))
+        self.assertEqual([float(r["in"]) for r in rows], [2])
+        self.assertNotIn("hidden", data["csv"])
+        data = lib.request({**body, "range_indices": {self.uid: [1, 0]}})
+        self.assertEqual([float(r["in"]) for r in csv.DictReader(io.StringIO(data["csv"]))], [1, 2])
+        uid = self.invoke("find")["items"][1]["id"]
+        self.invoke("tag", "add", uid, "--in", 4, "--out", 5, "--tag", "blue", "--name", "=Dock")
+        other_revision = next(
+            item["revision"] for item in self.invoke("find")["items"] if item["id"] == uid
+        )
+        batch = {**body, "ids": {self.uid: revision, uid: other_revision}}
+        data = lib.request({**batch, "range_indices": {self.uid: [1], uid: [0]}})
+        rows = list(csv.DictReader(io.StringIO(data["csv"])))
+        self.assertEqual(
+            {r["id"]: (float(r["in"]), r["name"]) for r in rows},
+            {
+                self.uid: (2, ""),
+                uid: (4, "'=Dock"),
+            },
+        )
+        for ranges in (
+            None,
+            {},
+            {self.uid: []},
+            {self.uid: 1},
+            {self.uid: [0, 0]},
+            {self.uid: [True]},
+            {self.uid: [0.0]},
+            {self.uid: ["0"]},
+            {self.uid: [-1]},
+            {self.uid: [2]},
+            {self.uid: [1], uid: [0]},
+        ):
+            with self.subTest(ranges=ranges), self.assertRaises(ValueError):
+                lib.request({**body, "range_indices": ranges})
+        with self.assertRaises(ValueError):
+            lib.request(body)
+        with self.assertRaises(ValueError):
+            lib.request({**batch, "range_indices": {self.uid: [1]}})
+        with self.assertRaises(ValueError):
+            lib.request({**body, "ids": {self.uid: revision - 1}, "range_indices": {self.uid: [1]}})
 
     def test_missing_sidecar_consent_existing_file_and_xmp(self):
         target = self.root / "edit.mp4.pyvidsort.xmp"

@@ -157,6 +157,22 @@ def add_commands(commands, common):
                 default=0,
                 help="seconds to add at both ends of each range, within the clip, default 0",
             )
+            p.add_argument(
+                "--range-tag",
+                action="append",
+                metavar="WORD",
+                help="require a keyword on the range itself. Repeat to require all of them",
+            )
+            p.add_argument(
+                "--any-range-tag",
+                action="store_true",
+                help="accept any of the --range-tag keywords",
+            )
+            p.add_argument(
+                "--range-search",
+                metavar="TEXT",
+                help="require text in the same range's name, notes or keywords",
+            )
         else:
             mode = p.add_mutually_exclusive_group()
             mode.add_argument(
@@ -199,12 +215,15 @@ def decision_row(item):
     }
 
 
-def selects(items, handles):
+def selects(items, handles, *, range_indices=None):
     if not math.isfinite(handles) or handles < 0:
         raise ValueError("Handles must be finite and nonnegative.")
     for item in items:
         d = item["data"]
-        for s in d["ranges"]:
+        included = None if range_indices is None else set(range_indices[item["id"]])
+        for index, s in enumerate(d["ranges"]):
+            if included is not None and index not in included:
+                continue
             if not item["duration"]:
                 raise Stale("A recording has no duration. " + media.DURATION_HELP)
             yield {
@@ -1231,7 +1250,22 @@ def incoming(index, db, home, args, items, volume=None):
     return {**result, **report}
 
 
+def selects_query(args):
+    tags = lib.keywords(args.range_tag or [])
+    if args.any_range_tag and not tags:
+        raise ValueError("Use --any-range-tag with --range-tag.")
+    search = ""
+    if args.range_search is not None:
+        search = lib.text(args.range_search)
+        if not search:
+            raise ValueError("Specify text for --range-search.")
+    return (
+        {"tag": tags, "any_tag": args.any_range_tag, "search": search} if tags or search else None
+    )
+
+
 def execute(index, home, args):
+    range_query = selects_query(args) if args.command == "export" else None
     if getattr(args, "row", None) or getattr(args, "skip_unclear", False):
         if args.operation != "import":
             raise ValueError("Use --row and --skip-unclear only with tags import.")
@@ -1274,6 +1308,19 @@ def execute(index, home, args):
         if args.input or getattr(args, "apply", False) or getattr(args, "preview", False):
             raise ValueError("Use --output with a new file for export.")
         kind = "selects" if args.command == "export" else args.command
+        range_indices = None
+        if range_query is not None:
+            range_indices = {
+                item["id"]: [
+                    i for _, i in lib.same_range_matches(item["data"]["ranges"], range_query)
+                ]
+                for item in items
+            }
+            items = [item for item in items if range_indices[item["id"]]]
+            if not items:
+                if warnings:
+                    raise Stale("No saved ranges matched the range filters. " + " ".join(warnings))
+                raise ValueError("No saved ranges matched the range filters.")
         fmt = args.format or ("csv" if kind == "selects" else "json")
         if not args.output:
             raise ValueError("Specify --output FILE.")
@@ -1300,7 +1347,7 @@ def execute(index, home, args):
             elif kind == "tags":
                 rows = [tag_row(index, i, args) for i in items]
             else:
-                rows = list(selects(items, args.handles))
+                rows = list(selects(items, args.handles, range_indices=range_indices))
             count = len(rows)
             if warnings and not rows:
                 raise Stale("Nothing else matched the selection. " + " ".join(warnings))

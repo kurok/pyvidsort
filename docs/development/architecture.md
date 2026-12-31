@@ -722,6 +722,12 @@ share the scanner, resource controls and library services. Job checkpoints live
 in `batches.sqlite`. A job can read catalog labels. Only a separate explicit
 import can apply metadata.
 
+For a [filtered selects export](../decisions/0013-batches-and-exchange.md#export-matching-ranges),
+the terminal reuses the range search predicate. The browser submits
+indexes from displayed results with each clip revision. The server
+validates the selection before passing saved ranges to the existing
+CSV writer. Neither path modifies the catalog labels or source media.
+
 [Keeper archives](../decisions/0014-verified-archives.md) share the library's
 identity and review checks. The transfer journal and manifests remain separate
 from the quarantine journal. Archive verification never approves a source
