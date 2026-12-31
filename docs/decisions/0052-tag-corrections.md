@@ -39,9 +39,9 @@ one. A direct edit of the export would skip the preview and the history.
 **Merge keyword spellings** can replace a word but cannot remove one, and it
 leaves the suggestion decision unchanged.
 
-The regular library page does not show the new control. Keywords on saved
-ranges are outside its scope, because the trial accepts only whole-clip
-words. Undo from the command line restores the keyword only, as for a merge.
+The original control was specific to the guided trial. [ADR 0081](0081-library-keyword-correction.md)
+extends it to the regular library. Keywords on saved ranges remain
+outside its scope. Undo from the command line restores the keyword only, as for a merge.
 There is no schema change. Reverting the change leaves saved data valid.
 
 ## Verification

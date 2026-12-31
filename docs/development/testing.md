@@ -263,6 +263,17 @@ With ten entries and a delayed reply, navigate between groups and reopen
 the grid. Only one group request may run at once. Check that the final
 group displays the requested picture.
 
+To check [keyword correction](../guide/library.md#correct-a-saved-keyword),
+use `python -m unittest -k correct tests.test_group_suggestions`
+and the library and guided tagging browser checks. Replace a word,
+remove the replacement and undo the removal. Verify that unrelated
+range keywords, checked clips and pending suggestions stay unchanged.
+
+In a generated three-clip Chrome check, the library hid correction
+while disconnected. After reconnect, replacing a word, removing it
+and undoing the removal kept both matching ranges and left source
+file sizes and modification times unchanged.
+
 Run `python -m unittest tests.test_keyword_counts` for the
 [search result vocabulary](../guide/library.md#browse-keywords-in-search-results).
 Compare a limited CLI result with the full search. In the offline
