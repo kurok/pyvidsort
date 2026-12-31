@@ -123,12 +123,31 @@ def score(labels, exact, visual, quality):
 
     primary, weak = pairs("pairs"), pairs("weak_pairs")
     require(not primary & weak)
+    visual_universe = universe - truth
+    expected = pictures - truth
+    visual_stats = counts(visual_universe, expected, primary)
+    combined = primary | weak
+    combined_stats = counts(visual_universe, expected, combined)
+    combined_stats.update(
+        review_pairs=len(combined),
+        extra_false_positives=combined_stats["false_positives"] - visual_stats["false_positives"],
+    )
+
+    missed = expected - primary
+    weak_only = missed & weak
+    insufficient_pairs = {pair for pair in missed if insufficient.intersection(pair)}
     return {
         "clips": len(labels),
         "exact": exact_stats,
         "exact_agreement": verified == truth and not excluded,
-        "visual": counts(universe - truth, pictures - truth, primary),
-        "weak": counts(universe - truth, pictures - truth, weak),
+        "visual": visual_stats,
+        "weak": counts(visual_universe, expected, weak),
+        "visual_misses": {
+            "weak_only": len(weak_only),
+            "insufficient": len(insufficient_pairs),
+            "unreported": len(missed - weak_only - insufficient_pairs),
+        },
+        "visual_with_weak": combined_stats,
         "insufficient": len(insufficient),
         "signals": technical(labels, quality),
     }
