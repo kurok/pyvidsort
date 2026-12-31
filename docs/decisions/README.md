@@ -42,7 +42,7 @@ came with the segment feature.
 | [0009](0009-reversible-cleanup.md) | Accepted | Shared dry runs, per-recording confirmation, quarantined originals and crash recovery |
 | [0010](0010-permanent-purge.md) | Accepted | Separate purge approval, survivor verification, interruption handling and measured space |
 | [0011](0011-volume-capabilities.md) | Accepted | Verify macOS rename capability before preparing writes and preserve safe recovery |
-| [0012](0012-creator-library.md) | Accepted | Whole-clip review, versioned selects, cleanup holds, offline search and saved keyword availability |
+| [0012](0012-creator-library.md) | Accepted | Whole-clip review, versioned selects, cleanup holds, offline search, keyword availability and counts |
 | [0013](0013-batches-and-exchange.md) | Accepted | Resumable analysis, decision exchange and portable metadata |
 | [0014](0014-verified-archives.md) | Accepted | Reviewed full-file archives, destination checks, resumable verification and handoff |
 | [0015](0015-copy-only-keywords.md) | Accepted | Embedded clip keywords, derivative-only output and packet-level verification |

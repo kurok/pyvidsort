@@ -663,6 +663,13 @@ checks the current clip and its ranges using the catalog data already
 loaded for search. It excludes unknown records from both groups. It
 does not read pending suggestions to decide whether a clip is tagged.
 
+[Keyword counts](../decisions/0012-creator-library.md#keyword-counts-in-search-results)
+use the records already selected by the query, before pagination.
+The CLI and browser share the counting rule. A same-range search
+uses the returned range indexes to avoid counting unrelated shots.
+The selection step keeps only the top 20 candidates instead of sorting
+the entire vocabulary. It adds no persistent index or extra media reads.
+
 The CLI and browser [saved frame filters](../decisions/0023-offline-reference.md#filter-on-local-frame-availability)
 check local entries for the matching clip IDs before pagination.
 Only an explicit filter needs the full candidate list. Ordinary web

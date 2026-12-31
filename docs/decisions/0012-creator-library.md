@@ -51,6 +51,22 @@ would have to track every edit, import and undo. Inspecting the saved
 labels already in the result avoids that extra state. Do not change
 collection storage or infer whether the words are correct.
 
+## Keyword counts in search results
+
+Creators may remember a scene without knowing the exact saved tag.
+On request, [show the most common keywords](../guide/library.md#browse-keywords-in-search-results)
+across the full filtered result. A page sample would make the counts
+depend on sort order. Count each normalized word once per readable
+clip, preserving a saved spelling for display. In a [same-range
+query](0079-same-range-search.md#all-matching-ranges), consider only
+the matching ranges. Otherwise use clip and range keywords together.
+
+Return the distinct count and up to 20 words by descending frequency,
+with normalized spelling breaking ties. The response stays small.
+Temporary counting space grows with the vocabulary. Leave counting
+off by default and out of saved collections. Browsing a word can
+prepare a filter. Only the user submits the next search.
+
 ## Alternatives and consequences
 
 File-adjacent metadata would require permission to modify removable
@@ -75,3 +91,5 @@ exercises offline tags and ranges, refusal of an outstanding cleanup
 preview and recovery of browser playback after a complete rescan.
 [Keyword status tests](../../tests/test_keyword_status.py) cover both
 interfaces, including missing, range-only and unreadable labels.
+[Keyword count tests](../../tests/test_keyword_counts.py) check
+normalization, clip counts and the scope of same-range results.

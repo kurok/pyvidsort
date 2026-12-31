@@ -701,12 +701,11 @@ class LibraryTests(ReviewFixture):
         self.addCleanup(pw.stop)
         browser = pw.chromium.launch(headless=True, executable_path=os.environ["CHROME_PATH"])
         self.addCleanup(browser.close)
-        page = browser.new_page()
+        page = browser.new_page(viewport={"width": 1280, "height": 720})
         page.set_default_timeout(5000)
         page.goto(self.server.origin + "/#" + self.server.token)
         page.wait_for_function("() => items.length === 2 && video.error")
         address = page.url
-        page.evaluate("() => { document.querySelector('#options').open = true; }")
 
         def find(field, text):
             page.fill(field, text)
@@ -717,6 +716,26 @@ class LibraryTests(ReviewFixture):
 
         def quoted(word):
             return '"' + word.replace('"', '""') + '"'
+
+        page.check("#keywordCounts")
+        page.evaluate("async () => { await search(); }")
+        page.check("#checkPage")
+        draft = 'wide, "harbor, boat"'
+        page.fill("#filterTags", draft)
+        search_number = page.evaluate("seq")
+        chip = page.locator("#keywordCountItems").get_by_role(
+            "button", name=f"{special[0]}, 1 clip", exact=True
+        )
+        chip.click()
+        self.assertEqual(page.input_value("#filterTags"), f"{quoted(special[0])}, {draft}")
+        self.assertEqual(page.evaluate("seq"), search_number)
+        self.assertTrue(page.is_checked("#checkPage"))
+
+        page.locator("#options > summary").click()
+        page.check("#sameRange")
+        page.uncheck("#sameRange")
+        page.uncheck("#keywordCounts")
+        page.fill("#filterTags", "")
 
         for text, found in (
             ('"harbor, boat"', [with_comma]),

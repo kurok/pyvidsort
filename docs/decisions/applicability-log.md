@@ -25,6 +25,11 @@ go at the top. Earlier counts describe the project on the date shown.
   browser tests distinguish a matching range from terms spread
   across a clip.
 
+- 31 December 2026 · [Keyword counts](0012-creator-library.md#keyword-counts-in-search-results)
+  reuse [matching range indexes](0079-same-range-search.md#all-matching-ranges)
+  and versioned labels. Focused tests cover counting across pages
+  and repeated terms. The display option leaves collections intact.
+
 - 31 December 2026 · [Saved keyword availability](0012-creator-library.md#saved-keyword-availability)
   follows the current clip version and includes saved ranges. Focused
   checks cover missing and damaged labels, pending suggestions,

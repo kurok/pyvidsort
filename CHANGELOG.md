@@ -29,6 +29,10 @@ separate backup.
   with `find --same-range` or **More filters** in the library. Jump to
   the earliest matching range, even after reconnecting the drive.
 
+- [Browse saved keywords across search results](docs/guide/library.md#browse-keywords-in-search-results)
+  in the library or with `find --keyword-counts`. Click a word to
+  add it to your next browser search.
+
 - [Find clips without keywords](docs/guide/library.md#find-clips-without-keywords)
   in the library or with `find --keyword-status missing`. A keyword
   saved on a range counts even when the clip has no whole-clip tags.

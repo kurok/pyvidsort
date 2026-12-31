@@ -85,6 +85,11 @@
             </select>
             <button type="button" id="storageReview">Storage review</button>
           </div>
+          <label><input type="checkbox" id="keywordCounts" /> Show keyword counts</label>
+          <div id="keywordCountPanel" hidden>
+            <p id="keywordCountStatus" role="status"></p>
+            <div id="keywordCountItems" role="group" aria-label="Saved keywords in results" hidden></div>
+          </div>
           <label id="pendingFilter" hidden>
             <input type="checkbox" id="pendingOnly" /> Pending suggestions
             <span id="pendingCount"></span>

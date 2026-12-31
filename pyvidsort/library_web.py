@@ -300,6 +300,9 @@ class Library:
         sort = body.get("sort", "path")
         if not isinstance(sort, str) or sort not in SORTS:
             raise ValueError("Unknown library sort.")
+        keyword_counts = body.get("keyword_counts", False)
+        if type(keyword_counts) is not bool:
+            raise ValueError("Keyword counts must be true or false.")
         keyword_status = body.get("keyword_status", "any")
         if keyword_status not in ("any", "present", "missing"):
             raise ValueError("Unknown saved keyword filter.")
@@ -465,6 +468,7 @@ class Library:
                     raise Stale("The selected range changed. Refresh the library.")
                 item["resume_at"] = saved_range["start"]
             offset = position // 100 * 100
+        extra = {"keyword_counts": library.keyword_counts(items)} if keyword_counts else {}
         page = items[offset : offset + 100]
         if page and body.get("pending") is True:
             grouped = {item["id"]: [] for item in page}
@@ -490,6 +494,7 @@ class Library:
         else:
             saved_frames = [item["id"] for item in page] if availability == "present" else []
         return {
+            **extra,
             "items": page,
             "offset": offset,
             "pending_clips": len(waiting),

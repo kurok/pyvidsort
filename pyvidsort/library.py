@@ -3,6 +3,7 @@
 import copy
 import datetime
 import hashlib
+import heapq
 import json
 import math
 import re
@@ -447,6 +448,34 @@ def clip_info(row, root, online, uid):
 
 def tagset(data):
     return {key(tag) for entry in [data, *data["ranges"]] for tag in entry["keywords"]}
+
+
+def keyword_counts(items):
+    """Summarize current saved keywords on the full filtered list."""
+    totals = Counter()
+    display = {}
+    for item in items:
+        if damage(item):
+            continue
+        data = item["data"]
+        matches = item.get("matching_ranges")
+        if matches is None:
+            entries = [data, *data["ranges"]]
+        else:
+            entries = [data["ranges"][index] for index in matches]
+        found = set()
+        for entry in entries:
+            for word in entry["keywords"]:
+                normalized = key(word)
+                found.add(normalized)
+                # Choose a saved spelling independently of the result order.
+                display[normalized] = min(display.get(normalized, word), word)
+        totals.update(found)
+    top = heapq.nsmallest(20, totals, key=lambda word: (-totals[word], word))
+    return {
+        "total": len(totals),
+        "items": [{"keyword": display[word], "clips": totals[word]} for word in top],
+    }
 
 
 def selection_query(item, query):
