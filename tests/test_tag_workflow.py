@@ -406,11 +406,25 @@ class TagTrialTests(unittest.TestCase):
         self.assertEqual(report["manual"]["exact_retrievals"], 2)
         self.assertEqual(report["assisted"]["exact_retrievals"], 2)
         self.assertEqual(
+            report["model_proposals"],
+            {"correct": 0, "wrong": 0, "missed": 4, "precision": None, "recall": 0, "f1": 0},
+        )
+        self.assertEqual(
             report["retrieval_comparison"],
             {"both": 1, "manual_only": 1, "assisted_only": 1, "neither": 1},
         )
         self.assertNotIn("river", json.dumps(report))
         self.assertNotIn("retrieval_comparison", manual_baseline(self.truth, self.export, 5))
+
+    def test_manual_precision_distinguishes_empty_predictions_from_wrong_predictions(self):
+        for predictions, precision in (([], None), (["dog"], 0)):
+            with self.subTest(predictions=predictions):
+                self.row.update(keywords=predictions, ranges=[{"keywords": ["Cafe\u0301"]}])
+                manual = manual_baseline(self.truth, self.export, 5)["manual"]
+                self.assertEqual(manual["exact_retrievals"], 1)
+                self.assertEqual(
+                    (manual["precision"], manual["recall"], manual["f1"]), (precision, 0, 0)
+                )
 
     def test_review_outcomes_track_clip_keyword_pairs_through_review(self):
         from tests.test_tag_retrieval import reports
@@ -423,25 +437,37 @@ class TagTrialTests(unittest.TestCase):
         kept.update(state="accepted", resolved="boat", batch="d" * 24)
         self.row.update(id=lost["clip"], path=lost["path"])
         second = {**self.row, "id": kept["clip"], "path": kept["path"]}
+        self.row["keywords"] = ["ＢＯＡＴ", "boat", "dog"]
         self.export["rows"].append(second)
         self.truth["clips"] = {
             "a": {"path": self.row["path"], "tags": ["ＢＯＡＴ", "bird", "café"]},
-            "b": {"path": second["path"], "tags": ["boat", "ＢＯＡＴ"]},
+            "b": {"path": second["path"], "tags": ["boat", "ＢＯＡＴ", "deer"]},
         }
         final = {
             **self.row,
-            "keywords": ["Bird", "ＣＡＴ", "fox", "FOX"],
+            "keywords": ["Bird", "ＣＡＴ", "fox", "FOX", "Cafe\u0301"],
             "ranges": [{"keywords": ["boat", "dog", "CAFE\u0301", "seal"]}],
         }
         assisted = {**self.export, "rows": [final, {**second, "keywords": [" ＢＯＡＴ "]}]}
 
         report = score(self.truth, self.export, assisted, review, run, 5, 7)
+        for stage, rates in (
+            ("manual", (0.5, 0.2, 2 / 7)),
+            ("model_proposals", (0.5, 0.4, 4 / 9)),
+            ("assisted", (0.6, 0.6, 0.6)),
+        ):
+            with self.subTest(stage=stage):
+                measured = report[stage]
+                self.assertEqual(tuple(measured[m] for m in ("precision", "recall", "f1")), rates)
+        self.assertEqual(
+            tuple(report["model_proposals"][m] for m in ("correct", "wrong", "missed")), (2, 2, 3)
+        )
         self.assertEqual(
             report.get("review_outcomes"),
             {
                 "correct_kept": 1,
                 "correct_lost": 1,
-                "missed_recovered": 1,
+                "missed_recovered": 2,
                 "missed_remaining": 1,
                 "incorrect_removed": 1,
                 "incorrect_remaining": 1,
@@ -450,8 +476,8 @@ class TagTrialTests(unittest.TestCase):
         )
         self.assertEqual((report["accepted"], report["edited"], report["dismissed"]), (1, 1, 2))
         self.assertEqual(report["incorrect_proposals"], report["assisted"]["wrong"])
-        self.assertEqual(report["missed_proposals"], report["assisted"]["missed"])
-        self.assertEqual((report["incorrect_proposals"], report["missed_proposals"]), (2, 2))
+        self.assertEqual(report["assisted"]["missed"], 2)
+        self.assertEqual((report["incorrect_proposals"], report["missed_proposals"]), (2, 3))
         serialized = json.dumps(report)
         for private in (
             "boat",
@@ -469,13 +495,14 @@ class TagTrialTests(unittest.TestCase):
         # Further changes affect the final membership without changing the logged decisions.
         final["keywords"] = ["boat", "BIRD", "Cafe\u0301", "fox", "owl"]
         updated = score(self.truth, self.export, assisted, review, run, 5, 7)
+        self.assertEqual(updated["model_proposals"], report["model_proposals"])
         self.assertEqual(
             updated["review_outcomes"],
             {
                 "correct_kept": 2,
                 "correct_lost": 0,
                 "missed_recovered": 2,
-                "missed_remaining": 0,
+                "missed_remaining": 1,
                 "incorrect_removed": 2,
                 "incorrect_remaining": 0,
                 "new_incorrect": 2,

@@ -17,6 +17,10 @@ separate backup.
   with `find --same-range` or **More filters** in the library. Jump to
   the earliest matching range, even after reconnecting the drive.
 
+- [Compare whole-clip tagging accuracy](docs/results/tagging.md#compare-tagging-accuracy)
+  for manual tags, original suggestions and the reviewed result.
+  Reports and the optional summary show precision, recall and F1.
+
 - [Browse saved frames together](docs/guide/library.md#browse-saved-frames-together)
   in the web library. Pick a take from up to nine pictures at a time
   while the drive is offline.

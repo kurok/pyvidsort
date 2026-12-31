@@ -142,6 +142,15 @@ missed clips and shows when an exact search improved or regressed.
 keeps the full report available. Independent labels and a timed
 comparison are still needed.
 
+### Compare tag accuracy before and after review
+
+For [#30](https://github.com/kurok/pyvidsort/issues/30), [compare precision,
+recall and F1](../results/tagging.md#compare-tagging-accuracy) for manual
+tags, original proposals and the reviewed tags on the same clips.
+[ADR 0030](../decisions/0030-tag-trials.md#measure-whole-clip-accuracy)
+keeps these scores separate from offline retrieval. The comparison
+still needs independent labels and a timed reviewer.
+
 ### Local measurements for the remaining criteria
 
 [PR #315](https://github.com/kurok/pyvidsort/pull/315) merged at

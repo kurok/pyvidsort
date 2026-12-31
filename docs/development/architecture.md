@@ -890,6 +890,11 @@ Paired reports also [compare individual errors](../decisions/0075-offline-search
 by keyword and clip within the scorer. Only aggregate counts reach
 the report. A failed query can contain several errors.
 
+The scorer [pools correct, wrong and missed pairs](../decisions/0030-tag-trials.md#measure-whole-clip-accuracy)
+separately for manual tags, original suggestions and the final reviewed
+export. Precision, recall and F1 use those counts after validation.
+This adds no inference, search or disk access.
+
 The optional [terminal summary](../decisions/0030-tag-trials.md#summarize-completed-trials)
 reads the completed trial result after any requested report has been
 published. It formats selected counts and cost differences on standard

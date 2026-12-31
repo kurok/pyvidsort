@@ -10,6 +10,11 @@ go at the top. Earlier counts describe the project on the date shown.
   browser tests distinguish a matching range from terms spread
   across a clip.
 
+- 31 December 2026 · [Tag accuracy](0030-tag-trials.md#measure-whole-clip-accuracy)
+  reuses the [review outcomes](0071-tag-review-outcomes.md) and keeps
+  [search errors](0075-offline-search-errors.md) separate. Scorer and
+  summary tests cover empty predictions, measured zeros and edits.
+
 - 30 December 2026 · The [saved frame grid](0078-saved-frame-grid.md)
   reuses [opt-in JPEGs](0023-offline-reference.md) and keeps
   [reconnect verification](0065-offline-range-choice.md) separate.

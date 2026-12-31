@@ -389,6 +389,12 @@ def trial(base, browser, sources, args):
     return {**result, "source_changes": 0}
 
 
+def format_tag_rates(metrics):
+    precision = metrics["precision"]
+    shown = "unavailable" if precision is None else f"{precision:.1%}"
+    return f"Precision {shown} · Recall {metrics['recall']:.1%} · F1 {metrics['f1']:.1%}"
+
+
 def print_summary(result):
     """Render only aggregate scores and costs from a completed human trial."""
     paired = "assisted" in result
@@ -419,7 +425,7 @@ def print_summary(result):
             f" · {metrics['cpu_seconds']:.4f} s CPU · Work {metrics['work_bytes']:,} bytes"
             f" · Sampled peak RSS {memory}"
         )
-        lines.extend((tags, searches, cost))
+        lines.extend((tags, f"  {format_tag_rates(metrics)}", searches, cost))
     if paired:
         comparison = result["retrieval_comparison"]
         manual, assisted = result["manual"], result["assisted"]
@@ -441,11 +447,14 @@ def print_summary(result):
             f"{result['dismissed']} dismissed, {result['missed_proposals']} missed, "
             f"{result['incorrect_proposals']} incorrect"
         )
+        proposal_rates = (
+            f"Model proposals before review · {format_tag_rates(result['model_proposals'])}"
+        )
         search_change = (
             f"Exact offline searches · {comparison['assisted_only']} gained, "
             f"{comparison['manual_only']} lost"
         )
-        lines.extend((proposals, inference_time, search_change, difference))
+        lines.extend((proposal_rates, proposals, inference_time, search_change, difference))
     print("\n".join(lines), file=sys.stderr)
 
 

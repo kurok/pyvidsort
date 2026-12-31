@@ -93,6 +93,10 @@ success.
   [Compare the same keyword and clip](../results/tagging.md#compare-search-errors-across-passes)
   across passes even when the total number of misses is unchanged.
 
+Compare [precision, recall and F1](../results/tagging.md#compare-tagging-accuracy)
+across manual tags, original proposals and reviewed tags. Keep the
+underlying counts so a small sample is visible.
+
 Use [`--summary`](../results/tagging.md#read-the-tagging-summary) to
 discuss gains and losses with the reviewer after the trial. Keep the
 aggregate report for model details and comparison across sessions.

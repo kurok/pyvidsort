@@ -198,6 +198,22 @@ This tests whether a clip can be identified across samples. Stable but
 incorrect words can succeed and accurate common words can tie. Keep the
 independently labeled evaluation and the product's keyword search unchanged.
 
+### Measure whole-clip accuracy
+
+For [#30](https://github.com/kurok/pyvidsort/issues/30), compare
+[three sets of terms](../results/tagging.md#compare-tagging-accuracy)
+against the same reference. Use the normalized clip and keyword pairs
+already checked by the scorer. Compute micro-averaged precision, recall
+and F1 from pooled counts. Averaging per-clip rates would give a single
+tag on one clip as much weight as many terms on another.
+
+Keep original proposals separate from the reviewed export. Keep
+range matches in the retrieval measures. Precision has no denominator
+when the prediction set is empty. Return null in that case. The reference
+must contain at least one term, so recall and the count-based F1 remain
+defined. The [scorer tests](../../tests/test_tag_workflow.py) cover empty
+predictions, normalization and edits. No pair identities enter the report.
+
 ### Summarize completed trials
 
 Keep the [terminal summary](../results/tagging.md#read-the-tagging-summary)

@@ -148,6 +148,11 @@ Run `python -m unittest tests.test_observe_review.DebriefTests` for the
 tests use synthetic reports and terminal input. No browser, model or
 external drive is needed.
 
+Run `python -m unittest tests.test_tag_workflow.TagTrialTests` for
+[whole-clip accuracy](../results/tagging.md#compare-tagging-accuracy).
+Check equivalent spellings, unequal clip sizes by tag count, a range-only
+match and the difference between no predictions and all wrong predictions.
+
 Run `python -m unittest -k summary -k manual_only_scores tests.test_observe_tags` to check
 the [terminal summary](../results/tagging.md#read-the-tagging-summary)
 with synthetic results. Check that gains and losses stay separate,
