@@ -564,6 +564,9 @@ changes the catalog only with `--apply`. See
 | `--volume`, `--clip CLIP_ID`, `--collection` | Selects the clips. Here `--clip` takes an ID, not a path. A `--collection` that is saved with another volume than `--volume` is refused. |
 | `--output FILE` | The new file. It must be outside your scanned folders. |
 | `--format` | File format. |
+| `--range-tag WORD` | For `export selects`, [select matching ranges](batch-and-exchange.md#export-only-matching-ranges). Repeat to require all tags in one range. |
+| `--any-range-tag` | Accept any of the supplied range tags. Requires at least one `--range-tag`. |
+| `--range-search TEXT` | For `export selects`, also require this text in the same range’s name, notes or keywords. |
 | `--private` | For `tags`: includes notes, location and client. |
 | `--portable`, `--match-by-content` | For `tags`: writes, or uses, a checksum of the whole file to find the same clip on another drive. |
 | `--skip-unclear` | For `tags import` with `--match-by-content`: imports the rows that match exactly one clip, and lists the others. Without it, one such row stops the import. See [a drive with identical copies](library.md#import-labels-for-a-drive-with-identical-copies). |

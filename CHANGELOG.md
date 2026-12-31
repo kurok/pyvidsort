@@ -13,6 +13,10 @@ separate backup.
 
 ### Added
 
+- [Export only matching shots](docs/guide/library.md#export-just-the-matching-shots)
+  from a library search. The terminal can filter `export selects` by
+  range keywords and text for CSV and JSON.
+
 - [Pause at the end of a saved range](docs/guide/library.md#pause-after-a-saved-shot)
   in the library. Replay a short shot or press Play to continue.
 

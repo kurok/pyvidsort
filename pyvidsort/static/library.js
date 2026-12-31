@@ -115,6 +115,7 @@ function updateSelection() {
     : "Edit this clip";
   $("editor").hidden = !selected.size && !active?.editable;
   $("handoff").hidden = $("editor").hidden;
+  $("exportMatchingRanges").hidden = !matchingRangeSelection();
   const editable = items.filter((i) => i.editable).length;
   $("checkPage").disabled = !editable;
   $("checkPage").checked = !!editable && selected.size === editable;
@@ -1223,18 +1224,35 @@ function handoffSelection() {
   const choices = selected.size ? items.filter((i) => selected.has(i.id)) : [active];
   return { ids: Object.fromEntries(choices.map((i) => [i.id, i.revision])) };
 }
-$("exportSelects").onclick = async () => {
+function matchingRangeSelection() {
+  if (!lastQuery?.same_range) return null;
+  const choices = selected.size ? items.filter((i) => selected.has(i.id)) : [active];
+  if (
+    choices.length !== (selected.size || 1) ||
+    !choices.every((i) => i?.editable && i.matching_ranges?.length)
+  ) return null;
+  return {
+    ids: Object.fromEntries(choices.map((i) => [i.id, i.revision])),
+    range_indices: Object.fromEntries(choices.map((i) => [i.id, i.matching_ranges])),
+  };
+}
+async function downloadSelects(action, selection, filename) {
   try {
-    const { csv } = await request("selects", handoffSelection());
+    const { csv } = await request(action, selection);
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = "selects.csv";
+    a.download = filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch {
     notice("No exportable ranges. Check this selection and refresh the library.");
   }
+}
+$("exportSelects").onclick = () => downloadSelects("selects", handoffSelection(), "selects.csv");
+$("exportMatchingRanges").onclick = () => {
+  const selection = matchingRangeSelection();
+  if (selection) return downloadSelects("selects-matching", selection, "matching-selects.csv");
 };
 let copyTicket;
 $("archive").onclick = async () => {

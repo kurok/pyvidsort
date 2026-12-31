@@ -239,6 +239,25 @@ is `[1, 0]`. Playback order follows start time, then saved order for
 ties. `seek` stays at 1 second. Use the indexes with the result that
 supplied them, since edits can change the list.
 
+### Export just the matching shots
+
+Suppose a clip has two ranges tagged `water` and another tagged
+`trail`. To send only the water shots to an editor, choose **Match
+within one saved range**, enter `water` under keywords and click
+**Find**. Review the ranges marked **Match**.
+
+Open a result or check the clips you want on the current page.
+Choose **Export matching ranges** to download a CSV with the two
+water shots. **Export saved ranges** still includes all three.
+If the drive is offline, [reconnect](#reconnect-a-selected-clip)
+before exporting.
+
+The export uses the displayed results. If you change the filters,
+click **Find** again before choosing clips. A later edit can invalidate
+a selection. Refresh the search if that happens. See the [terminal
+examples](batch-and-exchange.md#export-only-matching-ranges) for
+JSON and extra time around each shot.
+
 ### Play a clip and save a range
 
 1. Choose a clip. If the player cannot show its format, choose **Inspect

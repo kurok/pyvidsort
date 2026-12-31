@@ -227,6 +227,18 @@ clips match the ordinary search and neither matches the stricter one.
 Searching for `sea` alone finds the 4-second match. The reviewer can
 still select the 1-second start.
 
+Run `python -m unittest -k selects tests.test_exchange` to check
+[filtered exports](../guide/batch-and-exchange.md#export-only-matching-ranges).
+In Chrome, search within one range and compare both export buttons.
+Type a different keyword without submitting and verify the filtered
+file still lists only the matches shown. Edit a label in another
+session and verify the stale request is refused.
+
+A generated three-clip Chrome check returned the same two shots as
+the CLI in saved order (4–5 s, then 1–2 s). The full CSV also listed
+the unrelated 2–3 s range. Editing the search without submitting it
+did not change either download. Offline search made no media requests.
+
 For [multiple hits](../guide/library.md#choose-a-later-matching-shot),
 save `water` at 4–5 seconds and then 1–2 seconds, with another tag
 at 2–3 seconds. Hide the disposable folder. Expect one clip with two

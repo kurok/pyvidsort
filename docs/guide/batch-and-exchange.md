@@ -253,6 +253,35 @@ pyvidsort export selects --volume SHOOT --handles 1.5 --output ranges.csv
   This list is not an EDL and does not convert timecode.
 - `--redact` prints totals only. You cannot import that output.
 
+### Export only matching ranges
+
+Use `--range-tag` to send an editor the water shots from a longer
+recording. Add a second tag to require both on the same saved range.
+The following command also includes a second of handle time on
+each side, within the clip.
+
+```sh
+pyvidsort export selects --volume SHOOT --range-tag water --range-tag wide --handles 1 --output water-wide.csv
+pyvidsort export selects --volume SHOOT --range-tag water --range-tag coast --any-range-tag --range-search dawn --format json --output dawn.json
+```
+
+The second command accepts either tag. Each exported range must
+also contain `dawn` in its name, notes or keywords. A keyword saved
+only on the whole clip cannot qualify a range. A collection can
+narrow the clips before these filters run.
+
+Rows stay in saved order. The output includes clip and range keywords
+but omits private notes, even when they matched the search. Review
+paths and labels before sharing. With no matching ranges, the command
+leaves the output path unused. Without range filters it exports every
+saved range on the selected clips.
+
+Use `--redact` for a summary that counts the clips with matching
+ranges. A clip with three matching shots counts once.
+
+The [browser option](library.md#export-just-the-matching-shots) uses
+the last submitted same-range search and downloads CSV without handles.
+
 ### Import
 
 ```sh

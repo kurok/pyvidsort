@@ -548,6 +548,25 @@ when a creator clicks its range button. [ADR 0065](../decisions/0065-offline-ran
 keeps reconnect paused and the stop local to the player. A creator
 still needs to identify and replay the intended shot independently.
 
+[PR #347](https://github.com/kurok/pyvidsort/pull/347) merged at
+[`29e99fd`](https://github.com/kurok/pyvidsort/commit/29e99fdcb846eed6b3f0fc6c2f05bed1105a3e89)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52959199640).
+[PR #348](https://github.com/kurok/pyvidsort/pull/348) followed at
+[`a70ea8e`](https://github.com/kurok/pyvidsort/commit/a70ea8eae388f0d11eb067de37cb9af6c12da97c)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52959210588).
+Both merged trees matched the reviewed changes on their respective bases.
+
+### Hand off the matching shots
+
+For [#2](https://github.com/kurok/pyvidsort/issues/2) and
+[#31](https://github.com/kurok/pyvidsort/issues/31), a creator can now
+[export the matching shots](../guide/library.md#export-just-the-matching-shots)
+and omit unrelated ranges from the same clip. The terminal supports
+[CSV and JSON filters](../guide/batch-and-exchange.md#export-only-matching-ranges).
+[ADR 0013](../decisions/0013-batches-and-exchange.md#export-matching-ranges)
+preserves revision checks and the full export option. The creator
+lookup and timed review remain unverified.
+
 ### Physical drive follow-up
 
 The four direct recovery tests of [#162](https://github.com/kurok/pyvidsort/issues/162)

@@ -78,6 +78,10 @@ For a separate library walkthrough, [choose a later matching shot](../guide/libr
 in a clip with repeated tags. Record the intended range and the first
 frame on reconnect. Keep scripted results separate from creator timings.
 
+For an editor handoff after the lookup, [export the matching ranges](../guide/library.md#export-just-the-matching-shots).
+Check that unrelated shots stay out of the CSV. Keep the export private.
+A successful download does not verify the creator's choice of shot.
+
 After the lookup, you can [play just the saved shot](../guide/library.md#pause-after-a-saved-shot)
 to inspect the chosen sound and picture. Keep replays separate from
 the time to first frame. Reconnecting still leaves the player paused.

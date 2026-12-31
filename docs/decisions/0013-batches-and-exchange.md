@@ -34,6 +34,23 @@ Treat a private note on a saved range like any other private value. Fill
 an empty note and require a merge choice when both sides have different
 text. Compare notes only when the import opts in to private fields.
 
+## Export matching ranges
+
+An editor may need only a few tagged shots from a long recording.
+Keep the full export available. For [filtered exports](../guide/batch-and-exchange.md#export-only-matching-ranges)
+in the terminal, narrow clips as before and apply [the same-range
+rule](0079-same-range-search.md) to each saved range. Handles apply
+after selection. Search can use a private note without copying it
+to the output.
+
+In the library, give matching shots a separate export action.
+Send the indexes shown by the submitted search with the selected
+clip IDs and revisions. Check that every selected clip has a nonempty
+list of distinct, valid integer indexes. Refuse stale or incomplete
+requests. Falling back to a full export could disclose unrelated
+shots. Read timestamps and labels from the catalog, never from the
+browser. Keep the existing CSV escaping and saved range order.
+
 ## Alternatives and consequences
 
 Allowing shell fragments or serialized cleanup steps would give a job
@@ -49,7 +66,8 @@ rating. Keep JSON for complete ranges.
 budgets, repeated work, Unicode and invalid actions. [Exchange tests](../../tests/test_exchange.py)
 cover multilingual sidecars, revision conflicts, changed paths, interrupted
 imports, FFmpeg keywords, XMP and bounded handles. See the
-[walkthrough](../guide/batch-and-exchange.md).
+[walkthrough](../guide/batch-and-exchange.md). The [matching export checks](../development/testing.md#local-browser-review)
+also cover combined filters, malformed indexes and stale revisions.
 
 Use the same bounded JSON reader for tag and decision interchange
 and private review reports. Reject repeated field names in each object

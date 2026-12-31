@@ -192,7 +192,7 @@ class Library:
                         raise Stale("A recording has no duration. " + media.DURATION_HELP)
                     items.sort(key=lambda item: ids.index(item["id"]))
                     return {"cards": [self.open(index, db, item["id"])["card"] for item in items]}
-                if action in ("archive", "copy", "selects"):
+                if action in ("archive", "copy", "selects", "selects-matching"):
                     return self.handoff(index, db, body)
                 if action == "open":
                     revision = body.get("revision")
@@ -683,6 +683,22 @@ class Library:
             raise Stale("Selection changed. Refresh before handoff.")
         if action == "selects":
             return {"csv": exchange.dump("selects", list(exchange.selects(items, 0)), "csv")}
+        if action == "selects-matching":
+            range_indices = body.get("range_indices")
+            if not isinstance(range_indices, dict) or range_indices.keys() != ids.keys():
+                raise ValueError("Choose matching ranges for every selected clip.")
+            for item in items:
+                indices = range_indices[item["id"]]
+                count = len(item["data"]["ranges"])
+                if (
+                    not isinstance(indices, list)
+                    or not 1 <= len(indices) <= count
+                    or not all(type(i) is int and 0 <= i < count for i in indices)
+                    or len(set(indices)) != len(indices)
+                ):
+                    raise ValueError("Invalid matching ranges. Refresh before handoff.")
+            rows = list(exchange.selects(items, 0, range_indices=range_indices))
+            return {"csv": exchange.dump("selects", rows, "csv")}
         if not self.dest:
             raise Stale("Archive disabled. Set --archive-dest when opening the library.")
         if action == "copy":
