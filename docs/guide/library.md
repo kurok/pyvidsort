@@ -299,6 +299,30 @@ keyword is enough and extra hits carry no weight. The earliest range wins a
 tie. If no range matches a keyword search, the clip opens at the start.
 Without a filter, a clip opens at its earliest saved range.
 
+### Correct a saved keyword
+
+Suppose you accepted `boat` yesterday and later realized the clip
+shows a kayak. You can fix that word without undoing later edits.
+
+1. Open the clip on its connected drive. Finish any edits you want
+   to keep and clear checked clips.
+2. Choose **Correct** beside the whole-clip keyword. Enter `kayak`
+   and choose **Preview correction**. To drop the word instead,
+   choose **Preview removal**.
+3. Check the clip path and the keywords that will remain. Choose
+   **Save changes** or **Cancel**. **Undo last edit** in the same
+   session reverses the most recent save.
+
+The change affects one clip. A saved range can still carry `boat`,
+so the clip may still appear in a search for it. Use [same-range
+search](#find-a-shot-within-one-saved-range) to check. For a change
+across clips and ranges, use **Merge keyword spellings**.
+
+A replacement can have up to 100 characters and no comma. An imported
+keyword that already contains a comma can be removed or replaced.
+If a reviewed suggestion supplied the word, its decision changes
+with the correction. Pending suggestions stay as they are.
+
 ### Review suggested keywords
 
 If you use [local keyword suggestions](local-tags.md#review-before-adding-keywords),

@@ -642,6 +642,12 @@ labeled version.
 clip's local revisions for `find --origins` and the browser library. Ordinary
 search and tag exports do not replay history.
 
+The library and guided trial share [keyword correction](../decisions/0081-library-keyword-correction.md).
+The browser previews one clip revision, then submits the existing
+single-use ticket. The metadata transaction also updates reviewed
+suggestions that supplied the word. The last browser undo restores
+both parts together.
+
 [Offline visual recall](../decisions/0023-offline-reference.md) uses
 `references.py`, which saves an explicitly requested JPEG in the `previews`
 directory. A new frame must fit the cap, but only `cache prune` evicts saved

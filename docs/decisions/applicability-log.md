@@ -30,6 +30,11 @@ go at the top. Earlier counts describe the project on the date shown.
   browser tests distinguish a matching range from terms spread
   across a clip.
 
+- 31 December 2026 · [Library correction](0081-library-keyword-correction.md)
+  extends [guided correction](0052-tag-corrections.md) to the regular
+  browser. Both use the same versioned preview. Focused checks cover
+  changing one word and preserving other labels through undo.
+
 - 31 December 2026 · [Keyword counts](0012-creator-library.md#keyword-counts-in-search-results)
   reuse [matching range indexes](0079-same-range-search.md#all-matching-ranges)
   and versioned labels. Focused tests cover counting across pages

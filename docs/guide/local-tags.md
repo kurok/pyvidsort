@@ -236,6 +236,11 @@ keywords**, use the time buttons to see the original at that moment. Then choose
 **Rename** or **Dismiss** and confirm with **Save changes**. **Rename** takes one keyword without a
 comma and with up to 100 characters. If your text is refused, it asks again and keeps the text.
 
+If you discover an error after saving, [correct the saved keyword](library.md#correct-a-saved-keyword)
+on the open clip. Removing a word supplied by an accepted or renamed
+suggestion dismisses that suggestion. Use **Undo last edit** in the
+same browser session to restore both the word and the decision.
+
 To review one word on several clips:
 
 1. Select **Pending suggestions** under the search controls.

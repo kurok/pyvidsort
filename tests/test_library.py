@@ -905,6 +905,85 @@ class LibraryTests(ReviewFixture):
                 page.evaluate("async () => { await search(); }")
 
     @skipUnless(sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required")
+    def test_browser_corrects_one_saved_whole_clip_keyword(self):
+        imported = "harbor, <boat>"
+        replacement = "coast <wide>"
+        self.invoke("tag", "add", self.ids[0], "--in", 1, "--out", 2, "--tag", "range only")
+        with library.connect(self.home) as db:
+            changes = []
+            for item in library.records(self.db, db):
+                data = item["data"]
+                ranges = [
+                    {**entry, "keywords": [*entry["keywords"], imported]}
+                    for entry in data["ranges"]
+                ]
+                changes.append((item, {**data, "keywords": [imported, "wide"], "ranges": ranges}))
+            library.save(self.db, self.home, db, changes, "tags import")
+        before = self.invoke("find")["items"]
+        self.launch(library_only=True)
+        pw = sync_playwright().start()
+        self.addCleanup(pw.stop)
+        browser = pw.chromium.launch(headless=True, executable_path=os.environ["CHROME_PATH"])
+        self.addCleanup(browser.close)
+        page = browser.new_page()
+        page.set_default_timeout(5000)
+        page.goto(self.server.origin + "/#" + self.server.token)
+        page.wait_for_function("() => items.length === 2 && video.error")
+        button = page.get_by_role("button", name="Correct keyword " + imported, exact=True)
+        dialog = page.get_by_role("dialog", name="Correct saved keyword")
+        confirm = page.locator("#confirm")
+
+        self.assertEqual(page.locator("#tags span").all_text_contents(), [imported, "wide"])
+        self.assertTrue(button.is_visible())
+        self.assertFalse(page.get_by_role("button", name="Correct keyword range only").count())
+        page.check("#checkPage")
+        self.assertTrue(button.is_disabled())
+        page.click("#clearChecked")
+        page.fill("#notes", "unsaved note")
+        button.click()
+        dialog.get_by_role("button", name="Preview removal").click()
+        confirm.wait_for(state="visible")
+        self.assertIn("Remove " + imported, page.locator("#summary").inner_text())
+        confirm.get_by_role("button", name="Cancel").click()
+        self.assertEqual(self.invoke("find")["items"], before)
+        self.assertEqual(page.input_value("#notes"), "unsaved note")
+
+        # A different clip can finish opening while the confirmation is on screen.
+        button.click()
+        dialog.get_by_role("button", name="Preview removal").click()
+        confirm.wait_for(state="visible")
+        page.evaluate("() => choose(items[1])")
+        page.click("#apply")
+        page.locator("#status").filter(has_text="Nothing was corrected").wait_for()
+        self.assertEqual(self.invoke("find")["items"], before)
+        page.evaluate("() => choose(items[0])")
+        page.fill("#notes", "unsaved note")
+
+        button.click()
+        field = dialog.get_by_role("textbox", name="Replace with")
+        self.assertEqual(field.input_value(), imported)
+        field.fill(replacement)
+        dialog.get_by_role("button", name="Preview correction").click()
+        confirm.wait_for(state="visible")
+        summary = page.locator("#summary").inner_text()
+        for content in (before[0]["path"], "Keywords after this change", replacement, "Unsaved"):
+            self.assertIn(content, summary)
+        self.assertEqual(self.invoke("find")["items"], before)
+        page.click("#apply")
+        page.wait_for_function("word => active.data.keywords.includes(word)", arg=replacement)
+        after, other = self.invoke("find")["items"]
+        self.assertEqual(after["data"], {**before[0]["data"], "keywords": [replacement, "wide"]})
+        self.assertEqual(other, before[1])
+
+        page.click("#undo")
+        page.wait_for_function("word => active.data.keywords.includes(word)", arg=imported)
+        self.assertEqual(self.invoke("find")["items"][0]["data"], before[0]["data"])
+        self.root.rename(self.home.parent / "offline")
+        page.evaluate("() => search()")
+        self.assertEqual(page.locator("#tags span").all_text_contents(), [imported, "wide"])
+        self.assertFalse(button.is_visible())
+
+    @skipUnless(sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required")
     def test_browser_offers_no_undo_for_an_edit_without_a_change(self):
         self.launch(library_only=True)
         pw = sync_playwright().start()

@@ -32,6 +32,10 @@ separate backup.
   with `find --same-range` or **More filters** in the library. Jump to
   the earliest matching range, even after reconnecting the drive.
 
+- [Replace or remove one saved keyword](docs/guide/library.md#correct-a-saved-keyword)
+  in the library. Preview the change and undo it together with the
+  associated suggestion decision.
+
 - [Browse saved keywords across search results](docs/guide/library.md#browse-keywords-in-search-results)
   in the library or with `find --keyword-counts`. Click a word to
   add it to your next browser search.

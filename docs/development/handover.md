@@ -101,6 +101,10 @@ success.
   [Compare the same keyword and clip](../results/tagging.md#compare-search-errors-across-passes)
   across passes even when the total number of misses is unchanged.
 
+A reviewer who notices a mistake later can [correct a saved word](../guide/library.md#correct-a-saved-keyword)
+on one clip. In a timed comparison, let the reviewer make corrections
+during the pass. Keep the original exported result once timing ends.
+
 For an existing library, [find clips without keywords](../guide/library.md#find-clips-without-keywords)
 to see how much tagging remains. A tag on one saved range is enough
 to leave that list. The count cannot establish accuracy or retrieval

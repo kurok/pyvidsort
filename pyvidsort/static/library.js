@@ -108,6 +108,7 @@ $("pair").onclick = async () => {
 };
 function updateSelection() {
   groupReview();
+  updateKeywordCorrection();
   updateReconnect();
   $("pair").disabled = selected.size !== 2;
   $("editHeading").textContent = selected.size
@@ -386,6 +387,160 @@ function promptLabel(word, text = word, refusal = "") {
     if (text?.normalize("NFKC").includes(",")) refusal = "Enter one keyword without commas.";
     else if (size > 100) refusal = "A keyword can have up to 100 characters, not " + size + ".";
     else return text;
+  }
+}
+// Suggestions use ASCII keywords. Fold sharp S as well as ordinary case.
+const keywordKey = (value) => value.normalize("NFKC").toLowerCase().replaceAll("ß", "ss").trim();
+// Resolve to a keyword, null after a cancel or the empty string for a removal.
+// After a refusal by the server, start with the typed text and the reason.
+function askKeyword({
+  title, label, value, typed = value, refusal = "", unchanged, submit, remove,
+}) {
+  return new Promise((resolve) => {
+    const dialog = node("dialog", "");
+    dialog.setAttribute("aria-labelledby", "trialRenameTitle");
+    const heading = node("h2", title);
+    heading.id = "trialRenameTitle";
+
+    const form = node("form", "");
+    form.method = "dialog";
+    form.noValidate = true;
+    const caption = node("label", label);
+    const input = node("input", "");
+    input.value = typed;
+    input.maxLength = 100;
+    input.required = true;
+    input.autofocus = true;
+    const error = node("p", "");
+    error.id = "trialRenameError";
+    error.setAttribute("role", "alert");
+    input.setAttribute("aria-describedby", error.id);
+    input.oninput = () => {
+      error.textContent = "";
+      input.removeAttribute("aria-invalid");
+    };
+    form.onsubmit = (event) => {
+      const replacement = keywordKey(input.value);
+      // The main field splits on commas. One long keyword would look the same in a preview.
+      const list = replacement.includes(",");
+      if (replacement && !list && replacement !== keywordKey(value)) return;
+      event.preventDefault();
+      error.textContent = list
+        ? "Enter one keyword without commas."
+        : replacement ? unchanged : "Enter a replacement keyword.";
+      input.setAttribute("aria-invalid", "true");
+      input.focus();
+    };
+    caption.append(input);
+
+    const actions = node("div", "");
+    actions.className = "line";
+    const cancel = node("button", "Cancel");
+    cancel.type = "button";
+    cancel.onclick = () => dialog.close();
+    actions.append(cancel);
+    if (remove) {
+      const drop = node("button", remove);
+      drop.type = "button";
+      drop.onclick = () => dialog.close("remove");
+      actions.append(drop);
+    }
+    const rename = node("button", submit);
+    rename.type = "submit";
+    rename.value = "rename";
+    rename.className = "primary";
+    actions.append(rename);
+    form.append(caption, error, actions);
+    dialog.append(heading, form);
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      if (dialog.returnValue === "remove") return resolve("");
+      resolve(dialog.returnValue === "rename" ? input.value.trim() : null);
+    }, { once: true });
+    document.body.append(dialog);
+    dialog.showModal();
+    showMessage(error, refusal);
+  });
+}
+let keywordClipOpen = false, correctionPending = false, correction;
+function updateKeywordCorrection() {
+  for (const button of $("tags").querySelectorAll("button"))
+    button.disabled = !keywordClipOpen || !!selected.size;
+}
+function showKeywords(item) {
+  const tags = $("tags");
+  tags.replaceChildren();
+  for (const word of item?.data.keywords ?? []) {
+    const entry = node("div", "");
+    entry.className = "keyword";
+    entry.append(node("span", word));
+    if (item.editable) {
+      const button = node("button", "Correct");
+      button.type = "button";
+      button.setAttribute("aria-label", "Correct keyword " + visibleText(word));
+      button.onclick = () => correctKeyword(item, word);
+      entry.append(button);
+    }
+    tags.append(entry);
+  }
+  updateKeywordCorrection();
+}
+function correctionCurrent(item) {
+  return (
+    active?.editable &&
+    active.id === item.id &&
+    active.revision === item.revision &&
+    !selected.size
+  );
+}
+const staleCorrection = "The open clip or selection changed. Nothing was corrected. Try again.";
+async function correctKeyword(item, word) {
+  if (!correctionCurrent(item) || !keywordClipOpen || correctionPending) return;
+  correctionPending = true;
+  try {
+    const answer = await askKeyword({
+      title: "Correct saved keyword",
+      label: "Replace with",
+      value: word,
+      unchanged: "Change the keyword, remove it or cancel.",
+      submit: "Preview correction",
+      remove: "Preview removal",
+    });
+    if (answer === null) return;
+    if (!correctionCurrent(item)) return notice(staleCorrection);
+    const plan = await request("preview", {
+      ids: { [item.id]: item.revision },
+      correct: { keyword: word, replacement: answer || null },
+    });
+    if (!correctionCurrent(item)) return notice(staleCorrection);
+    if (document.querySelector("dialog[open]")) return;
+    if (!plan.changed) return notice(nothingToChange);
+    ticket = plan.ticket;
+    correction = { ticket, item };
+    const words = plan.items[0].data.keywords;
+    const change = answer
+      ? "Replace " + visibleText(word) + " with " + visibleText(answer)
+      : "Remove " + visibleText(word);
+    $("summary").replaceChildren(
+      node("div", visibleText(item.path) + LINE_END + change),
+      node("div", "Keywords after this change · " + (words.map(visibleText).join(", ") || "none")),
+      node(
+        "p",
+        "This changes one whole-clip keyword. Saved ranges, other clips and pending suggestions stay as they are.",
+      ),
+      node(
+        "p",
+        answer
+          ? "Any reviewed suggestion that supplied this keyword will use the replacement."
+          : "Any reviewed suggestion that supplied this keyword will be dismissed.",
+      ),
+      node("p", "Unsaved editor changes are excluded. Saving refreshes and clears the editor."),
+    );
+    $("confirm").showModal();
+  } catch (e) {
+    notice(correctionCurrent(item) ? e.message : staleCorrection);
+  } finally {
+    correctionPending = false;
   }
 }
 // A search also calls choose(). Only an explicit result click requests a preview.
@@ -797,6 +952,7 @@ async function choose(item, reconnecting = false) {
   clearReference();
   const id = ++opening;
   active = item;
+  keywordClipOpen = false;
   rangePlayback = null;
   video.pause();
   video.removeAttribute("src");
@@ -804,7 +960,7 @@ async function choose(item, reconnecting = false) {
   $("editor").reset();
   $("range").open = false;
   list();
-  $("tags").replaceChildren();
+  showKeywords(item);
   $("keywordSources").open = false;
   $("keywordSources").hidden = !item?.data.keywords.length;
   $("origins").replaceChildren();
@@ -852,7 +1008,6 @@ async function choose(item, reconnecting = false) {
   ]
     .filter(Boolean)
     .join(" · ");
-  for (const tag of d.keywords) $("tags").append(node("span", tag));
   const matches = new Set(item.matching_ranges);
   let seek = reconnecting ? (item.resume_at ?? item.seek) : item.seek;
   d.ranges.forEach((s, index) => {
@@ -910,6 +1065,8 @@ async function choose(item, reconnecting = false) {
     video.src = "/media/" + r.media + "/original";
     for (const button of $("selects").children) button.disabled = false;
     showProposals(item, r.proposals);
+    keywordClipOpen = true;
+    updateKeywordCorrection();
     return true;
   } catch (e) {
     if (id === opening) playbackNote(e.message);
@@ -1196,6 +1353,9 @@ $("editor").onsubmit = async (e) => {
 $("cancel").onclick = () => $("confirm").close();
 $("apply").onclick = async () => {
   $("confirm").close();
+  const target = correction && correction.ticket === ticket ? correction.item : undefined;
+  correction = undefined;
+  if (target && !correctionCurrent(target)) return notice(staleCorrection);
   try {
     const data = await request("apply", { ticket });
     // Without a batch nothing was saved, and the undo of the edit before still works.

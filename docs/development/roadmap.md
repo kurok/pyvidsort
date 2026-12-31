@@ -180,6 +180,15 @@ across all results and choose a word for the next search, even offline.
 counts a word once per clip. The independent tagging and retrieval
 checks remain outstanding.
 
+### Fix a keyword after review
+
+For [#30](https://github.com/kurok/pyvidsort/issues/30), a creator can
+[replace or remove a saved keyword](../guide/library.md#correct-a-saved-keyword)
+in the library even after editing other clips. [ADR 0081](../decisions/0081-library-keyword-correction.md)
+keeps the correction and the reviewed suggestion together through
+preview, save and browser undo. A timed comparison against independent
+labels is still needed.
+
 ### Local measurements for the remaining criteria
 
 [PR #315](https://github.com/kurok/pyvidsort/pull/315) merged at

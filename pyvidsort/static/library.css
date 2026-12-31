@@ -303,6 +303,16 @@ video {
   flex-wrap: wrap;
   overflow-wrap: anywhere;
 }
+#tags .keyword {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}
+#tags button {
+  font-size: 12px;
+  padding: 3px 8px;
+}
 #tags span,
 #matchSummary,
 kbd {
