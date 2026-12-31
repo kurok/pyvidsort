@@ -1114,6 +1114,43 @@ left out, and shows the warnings. Each list has a total and at most 50 entries.
 
 The report permits no cleanup. After your review, make a [cleanup plan](cleanup.md).
 
+### How many copies could cover the goal?
+
+Suppose the first three exact copies in your queue are 6, 4 and
+3 GiB. With an 8 GiB goal, the first two add up to 10 GiB. The
+second row is the first point where the queue covers the goal,
+with 2 GiB to spare. The third row remains available for review.
+
+In **Storage review**, build the queue and choose **Jump to goal
+threshold** to see the row where the running total reaches the goal.
+Check each candidate against its reference. Jumping does not select,
+reject or remove a file. After changing choices or reopening Storage
+review, rebuild the queue to see a fresh estimate.
+
+```sh
+pyvidsort review --volume SHOOT --goal 8GiB --evidence exact --list --json
+```
+
+Read `goal_coverage` in the JSON report or saved JSON export.
+
+| Field | Meaning |
+| --- | --- |
+| `rows` | Number of leading candidates needed, also the rank of the last one |
+| `verified_bytes` | Verified logical bytes up to and including that row |
+| `excess_bytes` | How many bytes that subtotal exceeds the goal by |
+
+The top-level `verified_bytes` still counts the entire displayed queue.
+With no positive goal or too few verified bytes, `goal_coverage` is
+`null`. For example, `--limit 1` in the example above leaves a 2 GiB
+shortfall. Older reports may omit the field. In a CSV, look at the
+first row with zero `remaining_bytes` for a positive goal.
+
+The estimate assumes you could give up each candidate and retain its
+reference. A creator may choose to keep both copies. Versions and
+technical concerns contribute no verified bytes. Check errors and
+exclusions before making any decisions. Only a separate cleanup
+followed by a free-space measurement can show the actual gain.
+
 ## Inspect two recordings
 
 Check two clips in the library and choose **Compare two**. In the storage review,

@@ -98,6 +98,11 @@
   const meter = element("progress");
   meter.setAttribute("aria-label", "Verified copy bytes toward the storage goal");
   const progressCopy = element("p", "", "storageProgress");
+  const coverage = element("div");
+  const coverageSummary = element("p", "", "storageProgress");
+  const jump = button("Jump to goal threshold", jumpToGoal);
+  coverage.hidden = true;
+  coverage.append(coverageSummary, jump);
   const updated = element("p", "Choices updated. Rebuild the queue to update its ranking and totals.", "storageProgress");
   updated.hidden = true;
   const limits = element("p", "", "storageLimits");
@@ -114,7 +119,7 @@
   const previous = button("Previous", () => movePage(-1));
   const next = button("Next", () => movePage(1));
   pager.append(pageLabel, previous, next);
-  results.append(figures, meter, progressCopy, limits, leftOut, updated, queueTitle, empty, rows, pager);
+  results.append(figures, meter, progressCopy, coverage, limits, leftOut, updated, queueTitle, empty, rows, pager);
   modal.append(heading, form, feedback, results);
   document.body.append(modal);
 
@@ -126,6 +131,7 @@
 
   function lockForm() {
     for (const control of [amount, units, evidence, start]) control.disabled = building || openingRow;
+    jump.disabled = building || openingRow;
     previous.disabled = openingRow || page === 0;
     next.disabled = openingRow || !report || (page + 1) * pageSize >= report.queue.length;
     for (const control of rows.querySelectorAll("button")) {
@@ -180,6 +186,7 @@
     meter.value = Math.min(report.verified_bytes, report.goal_bytes);
     progressCopy.textContent =
       "Goal " + formatSize(report.goal_bytes) + " · Only verified copies count toward the goal. Actual disk savings may differ.";
+    renderGoalCoverage();
     limits.hidden = report.available_rows <= report.files;
     limits.textContent = report.files + " of " + report.available_rows + " candidates shown";
     leftOut.replaceChildren(
@@ -191,6 +198,27 @@
     );
     if (report.excluded_not_compared) leftOut.append(compareNote(report.excluded_not_compared));
     renderPage();
+  }
+
+  function renderGoalCoverage() {
+    const goal = report.goal_coverage;
+    coverage.hidden = !goal;
+    if (goal) {
+      const copies = goal.rows === 1 ? "exact copy totals" : goal.rows.toLocaleString() + " exact copies total";
+      const margin = goal.excess_bytes ? formatSize(goal.excess_bytes) + " above the goal" : "meeting the goal exactly";
+      coverageSummary.textContent = "The first " + copies + " " + formatSize(goal.verified_bytes) +
+        " of potential savings, " + margin + ".";
+    } else {
+      $("storageGoalThreshold")?.remove();
+    }
+  }
+
+  function jumpToGoal() {
+    const goal = report?.goal_coverage;
+    if (!goal) return;
+    page = Math.floor((goal.rows - 1) / pageSize);
+    renderPage();
+    $("storageGoalThreshold")?.parentElement.focus();
   }
 
   // The queue does not read a clip that it leaves out. Name the command that does.
@@ -255,6 +283,12 @@
       const entry = element("li", undefined, "storageRow");
       const top = element("div", undefined, "storageRowHeading");
       const label = element("h4", kinds[row.kind]);
+      if (row.rank === report.goal_coverage?.rows) {
+        const marker = element("span", " · Storage goal threshold");
+        marker.id = "storageGoalThreshold";
+        label.tabIndex = -1;
+        label.append(marker);
+      }
       const choices = new Map();
       const inspect = button(row.survivor ? "Compare clips" : "Inspect clip", () =>
         openRow(row, choices, inspect),
@@ -288,13 +322,16 @@
     lockForm();
   }
 
-  async function refreshAfterInspection(choices, inspect) {
-    const activeReport = report;
+  async function refreshAfterInspection(activeReport, choices, inspect) {
+    if (report !== activeReport) return;
+    report.goal_coverage = null;
+    renderGoalCoverage();
+    updated.textContent = "Choices updated. Rebuild the queue to update its ranking and totals.";
+    updated.hidden = false;
     const refreshed = await search();
     for (const [item, choice] of choices) {
       const { card } = await request("open", { id: item.id });
       if (report !== activeReport) return;
-      if (item.choice !== card.choice) updated.hidden = false;
       for (const row of report.queue) {
         for (const side of [row.clip, row.survivor]) {
           if (side?.id === item.id) side.choice = card.choice;
@@ -312,6 +349,7 @@
 
   async function openRow(row, choices, inspect) {
     if (openingRow) return;
+    const activeReport = report;
     openingRow = true;
     lockForm();
     status("Opening " + (row.survivor ? "clips…" : "clip…"));
@@ -331,7 +369,7 @@
       if (!cards.every(hasDuration)) {
         throw new Error("Playback needs a clip duration. Run a light scan. If the file records no duration, scan a remuxed copy.");
       }
-      const refresh = () => refreshAfterInspection(choices, inspect).catch((error) => status(error.message, true));
+      const refresh = () => refreshAfterInspection(activeReport, choices, inspect).catch((error) => status(error.message, true));
       video.pause();
       window.inspectPair(cards, request, refresh, report.volume);
       status();
@@ -346,6 +384,12 @@
 
   window.showStorageReview = () => {
     if (modal.open) return;
+    if (report?.goal_coverage) {
+      report.goal_coverage = null;
+      renderGoalCoverage();
+      updated.textContent = "Rebuild the queue to refresh its ranking and totals.";
+      updated.hidden = false;
+    }
     video.pause();
     const name = $("volume").textContent;
     volume.textContent = name ? "Active volume · " + name : "Active volume";

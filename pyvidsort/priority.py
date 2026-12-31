@@ -364,14 +364,22 @@ def run(index, db, home, args, filters):
     total_rows = len(rows)
     rows = rows[: args.limit or None]
     verified = 0
+    goal_coverage = None
     for rank, r in enumerate(rows, 1):
         verified += r["verified_bytes"]
+        if goal_coverage is None and 0 < goal <= verified:
+            goal_coverage = {
+                "rows": rank,
+                "verified_bytes": verified,
+                "excess_bytes": verified - goal,
+            }
         r.update(
             rank=rank, free_bytes=free, goal_bytes=goal, remaining_bytes=max(0, goal - verified)
         )
     report = {
         "volume": args.volume,
         "goal_bytes": goal,
+        "goal_coverage": goal_coverage,
         "free_bytes": free,
         "remaining_bytes": max(0, goal - verified),
         "verified_bytes": verified,
@@ -491,6 +499,19 @@ def display(data):
         data["review_bytes"],
         "bytes",
     )
+    if coverage := data.get("goal_coverage"):
+        count = coverage["rows"]
+        copies = (
+            "The first exact copy totals"
+            if count == 1
+            else f"The first {count:,} exact copies total"
+        )
+        excess = coverage["excess_bytes"]
+        margin = f"{excess:,} B above the goal" if excess else "meeting the goal exactly"
+        print(
+            f"{copies} {coverage['verified_bytes']:,} B of potential savings, "
+            f"{margin}. Actual disk savings may differ."
+        )
     for r in data["queue"]:
         display_row(r)
     if data["shortfall"]:

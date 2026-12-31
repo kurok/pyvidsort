@@ -365,6 +365,10 @@ from the storage queue. See [ADR 0022](../decisions/0022-technical-flags.md).
 shares one read budget across exact, visual and technical jobs. A checked sample
 cache serves both coverage reports and pair matching. Only the exact column
 reduces the requested gap. No score or suggestion can create an approval.
+While ranking the displayed rows, the queue records the first subtotal
+that reaches a positive goal. The [coverage summary](../decisions/0017-storage-review.md#locate-the-first-row-that-covers-the-goal)
+travels with the report. Browser navigation uses that rank without
+starting another comparison.
 
 ### Aligned, edit and adaptive comparison
 

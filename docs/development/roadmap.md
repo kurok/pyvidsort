@@ -686,6 +686,24 @@ while the drive is offline. The same filter works in range exports.
 keeps these matches separate from clip-wide status. Tag coverage
 alone cannot establish whether a creator found the right shot.
 
+[PR #357](https://github.com/kurok/pyvidsort/pull/357) merged at
+[`c627505`](https://github.com/kurok/pyvidsort/commit/c627505a4dbe20c81132a25f31e204c725ec6ed5)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/53015426559).
+[PR #358](https://github.com/kurok/pyvidsort/pull/358) followed at
+[`9adc9c3`](https://github.com/kurok/pyvidsort/commit/9adc9c30da42aa77960511ccbd0948c0b7f89b22)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/53015432624).
+Both merged trees matched the reviewed changes on their respective bases.
+
+### Locate the storage goal in a review queue
+
+For [#2](https://github.com/kurok/pyvidsort/issues/2) and
+[#31](https://github.com/kurok/pyvidsort/issues/31), see
+[how many exact copies could cover the goal](../guide/library.md#how-many-copies-could-cover-the-goal)
+and jump to that row in Storage review. [ADR 0017](../decisions/0017-storage-review.md#locate-the-first-row-that-covers-the-goal)
+limits the subtotal to verified bytes in the displayed queue.
+A timed review is still needed to measure how long it takes to
+decide which copies to give up.
+
 ### Physical drive follow-up
 
 The four direct recovery tests of [#162](https://github.com/kurok/pyvidsort/issues/162)
