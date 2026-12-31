@@ -178,6 +178,19 @@ Run `python -m unittest tests.test_tag_workflow.TagTrialTests` for
 Check equivalent spellings, unequal clip sizes by tag count, a range-only
 match and the difference between no predictions and all wrong predictions.
 
+For [offline verification costs](../results/tagging.md#measure-the-offline-search-check),
+use `tests.test_observe_tags` with synthetic reports. Check that
+enabling measurement uses the existing searches, leaves review
+timings intact and keeps the two catalogs separate. The default
+report should have no `offline_search_cost` field.
+
+On 31 December 2026, a local macOS check supplied a synthetic
+manual export for four generated clips, hid the numbered folder
+and ran two real offline queries. Both matched the fixture. The
+batch took 0.0116 s elapsed and 0.0116 s CPU. The four file hashes
+were unchanged. This small check measured the verification step
+alone. No reviewer or model took part.
+
 Run `python -m unittest -k summary -k manual_only_scores tests.test_observe_tags` to check
 the [terminal summary](../results/tagging.md#read-the-tagging-summary)
 with synthetic results. Check that gains and losses stay separate,

@@ -53,6 +53,21 @@ stay inside the scorer. The comparison changes neither whole-clip
 scores nor the guided trial’s existing offline checks. It requires
 no model, extra catalog scan or second copy of the media.
 
+### Measure offline search verification separately
+
+A tagging comparison already checks the saved catalog with the
+numbered copies offline. On request, [measure that batch](../results/tagging.md#measure-the-offline-search-check)
+once per catalog, including result verification. Use the existing
+resource budget counters and retain only the number of reference
+queries, elapsed time and CPU seconds. Do not repeat searches or
+store per-keyword traces.
+
+Preserve the [review timing boundaries](0064-measuring-trial-passes.md).
+A batch includes query setup and verification and cannot measure
+a person's time to find a shot. A scripted check can report cost
+without providing an accuracy judgment. Existing runs without
+the option omit these fields.
+
 ## Alternatives and consequences
 
 A change in result count alone would hide one clip replacing another.

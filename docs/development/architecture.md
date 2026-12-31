@@ -998,6 +998,12 @@ Paired reports also [compare individual errors](../decisions/0075-offline-search
 by keyword and clip within the scorer. Only aggregate counts reach
 the report. A failed query can contain several errors.
 
+The [optional search measurement](../decisions/0075-offline-search-errors.md#measure-offline-search-verification-separately)
+wraps the existing retrieval check in `tools/observe_tags.py` after
+the numbered copies go offline. Each catalog gets its own counters.
+Only the batch totals enter the report. The tag pass and its memory
+sampler have already stopped.
+
 The [range keyword comparison](../decisions/0075-offline-search-errors.md#measure-the-effect-of-range-keywords)
 compares two sets inside each pass. For each reference word the
 scorer counts the additional expected and unexpected clips found
