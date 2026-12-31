@@ -79,6 +79,8 @@ selecting the 20 most frequent words. Use the library’s existing
 Unicode normalization and case folding. A browser-only filter
 over the returned buttons would miss every word below the cutoff.
 
+Classify `--keyword-counts-containing` as a display option in the
+CLI option inventory. It cannot select or protect a recording.
 Keep this option in the count request. Clip filters, range matches,
 ordering, pagination and saved collections retain their meanings.
 The distinct total describes the matching vocabulary. Redaction

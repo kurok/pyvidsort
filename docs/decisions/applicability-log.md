@@ -6,8 +6,8 @@ go at the top. Earlier counts describe the project on the date shown.
 
 - 31 December 2026 · [Keyword fragments](0012-creator-library.md#find-a-keyword-by-part-of-its-name)
   use the same [matching shots](0079-same-range-search.md) as the
-  counts panel. Checks cover rare terms, unchanged clip results and
-  redacted output.
+  counts panel. Checks cover the CLI option inventory, rare terms,
+  unchanged clip results and redacted output.
 
 - 31 December 2026 · [Storage goal coverage](0017-storage-review.md#locate-the-first-row-that-covers-the-goal)
   keeps [cleanup planning](0016-frozen-plans.md) separate. Checks
