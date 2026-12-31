@@ -34,6 +34,24 @@ copies, without a physical USB device or a change to the application catalog.
 [0067](0067-private-trial-reports.md) extends private report saving to
 timed review and tagging comparisons and rechecks source folder identities.
 
+### Check keyword coverage
+
+For [#30](https://github.com/kurok/pyvidsort/issues/30), an exact
+retrieval can still leave the entire library in view. Let the organizer
+[inspect coverage](../results/tagging.md#check-which-keywords-can-narrow-a-search)
+during label verification. Count each normalized clip and keyword
+pair once. Divide the vocabulary into terms present on one clip, on
+several but fewer than all, and on every clip. Count clips with at
+least one unique term separately. Several unique terms can identify
+the same clip.
+
+Count every clip whose full set matches another, including empty sets.
+Omit identities, words, per-clip counts and hashes. Return the extra
+counts only on request and after the usual source checks. Do not set
+a minimum diversity threshold. Broad terms and empty clips are valid
+test cases. [Verification tests](../../tests/test_observe_tags.py)
+keep this diagnostic separate from the [trial scores](0030-tag-trials.md).
+
 ### Review outcomes before feedback
 
 For [#2](https://github.com/kurok/pyvidsort/issues/2), show the outcomes

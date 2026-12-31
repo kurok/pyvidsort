@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import threading
+from collections import Counter
 from contextlib import redirect_stderr
 from pathlib import Path
 
@@ -78,7 +79,30 @@ def validate_reference(truth, expected):
     return labels
 
 
-def verify_labels(worksheet, files):
+def reference_coverage(labels):
+    """Count distinct clip-term pairs and repeated term sets, including empty sets."""
+    term_counts = Counter(term for terms in labels.values() for term in terms)
+    term_set_counts = Counter(frozenset(terms) for terms in labels.values())
+    clip_count = len(labels)
+    empty_clips = term_set_counts[frozenset()]
+    return {
+        "labeled_clips": clip_count - empty_clips,
+        "empty_clips": empty_clips,
+        "distinct_terms": len(term_counts),
+        "clip_term_pairs": sum(term_counts.values()),
+        "singleton_terms": sum(count == 1 for count in term_counts.values()),
+        "shared_terms": sum(1 < count < clip_count for count in term_counts.values()),
+        "ubiquitous_terms": sum(count == clip_count for count in term_counts.values()),
+        "clips_with_unique_term": sum(
+            any(term_counts[term] == 1 for term in terms) for terms in labels.values()
+        ),
+        "clips_with_duplicate_term_sets": sum(
+            count for count in term_set_counts.values() if count > 1
+        ),
+    }
+
+
+def verify_labels(worksheet, files, *, coverage=False):
     sources = inputs(files)
     expected = {}
     for i, (path, stamp) in enumerate(sources.items(), 1):
@@ -91,9 +115,12 @@ def verify_labels(worksheet, files):
                 digest.update(block)
                 remaining -= len(block)
         expected[f"Shot-{i:02}.mp4"] = digest.hexdigest()
-    validate_reference(read_report(worksheet), expected)
+    labels = validate_reference(read_report(worksheet), expected)
+    result = {"verified_clips": len(sources), "source_changes": 0}
+    if coverage:
+        result["coverage"] = reference_coverage(labels)
     require(sources == inputs(files))
-    return {"verified_clips": len(sources), "source_changes": 0}
+    return result
 
 
 def save_reference(path, truth):
@@ -488,6 +515,11 @@ def main():
         action="store_true",
         help="exercise all three passes headlessly with generated media",
     )
+    p.add_argument(
+        "--coverage",
+        action="store_true",
+        help="include aggregate keyword coverage with --verify-labels",
+    )
     p.add_argument("--model", choices=(*MODELS, routing.AUTO))
     p.add_argument(
         "--auto-policy",
@@ -504,6 +536,8 @@ def main():
     p.add_argument("--summary", action="store_true", help="print a human trial summary to stderr")
     p.add_argument("files", nargs="*", type=Path)
     args = p.parse_args()
+    if args.coverage and not args.verify_labels:
+        p.usage_error("--coverage requires --verify-labels.")
     if args.summary and not (args.compare or args.manual_only):
         p.usage_error("--summary requires --compare or --manual-only.")
     if not __debug__ or bool(args.files) == args.check:
@@ -517,9 +551,11 @@ def main():
             p.usage_error("Label independently, without a model, routing policy or review order.")
     elif args.verify_labels:
         if args.model or args.first or args.auto_policy:
-            p.usage_error("--verify-labels takes only the worksheet and ordered clip files.")
+            p.usage_error(
+                "Use --verify-labels with the worksheet, ordered clips and optional --coverage."
+            )
         try:
-            result = verify_labels(args.verify_labels, args.files)
+            result = verify_labels(args.verify_labels, args.files, coverage=args.coverage)
         except Exception:  # noqa: BLE001 - keep all input paths and worksheet data private
             raise SystemExit(
                 "No result. Check the private worksheet and provide the same 3–8 distinct "

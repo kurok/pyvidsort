@@ -886,6 +886,12 @@ throughout a trial and publishes only after the trial returns. See
 
 ### Tagging comparison
 
+[Reference coverage](../decisions/0063-creator-trial-evidence.md#check-keyword-coverage)
+uses the validated sets of normalized terms already in memory during
+`--verify-labels`. It counts how many clips each keyword matches and
+how many clips share identical sets. Only aggregate counts leave the
+process. The comparison still checks both actual offline catalogs.
+
 For a private trial, the CLI reports completed clip IDs and new proposal IDs
 after each transaction. The [trial scorer](../decisions/0030-tag-trials.md)
 checks those IDs against the two keyword exports and review evidence without

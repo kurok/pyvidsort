@@ -20,6 +20,11 @@ go at the top. Earlier counts describe the project on the date shown.
   browser tests distinguish a matching range from terms spread
   across a clip.
 
+- 31 December 2026 · [Reference keyword coverage](0063-creator-trial-evidence.md#check-keyword-coverage)
+  uses the existing [tag validation](0030-tag-trials.md).
+  [Focused tests](../../tests/test_observe_tags.py) check normalized
+  counts and keep the default verification output unchanged.
+
 - 31 December 2026 · [Tag accuracy](0030-tag-trials.md#measure-whole-clip-accuracy)
   reuses the [review outcomes](0071-tag-review-outcomes.md) and keeps
   [search errors](0075-offline-search-errors.md) separate. Scorer and

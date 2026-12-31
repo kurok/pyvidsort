@@ -93,6 +93,11 @@ success.
   [Compare the same keyword and clip](../results/tagging.md#compare-search-errors-across-passes)
   across passes even when the total number of misses is unchanged.
 
+Before review, the organizer can [check which reference terms narrow
+a search](../results/tagging.md#check-which-keywords-can-narrow-a-search).
+Record whether the set tests individual clips, groups or both. Keep
+the worksheet and the results away from the reviewer.
+
 Compare [precision, recall and F1](../results/tagging.md#compare-tagging-accuracy)
 across manual tags, original proposals and reviewed tags. Keep the
 underlying counts so a small sample is visible.
