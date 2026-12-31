@@ -67,7 +67,7 @@ came with the segment feature.
 | [0034](0034-runtime-memory.md) | Accepted | Stop a private model job when the sampled server group exceeds its memory budget |
 | [0035](0035-aligned-comparison.md) | Accepted | Compare corresponding playback positions when keyframe spacing differs |
 | [0036](0036-offline-mlx.md) | Accepted | Run local Gemma 4 through a network-isolated MLX worker on Apple silicon |
-| [0037](0037-timed-review.md) | Accepted | Time matched reviews, first presented frames and shared USB preparation with temporary catalogs |
+| [0037](0037-timed-review.md) | Accepted | Time matched reviews, explain uncredited rejections and track first frames and shared USB preparation with temporary catalogs |
 | [0038](0038-edit-windows.md) | Accepted | Check short edits and different endings in bounded windows on aligned candidates |
 | [0039](0039-adaptive-sampling.md) | Accepted | Screen long candidate videos and refine possible edits without storing a timeline index |
 | [0040](0040-native-visual.md) | Accepted | Accelerate fingerprint matching and edit signatures with an optional Rust extension |

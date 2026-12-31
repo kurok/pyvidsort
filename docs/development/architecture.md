@@ -955,6 +955,11 @@ Labels and the exact preflight remain in Python. Choices use the decision export
 structure in memory. They never enter the library, cleanup journal or approval
 flow. See [ADR 0037](../decisions/0037-timed-review.md).
 
+For each scored pass, [rejection reasons](../decisions/0037-timed-review.md#explain-rejections-without-credit)
+partition the uncredited decisions. The scorer reuses protection,
+group membership and keeper choices. Only aggregate counts leave
+the scorer. The player receives no new hints during review.
+
 After both passes and source checks, the [optional terminal debrief](creator-trial.md#ask-the-reviewer-about-cost)
 reads the scored totals. It can explain an incomplete goal without
 reopening a catalog or sending labels to the player. [ADR 0063](../decisions/0063-creator-trial-evidence.md#review-outcomes-before-feedback)

@@ -667,6 +667,15 @@ after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/
 after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/53007616036).
 Both merged trees matched the reviewed changes on their respective bases.
 
+### Explain a rejection without credit
+
+For [#2](https://github.com/kurok/pyvidsort/issues/2) and
+[#31](https://github.com/kurok/pyvidsort/issues/31), the scorer and
+optional debrief [explain uncredited rejections](creator-trial.md#explain-a-rejection-without-credit).
+[ADR 0037](../decisions/0037-timed-review.md#explain-rejections-without-credit)
+counts each once. The reason can help a reviewer explain a surprise
+after timing. The cost judgment still belongs to the reviewer.
+
 ### Compare costs per reviewed GiB
 
 For [#2](https://github.com/kurok/pyvidsort/issues/2), the

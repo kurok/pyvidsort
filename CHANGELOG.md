@@ -25,6 +25,10 @@ separate backup.
   even on clips that already have tags. Filter offline in the library
   or terminal and export just the ranges that need labeling.
 
+- [See why a rejected clip earned no credit](docs/development/creator-trial.md#explain-a-rejection-without-credit)
+  in a timed review. The report separates protected clips, clips
+  outside exact groups and copies whose keeper was not retained.
+
 - [Show only the matching shots in a clip](docs/guide/library.md#show-only-matching-shots).
   Browse them in playback order and choose a start while the drive
   is away. Reconnect when you are ready to check the picture.

@@ -197,6 +197,11 @@ and comparable review difficulty separately.
   Compare [costs per reviewed GiB](creator-trial.md#compare-costs-per-reviewed-gib)
   alongside raw totals. Record how many bytes earned credit in each pass.
 
+If a pass fails despite covering the byte target, [check the rejection
+reasons](creator-trial.md#explain-a-rejection-without-credit) alongside
+the stopping condition. Record the counts for each pass separately.
+Keep the original score even if the reviewer explains a mistake later.
+
 Outside the timed trial, compare the [storage queue estimate](../guide/library.md#how-many-copies-could-cover-the-goal)
 with the copies a reviewer would actually give up. Keep the queue
 away from participants before the manual pass. Reaching the target

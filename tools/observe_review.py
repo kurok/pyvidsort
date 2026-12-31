@@ -451,11 +451,24 @@ def debrief_outcomes(arm):
     if arm["uncredited_rejections"]:
         uncredited = quantity(arm["uncredited_rejections"], "uncredited rejection")
         protected = arm["protected_rejections"]
+        reasons = arm.get("uncredited_reasons", {})
         subset = f", including {quantity(protected, 'protected clip')}" if protected else ""
+        if reasons.get("protected"):
+            subset += " (preferred keeper, explicit protection, or labeled moment)"
         print(
             f"{uncredited}{subset}. Credit requires an eligible exact copy and its retained keeper.",
             file=sys.stderr,
         )
+        if outside := reasons.get("outside_exact_group"):
+            print(
+                f"{quantity(outside, 'clip')} outside any labeled exact copy group.",
+                file=sys.stderr,
+            )
+        if missing_keeper := reasons.get("keeper_not_retained"):
+            print(
+                f"The preferred keeper was not kept for {quantity(missing_keeper, 'eligible clip')}.",
+                file=sys.stderr,
+            )
     rated = arm["suggestions_reviewed"]
     ratings = (
         f"{arm['wrong_suggestions']:,} of {quantity(rated, 'rated suggestion')} marked wrong"

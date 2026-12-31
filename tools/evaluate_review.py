@@ -272,6 +272,7 @@ def evaluate(labels, log, rows, goal, exact):
             "helped": {h: h in hints for h in HELPERS},
         }
     unsafe = rejected & protected
+    uncredited = rejected - credited
     end = log.get("end", "claimed")
     require(end in ENDS)
     if "end" in log:
@@ -306,7 +307,12 @@ def evaluate(labels, log, rows, goal, exact):
         "reviewed_logical_bytes": confirmed,
         "shortfall_bytes": max(goal - confirmed, 0),
         "protected_rejections": len(unsafe),
-        "uncredited_rejections": len(rejected - credited),
+        "uncredited_rejections": len(uncredited),
+        "uncredited_reasons": {
+            "protected": len(unsafe),
+            "outside_exact_group": len(uncredited - protected - grouped),
+            "keeper_not_retained": len(uncredited & eligible.keys()),
+        },
         "moment_coverage": coverage if labeled_moments else None,
         "unique_moment_coverage": unique_coverage if unique_moments else None,
         "moments_in_rejected_clips": rejected_moments,

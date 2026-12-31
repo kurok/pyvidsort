@@ -810,6 +810,32 @@ Use the [debrief](#ask-the-reviewer-about-cost) to ask what prompted
 a change of mind. The counts alone cannot show whether a reviewer
 noticed an unmarked moment. They add no credit toward the storage goal.
 
+### Explain a rejection without credit
+
+A reviewer might reject both copies of a recording and expect the
+trial to count one. In a labeled pair, rejecting the preferred
+original breaks the keeper requirement. Even if neither clip has
+an explicit hold, both rejections receive zero credit.
+
+Each scored pass includes `uncredited_reasons`. Start with the first
+applicable row for each rejection that earned no credit.
+
+| Reason | What to check |
+| --- | --- |
+| `protected` | The organizer protected this clip, labeled a moment on it or chose it as a preferred original. |
+| `outside_exact_group` | The remaining clip belongs to no labeled exact group. Similar appearance alone earns no credit. |
+| `keeper_not_retained` | The copy qualified, but its preferred original lacked a final keep or protect decision. |
+
+In the pair above, the original counts under `protected` and the other
+copy under `keeper_not_retained`. The three counts add up to
+`uncredited_rejections`. The existing `protected_rejections` is already
+included. Any uncredited rejection prevents a time to goal, even when
+the reviewed bytes cover the target.
+
+Use `--debrief` to discuss the reasons after both passes. Older reports
+may have only the totals. Keep the original labels and decisions intact.
+These counts explain the score and grant no permission to remove files.
+
 ### Ask the reviewer about cost
 
 For a human comparison, add `--debrief` when you start the timed player.

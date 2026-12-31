@@ -32,7 +32,13 @@ class DebriefTests(unittest.TestCase):
         self.report = self.make_report()
 
     def make_report(
-        self, *, assisted_end="timeout", assisted_goal=False, extra_rejection=False, moments=True
+        self,
+        *,
+        assisted_end="timeout",
+        assisted_goal=False,
+        extra_rejection=False,
+        moments=True,
+        keeper_not_retained=False,
     ):
         labels = {"schema": 1, "goal_bytes": 1000}
         observations = {"schema": 1, "first": "manual"}
@@ -60,13 +66,14 @@ class DebriefTests(unittest.TestCase):
                 rejected = {"b"}
                 if assisted and extra_rejection:
                     rejected.add("g")
+            choices = {"c": "later"} if assisted and keeper_not_retained else {}
             exports.append(
                 [
                     {
                         "volume": labels[mode]["volume"],
                         "id": f"{mode}-{name}",
                         "path": clip["path"],
-                        "choice": "reject" if name in rejected else "keep",
+                        "choice": "reject" if name in rejected else choices.get(name, "keep"),
                         "evidence": [[1, 2]] if name == "e" and moments else [],
                     }
                     for name, clip in clips.items()
@@ -165,6 +172,24 @@ class DebriefTests(unittest.TestCase):
         self.assertIn("2 uncredited rejections, including 1 protected clip", output)
         self.assertIn("Paired comparison unavailable", output)
 
+    def test_debrief_explains_the_nonzero_uncredited_reasons(self):
+        self.report = self.make_report(keeper_not_retained=True)
+        _, output = self.run_observer("", ["--debrief"])
+        self.assertIn(
+            "3 uncredited rejections, including 1 protected clip "
+            "(preferred keeper, explicit protection, or labeled moment).",
+            output,
+        )
+        self.assertIn("1 clip outside any labeled exact copy group.", output)
+        self.assertIn("The preferred keeper was not kept for 1 eligible clip.", output)
+        self.assertNotIn("private-", output)
+
+    def test_debrief_preserves_total_when_reason_counts_are_absent(self):
+        self.report["assisted"].pop("uncredited_reasons", None)
+        _, output = self.run_observer("", ["--debrief"])
+        self.assertIn("2 uncredited rejections, including 1 protected clip.", output)
+        self.assertNotIn("outside any labeled exact copy group", output)
+
     def test_debrief_reports_cost_per_credited_gib_for_partial_review(self):
         _, output = self.run_observer("", ["--debrief"])
         self.assertIn(
@@ -205,6 +230,9 @@ class DebriefTests(unittest.TestCase):
         self.assertIn("The byte target was met", output)
         self.assertIn("Every rejection must qualify for credit", output)
         self.assertIn("1 uncredited rejection", output)
+        self.assertIn("1 clip outside any labeled exact copy group.", output)
+        self.assertNotIn("explicit protection, or labeled moment", output)
+        self.assertNotIn("The preferred keeper was not kept for", output)
         self.assertIn("Paired comparison unavailable", output)
 
     def test_debrief_reports_rescues_ratings_and_moment_coverage(self):
