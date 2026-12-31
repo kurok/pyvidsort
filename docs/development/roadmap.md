@@ -170,6 +170,16 @@ not count. [ADR 0012](../decisions/0012-creator-library.md#saved-keyword-availab
 keeps unknown labels out of the totals. The filter shows where to
 continue tagging. Accuracy still requires independent labels.
 
+### Browse the words used in the library
+
+For [#30](https://github.com/kurok/pyvidsort/issues/30) and
+[#31](https://github.com/kurok/pyvidsort/issues/31), creators can
+[browse the most common saved keywords](../guide/library.md#browse-keywords-in-search-results)
+across all results and choose a word for the next search, even offline.
+[ADR 0012](../decisions/0012-creator-library.md#keyword-counts-in-search-results)
+counts a word once per clip. The independent tagging and retrieval
+checks remain outstanding.
+
 ### Local measurements for the remaining criteria
 
 [PR #315](https://github.com/kurok/pyvidsort/pull/315) merged at

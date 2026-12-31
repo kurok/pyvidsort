@@ -904,6 +904,41 @@ function updateSaveSearch() {
     $("savedFrameFilter").value !== "any" ||
     $("keywordStatus").value !== "any";
 }
+function addKeywordFilter(keyword) {
+  const input = $("filterTags");
+  if (!words("filterTags").includes(keyword)) {
+    const quoted = '"' + keyword.replaceAll('"', '""') + '"';
+    input.value = input.value ? quoted + ", " + input.value : quoted;
+    input.setSelectionRange(quoted.length, quoted.length);
+  }
+  input.focus();
+}
+function showKeywordCounts(counts) {
+  const panel = $("keywordCountPanel");
+  const status = $("keywordCountStatus");
+  const list = $("keywordCountItems");
+  panel.hidden = !$("keywordCounts").checked;
+  list.replaceChildren();
+  list.hidden = panel.hidden || !counts?.items.length;
+  if (panel.hidden) {
+    status.textContent = "";
+  } else if (!counts) {
+    status.textContent = "Select Find to show keyword counts.";
+  } else {
+    const shown = counts.items.length;
+    status.textContent =
+      amount(counts.total, "saved keyword") +
+      " in results" +
+      (shown < counts.total ? " · Showing " + shown : "");
+    for (const { keyword, clips } of counts.items) {
+      const button = node("button", keyword + " · " + clips);
+      button.type = "button";
+      button.setAttribute("aria-label", messageLines(keyword).join(" ") + ", " + amount(clips, "clip"));
+      button.onclick = () => addKeywordFilter(keyword);
+      list.append(button);
+    }
+  }
+}
 async function search(save, resume, page, done) {
   closeFrameSheet();
   const id = ++seq, version = opening;
@@ -939,7 +974,7 @@ async function search(save, resume, page, done) {
     // Reconnect and paging reuse the filters and sort of the displayed results.
     if (resume) query = { ...lastQuery, offline: false };
     else if (page !== undefined) query = { ...lastQuery, offset: page };
-    const body = { ...query, save };
+    const body = { ...query, save, keyword_counts: $("keywordCounts").checked };
     if (resume) {
       body.resume = { id: resume.id, revision: resume.revision, seek: resume.seek };
       const choice = $("reconnectRange").value;
@@ -982,6 +1017,7 @@ async function search(save, resume, page, done) {
     $("matchingBytes").textContent =
       (r.files === 1 ? " clip" : " clips") + " · " + formatSize(r.bytes);
     $("matchSummary").title = r.bytes.toLocaleString() + " matching bytes";
+    showKeywordCounts(r.keyword_counts);
     $("prev").disabled = offset === 0;
     $("next").disabled = offset + 100 >= r.files;
     selected.clear();
@@ -1006,6 +1042,7 @@ $("pendingOnly").onchange = () => {
 $("savedFrameFilter").onchange = updateSaveSearch;
 $("keywordStatus").onchange = updateSaveSearch;
 $("sameRange").onchange = updateSaveSearch;
+$("keywordCounts").onchange = () => showKeywordCounts();
 $("sort").onchange = () => {
   offset = 0;
   search();

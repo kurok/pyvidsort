@@ -135,6 +135,36 @@ To play or edit a clip, you need its drive online at the original path, a comple
 scan, and a session for that drive. pyvidsort refuses a file that changed since the
 scan.
 
+### Browse keywords in search results
+
+If you remember the scene but not the words you used, turn on
+**Show keyword counts** and click **Find**. Start with a broad search
+such as a project or a drive. The library shows up to 20 of the most
+common saved keywords and how many clips use each one.
+
+Click a keyword to add it to the keyword field. The library quotes
+it for you, including imported words with commas. Check the field,
+choose **All** or **Any**, then click **Find**. Choosing a word by
+itself leaves your current results and checked clips in place.
+
+```sh
+pyvidsort find --include-offline --keyword-counts --limit 10
+pyvidsort find --offline-only --same-range --tag water --keyword-counts --json
+```
+
+- Counts cover all matching clips, including later pages and clips
+  beyond `--limit`. A word on the clip and three ranges counts once.
+- In [same-range search](#find-a-shot-within-one-saved-range), only
+  keywords on matching ranges count. If `water` and `trail` describe
+  different shots, the second example leaves `trail` out of the count
+  for that clip.
+- Names, notes, pending suggestions and damaged records contribute
+  no words. The counts describe saved tags, so a missing word tells
+  you nothing about whether the scene is in the footage.
+- JSON includes `keyword_counts.total` for the number of distinct
+  words. Each entry in `keyword_counts.items` has `keyword` and `clips`.
+  The words can reveal private details. `--redact` omits this summary.
+
 ### Find clips without keywords
 
 To finish tagging before disconnecting a drive, choose **More filters**

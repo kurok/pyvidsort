@@ -115,6 +115,11 @@ def add_commands(commands, common):
         p.add_argument("--limit", type=int, default=0, help="maximum results, default 0 for all")
         if name == "find":
             p.add_argument(
+                "--keyword-counts",
+                action="store_true",
+                help="show up to 20 saved keywords with counts across all matching clips",
+            )
+            p.add_argument(
                 "--same-range",
                 action="store_true",
                 help="only clips with a saved range matching the search text and requested keywords",
@@ -403,9 +408,11 @@ def execute(catalog, home, args):
                 from .references import filter_saved
 
                 result = filter_saved(home, result, availability)
-            saved = {}
+            report = {"files": len(result)}
+            if getattr(args, "keyword_counts", False) and not getattr(args, "redact", False):
+                report["keyword_counts"] = lib.keyword_counts(result)
             if args.save_as is not None:
-                saved["collection"] = searches.save(db, args.save_as, filters, args.replace, place)
+                report["collection"] = searches.save(db, args.save_as, filters, args.replace, place)
             page = result[: args.limit or None]
             for item in page:
                 item.pop("stamp")
@@ -416,7 +423,7 @@ def execute(catalog, home, args):
 
                     if read(home, item["id"]):
                         item["reference"] = str(home / "previews" / filename(item["id"]))
-            report = {"files": len(result), "items": page, **saved}
+            report["items"] = page
             warnings = lib.describe_silent(silent, filters.get("include_offline"))
             warnings += lib.describe_damaged(damaged)
             return {**report, "warnings": warnings} if warnings else report
@@ -639,6 +646,13 @@ def display(data):
             else "Preview only · no changes saved"
         )
     print(count(data.get("files", 0), "match", "matches"))
+    if "keyword_counts" in data:
+        keywords = data["keyword_counts"]
+        total = count(keywords["total"], "saved keyword")
+        shown = len(keywords["items"])
+        print(total + (f" · Showing {shown}" if shown < keywords["total"] else ""))
+        for entry in keywords["items"]:
+            print(f"  {entry['keyword']!r} · {count(entry['clips'], 'clip')}")
     for i in data.get("earlier", []):
         now = f"now {i['current_id']}" if i["current_id"] else "not in the list"
         held = "holds this path" if i["held"] else ""

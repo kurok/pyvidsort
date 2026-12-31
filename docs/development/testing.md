@@ -251,6 +251,19 @@ With ten entries and a delayed reply, navigate between groups and reopen
 the grid. Only one group request may run at once. Check that the final
 group displays the requested picture.
 
+Run `python -m unittest tests.test_keyword_counts` for the
+[search result vocabulary](../guide/library.md#browse-keywords-in-search-results).
+Compare a limited CLI result with the full search. In the offline
+library, choose an imported keyword containing a comma and a quote.
+Check that it remains one word and the results wait for **Find**.
+In same-range mode, check that unrelated ranges add no words.
+
+On 31 December 2026 the CLI with `--limit 1` and headless Chrome on
+macOS agreed on all three keywords across three generated clips.
+`coast` appeared on two clips and `water` on two ranges of one clip.
+The imported keyword `pier, "dawn"` found just the intended clip.
+At 1280 × 720, **More filters** remained usable with the counts visible.
+
 Run `python -m unittest tests.test_keyword_status` for the
 [saved keyword filter](../guide/library.md#find-clips-without-keywords).
 In the browser, use three disposable clips with one whole-clip tag,
