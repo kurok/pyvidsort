@@ -133,6 +133,20 @@ python -m unittest -v tests.test_late_markers tests.test_purge_other_path \
 
 For the rules that a new test must follow, see [Contributing](../../CONTRIBUTING.md).
 
+Run `python -m unittest -k preflight tests.test_label_review` for
+the [review folder check](creator-trial.md#check-the-folders-before-labeling).
+Check that mismatches return aggregate reasons, a changed source
+withholds the report and no Playwright installation is needed.
+
+On 31 December 2026, the command ran without Playwright against
+two folders from `tools.observe_review.example`. Each had three
+generated clips and one exact pair. The folders shared no recordings.
+The largest duration difference was 0 ms. With a goal of 100,000 bytes
+and a tolerance of 25,000 bytes, the check reported `suitable`.
+The potential duplicate sizes were 148,860 and 145,739 bytes. The
+source file list and version stamps stayed unchanged. This was a
+preparation check. No review took place and no space was freed.
+
 Run `python -m unittest tests.test_review_trial` for the
 [moment coverage checks](creator-trial.md#check-coverage-of-important-moments).
 These use synthetic labels and decision exports.

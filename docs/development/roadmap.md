@@ -466,6 +466,24 @@ also offers this option. [ADR 0023](../decisions/0023-offline-reference.md#previ
 keeps the two timing protocols distinguishable. The earlier unsuccessful
 lookup stands. A creator still needs to find and replay the intended shot.
 
+[PR #341](https://github.com/kurok/pyvidsort/pull/341) merged at
+[`911ad4f`](https://github.com/kurok/pyvidsort/commit/911ad4f9ae30fc55f54e33a5a6eb5125c085f235)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52944859390).
+[PR #342](https://github.com/kurok/pyvidsort/pull/342) followed at
+[`712130b`](https://github.com/kurok/pyvidsort/commit/712130be1e366b5d118a07899e7d6367b3d0af82)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52944873102).
+Both merged trees matched the reviewed changes on their respective bases.
+
+### Check the review sets before labeling
+
+For [#2](https://github.com/kurok/pyvidsort/issues/2) and
+[#31](https://github.com/kurok/pyvidsort/issues/31), [check the two
+folders](creator-trial.md#check-the-folders-before-labeling) with
+`tools.label_review --preflight`. It can rule out a storage goal or
+a mismatched pair before anyone watches the clips. [ADR 0080](../decisions/0080-review-preflight.md)
+keeps the check separate from saved labels, creator timings and
+cleanup. No browser or external drive is needed.
+
 ### Physical drive follow-up
 
 The four direct recovery tests of [#162](https://github.com/kurok/pyvidsort/issues/162)

@@ -107,6 +107,11 @@ The baseline alone leaves the criterion above unverified.
 
 ## 3. Compare like-for-like reviews · [#2](https://github.com/kurok/pyvidsort/issues/2)
 
+Start with the [folder check](creator-trial.md#check-the-folders-before-labeling)
+to rule out impossible comparisons before organizing a session.
+Keep the same goal and tolerances for labeling. Check for shared scenes
+and comparable review difficulty separately.
+
 - [ ] Have an organizer
   [label both sets](creator-trial.md#label-both-sets-in-the-browser). Have a
   different person [run the timed player](creator-trial.md#use-the-timed-player).

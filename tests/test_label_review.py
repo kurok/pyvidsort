@@ -60,6 +60,203 @@ def finished():
 
 
 class OrganizerTests(unittest.TestCase):
+    def test_preflight_reports_only_aggregate_suitability_and_never_loads_browser(self):
+        sets = {
+            "schema": 1,
+            "command": "review-sets",
+            "shared_groups": 0,
+            "manual": comparison(),
+            "assisted": comparison("assisted", 4),
+        }
+        with TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            roots = {mode: base / f"private-{mode}" for mode in organizer.MODES}
+            for root in roots.values():
+                root.mkdir()
+            args = ["label_review", "--preflight", *map(str, roots.values()), "--goal-bytes", "10"]
+            with (
+                patch.dict("sys.modules", {"playwright.sync_api": None}),
+                patch.object(organizer.observe_review, "scan_sets", return_value=sets) as scan,
+                patch.object(organizer, "recheck") as recheck,
+                patch("sys.argv", args),
+                redirect_stdout(io.StringIO()) as stdout,
+            ):
+                organizer.main()
+                counts = {
+                    "clips": 3,
+                    "exact_groups": 1,
+                    "exact_copies": 1,
+                    "logical_potential_bytes": 10,
+                }
+                self.assertEqual(
+                    json.loads(stdout.getvalue()),
+                    {
+                        "schema": 1,
+                        "command": "label-review-preflight",
+                        "suitable": True,
+                        "mismatches": [],
+                        "goal_bytes": 10,
+                        "max_byte_difference": 0,
+                        "max_duration_difference_ms": 0,
+                        "shared_groups": 0,
+                        "largest_duration_difference_ms": 0,
+                        "manual": counts,
+                        "assisted": counts,
+                    },
+                )
+                home = scan.call_args.args[0]
+                scan.assert_called_once_with(home, roots, organizer.MODES)
+                recheck.assert_called_once_with(home, roots, sets)
+                self.assertEqual(set(base.iterdir()), set(roots.values()))
+                self.assertFalse(home.parent.exists())
+
+                assisted, exact = sets["assisted"]["clips"], sets["assisted"]["exact"]
+                assisted["a.mp4"]["bytes"] = assisted["b.mp4"]["bytes"] = 11
+                assisted["c.mp4"]["duration"] = 4.25
+                exact["logical_potential_bytes"] = 11
+                exact["groups"][0].update(size=11, logical_potential_bytes=11)
+                sets["shared_groups"] = 1
+                stdout.seek(0)
+                stdout.truncate()
+                with self.assertRaises(SystemExit) as error:
+                    organizer.main()
+                self.assertEqual(error.exception.code, 1)
+                report = json.loads(stdout.getvalue())
+                self.assertFalse(report["suitable"])
+                self.assertEqual(report["shared_groups"], 1)
+                self.assertEqual(report["largest_duration_difference_ms"], 250)
+                self.assertEqual(
+                    set(report["mismatches"]),
+                    {"shared_recordings", "duration", "max_byte_difference"},
+                )
+
+                sets["shared_groups"] = 0
+                with (
+                    patch(
+                        "sys.argv",
+                        [
+                            *args,
+                            "--max-byte-difference",
+                            "1",
+                            "--max-duration-difference-ms",
+                            "250",
+                        ],
+                    ),
+                    redirect_stdout(io.StringIO()) as tolerated,
+                ):
+                    organizer.main()
+                self.assertTrue(json.loads(tolerated.getvalue())["suitable"])
+
+    def test_preflight_withholds_report_after_failed_scan_or_changed_source(self):
+        sets = {
+            "schema": 1,
+            "command": "review-sets",
+            "shared_groups": 1,
+            "manual": comparison(),
+            "assisted": comparison("assisted", 4),
+        }
+        with TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            roots = {mode: base / mode for mode in organizer.MODES}
+            for root in roots.values():
+                root.mkdir()
+            args = ["label_review", "--preflight", *map(str, roots.values()), "--goal-bytes", "10"]
+            with (
+                patch.dict("sys.modules", {"playwright.sync_api": None}),
+                patch.object(organizer.observe_review, "scan_sets", return_value=sets) as scan,
+                patch.object(organizer, "recheck") as recheck,
+                patch("sys.argv", args),
+                redirect_stdout(io.StringIO()) as stdout,
+            ):
+                scan.side_effect = ValueError("private-scan.mp4")
+                with self.assertRaises(SystemExit) as error:
+                    organizer.main()
+                self.assertIn("No complete preflight report", str(error.exception))
+                self.assertNotIn("private-scan.mp4", str(error.exception))
+                self.assertEqual(stdout.getvalue(), "")
+                recheck.assert_not_called()
+
+                scan.side_effect = None
+                recheck.side_effect = ValueError("private-catalog.mp4")
+                with self.assertRaises(SystemExit) as error:
+                    organizer.main()
+                self.assertIn("No complete preflight report", str(error.exception))
+                self.assertNotIn("private-catalog.mp4", str(error.exception))
+                self.assertEqual(stdout.getvalue(), "")
+
+                recheck.side_effect = lambda *args: (roots["manual"] / "changed").touch()
+                with self.assertRaises(SystemExit) as error:
+                    organizer.main()
+                self.assertIn("No complete preflight report", str(error.exception))
+                self.assertEqual(stdout.getvalue(), "")
+
+    def test_preflight_reports_missing_capacity_and_incompatible_copy_workloads(self):
+        sets = {
+            "schema": 1,
+            "command": "review-sets",
+            "shared_groups": 0,
+            "manual": comparison(),
+            "assisted": comparison("assisted", 4),
+        }
+        for mode, size in zip(organizer.MODES, (10, 20)):
+            clips, exact = sets[mode]["clips"], sets[mode]["exact"]
+            group = exact["groups"][0]
+            group["copies"].append("c.mp4")
+            group["member_ids"]["c.mp4"] = clips["c.mp4"]["id"]
+            group.update(size=size, logical_potential_bytes=2 * size)
+            exact["logical_potential_bytes"] = 2 * size
+            for clip in clips.values():
+                clip["bytes"] = size
+
+        snapshots = {mode: {} for mode in organizer.MODES}
+        with (
+            patch.object(organizer, "scan", return_value=(None, snapshots, sets)),
+            patch.object(organizer, "recheck"),
+            patch.object(organizer, "roster", return_value={}),
+        ):
+            roots = dict.fromkeys(organizer.MODES)
+            report = organizer.preflight(None, roots, 20, 100, 0)
+            self.assertEqual(report["mismatches"], ["copy_workload"])
+            self.assertFalse(report["suitable"])
+            report = organizer.preflight(None, roots, 21, 100, 0)
+            self.assertEqual(report["mismatches"], ["goal_bytes"])
+            self.assertFalse(report["suitable"])
+
+            sets["assisted"]["exact"].update(groups=[], logical_potential_bytes=0)
+            sets["assisted"]["clips"].pop("c.mp4")
+            report = organizer.preflight(None, roots, 21, 100, 0)
+            self.assertEqual(
+                set(report["mismatches"]), {"clip_count", "exact_groups", "goal_bytes", "formats"}
+            )
+            self.assertIsNone(report["largest_duration_difference_ms"])
+
+    def test_preflight_rejects_conflicting_or_invalid_arguments_without_echoing_them(self):
+        args = ["label_review", "private-1", "private-2", "--goal-bytes", "10"]
+        for options, diagnostic in (
+            (["--preflight", "--check"], "Use --preflight without --check or --output."),
+            (
+                ["--preflight", "--output", "private-output"],
+                "Use --preflight without --check or --output.",
+            ),
+            (["--preflight", "--private-flag"], "Check the required arguments and options."),
+            (["--private-flag"], "Check the required arguments and options."),
+            ([], "Choose two folders, the byte goal and a private output."),
+        ):
+            with (
+                self.subTest(options=options),
+                patch("sys.argv", [*args, *options]),
+                patch.object(organizer.observe_review, "scan_sets") as scan,
+                redirect_stdout(io.StringIO()) as stdout,
+                redirect_stderr(io.StringIO()) as stderr,
+                self.assertRaises(SystemExit) as error,
+            ):
+                organizer.main()
+            self.assertEqual(error.exception.code, 2)
+            self.assertIn(diagnostic, stderr.getvalue())
+            self.assertNotIn("private-", stderr.getvalue())
+            self.assertEqual(stdout.getvalue(), "")
+            scan.assert_not_called()
+
     def test_freeze_uses_human_preference_and_versions_for_all_paths(self):
         source = comparison()
         labels = organizer.freeze("manual", source, list(source["clips"]), finished())

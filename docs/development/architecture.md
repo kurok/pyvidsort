@@ -852,6 +852,12 @@ membership. Only the elapsed time and outcome enter the report.
 [ADR 0023](../decisions/0023-offline-reference.md#observing-an-offline-lookup)
 keeps these observations out of the normal library.
 
+The [organizer preflight](../decisions/0080-review-preflight.md)
+builds a temporary catalog from two local folders. It shares the
+labeler's checks for compatible media and possible holds. It verifies
+the original versions and folder contents before printing aggregate
+diagnostics. No worksheet or session survives this check.
+
 The optional [media check](creator-trial.md#check-the-media) runs
 `tools/prepare_review.py` separately before timing. It reads one trusted local
 catalog in a read-only transaction, uses the shared media slot and a single

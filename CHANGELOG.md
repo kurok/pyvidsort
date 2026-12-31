@@ -13,6 +13,10 @@ separate backup.
 
 ### Added
 
+- [Check two review folders before labeling](docs/development/creator-trial.md#check-the-folders-before-labeling)
+  with `tools.label_review --preflight`. See whether the proposed
+  storage goal can work for both sets without opening a browser.
+
 - [Preview an offline clip when you select it](docs/guide/library.md#preview-on-offline-selection).
   Opt in to opening the saved picture with one click. The guided
   lookup offers the same choice with `--preview-on-select`.
