@@ -201,6 +201,12 @@ with and without `--summary` on identical input records. Check the
 signs of peak differences, absent counters and the incomplete exit
 status. Paths and raw warnings must stay out of the summary.
 
+Run `python -m unittest tests.test_accuracy.ScoreTests` to check
+[missed visual pairs](../results/accuracy.md#account-for-missed-visual-pairs).
+The three categories must add up to the primary miss count. Check
+that a pair with two insufficient clips counts once and that a
+labeled byte copy contributes to neither visual list.
+
 The [accuracy memory tests](../results/accuracy.md#sample-memory-during-accuracy-checks)
 in `tests.test_accuracy` and `tests.test_accuracy_comparison` use simulated
 readings. For real samples, install psutil and enable `--sample-memory`.

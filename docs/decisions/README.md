@@ -99,7 +99,7 @@ came with the segment feature.
 | [0067](0067-private-trial-reports.md) | Accepted | Save aggregate results of completed local creator trials without overwriting earlier reports |
 | [0068](0068-benchmark-system-info.md) | Accepted | Include optional, limited system details after the measured benchmark stages |
 | [0069](0069-guided-accuracy-labels.md) | Accepted | Review clips in a local player and save independent accuracy labels separately from scoring |
-| [0070](0070-paired-source-accuracy.md) | Accepted | Compare automatic previews and originals against the same independent labels |
+| [0070](0070-paired-source-accuracy.md) | Accepted | Compare previews and originals against independent labels and account for missed visual pairs |
 | [0071](0071-tag-review-outcomes.md) | Accepted | Count missed and incorrect tags before and after review on the same clips |
 | [0072](0072-review-moment-coverage.md) | Accepted | Show mark coverage for labeled moments, including those in rescued clips |
 | [0073](0073-accuracy-stage-memory.md) | Accepted | Sample resident memory separately for each scoring stage and compare observed peaks |

@@ -17,6 +17,10 @@ separate backup.
   The scorer and optional debrief show CPU seconds and catalog bytes
   relative to the size of eligible copies you reviewed for removal.
 
+- [See which visual matches were missed](docs/results/accuracy.md#account-for-missed-visual-pairs)
+  and how many additional false alarms a reviewer would see by
+  considering weak candidates too.
+
 - [Track saved frames during an offline lookup](docs/development/creator-trial.md#keep-track-of-the-frames-you-viewed).
   Add `--show-progress` to the guided trial to see which frames
   you have already viewed and open the next unseen one.

@@ -831,6 +831,12 @@ the source before saving the worksheet. See
 selection to the accuracy player and guided offline lookup. The same
 local sessions and media access checks apply in either browser.
 
+The [visual miss breakdown](../decisions/0070-paired-source-accuracy.md#account-for-missed-visual-pairs)
+works on the validated pair sets from each scoring pass. It compares
+primary candidates with the union of primary and weak candidates.
+Only aggregate counts and rates leave the scorer. The additional
+calculation needs no decoding or catalog access.
+
 For [paired source checks](../results/accuracy.md#compare-previews-with-originals),
 the evaluator shares one exact comparison and gives each visual and
 quality pass a fresh catalog. [The comparison helper](../../tools/accuracy_comparison.py)
