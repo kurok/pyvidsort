@@ -229,7 +229,9 @@ def scripted_lookup(page, expected_count, *, preview_on_select=False):
     page.click("#finishLookup")
 
 
-def observe(page, server, disconnect, trials, scripted, *, preview_on_select=False):
+def observe(
+    page, server, disconnect, trials, scripted, *, preview_on_select=False, show_progress=False
+):
     target = secrets.choice(list(trials))
     cue = trials[target]
     attempts = []
@@ -264,6 +266,7 @@ def observe(page, server, disconnect, trials, scripted, *, preview_on_select=Fal
             {
                 **{k: cue[k] for k in ("picture", "duration", "group")},
                 "preview_on_select": preview_on_select,
+                "show_progress": show_progress,
             },
         )
         if scripted:
@@ -289,7 +292,17 @@ def observe(page, server, disconnect, trials, scripted, *, preview_on_select=Fal
     return result
 
 
-def trial(base, browser, sources, apfs, scripted, *, image=None, preview_on_select=False):
+def trial(
+    base,
+    browser,
+    sources,
+    apfs,
+    scripted,
+    *,
+    image=None,
+    preview_on_select=False,
+    show_progress=False,
+):
     with drive(base, apfs, image=image) as (root, disconnect):
         session, trials = prepare(sources, root, base / "catalog")
         before = state(root)
@@ -301,7 +314,13 @@ def trial(base, browser, sources, apfs, scripted, *, image=None, preview_on_sele
             )
             try:
                 report = observe(
-                    page, server, disconnect, trials, scripted, preview_on_select=preview_on_select
+                    page,
+                    server,
+                    disconnect,
+                    trials,
+                    scripted,
+                    preview_on_select=preview_on_select,
+                    show_progress=show_progress,
                 )
             finally:
                 server.shutdown()
@@ -311,6 +330,7 @@ def trial(base, browser, sources, apfs, scripted, *, image=None, preview_on_sele
     return {
         "scripted": scripted,
         "preview_on_select": preview_on_select,
+        "show_progress": show_progress,
         "disconnect": "APFS image" if apfs else "folder rename",
         **report,
     }
@@ -343,6 +363,7 @@ def run_trial(args, sync_playwright):
                     args.check,
                     image=image,
                     preview_on_select=args.preview_on_select,
+                    show_progress=args.show_progress,
                 )
             finally:
                 browser.close()
@@ -370,6 +391,9 @@ def main():
     p.add_argument("--check", action="store_true", help="use generated files and scripted answers")
     p.add_argument(
         "--preview-on-select", action="store_true", help="open the saved frame on a clip name click"
+    )
+    p.add_argument(
+        "--show-progress", action="store_true", help="track saved frames viewed during the lookup"
     )
     p.add_argument(
         "--apfs", action="store_true", help="unmount and remount only a new disposable macOS image"

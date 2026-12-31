@@ -196,6 +196,12 @@ class ObservationTests(unittest.TestCase):
                 lookup.main()
                 self.assertIs(run.call_args.kwargs["preview_on_select"], bool(options))
 
+    def test_show_progress_is_opt_in(self):
+        for options in ((), ("--show-progress", "--preview-on-select")):
+            with self.subTest(options=options), self.report_session(*options) as (_, run, _, _):
+                lookup.main()
+                self.assertIs(run.call_args.kwargs["show_progress"], bool(options))
+
     def test_browser_selection_preserves_chrome_override_for_chromium(self):
         for options in ((), ("--browser", "chromium"), ("--browser", "firefox")):
             pw = MagicMock()
@@ -348,7 +354,9 @@ class ObservationTests(unittest.TestCase):
                 yield
                 raise RuntimeError("remount failed")
 
-            def exercise(folder, browser, sources, apfs, scripted, *, image, preview_on_select):
+            def exercise(
+                folder, browser, sources, apfs, scripted, *, image, preview_on_select, show_progress
+            ):
                 with lookup.drive(folder, apfs, image=image) as (_, disconnect), disconnect():
                     pass
 

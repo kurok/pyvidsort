@@ -13,6 +13,10 @@ separate backup.
 
 ### Added
 
+- [Track saved frames during an offline lookup](docs/development/creator-trial.md#keep-track-of-the-frames-you-viewed).
+  Add `--show-progress` to the guided trial to see which frames
+  you have already viewed and open the next unseen one.
+
 - [Find shots by duration](docs/guide/library.md#find-shots-by-duration)
   in the library and terminal. Apply the same limits to a range export
   before adding extra time for editing.

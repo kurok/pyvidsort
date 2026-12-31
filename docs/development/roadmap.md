@@ -605,6 +605,24 @@ the same limits. [ADR 0079](../decisions/0079-same-range-search.md#filter-by-sho
 keeps the search independent of recording length and export handles.
 The effect on creator review time still needs measurement.
 
+[PR #351](https://github.com/kurok/pyvidsort/pull/351) merged at
+[`304bb42`](https://github.com/kurok/pyvidsort/commit/304bb42b3c7469822e6bbe914d64974f2375516a)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52997446514).
+[PR #352](https://github.com/kurok/pyvidsort/pull/352) followed at
+[`95f8f63`](https://github.com/kurok/pyvidsort/commit/95f8f6359dd5c225434c6dbcff199d9c152f9624)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52997454605).
+Both merged trees matched the reviewed changes on their respective bases.
+
+### Keep track of viewed frames during lookup
+
+For [#2](https://github.com/kurok/pyvidsort/issues/2) and
+[#31](https://github.com/kurok/pyvidsort/issues/31), an organizer
+can [show progress during the guided lookup](creator-trial.md#keep-track-of-the-frames-you-viewed).
+A reviewer can then open the next unseen frame in the current results.
+[ADR 0023](../decisions/0023-offline-reference.md#progress-in-a-guided-lookup)
+keeps viewing history in the tab. The earlier wrong selection remains
+part of the record. A fresh creator observation is still needed.
+
 ### Physical drive follow-up
 
 The four direct recovery tests of [#162](https://github.com/kurok/pyvidsort/issues/162)

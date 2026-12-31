@@ -358,6 +358,20 @@ Expect `preview_on_select` and `scripted` to be true, zero offline media
 requests and a verified replay in range. Keep the separate-button
 protocol for comparisons with older results.
 
+For [guided lookup progress](creator-trial.md#keep-track-of-the-frames-you-viewed),
+run `python -m unittest tests.test_observe_lookup` with Chrome configured.
+Show a picture twice, narrow and clear the search, and check that
+the clip counts once. An unsuccessful preview must leave the clip
+available for another attempt. Verify that the lookup still requires
+an explicit choice and an in-range replay.
+
+On 31 December 2026 the three guided checks passed in Chrome on
+macOS. On four generated clips a delayed preview of a previous
+selection and a failed read both left the count at zero. Reopening
+a viewed frame kept the count at one. The trial reached four of
+four, requested no video offline and replayed the chosen shot
+in range after the temporary folder returned.
+
 Run `python -m tools.observe_lookup --check` for a generated
 [offline lookup](creator-trial.md#read-the-lookup-timings). Check for
 zero offline media requests, an in-range replay and a nonnegative

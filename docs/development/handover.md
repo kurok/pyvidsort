@@ -90,6 +90,12 @@ After the lookup, you can [play just the saved shot](../guide/library.md#pause-a
 to inspect the chosen sound and picture. Keep replays separate from
 the time to first frame. Reconnecting still leaves the player paused.
 
+For a reviewer who loses track of similar clips, [show viewed
+frames](creator-trial.md#keep-track-of-the-frames-you-viewed) with
+`--show-progress`. Keep this setting and `--preview-on-select`
+consistent between comparable attempts. A viewed frame alone cannot
+establish successful replay.
+
 In the [previous guided attempt](creator-trial.md#creator-lookup-result) the
 creator chose another clip. Six scripted successes do not establish creator
 success.
