@@ -56,6 +56,8 @@ SELECT = {
     "input": None,
     "collection": SEARCHES,
     "saved_search": SEARCHES,
+    "range_tag": KEYWORDS,
+    "range_search": OPEN,
     "batch": (("restore", "--volume", "NAME"), "lists the files with their batch."),
     **dict.fromkeys(("exclude", "prefer", "backup", "camera_original", "valuable_audio"), PATTERN),
 }

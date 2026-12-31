@@ -265,6 +265,10 @@ pyvidsort export selects --volume SHOOT --range-tag water --range-tag wide --han
 pyvidsort export selects --volume SHOOT --range-tag water --range-tag coast --any-range-tag --range-search dawn --format json --output dawn.json
 ```
 
+Omit a filter you do not need. A blank `--range-search` or
+`--range-tag` stops the command before it opens the catalog, even
+when another tag has a value.
+
 The second command accepts either tag. Each exported range must
 also contain `dawn` in its name, notes or keywords. A keyword saved
 only on the whole clip cannot qualify a range. A collection can

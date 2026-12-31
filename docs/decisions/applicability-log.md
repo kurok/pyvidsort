@@ -7,7 +7,8 @@ go at the top. Earlier counts describe the project on the date shown.
 - 31 December 2026 · [Filtered range exports](0013-batches-and-exchange.md#export-matching-ranges)
   reuse [same-range matches](0079-same-range-search.md#all-matching-ranges)
   and checked clip revisions. Focused tests cover text and tags,
-  time handles, invalid selections and omitted private notes.
+  time handles, early refusal of blank filters, invalid selections
+  and omitted private notes.
 
 - 31 December 2026 · [Pause at range end](0065-offline-range-choice.md#pause-after-playing-a-saved-range)
   keeps the checked reconnect and [local player](0008-web-review.md).

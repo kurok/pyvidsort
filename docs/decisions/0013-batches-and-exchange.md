@@ -36,6 +36,11 @@ text. Compare notes only when the import opts in to private fields.
 
 ## Export matching ranges
 
+Treat range keywords and text as selection options. Check each
+value for empty or whitespace-only input before opening the catalog.
+An unset script variable must never broaden a handoff. The
+[option tests](../../tests/test_options.py) check this at the CLI boundary.
+
 An editor may need only a few tagged shots from a long recording.
 Keep the full export available. For [filtered exports](../guide/batch-and-exchange.md#export-only-matching-ranges)
 in the terminal, narrow clips as before and apply [the same-range
