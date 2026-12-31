@@ -227,6 +227,18 @@ clips match the ordinary search and neither matches the stricter one.
 Searching for `sea` alone finds the 4-second match. The reviewer can
 still select the 1-second start.
 
+Run `python -m unittest tests.test_range_duration` to check
+[shot duration](../guide/library.md#find-shots-by-duration). Give two
+ranges the same tag but different lengths. Filter down to one while
+offline. Reconnect and compare the selected range with a filtered
+CSV export. Check that handles cannot make the shorter shot qualify.
+
+On 31 December 2026 Chrome on macOS and the CLI found the same
+two-second water shot at 3–5 seconds on generated clips. Both
+excluded a shorter water shot and a two-second shot tagged only
+`coast`. The offline browser requested no video. Reconnect opened
+paused at 3 seconds. The filtered CSV contained one row.
+
 Run `python -m unittest -k selects tests.test_exchange` to check
 [filtered exports](../guide/batch-and-exchange.md#export-only-matching-ranges).
 In Chrome, search within one range and compare both export buttons.

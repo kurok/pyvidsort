@@ -413,6 +413,7 @@ Only for `find`:
 
 | Option | What it does |
 | --- | --- |
+| `--min-range-seconds N`, `--max-range-seconds N` | With `find --same-range`, [limit shot length](library.md#find-shots-by-duration). Bounds are inclusive. Either can be omitted. |
 | `--same-range` | [Match within a saved range](library.md#choose-a-later-matching-shot). JSON lists every matching range index in playback order. Cannot be combined with `--save-as`. |
 | `--saved-frame present`, `--saved-frame missing` | [Filter by the local frame cache](library.md#find-clips-with-or-without-a-saved-frame) before `--limit`. Cannot be combined with `--save-as`. |
 | `--references` | Shows the paths of saved reference frames. |
@@ -564,6 +565,7 @@ changes the catalog only with `--apply`. See
 | `--volume`, `--clip CLIP_ID`, `--collection` | Selects the clips. Here `--clip` takes an ID, not a path. A `--collection` that is saved with another volume than `--volume` is refused. |
 | `--output FILE` | The new file. It must be outside your scanned folders. |
 | `--format` | File format. |
+| `--min-range-seconds N`, `--max-range-seconds N` | For `export selects`, [filter by saved length](batch-and-exchange.md#export-only-matching-ranges) before adding handles. |
 | `--range-tag WORD` | For `export selects`, [select matching ranges](batch-and-exchange.md#export-only-matching-ranges). Repeat to require all tags in one range. |
 | `--any-range-tag` | Accept any of the supplied range tags. Requires at least one `--range-tag`. |
 | `--range-search TEXT` | For `export selects`, also require this text in the same range’s name, notes or keywords. |

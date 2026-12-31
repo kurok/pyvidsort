@@ -576,6 +576,26 @@ and omit unrelated ranges from the same clip. The terminal supports
 preserves revision checks and the full export option. The creator
 lookup and timed review remain unverified.
 
+[PR #349](https://github.com/kurok/pyvidsort/pull/349) merged at
+[`0b2ca9e`](https://github.com/kurok/pyvidsort/commit/0b2ca9e42435424aa59207418bc0ef6a95a7d5fb)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52991647573).
+[PR #350](https://github.com/kurok/pyvidsort/pull/350) followed at
+[`eee4024`](https://github.com/kurok/pyvidsort/commit/eee40240a2f93986c638ca7273eb2335ac1cc007)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52994483920).
+The [CLI fix](https://github.com/kurok/pyvidsort/commit/71811f942b18892915ddbf3358715e27d193e1b1)
+registers both new text filters for validation before opening the catalog.
+Both merged trees matched the reviewed changes on their respective bases.
+
+### Find a shot long enough for an edit
+
+For [#2](https://github.com/kurok/pyvidsort/issues/2) and
+[#31](https://github.com/kurok/pyvidsort/issues/31), [search by shot
+duration](../guide/library.md#find-shots-by-duration) while the source
+is offline. The browser and terminal can export matching shots using
+the same limits. [ADR 0079](../decisions/0079-same-range-search.md#filter-by-shot-duration)
+keeps the search independent of recording length and export handles.
+The effect on creator review time still needs measurement.
+
 ### Physical drive follow-up
 
 The four direct recovery tests of [#162](https://github.com/kurok/pyvidsort/issues/162)

@@ -1091,9 +1091,12 @@ async function reconnectSelected() {
 }
 $("reconnect").onclick = reconnectSelected;
 function updateSaveSearch() {
+  const sameRange = $("sameRange").checked;
+  $("rangeLengthFilters").hidden = !sameRange;
+  $("minRangeSeconds").disabled = $("maxRangeSeconds").disabled = !sameRange;
   $("save").disabled =
     $("pendingOnly").checked ||
-    $("sameRange").checked ||
+    sameRange ||
     $("savedFrameFilter").value !== "any" ||
     $("keywordStatus").value !== "any";
 }
@@ -1167,6 +1170,17 @@ async function search(save, resume, page, done) {
     // Reconnect and paging reuse the filters and sort of the displayed results.
     if (resume) query = { ...lastQuery, offline: false };
     else if (page !== undefined) query = { ...lastQuery, offset: page };
+    else if (query.same_range) {
+      for (const [key, input] of [
+        ["min_range_seconds", $("minRangeSeconds")],
+        ["max_range_seconds", $("maxRangeSeconds")],
+      ]) {
+        if (!input.validity.valid || (input.value !== "" && !Number.isFinite(input.valueAsNumber))) {
+          throw new Error("Enter finite, nonnegative saved-shot lengths in seconds.");
+        }
+        if (input.value !== "") query[key] = input.valueAsNumber;
+      }
+    }
     const body = { ...query, save, keyword_counts: $("keywordCounts").checked };
     if (resume) {
       body.resume = { id: resume.id, revision: resume.revision, seek: resume.seek };

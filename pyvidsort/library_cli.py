@@ -28,6 +28,17 @@ CHOICE_HELP = {
 }
 
 
+def add_range_length_options(parser, usage):
+    for bound, qualifier in (("min", "least"), ("max", "most")):
+        parser.add_argument(
+            f"--{bound}-range-seconds",
+            type=float,
+            default=argparse.SUPPRESS,
+            metavar="SECONDS",
+            help=f"{usage}: require a saved shot lasting at {qualifier} this long",
+        )
+
+
 def add_commands(commands, common):
     def sub(name, help, **settings):
         return commands.add_parser(
@@ -122,8 +133,9 @@ def add_commands(commands, common):
             p.add_argument(
                 "--same-range",
                 action="store_true",
-                help="only clips with a saved range matching the search text and requested keywords",
+                help="only clips with a saved range matching the text, keywords and shot length",
             )
+            add_range_length_options(p, "with --same-range")
             p.add_argument(
                 "--keyword-status",
                 choices=("present", "missing"),
@@ -393,10 +405,15 @@ def execute(catalog, home, args):
             filters = query(args, db)
             if keyword_status:
                 filters["keyword_status"] = keyword_status
-            if getattr(args, "same_range", False):
+            range_lengths = lib.range_length_filters(vars(args))
+            same_range = getattr(args, "same_range", False)
+            if range_lengths and not same_range:
+                raise ValueError("Saved-shot length options require --same-range.")
+            if same_range:
                 if args.save_as is not None:
                     raise ValueError("Same-range search is a temporary filter.")
                 filters["same_range"] = True
+                filters.update(range_lengths)
             if args.command == "review":
                 from . import priority
 

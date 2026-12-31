@@ -700,6 +700,12 @@ requires the positive search terms to match one saved range before
 pagination. The CLI and browser use the same playback position.
 This temporary filter needs no new index or change to collections.
 
+[Shot duration limits](../decisions/0079-same-range-search.md#filter-by-shot-duration)
+use the same range matcher for library searches, reconnect and terminal
+exports. Clip duration remains a separate filter. Matching happens
+before result counts, pagination and export handles. The filter reads
+only the saved endpoints and adds no media reads or storage.
+
 [All matching ranges](../decisions/0079-same-range-search.md#all-matching-ranges)
 travel as indexes into the ranges already returned with each clip.
 The browser marks the results without repeating the search in JavaScript.

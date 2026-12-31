@@ -38,6 +38,24 @@ metadata or counting the same file twice. A label on a later start
 does not bypass [reconnect checks](0065-offline-range-choice.md).
 Two hits at the same start share a playback position.
 
+## Filter by shot duration
+
+For [#31](https://github.com/kurok/pyvidsort/issues/31), two shots
+with identical tags can differ in whether they fit the edit. Apply
+[optional inclusive bounds](../guide/library.md#find-shots-by-duration)
+to the duration of the same saved shot that satisfies the text and
+keyword filters. Require finite, nonnegative seconds and refuse a
+minimum above the maximum. Leave either bound open by omitting it.
+
+Keep the existing recording length fields independent. A clip can
+meet both kinds of limit when its duration qualifies and at least
+one saved shot passes all range filters. Use that shot’s original
+endpoints before adding [export handles](0013-batches-and-exchange.md#export-matching-ranges).
+Compare the saved decimal timestamps so that a shot from 4.1 to 4.3
+seconds meets an exact 0.2-second request. [Duration tests](../../tests/test_range_duration.py)
+cover fractional boundaries, reconnect and filtered exports.
+No saved collection format or catalog column changes.
+
 ## Alternatives and consequences
 
 Searching every saved range as a separate result could count one clip's

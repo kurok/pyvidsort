@@ -107,6 +107,16 @@
             <label>
               <input type="checkbox" id="sameRange" /> Match within one saved range
             </label>
+            <div class="line" id="rangeLengthFilters" hidden>
+              <label>
+                Min saved-shot length (s)
+                <input type="number" min="0" step="any" id="minRangeSeconds" disabled />
+              </label>
+              <label>
+                Max saved-shot length (s)
+                <input type="number" min="0" step="any" id="maxRangeSeconds" disabled />
+              </label>
+            </div>
             <input
               id="omitTags"
               aria-label="Exclude keywords"
@@ -127,16 +137,16 @@
                 min="0"
                 step="any"
                 id="fromSeconds"
-                placeholder="Min seconds"
-                aria-label="Minimum duration in seconds"
+                placeholder="Min clip seconds"
+                aria-label="Minimum clip duration in seconds"
               />
               <input
                 type="number"
                 min="0"
                 step="any"
                 id="toSeconds"
-                placeholder="Max seconds"
-                aria-label="Maximum duration in seconds"
+                placeholder="Max clip seconds"
+                aria-label="Maximum clip duration in seconds"
               />
             </div>
             <div class="line">

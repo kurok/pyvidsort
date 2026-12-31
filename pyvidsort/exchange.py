@@ -173,6 +173,7 @@ def add_commands(commands, common):
                 metavar="TEXT",
                 help="require text in the same range's name, notes or keywords",
             )
+            library_cli.add_range_length_options(p, "before adding handles")
         else:
             mode = p.add_mutually_exclusive_group()
             mode.add_argument(
@@ -1259,9 +1260,10 @@ def selects_query(args):
         search = lib.text(args.range_search)
         if not search:
             raise ValueError("Specify text for --range-search.")
-    return (
-        {"tag": tags, "any_tag": args.any_range_tag, "search": search} if tags or search else None
-    )
+    lengths = lib.range_length_filters(vars(args))
+    if tags or search or lengths:
+        return {"tag": tags, "any_tag": args.any_range_tag, "search": search, **lengths}
+    return None
 
 
 def execute(index, home, args):
