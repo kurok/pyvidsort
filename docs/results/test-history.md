@@ -1904,6 +1904,58 @@ image gives `null`. No frame is saved. Run
 a proxy, transient journal and cache sizes, symlink exclusion and error
 propagation using only generated fixtures.
 
+### Read the benchmark summary
+
+Use a dedicated local folder of copies. To check scan costs quickly,
+run the following from the checkout with the environment active.
+
+```sh
+python -m tools.benchmark_readonly "$clips" --limit 4 --scans-only --summary --sample-storage
+```
+
+The terminal summary goes to standard error. Redirect standard output
+to a new private file to keep the JSON report. Omit `--scans-only`
+for exact comparison, visual analysis and time to the first JPEG.
+Add `--sample-memory` with psutil installed to see sampled peak RSS.
+
+1. Check the sample count and completion status. An incomplete run
+   still exits with a failure status. Follow any exact comparison
+   retry instructions before interpreting duplicate counts.
+2. Read each pass separately. Time is in seconds. Direct reads
+   exclude decoder activity. Device reads, when available, include
+   other programs. Catalog bytes per clip divide the final catalog
+   size by the number of selected clips.
+3. Under **Repeat minus first**, look for a negative CPU difference
+   if you want to see which stages used less CPU on repeat. Missing
+   readings and incomparable pairs have no displayed difference.
+   Use [the JSON fields](#compare-first-and-repeat-costs) to check
+   which comparisons were possible.
+
+The storage sampler can miss files that appear and disappear between
+observations. Cache and temporary files can peak at different times.
+Adding their peaks can overstate the space used at any one instant.
+
+#### Summary check with four LRF previews
+
+On 31 December 2026 the [four-clip fixture](#generated-four-clip-check)
+ran with `--summary --sample-storage --sample-memory --system-info`
+and `--limit 4` on macOS arm64 with 18 logical CPUs and 128 GiB of
+RAM. Visual analysis used all four H.264 clips' LRF companions and
+reused all four results on repeat.
+
+| Visual analysis | First | Repeat | Repeat minus first |
+| --- | ---: | ---: | ---: |
+| Elapsed seconds | 0.4455 | 0.0447 | −0.4008 |
+| CPU seconds | 0.4441 | 0.0443 | −0.3998 |
+| Catalog bytes | 36,864 | 36,864 | 0 |
+| Sampled peak RSS in bytes | 39,108,608 | 39,419,904 | +311,296 |
+| Sampled peak temporary bytes | 8,720 | 0 | −8,720 |
+| Sampled peak cache bytes | 0 | 0 | 0 |
+
+The first JPEG took 0.0255 seconds. The source stamps were unchanged.
+Device reads were unmeasured. A creator's review time and storage
+target remain separate measurements.
+
 ### Compare first and repeat costs
 
 Run the read-only benchmark on a dedicated local test folder. Use
@@ -1928,6 +1980,8 @@ may already have cached some files.
 | `measured_read_bytes` | Direct application reads, excluding decoder activity |
 | `device_read_bytes` | Whole-device reads when measured, including unrelated traffic |
 | `sampled_peak_rss_bytes` | Difference between [observed process-tree peaks](#sample-memory-for-each-stage) |
+| `sampled_peak_cache_bytes` | Difference between sampled cache peaks with `--sample-storage` |
+| `sampled_peak_temporary_bytes` | Difference between sampled peaks of journals and other temporary files |
 
 The scan pairs are `inventory`, `light` and `deep`. A longer run adds
 `analyze` and, with `--rank`, `rank`. The one-off exact comparison and

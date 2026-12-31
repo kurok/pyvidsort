@@ -14,6 +14,11 @@ go at the top. Earlier counts describe the project on the date shown.
   history. Browser checks exercise filtered results, repeated previews
   and explicit confirmation on generated clips.
 
+- 31 December 2026 · [Benchmark summaries](0077-repeat-scan-costs.md#display-stage-costs)
+  preserve [coverage requirements](0051-trial-coverage.md). Checks
+  cover missing samples, signed differences, unchanged JSON output
+  with the display enabled and retry advice for incomplete comparisons.
+
 - 31 December 2026 · [Shot duration limits](0079-same-range-search.md#filter-by-shot-duration)
   use [the existing export order](0013-batches-and-exchange.md#export-matching-ranges).
   Focused checks cover fractional endpoints, invalid bounds and the

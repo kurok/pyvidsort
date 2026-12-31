@@ -59,6 +59,8 @@ trial.
   cache use, first preview and time to a reviewed storage target.
   [Compare first and repeat costs](../results/test-history.md#compare-first-and-repeat-costs)
   within each stage. Preserve the raw measurements and note absent readings.
+  Use [`--summary`](../results/test-history.md#read-the-benchmark-summary)
+  for a quick check and `--sample-storage` to compare observed peaks.
 - [ ] Report exact-match errors, near-match precision and recall, and technical
   false alarms separately. Include the creator comparison from #2 and an offline
   lookup of a tagged range with playback after reconnect.

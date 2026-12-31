@@ -854,6 +854,10 @@ The report [compares repeat costs](../decisions/0077-repeat-scan-costs.md)
 within each profile after measurement. The comparison uses the existing
 cold and warm records and retains unavailable readings as null. It
 does not start a worker, rescan media or infer disk traffic.
+The [terminal summary](../results/test-history.md#read-the-benchmark-summary)
+reads completed stage records and the differences already in the report.
+It only displays fixed labels and aggregate measurements. Peak cache
+and temporary file differences use the optional storage sampler.
 
 After the stages finish, [`--system-info`](../decisions/0068-benchmark-system-info.md)
 can add four system details to the aggregate report. The benchmark skips
