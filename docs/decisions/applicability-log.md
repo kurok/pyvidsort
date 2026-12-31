@@ -4,6 +4,11 @@ This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
 go at the top. Earlier counts describe the project on the date shown.
 
+- 31 December 2026 · [Lookup summaries](0063-creator-trial-evidence.md#summarize-a-completed-lookup)
+  preserve [private reports](0067-private-trial-reports.md). Checks
+  distinguish missing playback evidence from an observed frame
+  outside the target and keep terminal text separate from JSON.
+
 - 31 December 2026 · [Keyword fragments](0012-creator-library.md#find-a-keyword-by-part-of-its-name)
   use the same [matching shots](0079-same-range-search.md) as the
   counts panel. Checks cover the CLI option inventory, rare terms,

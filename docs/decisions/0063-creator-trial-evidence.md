@@ -34,6 +34,21 @@ copies, without a physical USB device or a change to the application catalog.
 [0067](0067-private-trial-reports.md) extends private report saving to
 timed review and tagging comparisons and rechecks source folder identities.
 
+### Summarize a completed lookup
+
+Closing the trial removes the browser result. On request,
+[repeat the outcome in the terminal](../development/creator-trial.md#read-the-result-after-closing-the-window)
+after the trial completes. Distinguish the wrong recording from
+the right recording played outside the intended range. For the
+current replay check, a measured delay means it observed a frame,
+including when the rounded delay is zero. Without an observed
+frame there is no evidence of a seek outside the range.
+
+Use only the aggregate result and the fixed list of aids. Keep
+search and replay times separate. Mark scripted rehearsals. Send
+the optional summary to standard error. Preserve the JSON format,
+explicit finish step and [private report rules](0067-private-trial-reports.md).
+
 ### Check keyword coverage
 
 For [#30](https://github.com/kurok/pyvidsort/issues/30), an exact

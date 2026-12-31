@@ -934,6 +934,12 @@ the intersection with the current results. An explicit request for
 an unseen frame goes through the same preview checks. The report
 records the setting, and the temporary set stays in the browser.
 
+The [lookup summary](../decisions/0063-creator-trial-evidence.md#summarize-a-completed-lookup)
+uses the completed observation after cleanup. The reported frame
+delay distinguishes a replay outside the target from one that
+produced no observable frame. Printing the summary requires no
+further playback, database access or saved record.
+
 The [organizer preflight](../decisions/0080-review-preflight.md)
 builds a temporary catalog from two local folders. It shares the
 labeler's checks for compatible media and possible holds. It verifies

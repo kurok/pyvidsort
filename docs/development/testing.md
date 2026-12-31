@@ -433,6 +433,19 @@ check that enabling the preference and submitting a search cause no
 picture read. The reconnect check selects a result while offline,
 compares its pixels with a pinned picture, then disables the preference.
 
+For the [lookup summary](creator-trial.md#read-the-result-after-closing-the-window),
+run `python -m tools.observe_lookup --check --summary` with Chrome
+configured. Expect a scripted result on standard error and only JSON
+on standard output. In `tests.test_lookup` check a missed clip, no
+choice, a missing frame and a frame exactly at the end of the range.
+
+On 31 December 2026, Chrome on macOS displayed the matching shot
+from four generated clips after a folder rename. The scripted search
+took 0.399 s and the first observed frame followed reconnect by
+0.125 s. The saved frame, keyword and filter aids appeared in the
+summary. The offline media request count was zero. These times
+describe the script only.
+
 Run `python -m tools.observe_lookup --check --preview-on-select` for
 the corresponding [guided lookup](creator-trial.md#open-the-picture-when-choosing-a-clip).
 Expect `preview_on_select` and `scripted` to be true, zero offline media

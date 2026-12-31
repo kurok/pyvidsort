@@ -87,7 +87,7 @@ You do not run these directly.
 | [device_reads.py](device_reads.py) | Reads whole-disk counters for the options `--device-reads` and `--usb-reads`, see [whole-disk reads](../docs/results/test-history.md#whole-disk-read-measurements) |
 | [label_accuracy.html](label_accuracy.html) | Independent labels and side-by-side playback for `label_accuracy` |
 | [timed_review.html](timed_review.html) | The player page of `label_review`, `observe_review` and `rehearse_review` |
-| [lookup.js](lookup.js) | The controls that `observe_lookup` adds to the library page |
+| [lookup.js](lookup.js) | Controls and replay outcome for `observe_lookup`. Use [`--summary`](../docs/development/creator-trial.md#read-the-result-after-closing-the-window) to read the outcome after closing the window |
 | [tag_trial.js](tag_trial.js) | The controls that `observe_tags` adds to the library page |
 | [manifest.example.json](manifest.example.json) | An example of known answers for the clips that `fixtures --labeled` creates |
 

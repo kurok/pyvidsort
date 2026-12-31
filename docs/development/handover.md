@@ -67,6 +67,11 @@ trial.
   Report the [search and first-frame times](creator-trial.md#read-the-lookup-timings)
   separately. Record an unavailable replay delay as unknown.
 
+For the standalone lookup, add [`--summary`](creator-trial.md#read-the-result-after-closing-the-window)
+to read the outcome in the terminal after **Close trial**. Save a
+private report with `--report` if needed. Record unsuccessful attempts
+as well as verified replays. Keep scripted rehearsals separate.
+
 For the accuracy check, a reviewer can [label a sample in the browser](../results/accuracy.md#label-clips-in-the-browser)
 before seeing any detector results. Keep the worksheet private and report
 how many clips the reviewer skipped.

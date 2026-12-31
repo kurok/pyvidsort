@@ -738,6 +738,24 @@ offline. [ADR 0012](../decisions/0012-creator-library.md#find-a-keyword-by-part-
 keeps the clip selection separate from the list of words. Independent
 labels and timed retrieval still require a creator.
 
+[PR #361](https://github.com/kurok/pyvidsort/pull/361) merged at
+[`8e08f9a`](https://github.com/kurok/pyvidsort/commit/8e08f9ac711d47048e88c2099b00f6538f4f4f20)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/53031089834).
+The initial run caught an unclassified CLI option. The fix records
+keyword fragments as a display option in the test inventory.
+[PR #362](https://github.com/kurok/pyvidsort/pull/362) followed at
+[`7b5da84`](https://github.com/kurok/pyvidsort/commit/7b5da845a497fdc7ebec35309145c65dde8199e9)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/53026082004).
+Both merged trees matched the reviewed changes on their respective bases.
+
+### Read a completed lookup result
+
+For [#31](https://github.com/kurok/pyvidsort/issues/31), a reviewer
+can [read the result after the window closes](creator-trial.md#read-the-result-after-closing-the-window).
+[ADR 0063](../decisions/0063-creator-trial-evidence.md#summarize-a-completed-lookup)
+keeps a missed shot separate from missing replay evidence. The
+independent replay check remains open for a creator.
+
 ### Physical drive follow-up
 
 The four direct recovery tests of [#162](https://github.com/kurok/pyvidsort/issues/162)
