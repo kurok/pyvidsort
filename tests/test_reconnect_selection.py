@@ -145,6 +145,7 @@ class ReconnectSelectionTests(ReviewFixture):
         self.save_ranges()
         item = self.find(search="alternate")["items"][0]
         self.assertEqual(item["data"]["ranges"][item["matched_range"]]["name"], "alternate")
+        self.assertNotIn("matching_ranges", item)
         by_name = self.find(search=self.target.name)["items"][0]
         self.assertEqual(by_name["seek"], 1.25)
         self.assertNotIn("matched_range", by_name)
@@ -170,6 +171,7 @@ class ReconnectSelectionTests(ReviewFixture):
         self.assertEqual(
             (result["pending_clips"], item["matched_range"], item["seek"]), (1, 1, 3.25)
         )
+        self.assertEqual(item.get("matching_ranges"), [1])
         self.assertEqual(result["saved_frames"], [target["id"]])
         with self.assertRaisesRegex(Stale, "missing from this search"):
             self.reconnect(resume, **{**filters, "search": self.target.name})
@@ -178,6 +180,29 @@ class ReconnectSelectionTests(ReviewFixture):
         (any_range,) = self.find(same_range=True)["items"]
         self.assertEqual((any_range["matched_range"], any_range["seek"]), (0, 1.25))
         self.assertEqual(self.find(same_range=False)["files"], 2)
+
+    def test_same_range_can_reconnect_to_a_later_match_selected_offline(self):
+        self.save_ranges()
+        moved = self.root.rename(self.root.with_name("unplugged"))
+        try:
+            with patch("pyvidsort.media.open_checked", side_effect=AssertionError):
+                result = self.find(offline=True, same_range=True)
+            (item,) = result["items"]
+            self.assertEqual((result["files"], result["bytes"]), (1, 10))
+            self.assertFalse(item["editable"])
+            self.assertEqual(item.get("matching_ranges"), [0, 1])
+            self.assertEqual((item["matched_range"], item["seek"]), (0, 1.25))
+            index = item["matching_ranges"][1]
+            later = item["data"]["ranges"][index]
+            resume = {k: item[k] for k in ("id", "revision", "seek")}
+            resume["range"] = {"index": index, "start": later["start"], "end": later["end"]}
+        finally:
+            moved.rename(self.root)
+
+        (item,) = self.reconnect(resume, same_range=True)["items"]
+        self.assertTrue(item["editable"])
+        self.assertEqual(item.get("matching_ranges"), [0, 1])
+        self.assertEqual((item["matched_range"], item["seek"], item["resume_at"]), (0, 1.25, 3.25))
 
     def test_same_range_requires_a_boolean_and_cannot_save_a_collection(self):
         for value in (None, "", "false", 0, 1, [], {}):

@@ -74,6 +74,10 @@ LRF use and fallback counts alongside the costs.
 Use [per-stage sampling](../results/accuracy.md#sample-memory-during-accuracy-checks)
 to compare observed memory peaks. Report any unavailable readings.
 
+For a separate library walkthrough, [choose a later matching shot](../guide/library.md#choose-a-later-matching-shot)
+in a clip with repeated tags. Record the intended range and the first
+frame on reconnect. Keep scripted results separate from creator timings.
+
 In the [previous guided attempt](creator-trial.md#creator-lookup-result) the
 creator chose another clip. Six scripted successes do not establish creator
 success.

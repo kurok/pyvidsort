@@ -162,6 +162,30 @@ pyvidsort find --include-offline --same-range --tag sun --tag sea
 - This filter works with saved collections and saved frames. Clear it
   before saving a search. It applies only to the current query.
 
+### Choose a later matching shot
+
+If you tagged two waves at 1–2 and 4–5 seconds with `water`,
+enable **Match within one saved range** and search for `water`.
+The result counts both matches and lists the clip once. In the
+selected clip, look for **Match** beside each qualifying range.
+
+- Online, click the range at 4–5 seconds to play the second wave.
+- Offline, choose the 4-second match under **Start after reconnect**.
+  Connect the drive and [reconnect the clip](#reconnect-a-selected-clip).
+  The player opens paused. Other saved starts remain available too.
+
+To see the same hits in a script, run the following command.
+
+```sh
+pyvidsort find --include-offline --same-range --tag water --json
+```
+
+Each result includes `matching_ranges`, a list of zero-based indexes
+into its `data.ranges`. If you saved the second wave first, the list
+is `[1, 0]`. Playback order follows start time, then saved order for
+ties. `seek` stays at 1 second. Use the indexes with the result that
+supplied them, since edits can change the list.
+
 ### Play a clip and save a range
 
 1. Choose a clip. If the player cannot show its format, choose **Inspect

@@ -227,6 +227,17 @@ clips match the ordinary search and neither matches the stricter one.
 Searching for `sea` alone finds the 4-second match. The reviewer can
 still select the 1-second start.
 
+For [multiple hits](../guide/library.md#choose-a-later-matching-shot),
+save `water` at 4–5 seconds and then 1–2 seconds, with another tag
+at 2–3 seconds. Hide the disposable folder. Expect one clip with two
+matches and `matching_ranges` equal to `[1, 0]`. Choose the 4-second
+match, restore the folder and check playback in that range.
+
+On 31 December 2026, a combined check in headless Chrome on macOS
+found both hits on one generated clip. With the folder hidden there
+were zero media requests. After the folder returned, the first frame
+played at 4.083 seconds. Source stamps were unchanged.
+
 Run `python -m unittest -k reference_sheet tests.test_reconnect_selection`
 to check the [saved frame grid](../guide/library.md#browse-saved-frames-together).
 The server rejects repeated or malformed IDs and oversized groups.

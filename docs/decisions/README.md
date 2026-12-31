@@ -108,5 +108,5 @@ came with the segment feature.
 | [0076](0076-guided-manual-tagging.md) | Accepted | Time a standalone manual tagging pass without an inference runtime |
 | [0077](0077-repeat-scan-costs.md) | Accepted | Report signed repeat costs for comparable benchmark stages |
 | [0078](0078-saved-frame-grid.md) | Accepted | Browse saved pictures in small groups without opening source clips |
-| [0079](0079-same-range-search.md) | Accepted | Match positive search terms within one saved range and seek to its start |
+| [0079](0079-same-range-search.md) | Accepted | List every matching range in playback order and seek to the first hit |
 | [0080](0080-review-preflight.md) | Accepted | Check whether two folders can support a storage review before collecting labels |

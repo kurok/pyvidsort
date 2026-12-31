@@ -4,6 +4,11 @@ This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
 go at the top. Earlier counts describe the project on the date shown.
 
+- 31 December 2026 · [All matching ranges](0079-same-range-search.md#all-matching-ranges)
+  keep [offline range choice](0065-offline-range-choice.md) intact.
+  Focused CLI and library checks cover playback order, selection of
+  a later hit and one result per clip.
+
 - 31 December 2026 · [Review preflight](0080-review-preflight.md)
   uses the existing [workload counts](0066-review-goal-counts.md)
   and [comparison rules](0053-review-comparisons.md). Organizer

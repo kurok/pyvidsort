@@ -491,11 +491,10 @@ def range_words(saved):
     return key(" ".join([saved["name"], saved["notes"], *saved["keywords"]]))
 
 
-def same_range_target(ranges, query):
-    """Return (start, index) of the first qualifying range, or None."""
+def same_range_matches(ranges, query):
+    """Yield (start, index) for each qualifying range in saved order."""
     tags = {key(tag) for tag in query.get("tag", [])}
     search = key(query.get("search") or "")
-    candidates = []
     for index, saved in enumerate(ranges):
         if search and search not in range_words(saved):
             continue
@@ -503,8 +502,7 @@ def same_range_target(ranges, query):
             found = set(map(key, saved["keywords"]))
             if not (tags & found if query.get("any_tag") else tags <= found):
                 continue
-        candidates.append((saved["start"], index))
-    return min(candidates, default=None)
+        yield saved["start"], index
 
 
 def playback_target(ranges, query):
@@ -628,9 +626,7 @@ def can_match(item, versions, query):
         if (
             labeled
             and selection_query({**item, "data": data}, query)
-            and (
-                not query.get("same_range") or same_range_target(data["ranges"], query) is not None
-            )
+            and (not query.get("same_range") or any(same_range_matches(data["ranges"], query)))
         ):
             return True
     return False
@@ -766,9 +762,11 @@ def records(
             if selection_query(item, q):
                 ranges = item["data"]["ranges"]
                 if q.get("same_range"):
-                    target = same_range_target(ranges, q)
-                    if target is None:
+                    matches = sorted(same_range_matches(ranges, q))
+                    if not matches:
                         continue
+                    target = matches[0]
+                    item["matching_ranges"] = [index for _, index in matches]
                 else:
                     target = playback_target(ranges, q)
                 item["seek"], matched = target
