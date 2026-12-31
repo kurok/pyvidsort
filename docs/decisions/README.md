@@ -94,7 +94,7 @@ came with the segment feature.
 | [0062](0062-generated-image-layouts.md) | Accepted | Generate and verify disposable macOS disk image layouts without physical media |
 | [0063](0063-creator-trial-evidence.md) | Accepted | Check tag inputs and keyword coverage, keep lookup reports and show outcomes and costs per reviewed GiB before feedback |
 | [0064](0064-measuring-trial-passes.md) | Accepted | Measure live process-tree memory per trial stage and compare the same exact searches across tagging passes |
-| [0065](0065-offline-range-choice.md) | Accepted | Verify offline range choice and optionally pause after playing a saved shot |
+| [0065](0065-offline-range-choice.md) | Accepted | Show matching shots, verify offline range choice and optionally pause at the end |
 | [0066](0066-review-goal-counts.md) | Accepted | Match the number of copies and exact groups that can each satisfy the storage goal |
 | [0067](0067-private-trial-reports.md) | Accepted | Save aggregate results of completed local creator trials without overwriting earlier reports |
 | [0068](0068-benchmark-system-info.md) | Accepted | Include optional, limited system details after the measured benchmark stages |

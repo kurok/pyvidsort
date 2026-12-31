@@ -83,6 +83,11 @@ For a separate library walkthrough, [choose a later matching shot](../guide/libr
 in a clip with repeated tags. Record the intended range and the first
 frame on reconnect. Keep scripted results separate from creator timings.
 
+When a clip has many ranges, [show only matching shots](../guide/library.md#show-only-matching-shots).
+Choose one while the folder is offline, reconnect and verify the
+paused start before playing. Record any wrong choice as well as
+the time to the first frame.
+
 For a shot with a known length, [filter the saved ranges by duration](../guide/library.md#find-shots-by-duration).
 Include a shorter shot with the same tag. Record which shot opens
 after reconnect. Keep this exercise separate from timed observations.

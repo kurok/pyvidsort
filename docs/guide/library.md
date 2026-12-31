@@ -297,6 +297,32 @@ is `[1, 0]`. Playback order follows start time, then saved order for
 ties. `seek` stays at 1 second. Use the indexes with the result that
 supplied them, since edits can change the list.
 
+### Show only matching shots
+
+A long clip might have dozens of saved shots and only two that
+match `water`. To step through just those shots, open **More filters**,
+enable **Match within one saved range**, enter `water` as a keyword
+and click **Find**. Select the clip and turn on **Show matching shots
+only**. The buttons now follow the start times, even if you saved
+the later shot first.
+
+- **Offline**, click a matching shot to set **Start after reconnect**.
+  The first hit uses **Search position**. If it is the only start,
+  it is already the default. Connect the drive and click **Reconnect
+  selected clip**. The player opens paused. Choosing a start uses
+  the catalog alone. The buttons follow the same [availability
+  rules](#reconnect-a-selected-clip) as the reconnect menu.
+- **Online**, click a shot to play from its start. Turn on
+  [Pause at range end](#pause-after-a-saved-shot) if you want
+  playback to stop after that shot.
+
+The view stays on as you move between clips with matches. It resets
+when there are no matches or you return to ordinary search. To see
+every shot again, clear **Show matching shots only**. The search
+results and checked clips stay the same. [Export matching ranges](#export-just-the-matching-shots)
+still uses the submitted search. **Export saved ranges** still includes
+every saved range on the selected clips.
+
 ### Export just the matching shots
 
 Suppose a clip has two ranges tagged `water` and another tagged

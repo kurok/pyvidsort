@@ -299,6 +299,19 @@ found both hits on one generated clip. With the folder hidden there
 were zero media requests. After the folder returned, the first frame
 played at 4.083 seconds. Source stamps were unchanged.
 
+For [Show matching shots only](../guide/library.md#show-only-matching-shots),
+save two hits in reverse time order with an unrelated range between
+them. Check that only the hits appear in playback order. Choosing
+the later shot offline must change the reconnect start without any
+video request. After reconnect, check the paused position before
+trying playback.
+
+On 31 December 2026 the [Chrome test](../../tests/test_library.py)
+showed the matching 1–2 and 4–5 second shots in that order and hid
+the unrelated 3–4 second shot. Choosing the later shot offline made
+no request. Reconnect opened at 4 seconds. Playing the first shot
+with the end pause enabled stopped at 2 seconds.
+
 For [Pause at range end](../guide/library.md#pause-after-a-saved-shot),
 run `python -m unittest -k pauses_once tests.test_library` with
 Chrome configured. On a generated clip longer than five seconds,

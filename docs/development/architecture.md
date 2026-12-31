@@ -722,6 +722,10 @@ travel as indexes into the ranges already returned with each clip.
 The browser marks the results without repeating the search in JavaScript.
 The first hit sets the default seek. Choosing a different start uses
 the existing reconnect request and its revision and bounds checks.
+The [matching shot view](../decisions/0065-offline-range-choice.md#show-only-matching-shots)
+uses these indexes in playback order. Choosing an offline hit sets
+the existing reconnect control. The display option never modifies
+the search response or the indexes used for export.
 
 The [optional pause](../decisions/0065-offline-range-choice.md#pause-after-playing-a-saved-range)
 belongs to the library player. Only a range button sets a stop.

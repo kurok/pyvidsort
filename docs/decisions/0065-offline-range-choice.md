@@ -28,6 +28,22 @@ saved start as `resume_at` on that result. Open paused. Keep `seek` and
 one range. Its earliest match remains the search position when a
 reviewer chooses another start.
 
+## Show only matching shots
+
+Offer a [temporary view](../guide/library.md#show-only-matching-shots)
+of the current clip's matching shots. Use the indexes in
+[playback order](0079-same-range-search.md#all-matching-ranges).
+Recomputing matches from the form could use draft filters or a
+different order from the search that populated the page.
+
+Offline, a matching shot can select an existing reconnect option
+when the menu allows it. Keep the default search position for
+the first hit. Make reconnect an explicit action with the same
+revision and boundary checks. Online, retain the range playback
+controls. Changing the display alone must leave playback, checked
+clips and [export selection](0013-batches-and-exchange.md#export-matching-ranges)
+untouched. No additional catalog or video request is necessary.
+
 ## Pause after playing a saved range
 
 A reviewer may want to check a short shot and hear its sound without
