@@ -285,6 +285,37 @@ work directory at the end of each pass. Compare peak resident memory
 only when both passes have samples. An unavailable reading differs
 from a measured zero. Keep the JSON for the full trial details.
 
+### Measure the offline search check
+
+Add `--measure-search` to a guided tagging pass to see what the
+offline check costs. You can use the manual baseline without a model.
+
+```sh
+python -m tools.observe_tags --manual-only "$trial/answers.json" --measure-search --summary clip1.LRF clip2.LRF clip3.LRF
+```
+
+With `--compare` the manual and assisted passes each get their own
+`offline_search_cost` object. The same field is available under
+`manual` for `--manual-only`. Read it separately from the time and
+CPU spent tagging.
+
+| Field | Meaning |
+| --- | --- |
+| `queries` | Number of distinct normalized reference keywords checked in that catalog |
+| `elapsed_seconds` | Wall time for the batch of offline searches and result checks |
+| `cpu_seconds` | CPU time for that batch in the trial process and its completed children |
+
+These totals include comparing results with the export. They exclude
+tagging, inference and the folder rename. They measure an automated
+check. A reviewer looking for a shot also spends time choosing terms
+and inspecting results. Use the [guided lookup](../development/creator-trial.md#read-the-lookup-timings)
+for that question.
+
+The option reuses the same searches. A zero can reflect rounding.
+An omitted field means the cost was not measured. `--check` can
+rehearse measurement without claiming creator accuracy. Omit
+`--measure-search` when collecting or verifying reference labels.
+
 ### Compare tagging accuracy
 
 Use the same independent labels for every comparison. A paired trial

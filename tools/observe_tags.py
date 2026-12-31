@@ -307,7 +307,21 @@ def retrievals(home, gold, export):
     return hits
 
 
-def manual_only(browser, root, truth, before, *, sample_memory=False):
+def verify_retrievals(home, gold, export, metrics, *, measure_search):
+    timer = Budget(home) if measure_search else None
+    actual = retrievals(home, gold, export)
+    require(actual == metrics["exact_retrievals"])
+    if timer is not None:
+        measured = timer.metrics()
+        metrics["offline_search_cost"] = {
+            "queries": metrics["queries"],
+            "elapsed_seconds": measured["elapsed_seconds"],
+            "cpu_seconds": measured["cpu_seconds"],
+        }
+    metrics["offline_exact_retrievals"] = actual
+
+
+def manual_only(browser, root, truth, before, *, sample_memory=False, measure_search=False):
     gold = validate_reference(truth, before)
     home = root.parent / "manual"
     export, measured, _ = review(
@@ -315,10 +329,8 @@ def manual_only(browser, root, truth, before, *, sample_memory=False):
     )
     result = manual_baseline(truth, export, measured["elapsed_seconds"])
     with missing(root):
-        actual = retrievals(home, gold, export)
-    require(actual == result["manual"]["exact_retrievals"])
+        verify_retrievals(home, gold, export, result["manual"], measure_search=measure_search)
     result["manual"].update(
-        offline_exact_retrievals=actual,
         cpu_seconds=measured["cpu_seconds"],
         work_bytes=measured["work_bytes"],
     )
@@ -328,7 +340,17 @@ def manual_only(browser, root, truth, before, *, sample_memory=False):
 
 
 def compare(
-    browser, root, truth, before, model, first, scripted, *, auto_policy=None, sample_memory=False
+    browser,
+    root,
+    truth,
+    before,
+    model,
+    first,
+    scripted,
+    *,
+    auto_policy=None,
+    sample_memory=False,
+    measure_search=False,
 ):
     gold = validate_reference(truth, before)
     order = ("manual", "assisted") if first == "manual" else ("assisted", "manual")
@@ -360,16 +382,24 @@ def compare(
     result["session_peak_rss_bytes"] = max(c["peak_rss_bytes"] for c in costs.values())
     with missing(root):
         for stage in order:
-            actual = retrievals(root.parent / stage, gold, exports[stage])
-            require(actual == result[stage]["exact_retrievals"])
+            verify_retrievals(
+                root.parent / stage,
+                gold,
+                exports[stage],
+                result[stage],
+                measure_search=measure_search,
+            )
             result[stage].update(
-                offline_exact_retrievals=actual,
                 cpu_seconds=costs[stage]["cpu_seconds"],
                 work_bytes=costs[stage]["work_bytes"],
             )
     if scripted:
         # Generated interactions cannot measure human review or semantic accuracy.
-        result = {**inference_cost(report), "checked_passes": 2, "offline_search_verified": True}
+        checked = {**inference_cost(report), "checked_passes": 2, "offline_search_verified": True}
+        if measure_search:
+            for stage in order:
+                checked[stage] = {"offline_search_cost": result[stage]["offline_search_cost"]}
+        result = checked
     if sample_memory:
         for stage in order:
             result.setdefault(stage, {})["sampled_memory"] = costs[stage]["sampled_memory"]
@@ -384,6 +414,9 @@ def trial(base, browser, sources, args):
     before = fingerprints(root)
     require(len(set(before.values())) == len(before))
     worksheet = getattr(args, "manual_only", None)
+    options = {
+        name: True for name in ("sample_memory", "measure_search") if getattr(args, name, False)
+    }
     if args.check or args.label:
         export, _, _ = review(
             browser, root, base / "reference", "reference", None, len(sources), args.check
@@ -394,11 +427,8 @@ def trial(base, browser, sources, args):
     if args.label:
         result = {"labeled_clips": len(sources)}
     elif worksheet:
-        result = manual_only(
-            browser, root, truth, before, sample_memory=getattr(args, "sample_memory", False)
-        )
+        result = manual_only(browser, root, truth, before, **options)
     else:
-        options = {"sample_memory": True} if getattr(args, "sample_memory", False) else {}
         result = compare(
             browser,
             root,
@@ -453,6 +483,15 @@ def print_summary(result):
             f" · Sampled peak RSS {memory}"
         )
         lines.extend((tags, f"  {format_tag_rates(metrics)}", searches))
+        search_cost = metrics.get("offline_search_cost")
+        if search_cost is not None:
+            queries = search_cost["queries"]
+            unit = "query" if queries == 1 else "queries"
+            lines.append(
+                f"  Offline search cost · {queries} {unit}"
+                f" · {search_cost['elapsed_seconds']:.4f} s elapsed"
+                f" · {search_cost['cpu_seconds']:.4f} s CPU"
+            )
         ranges = metrics.get("range_retrieval")
         if ranges is not None:
             lines.append(
@@ -539,6 +578,11 @@ def main():
         "--sample-memory", action="store_true", help="sample process-tree RSS during timed passes"
     )
     p.add_argument(
+        "--measure-search",
+        action="store_true",
+        help="time offline search verification for each pass",
+    )
+    p.add_argument(
         "--report", type=Path, metavar="PATH", help="save the aggregate to a new private file"
     )
     p.add_argument("--summary", action="store_true", help="print a human trial summary to stderr")
@@ -552,6 +596,8 @@ def main():
         p.usage_error("Provide 3–8 short MP4 or LRF files, or use --check alone with a model.")
     if args.sample_memory and (args.label or args.verify_labels):
         p.usage_error("--sample-memory requires --compare or --check or --manual-only.")
+    if args.measure_search and (args.label or args.verify_labels):
+        p.usage_error("--measure-search requires --compare or --check or --manual-only.")
     if args.report and (args.label or args.verify_labels):
         p.usage_error("--report requires --compare or --check or --manual-only.")
     if args.label:

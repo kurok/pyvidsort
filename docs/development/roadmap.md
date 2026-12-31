@@ -111,6 +111,15 @@ The creator comparison still requires both methods.
 A [generated browser check](../results/test-history.md#guided-tagging-checks)
 verified two offline searches on four clips with inference blocked.
 
+### Measure offline search verification
+
+For [#30](https://github.com/kurok/pyvidsort/issues/30) and
+[#31](https://github.com/kurok/pyvidsort/issues/31), the guided
+tagging trial can [measure the offline check](../results/tagging.md#measure-the-offline-search-check)
+once per catalog. [ADR 0075](../decisions/0075-offline-search-errors.md#measure-offline-search-verification-separately)
+keeps these costs outside the tagging timer. A paired human
+review and independent labels remain outstanding.
+
 ### Compare the clips missed by each tagging method
 
 For [#30](https://github.com/kurok/pyvidsort/issues/30), a paired report

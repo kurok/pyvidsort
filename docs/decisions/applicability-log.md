@@ -14,6 +14,11 @@ go at the top. Earlier counts describe the project on the date shown.
   cover equality, excess, limited queues, missing goals and navigation
   to a later page.
 
+- 31 December 2026 · [Offline verification costs](0075-offline-search-errors.md#measure-offline-search-verification-separately)
+  retain the [timed pass boundaries](0064-measuring-trial-passes.md).
+  Checks cover manual and paired reports, omitted measurements
+  and separate totals in the terminal.
+
 - 31 December 2026 · [Keywords on each shot](0079-same-range-search.md#check-keywords-on-each-shot)
   use the [filtered export](0013-batches-and-exchange.md#export-matching-ranges)
   selection order. Checks cover mixed labels, the first matching

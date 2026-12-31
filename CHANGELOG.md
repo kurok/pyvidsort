@@ -25,6 +25,10 @@ separate backup.
   even on clips that already have tags. Filter offline in the library
   or terminal and export just the ranges that need labeling.
 
+- [Measure the offline search check after tagging](docs/results/tagging.md#measure-the-offline-search-check)
+  with `tools.observe_tags --measure-search`. See how many queries
+  ran and how much time and CPU they used in each catalog.
+
 - [See why a rejected clip earned no credit](docs/development/creator-trial.md#explain-a-rejection-without-credit)
   in a timed review. The report separates protected clips, clips
   outside exact groups and copies whose keeper was not retained.

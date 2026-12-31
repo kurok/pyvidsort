@@ -7,6 +7,7 @@ import shutil
 import tempfile
 import unittest
 from contextlib import contextmanager, nullcontext, redirect_stderr, redirect_stdout
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -374,6 +375,19 @@ class ReferenceTests(unittest.TestCase):
             "scope": "process_tree",
         }
         reviewed = []
+        searches = []
+
+        def budget(home):
+            self.assertFalse((home.parent / "numbered").exists())
+            self.assertEqual(searches, [])
+            timer = MagicMock()
+
+            def metrics():
+                self.assertCountEqual(searches, ["--tag=café", "--tag=coast"])
+                return {"elapsed_seconds": 0.004, "cpu_seconds": 0, "peak_rss_bytes": 900}
+
+            timer.metrics.side_effect = metrics
+            return timer
 
         def review(_browser, root, home, stage, model, count, scripted, *, sample_memory=False):
             reviewed.append((stage, model, count, scripted, sample_memory))
@@ -387,6 +401,7 @@ class ReferenceTests(unittest.TestCase):
         def invoke(home, *options):
             self.assertFalse((home.parent / "numbered").exists())
             self.assertEqual(options[:2], ("find", "--offline-only"))
+            searches.append(options[2])
             matches = {
                 ("--tag=café",): [{"online": False, "path": "Shot-01.mp4"}],
                 ("--tag=coast",): [],
@@ -395,12 +410,22 @@ class ReferenceTests(unittest.TestCase):
 
         playwright = SimpleNamespace(sync_playwright=MagicMock())
         with tempfile.TemporaryDirectory() as outputs:
-            for sample, summary in ((False, False), (False, True), (True, True)):
-                destination = Path(outputs) / f"report-{sample}-{summary}.json"
-                memory = ["--sample-memory"] if sample else []
+            cases = (
+                (False, False, False),
+                (False, True, False),
+                (True, True, False),
+                (True, True, True),
+            )
+            for sample, summary, measure in cases:
+                searches.clear()
+                destination = Path(outputs) / f"report-{sample}-{summary}-{measure}.json"
                 options = ["--summary"] if summary else []
+                if sample:
+                    options.append("--sample-memory")
+                if measure:
+                    options.append("--measure-search")
                 with (
-                    self.subTest(sample=sample, summary=summary),
+                    self.subTest(sample=sample, summary=summary, measure=measure),
                     patch(
                         "sys.argv",
                         [
@@ -409,7 +434,6 @@ class ReferenceTests(unittest.TestCase):
                             str(worksheet),
                             "--report",
                             str(destination),
-                            *memory,
                             *options,
                             *map(str, self.files),
                         ],
@@ -417,12 +441,15 @@ class ReferenceTests(unittest.TestCase):
                     patch.dict("sys.modules", {"playwright.sync_api": playwright}),
                     patch.object(trial, "review", review),
                     patch.object(trial, "invoke", invoke),
+                    patch.object(trial, "Budget", side_effect=budget) as started,
                     patch.object(trial, "require_sampler"),
                     patch.object(trial, "inference", side_effect=AssertionError),
                     redirect_stdout(io.StringIO()) as out,
                     redirect_stderr(io.StringIO()) as err,
                 ):
                     trial.main()
+                self.assertEqual(started.call_count, int(measure))
+                self.assertCountEqual(searches, ["--tag=café", "--tag=coast"])
                 manual = {
                     "elapsed_seconds": 4,
                     "reference_hash_matches": 3,
@@ -454,6 +481,12 @@ class ReferenceTests(unittest.TestCase):
                 }
                 if sample:
                     manual["sampled_memory"] = stats
+                if measure:
+                    manual["offline_search_cost"] = {
+                        "queries": 2,
+                        "elapsed_seconds": 0.004,
+                        "cpu_seconds": 0,
+                    }
                 expected = {
                     "scripted": False,
                     "clips": 3,
@@ -466,11 +499,17 @@ class ReferenceTests(unittest.TestCase):
                 self.assertEqual(destination.stat().st_mode & 0o077, 0)
                 if summary:
                     peak = "100 bytes" if sample else "not sampled"
+                    search_cost = (
+                        "  Offline search cost · 2 queries · 0.0040 s elapsed · 0.0000 s CPU\n"
+                        if measure
+                        else ""
+                    )
                     self.assertEqual(
                         err.getvalue(),
                         "Manual whole-clip tags · 1 correct, 0 wrong, 1 missed\n"
                         "  Precision 100.0% · Recall 50.0% · F1 66.7%\n"
                         "  Offline searches · 1/2 exact · Missing matches 1 · Extra matches 0\n"
+                        f"{search_cost}"
                         "  Saved ranges vs. whole-clip only · 0 matches recovered, 0 extra"
                         " · 0 exact searches gained, 0 lost\n"
                         "  Cost · 4.0000 s elapsed · 1.0000 s CPU · Work 2 bytes"
@@ -479,7 +518,8 @@ class ReferenceTests(unittest.TestCase):
                 else:
                     self.assertEqual(err.getvalue(), "")
         self.assertEqual(
-            reviewed, [("manual", None, 3, False, False)] * 2 + [("manual", None, 3, False, True)]
+            reviewed,
+            [("manual", None, 3, False, False)] * 2 + [("manual", None, 3, False, True)] * 2,
         )
         self.assertEqual([path.read_bytes() for path in self.files], [b"\x01", b"\x02", b"\x03"])
 
@@ -949,6 +989,119 @@ class ReferenceTests(unittest.TestCase):
             self.assertNotIn(destination.name, err.getvalue())
             self.assertFalse(destination.exists())
 
+    def test_cli_rejects_measuring_search_in_reference_modes(self):
+        for mode in ("--label", "--verify-labels"):
+            with (
+                self.subTest(mode=mode),
+                patch(
+                    "sys.argv",
+                    [
+                        "observe_tags",
+                        mode,
+                        "private-key",
+                        "--measure-search",
+                        *map(str, self.files),
+                    ],
+                ),
+                patch.object(trial, "verify_labels", side_effect=AssertionError),
+                patch.object(trial, "_run_trial", side_effect=AssertionError),
+                redirect_stderr(io.StringIO()) as err,
+                self.assertRaises(SystemExit) as error,
+            ):
+                trial.main()
+            self.assertEqual(error.exception.code, 2)
+            self.assertIn(
+                "--measure-search requires --compare or --check or --manual-only.", err.getvalue()
+            )
+            self.assertNotIn("private-", err.getvalue())
+
+    def test_cli_measures_both_search_passes_on_the_same_reference(self):
+        worksheet = self.base / "key.json"
+        trial.save_reference(worksheet, self.truth)
+        for row in self.export["rows"]:
+            row["ranges"] = []
+        usage = {"elapsed_seconds": 4, "cpu_seconds": 1, "work_bytes": 2, "peak_rss_bytes": 3}
+        costs = {"assisted": 0.2, "manual": 0}
+        events = []
+        sources = trial.inputs(self.files)
+
+        def invoke(home, command, *args):
+            if command == "suggestions":
+                return {}
+            self.assertFalse((home.parent / "numbered").exists())
+            self.assertEqual((command, *args), ("find", "--offline-only", "--tag=café"))
+            events.append(("find", home.name))
+            return {"items": [{"online": False, "path": "Shot-01.mp4"}]}
+
+        def budget(home):
+            self.assertFalse((home.parent / "numbered").exists())
+            events.append(("start", home.name))
+            timer = MagicMock()
+
+            def metrics():
+                events.append(("stop", home.name))
+                return {"elapsed_seconds": costs[home.name], "cpu_seconds": 0}
+
+            timer.metrics.side_effect = metrics
+            return timer
+
+        for check in (False, True):
+            events.clear()
+            options = ["--check"] if check else ["--compare", str(worksheet), *map(str, self.files)]
+            base = self.base / str(check)
+            base.mkdir()
+            scores = {stage: {"queries": 1, "exact_retrievals": 1} for stage in costs}
+            with (
+                patch(
+                    "sys.argv",
+                    [
+                        "observe_tags",
+                        "--model",
+                        "gemma4",
+                        "--first",
+                        "assisted",
+                        "--measure-search",
+                        *options,
+                    ],
+                ),
+                patch.object(
+                    trial, "_run_trial", side_effect=partial(trial.trial, base, None, sources)
+                ),
+                patch.object(trial, "review", return_value=(self.export, usage, {})),
+                patch.object(trial, "score", return_value=scores),
+                patch.object(
+                    trial, "inference_cost", return_value={"inference_elapsed_seconds": 1}
+                ),
+                patch.object(trial, "invoke", side_effect=invoke),
+                patch.object(trial, "Budget", side_effect=budget),
+                redirect_stdout(io.StringIO()) as out,
+            ):
+                trial.main()
+            result = json.loads(out.getvalue())
+            self.assertEqual(
+                events, [(event, stage) for stage in costs for event in ("start", "find", "stop")]
+            )
+            for stage, elapsed in costs.items():
+                expected = {
+                    "offline_search_cost": {
+                        "queries": 1,
+                        "elapsed_seconds": elapsed,
+                        "cpu_seconds": 0,
+                    }
+                }
+                if not check:
+                    expected.update(
+                        queries=1,
+                        exact_retrievals=1,
+                        offline_exact_retrievals=1,
+                        cpu_seconds=1,
+                        work_bytes=2,
+                    )
+                self.assertEqual(result[stage], expected)
+            if check:
+                self.assertEqual(result["checked_passes"], 2)
+                self.assertTrue(result["offline_search_verified"])
+
     def test_cli_rejects_summary_before_reference_or_scripted_trial_starts(self):
         for mode, options in (
             ("--label", ["private-key.json", *map(str, self.files)]),
@@ -991,6 +1144,7 @@ class ReferenceTests(unittest.TestCase):
                 "cpu_seconds": 2,
                 "work_bytes": 0,
                 "sampled_memory": {"samples": 1, "peak_rss_bytes": 100},
+                "offline_search_cost": {"queries": 5, "elapsed_seconds": 0.125, "cpu_seconds": 0},
             },
             "assisted": {
                 "correct": 4,
@@ -1012,6 +1166,7 @@ class ReferenceTests(unittest.TestCase):
                 "cpu_seconds": 1,
                 "work_bytes": 512,
                 "sampled_memory": {"samples": 1, "peak_rss_bytes": 100},
+                "offline_search_cost": {"queries": 5, "elapsed_seconds": 0, "cpu_seconds": 0},
             },
             "accepted": 3,
             "edited": 2,
@@ -1041,6 +1196,7 @@ class ReferenceTests(unittest.TestCase):
                 "--first",
                 "assisted",
                 "--summary",
+                "--measure-search",
                 "--report",
                 str(destination),
                 *map(str, self.files),
@@ -1072,6 +1228,13 @@ class ReferenceTests(unittest.TestCase):
                 self.assertIn("Precision 66.7% · Recall 80.0% · F1 72.7%", summary)
                 self.assertIn(
                     "Offline searches · 3/5 exact · Missing matches 1 · Extra matches 2", summary
+                )
+                self.assertEqual(
+                    [line for line in summary.splitlines() if "Offline search cost" in line],
+                    [
+                        "  Offline search cost · 5 queries · 0.1250 s elapsed · 0.0000 s CPU",
+                        "  Offline search cost · 5 queries · 0.0000 s elapsed · 0.0000 s CPU",
+                    ],
                 )
                 range_lines = [line for line in summary.splitlines() if "Saved ranges vs." in line]
                 self.assertEqual(
