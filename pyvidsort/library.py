@@ -23,6 +23,7 @@ from .resources import Budget, BudgetReached
 from .review import RECONNECT, Blocked, Stale, damaged_entry, need, no_answer, still_waiting
 
 CHOICES = ("undecided", "keep", "protected", "later", "reject")
+RANGE_KEYWORD_STATUSES = ("present", "missing")
 # The origin of a change with "decide". It sets the choice, also if it stays undecided.
 DECISION = "decision"
 # The origin of a choice for a whole clip on the review page.
@@ -546,11 +547,14 @@ def same_range_matches(ranges, query):
     """Yield (start, index) for each qualifying range in saved order."""
     tags = {key(tag) for tag in query.get("tag", [])}
     search = key(query.get("search") or "")
+    keyword_status = query.get("range_keyword_status")
     lower = query.get("min_range_seconds")
     upper = query.get("max_range_seconds")
     lower = Fraction(str(lower)) if lower is not None else None
     upper = Fraction(str(upper)) if upper is not None else None
     for index, saved in enumerate(ranges):
+        if keyword_status and bool(saved["keywords"]) != (keyword_status == "present"):
+            continue
         if search and search not in range_words(saved):
             continue
         if tags:
@@ -828,6 +832,8 @@ def records(
                     item["protections"].append(DAMAGED)
             if damaged is not None and DAMAGED in item["protections"]:
                 broken.append((volume, row["path"], DAMAGED))
+            if q.get("range_keyword_status") and damage(item):
+                continue
             if selection_query(item, q):
                 ranges = item["data"]["ranges"]
                 if q.get("same_range"):

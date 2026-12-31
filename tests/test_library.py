@@ -1,6 +1,9 @@
+import csv
 import io
 import json
 import os
+import shutil
+import subprocess
 import unicodedata
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import skipUnless
@@ -823,6 +826,92 @@ class LibraryTests(ReviewFixture):
                 self.assertFalse(page.locator("#confirm").is_visible())
                 self.assertEqual(page.input_value(field), "x" * 134)
                 page.fill(field, "")
+
+    @skipUnless(sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required")
+    @skipUnless(shutil.which("ffmpeg"), "FFmpeg required")
+    def test_browser_filters_saved_ranges_by_keyword_status(self):
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=160x90:rate=24:duration=7",
+                "-threads",
+                "1",
+                "-c:v",
+                "libx264",
+                "-movflags",
+                "+faststart",
+                self.target,
+            ],
+            check=True,
+        )
+        shutil.copyfile(self.target, self.reference)
+        self.inventory()
+        clip, other = [item["id"] for item in self.invoke("find")["items"]]
+        self.invoke("tag", "add", clip, "--in", 1, "--out", 2, "--name", "Tagged", "--tag", "wide")
+        self.invoke("tag", "add", clip, "--in", 3, "--out", 4, "--name", "Needs keywords")
+        self.invoke("tag", "add", other, "--in", 1, "--out", 2, "--tag", "boat")
+        self.launch(library_only=True)
+        pw = sync_playwright().start()
+        self.addCleanup(pw.stop)
+        browser = pw.chromium.launch(headless=True, executable_path=os.environ["CHROME_PATH"])
+        self.addCleanup(browser.close)
+        page = browser.new_page()
+        page.set_default_timeout(5000)
+        page.goto(self.server.origin + "/#" + self.server.token)
+        page.wait_for_function("() => items.length === 2 && video.readyState >= 1")
+        page.get_by_text("More filters", exact=True).click()
+        status = page.locator("#rangeKeywordStatus")
+        same_range = page.get_by_label("Match within one saved range")
+        self.assertTrue(status.is_disabled())
+        same_range.check()
+        self.assertTrue(
+            page.get_by_role("combobox", name="Range keywords", exact=True).is_enabled()
+        )
+        self.assertEqual(
+            status.locator("option").all_text_contents(),
+            ["Any", "With keywords", "Without keywords"],
+        )
+        self.assertTrue(page.locator("#save").is_disabled())
+
+        def find():
+            with page.expect_request(
+                lambda req: (
+                    req.url.endswith("/api/library")
+                    and req.method == "POST"
+                    and req.post_data_json["action"] == "find"
+                )
+            ) as request:
+                page.evaluate("() => search()")
+            return request.value.post_data_json
+
+        self.assertNotIn("range_keyword_status", find())
+        status.select_option(label="Without keywords")
+        self.assertEqual(find()["range_keyword_status"], "missing")
+        page.wait_for_function("() => items.length === 1 && Math.abs(video.currentTime - 3) < 0.05")
+        self.assertEqual(
+            page.locator("#selects button:has(strong)").all_text_contents(),
+            ["Match · 3–4 s · Needs keywords"],
+        )
+        with page.expect_download() as download:
+            page.get_by_role("button", name="Export matching ranges").click()
+        selects = list(csv.DictReader(io.StringIO(download.value.path().read_text())))
+        self.assertEqual([row["name"] for row in selects], ["Needs keywords"])
+        status.select_option(label="With keywords")
+        self.assertEqual(find()["range_keyword_status"], "present")
+        self.assertEqual(
+            page.locator("#selects button:has(strong)").all_text_contents(),
+            ["Match · 1–2 s · Tagged · wide"],
+        )
+        same_range.uncheck()
+        self.assertTrue(status.is_disabled())
+        self.assertNotIn("range_keyword_status", find())
+        self.assertEqual(page.locator("#selects button:has(strong)").count(), 0)
 
     @skipUnless(sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required")
     def test_browser_filters_find_a_saved_keyword_with_a_comma(self):

@@ -274,6 +274,17 @@ also contain `dawn` in its name, notes or keywords. A keyword saved
 only on the whole clip cannot qualify a range. A collection can
 narrow the clips before these filters run.
 
+To make a private list of [shots that still need keywords](library.md#find-shots-without-keywords),
+filter on each saved range. Use `present` instead of `missing` for
+shots that already have keywords.
+
+```sh
+pyvidsort export selects --volume SHOOT --range-keyword-status missing --output needs-tags.csv
+```
+
+The exported rows can still contain whole-clip keywords. A range
+without keywords cannot satisfy a positive `--range-tag` filter.
+
 To [filter by shot length](library.md#find-shots-by-duration), use
 either or both limits. For example, the following command keeps shots
 at least three seconds long and adds up to a second at each end.

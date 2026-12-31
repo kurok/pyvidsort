@@ -215,6 +215,38 @@ pyvidsort find --include-offline --same-range --tag sun --tag sea
 - This filter works with saved collections and saved frames. Clear it
   before saving a search. It applies only to the current query.
 
+### Find shots without keywords
+
+Suppose you tagged a recording `coast` and its first shot `waves`.
+The second shot has a name and a note, but no keywords of its own.
+[Without keywords](#find-clips-without-keywords) under **Saved keywords**
+would hide the whole recording. To find just the second shot, leave
+**Saved keywords** at **Any**.
+
+1. Open **More filters** and check **Match within one saved range**.
+2. Set **Range keywords** to **Without keywords**. Clear the positive
+   keyword field and click **Find**.
+3. Look for **Match** beside each untagged shot. Offline, you can
+   [choose where to start after reconnect](#choose-a-later-matching-shot).
+   Once online, [edit the shot’s labels](#edit-the-labels-on-one-shot)
+   and run the search again to check what remains.
+
+```sh
+pyvidsort find --include-offline --same-range --range-keyword-status missing
+pyvidsort find --volume SHOOT --same-range --range-keyword-status present --json
+```
+
+Choose **With keywords** for shots with at least one saved keyword.
+A clip can appear in both searches when different shots qualify.
+Clips with no saved ranges appear in neither. **Any** removes this
+condition. All other range filters still apply to the same shot.
+A required keyword and **Without keywords** cannot match together.
+Excluded keywords still apply to the entire clip.
+
+The filter is temporary. You can narrow an existing collection or
+[export just the matching ranges](#export-just-the-matching-shots).
+No new media scan is needed.
+
 ### Find shots by duration
 
 You need three seconds of water for an edit. A ten-minute clip may

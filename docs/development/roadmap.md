@@ -659,6 +659,24 @@ copies. [ADR 0063](../decisions/0063-creator-trial-evidence.md#cost-per-reviewed
 keeps the figures separate from goal completion and actual free space.
 The creator still needs to judge whether assistance was worth the cost.
 
+[PR #355](https://github.com/kurok/pyvidsort/pull/355) merged at
+[`81324e5`](https://github.com/kurok/pyvidsort/commit/81324e58178b5a6cc6757a1c7d831c4c81efb467)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/53011039557).
+[PR #356](https://github.com/kurok/pyvidsort/pull/356) followed at
+[`248f220`](https://github.com/kurok/pyvidsort/commit/248f220b4982d8296f1cddf0be52265b35d27150)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/53011048210).
+Both merged trees matched the reviewed changes on their respective bases.
+
+### Find shots without keywords
+
+For [#30](https://github.com/kurok/pyvidsort/issues/30) and
+[#31](https://github.com/kurok/pyvidsort/issues/31), the library and
+CLI can [find untagged shots on tagged clips](../guide/library.md#find-shots-without-keywords)
+while the drive is offline. The same filter works in range exports.
+[ADR 0079](../decisions/0079-same-range-search.md#check-keywords-on-each-shot)
+keeps these matches separate from clip-wide status. Tag coverage
+alone cannot establish whether a creator found the right shot.
+
 ### Physical drive follow-up
 
 The four direct recovery tests of [#162](https://github.com/kurok/pyvidsort/issues/162)

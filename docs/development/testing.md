@@ -244,6 +244,20 @@ clips match the ordinary search and neither matches the stricter one.
 Searching for `sea` alone finds the 4-second match. The reviewer can
 still select the 1-second start.
 
+Run `python -m unittest tests.test_range_keywords` for
+[range keyword status](../guide/library.md#find-shots-without-keywords).
+Use a tagged clip with two saved shots and leave one without keywords.
+Confirm that the untagged shot supplies the seek position and is the
+only shot in the filtered export. A name or note alone must leave
+the shot in the results.
+
+In the [Chrome check](../../tests/test_library.py) on 31 December 2026,
+two generated clips had tagged shots at 1–2 seconds. The first also
+had an untagged shot at 3–4 seconds. **Without keywords** sought
+to 3 seconds and exported just that shot. **With keywords** matched
+the earlier shot. Turning off same-range search left the status
+out of the next request.
+
 Run `python -m unittest tests.test_range_duration` to check
 [shot duration](../guide/library.md#find-shots-by-duration). Give two
 ranges the same tag but different lengths. Filter down to one while

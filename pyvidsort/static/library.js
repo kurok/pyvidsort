@@ -1208,7 +1208,8 @@ async function reconnectSelected() {
 $("reconnect").onclick = reconnectSelected;
 function updateSaveSearch() {
   const sameRange = $("sameRange").checked;
-  $("rangeLengthFilters").hidden = !sameRange;
+  $("rangeFilters").hidden = !sameRange;
+  $("rangeKeywordStatus").disabled = !sameRange;
   $("minRangeSeconds").disabled = $("maxRangeSeconds").disabled = !sameRange;
   $("save").disabled =
     $("pendingOnly").checked ||
@@ -1287,6 +1288,8 @@ async function search(save, resume, page, done) {
     if (resume) query = { ...lastQuery, offline: false };
     else if (page !== undefined) query = { ...lastQuery, offset: page };
     else if (query.same_range) {
+      const status = $("rangeKeywordStatus").value;
+      if (status !== "any") query.range_keyword_status = status;
       for (const [key, input] of [
         ["min_range_seconds", $("minRangeSeconds")],
         ["max_range_seconds", $("maxRangeSeconds")],

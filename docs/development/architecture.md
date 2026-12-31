@@ -706,6 +706,11 @@ requires the positive search terms to match one saved range before
 pagination. The CLI and browser use the same playback position.
 This temporary filter needs no new index or change to collections.
 
+[Range keyword status](../decisions/0079-same-range-search.md#check-keywords-on-each-shot)
+uses the saved keyword list on each range. It shares the range matcher
+with terminal exports. The clip-level status still checks the combined
+vocabulary of the clip and all its ranges.
+
 [Shot duration limits](../decisions/0079-same-range-search.md#filter-by-shot-duration)
 use the same range matcher for library searches, reconnect and terminal
 exports. Clip duration remains a separate filter. Matching happens

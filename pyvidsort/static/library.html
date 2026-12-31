@@ -107,15 +107,25 @@
             <label>
               <input type="checkbox" id="sameRange" /> Match within one saved range
             </label>
-            <div class="line" id="rangeLengthFilters" hidden>
+            <div id="rangeFilters" hidden>
               <label>
-                Min saved-shot length (s)
-                <input type="number" min="0" step="any" id="minRangeSeconds" disabled />
+                <span id="rangeKeywordLabel">Range keywords</span>
+                <select id="rangeKeywordStatus" aria-labelledby="rangeKeywordLabel" disabled>
+                  <option value="any">Any</option>
+                  <option value="present">With keywords</option>
+                  <option value="missing">Without keywords</option>
+                </select>
               </label>
-              <label>
-                Max saved-shot length (s)
-                <input type="number" min="0" step="any" id="maxRangeSeconds" disabled />
-              </label>
+              <div class="line">
+                <label>
+                  Min saved-shot length (s)
+                  <input type="number" min="0" step="any" id="minRangeSeconds" disabled />
+                </label>
+                <label>
+                  Max saved-shot length (s)
+                  <input type="number" min="0" step="any" id="maxRangeSeconds" disabled />
+                </label>
+              </div>
             </div>
             <input
               id="omitTags"

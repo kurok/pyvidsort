@@ -39,6 +39,15 @@ def add_range_length_options(parser, usage):
         )
 
 
+def add_range_keyword_option(parser, usage):
+    parser.add_argument(
+        "--range-keyword-status",
+        choices=lib.RANGE_KEYWORD_STATUSES,
+        default=argparse.SUPPRESS,
+        help=f"{usage}: require a saved shot with or without its own keywords",
+    )
+
+
 def add_commands(commands, common):
     def sub(name, help, **settings):
         return commands.add_parser(
@@ -136,6 +145,7 @@ def add_commands(commands, common):
                 help="only clips with a saved range matching the text, keywords and shot length",
             )
             add_range_length_options(p, "with --same-range")
+            add_range_keyword_option(p, "with --same-range")
             p.add_argument(
                 "--keyword-status",
                 choices=("present", "missing"),
@@ -406,14 +416,19 @@ def execute(catalog, home, args):
             if keyword_status:
                 filters["keyword_status"] = keyword_status
             range_lengths = lib.range_length_filters(vars(args))
+            range_keyword_status = getattr(args, "range_keyword_status", None)
             same_range = getattr(args, "same_range", False)
             if range_lengths and not same_range:
                 raise ValueError("Saved-shot length options require --same-range.")
+            if range_keyword_status and not same_range:
+                raise ValueError("--range-keyword-status requires --same-range.")
             if same_range:
                 if args.save_as is not None:
                     raise ValueError("Same-range search is a temporary filter.")
                 filters["same_range"] = True
                 filters.update(range_lengths)
+                if range_keyword_status:
+                    filters["range_keyword_status"] = range_keyword_status
             if args.command == "review":
                 from . import priority
 
