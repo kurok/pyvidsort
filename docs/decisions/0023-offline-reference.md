@@ -76,6 +76,25 @@ always carries a marker and provides no evidence about a human.
 [0074](0074-firefox-creator-trials.md) keeps these rules for the optional
 Firefox session.
 
+### Preview on explicit selection
+
+A [previous lookup](../development/creator-trial.md#creator-lookup-result)
+ended on the wrong clip and the creator reported uncertainty about
+the steps. Offer a [local preference](../guide/library.md#preview-on-offline-selection)
+to open a saved picture on an explicit offline clip or grid selection.
+Start with it off. Searching or automatically displaying the first
+result must never expose a picture. Read only the existing local
+reference. Keep one read in flight and only the latest waiting
+selection. Check the selection again before displaying a result.
+
+Keep the [guided protocol](../development/creator-trial.md#open-the-picture-when-choosing-a-clip)
+fixed within a trial. Record the option separately from the scripted
+marker so organizers can compare like sessions. Require a fresh preview
+and an explicit choice. A displayed picture alone supplies no evidence
+of a match. A scripted run must still verify the unique rendered match
+twice and check the actual replay position. The
+[browser tests](../../tests/test_observe_lookup.py) use generated inputs.
+
 ### Replay timing after reconnect
 
 For [#31](https://github.com/kurok/pyvidsort/issues/31), start a separate

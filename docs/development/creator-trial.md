@@ -120,6 +120,28 @@ moving its temporary folder. Neither mode unmounts the source drive.
 The terminal prints aggregate JSON. Use
 [`--report`](#save-a-private-trial-report) to keep a private copy.
 
+### Open the picture when choosing a clip
+
+If the separate **View saved frame** step is confusing, the organizer
+can start a lookup with `--preview-on-select`. Use the same setting for
+everyone whose times you intend to compare.
+
+```sh
+python -m tools.observe_lookup --preview-on-select --report "$trial/lookup-one-click.json" \
+  clip1.LRF clip2.LRF clip3.LRF
+```
+
+In step 2, click the clip name to open its saved frame. Compare the two
+pictures. You still have to click **Choose this clip** to stop the timer
+and confirm your choice. Filtering alone cannot choose a clip. A missing
+or failed preview leaves confirmation disabled. The survey and replay
+steps are unchanged.
+
+The aggregate field `preview_on_select` records the setting. Earlier
+reports without the field used the separate button. To rehearse with
+generated clips, run `python -m tools.observe_lookup --check --preview-on-select`.
+A scripted result cannot answer the creator question.
+
 ### Read the lookup timings
 
 - `offline_seconds` measures the search from **Start lookup** to the

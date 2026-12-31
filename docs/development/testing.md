@@ -234,6 +234,17 @@ clips. After filtering it has 102 with saved frames, 101 of which
 have pending suggestions. Check the selected clip after reconnect
 as well as the result count.
 
+For [one-click previews](../guide/library.md#preview-on-offline-selection),
+check that enabling the preference and submitting a search cause no
+picture read. The reconnect check selects a result while offline,
+compares its pixels with a pinned picture, then disables the preference.
+
+Run `python -m tools.observe_lookup --check --preview-on-select` for
+the corresponding [guided lookup](creator-trial.md#open-the-picture-when-choosing-a-clip).
+Expect `preview_on_select` and `scripted` to be true, zero offline media
+requests and a verified replay in range. Keep the separate-button
+protocol for comparisons with older results.
+
 Run `python -m tools.observe_lookup --check` for a generated
 [offline lookup](creator-trial.md#read-the-lookup-timings). Check for
 zero offline media requests, an in-range replay and a nonnegative

@@ -787,6 +787,7 @@ def check_reconnect(browser, original, *, pick_range=False):
             page = browser.new_page()
             opened = []
             sheets = []
+            previews = []
 
             def track(req):
                 if "/media/" in req.url:
@@ -795,6 +796,8 @@ def check_reconnect(browser, original, *, pick_range=False):
                     body = req.post_data_json
                     if body["action"] == "reference-sheet":
                         sheets.append(body["ids"])
+                    elif body["action"] == "reference":
+                        previews.append(body["id"])
 
             page.on("request", track)
             try:
@@ -832,6 +835,9 @@ def check_reconnect(browser, original, *, pick_range=False):
                     caption = page.locator("#pinnedFrame").get_by_text(
                         "Trial · selected.mp4", exact=True
                     )
+                    auto = page.get_by_role("checkbox", name="Preview on offline selection")
+                    expect(auto).not_to_be_checked(timeout=1500)
+                    assert not previews
                     expect(pin).to_be_hidden()
                     page.click("#readStill")
                     expect(still).to_be_visible()
@@ -871,14 +877,19 @@ def check_reconnect(browser, original, *, pick_range=False):
                     assert not opened
                     withheld.rename(frame)
 
+                    auto.check()
+                    assert len(previews) == 1
                     page.fill("#search", "first.mp4")
                     page.click("#searchForm .primary")
                     expect(page.locator(".clip button")).to_have_count(1)
                     expect(page.locator("#title")).to_have_text("first.mp4")
                     expect(caption).to_be_visible()
                     expect(pin).to_be_hidden()
-                    page.click("#readStill")
+                    expect(still).to_be_hidden()
+                    assert len(previews) == 1
+                    page.locator(".clip button").first.click()
                     expect(still).to_be_visible()
+                    assert len(previews) == 2 and previews[0] != previews[1]
                     expect(pin).to_have_text("Replace pinned frame")
                     second_frame = still.evaluate("(canvas) => canvas.toDataURL()")
                     assert second_frame != snapshot
@@ -892,10 +903,13 @@ def check_reconnect(browser, original, *, pick_range=False):
                     expect(page.locator("#pinnedName")).to_be_empty()
                     expect(still).to_be_visible()
                     assert not opened
+                    auto.uncheck()
                     page.fill("#search", "")
                     page.click("#searchForm .primary")
                     expect(page.locator(".clip button")).to_have_count(2)
                     page.locator(".clip button").last.click()
+                    expect(still).to_be_hidden()
+                    assert len(previews) == 2
                 reconnect = page.locator("#reconnect")
                 expect(reconnect).to_be_visible(timeout=2000)
                 position = page.locator("#reconnectRange")

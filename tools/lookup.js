@@ -1,5 +1,5 @@
 // This task appears only in the disposable Playwright browser. The library never loads it.
-async ({ picture, duration, group }) => {
+async ({ picture, duration, group, preview_on_select }) => {
   const make = (tag, text, id) => {
     const element = document.createElement(tag);
     if (text) element.textContent = text;
@@ -53,7 +53,9 @@ async ({ picture, duration, group }) => {
     make("p", "Keyword “" + group + "” · about " + duration + " s"),
     make(
       "div",
-      "Click a clip name, then View saved frame. Compare both pictures and choose the matching clip.",
+      preview_on_select
+        ? "Click a clip name to view its saved frame. Compare both pictures and choose the matching clip."
+        : "Click a clip name, then View saved frame. Compare both pictures and choose the matching clip.",
     ),
     make("small", "To narrow the list, enter the keyword in “Keywords, comma separated” and click Find."),
   );
@@ -65,6 +67,7 @@ async ({ picture, duration, group }) => {
   bar.append(prompt, spacer, giveUp);
   document.querySelector("header").after(bar);
   document.getElementById("save").hidden = true;
+  $("previewPreference").hidden = true;
   const reconnect = document.getElementById("reconnect");
   if (reconnect) reconnect.style.display = "none";
   // The guided task verifies the search result at its assigned position.
@@ -115,7 +118,7 @@ async ({ picture, duration, group }) => {
     previewed = null;
     finish.disabled = true;
     savedFrame.hidden = true;
-    const chosen = explicit ? item : undefined;
+    const chosen = explicit && item?.online === false ? item : undefined;
     const result = chooseClip(chosen);
     readStill.disabled = false;
     if (!chosen) $("title").textContent = "Select a clip";
@@ -132,7 +135,12 @@ async ({ picture, duration, group }) => {
       button.setAttribute("aria-pressed", String(item === active));
       button.onclick = () => {
         choose(item, true);
-        readStill.focus();
+        if (preview_on_select && item === active && item.frame) {
+          $("clips").querySelector('.clip button[aria-pressed="true"]')?.focus();
+          requestPreview();
+        } else {
+          readStill.focus();
+        }
       };
     });
   };
@@ -147,8 +155,11 @@ async ({ picture, duration, group }) => {
       if (current === lookupSearch) $("clips").inert = false;
     }
   };
-  readStill.onclick = async () => {
-    if (!active || started == null) return;
+  function requestPreview() {
+    if (active?.frame && started != null) queueSavedPreview(active, compareSavedFrame);
+  }
+  async function compareSavedFrame() {
+    if (!active?.frame || started == null) return;
     const version = opening;
     previewed = null;
     finish.disabled = true;
@@ -165,7 +176,8 @@ async ({ picture, duration, group }) => {
       finish.disabled = !canChoose();
       actions.scrollIntoView({ block: "nearest" });
     }
-  };
+  }
+  readStill.onclick = requestPreview;
   start.onclick = () => {
     dialog.close();
     bar.hidden = main.hidden = false;

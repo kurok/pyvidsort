@@ -173,7 +173,7 @@ function list() {
     b.firstElementChild.append(savedFrame);
     const match = matchedRangeHint(item);
     if (match) b.append(node("small", match));
-    b.onclick = () => choose(item);
+    b.onclick = () => selectResult(item);
     card.append(check, b);
     entries.append(card);
   }
@@ -365,6 +365,33 @@ function promptLabel(word, text = word, refusal = "") {
     else return text;
   }
 }
+// A search also calls choose(). Only an explicit result click requests a preview.
+function selectResult(item) {
+  choose(item);
+  if ($("previewOnSelect").checked && item.online === false && item.frame) {
+    queueSavedPreview(item, () => {
+      if ($("previewOnSelect").checked) return showReference();
+    });
+  }
+}
+
+let pendingPreview, loadingPreview = false;
+async function queueSavedPreview(item, open) {
+  // One cache read at a time. A new selection replaces any waiting preview.
+  pendingPreview = { item, open, version: opening };
+  if (loadingPreview) return;
+  loadingPreview = true;
+  try {
+    while (pendingPreview) {
+      const next = pendingPreview;
+      pendingPreview = undefined;
+      if (next.version === opening && next.item === active) await next.open();
+    }
+  } finally {
+    loadingPreview = false;
+  }
+}
+
 function clearReference() {
   const canvas = $("still");
   canvas.hidden = true;
@@ -465,7 +492,7 @@ async function showReference(save = false) {
   }
 }
 $("storeStill").onclick = () => showReference(true);
-$("readStill").onclick = () => showReference(false);
+$("readStill").onclick = () => queueSavedPreview(active, () => showReference());
 const frameGroupSize = 9;
 const frameSheet = $("savedFrameSheet");
 const frameGrid = $("frameSheetGrid");
@@ -477,8 +504,10 @@ let frameSheetItems = [],
 
 function updateSavedFrameBrowse() {
   // The guided lookup moves the library's canvas into its own comparison.
-  $("browseSavedFrames").hidden =
-    !$("currentFrame").contains($("still")) || !items.some((item) => item.frame);
+  const regular = $("currentFrame").contains($("still"));
+  $("browseSavedFrames").hidden = !regular || !items.some((item) => item.frame);
+  const available = items.some((item) => item.frame && item.online === false);
+  $("previewPreference").hidden = !regular || (!available && !$("previewOnSelect").checked);
 }
 function clearFrameSheetImages() {
   for (const canvas of frameGrid.querySelectorAll("canvas")) canvas.width = canvas.height = 0;
@@ -514,7 +543,7 @@ function frameTile(item, index) {
   tile.append(picture, caption);
   if (hint.textContent) tile.append(hint);
   tile.onclick = () => {
-    choose(item);
+    selectResult(item);
     $("clips").querySelector(`[data-clip-id="${CSS.escape(item.id)}"] button`)?.focus();
   };
   frameGrid.append(tile);

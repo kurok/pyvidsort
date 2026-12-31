@@ -13,6 +13,10 @@ separate backup.
 
 ### Added
 
+- [Preview an offline clip when you select it](docs/guide/library.md#preview-on-offline-selection).
+  Opt in to opening the saved picture with one click. The guided
+  lookup offers the same choice with `--preview-on-select`.
+
 - [Match text and keywords in one saved range](docs/guide/library.md#find-a-shot-within-one-saved-range)
   with `find --same-range` or **More filters** in the library. Jump to
   the earliest matching range, even after reconnecting the drive.
