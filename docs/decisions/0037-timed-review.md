@@ -210,6 +210,21 @@ authority. The [internal-storage replay](../results/walkthrough.md#browser-repla
 exercises this protocol. Human review and creator USB measurements
 remain open.
 
+## Explain rejections without credit
+
+A failed goal can mean the reviewer gave up a protected recording,
+chose a clip outside the labeled groups or omitted a keeper.
+[Report the reason](../development/creator-trial.md#explain-a-rejection-without-credit)
+once per uncredited rejection, in that order. Protection includes
+the organizer’s marked moments and preferred originals. This
+precedence keeps overlapping holds from inflating the total.
+
+Use the validated group membership and final choices already in the
+scorer. Keep labels and individual identities private. Show counts
+only after timing in the optional [debrief](0063-creator-trial-evidence.md#review-outcomes-before-feedback).
+Existing reports without the breakdown retain their totals. Eligibility,
+goal timing and the conditions for comparing passes stay unchanged.
+
 ## Alternatives and consequences
 
 The existing [export protocol](../development/creator-trial.md#run-the-two-methods)

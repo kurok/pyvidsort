@@ -19,6 +19,11 @@ go at the top. Earlier counts describe the project on the date shown.
   The browser check covers playback order, offline selection and
   the return to an online clip.
 
+- 31 December 2026 · [Rejections without credit](0037-timed-review.md#explain-rejections-without-credit)
+  use the existing [review debrief](0063-creator-trial-evidence.md#review-outcomes-before-feedback).
+  Synthetic decisions check overlapping holds, missing keepers and
+  clips outside labeled groups.
+
 - 31 December 2026 · [Costs per reviewed GiB](0063-creator-trial-evidence.md#cost-per-reviewed-gib)
   use the [timed review](0037-timed-review.md) credit rules. Checks
   distinguish a measured zero from missing credit and cover older

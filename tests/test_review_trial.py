@@ -73,6 +73,53 @@ class TrialTests(unittest.TestCase):
         self.assertFalse(result["manual"]["retrieval"]["replayed_in_range"])
         self.assertNotIn(".mp4", json.dumps(result))
 
+    def test_all_credited_rejections_have_zero_reason_counts(self):
+        result = self.result()
+        for mode in ("manual", "assisted"):
+            arm = result[mode]
+            self.assertEqual(arm["uncredited_rejections"], 0)
+            self.assertEqual(
+                arm.get("uncredited_reasons"),
+                {"protected": 0, "outside_exact_group": 0, "keeper_not_retained": 0},
+            )
+
+    def test_uncredited_reasons_partition_rejected_clips(self):
+        labels = self.truth["manual"]
+        labels["clips"]["a"]["good_seconds"] = [[1, 3], [4, 6]]
+        labels["clips"].update(
+            {
+                "extra": {"path": "extra.mp4", "protected": False},
+                "keeper": {"path": "keeper.mp4", "protected": False},
+                "duplicate": {"path": "duplicate.mp4", "protected": False},
+            }
+        )
+        labels["expected_exact"].append(
+            {"members": ["keeper", "duplicate"], "preferred": "keeper", "bytes": 250}
+        )
+        for row in self.manual:
+            row.update(choice="reject", evidence=[])
+        self.manual.extend(
+            {
+                "volume": "manual",
+                "id": str(index) * 32,
+                "path": labels["clips"][uid]["path"],
+                "choice": choice,
+                "evidence": [],
+            }
+            for index, (uid, choice) in enumerate(
+                [("extra", "reject"), ("keeper", "keep"), ("duplicate", "reject")], 7
+            )
+        )
+
+        arm = trial.evaluate(labels, self.notes["manual"], self.manual, 150, None)
+        self.assertEqual(arm["reviewed_logical_bytes"], 250)
+        self.assertEqual(arm["uncredited_rejections"], 4)
+        self.assertEqual(arm["protected_rejections"], 2)
+        self.assertEqual(
+            arm.get("uncredited_reasons"),
+            {"protected": 2, "outside_exact_group": 1, "keeper_not_retained": 1},
+        )
+
     def test_comparison_requires_matching_labeled_moment_counts(self):
         self.truth["manual"]["clips"]["c"]["good_seconds"].append([7, 8])
         result = self.result()
