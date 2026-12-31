@@ -23,6 +23,21 @@ single result per clip. Use the same query when [reconnecting](0065-offline-rang
 and verify the selected version and start as before. Refuse to save
 the option as a collection. No change to ordinary searches or edits.
 
+## All matching ranges
+
+A creator looking for a repeated action needs to distinguish later
+hits from unrelated ranges before bringing the drive back. In a
+same-range search, return every matching index in `matching_ranges`,
+sorted by start and then saved order. Keep `seek` at the first hit
+and preserve the browser's existing `matched_range`. Ordinary searches
+keep their previous response.
+
+The indexes refer to the returned revision only. They allow the CLI
+and the browser to share one match rule without duplicating range
+metadata or counting the same file twice. A label on a later start
+does not bypass [reconnect checks](0065-offline-range-choice.md).
+Two hits at the same start share a playback position.
+
 ## Alternatives and consequences
 
 Searching every saved range as a separate result could count one clip's

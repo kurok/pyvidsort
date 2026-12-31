@@ -13,6 +13,10 @@ separate backup.
 
 ### Added
 
+- [Find every matching shot in a clip](docs/guide/library.md#choose-a-later-matching-shot)
+  with **Match within one saved range**. Pick a later match for replay
+  after reconnecting. `find --same-range --json` lists the same hits.
+
 - [Check two review folders before labeling](docs/development/creator-trial.md#check-the-folders-before-labeling)
   with `tools.label_review --preflight`. See whether the proposed
   storage goal can work for both sets without opening a browser.

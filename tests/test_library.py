@@ -115,10 +115,10 @@ class LibraryTests(ReviewFixture):
         with self.assertRaises(Stale):
             library.check_hold(self.home, "Test", "edit.mp4")
 
-    def test_find_same_range_matches_text_and_keywords_in_the_earliest_select(self):
+    def test_find_same_range_returns_all_matching_indices_in_playback_order(self):
         clip = self.ids[0]
         self.invoke("tag", "add", clip, "--tag", "clip keyword", "--camera", "Osmo")
-        for start in (4, 2):
+        for start, end in ((4, 5), (2, 3), (2, 4)):
             self.invoke(
                 "tag",
                 "add",
@@ -126,7 +126,7 @@ class LibraryTests(ReviewFixture):
                 "--in",
                 start,
                 "--out",
-                start + 1,
+                end,
                 "--notes",
                 "Café de nuit",
                 "--tag",
@@ -152,12 +152,20 @@ class LibraryTests(ReviewFixture):
         filters = ("--search", "CAFE\u0301", "--tag", "night", "--tag", "wide")
         (item,) = self.invoke("find", "--same-range", "--camera", "osmo", *filters)["items"]
         self.assertEqual((item["id"], item["seek"]), (clip, 2))
+        self.assertEqual([r["start"] for r in item["data"]["ranges"]], [4, 2, 2, 1])
+        self.assertEqual(item.get("matching_ranges"), [1, 2, 0])
+        self.assertNotIn("matched_range", item)
         (item,) = self.invoke("find", "--same-range", "--any-tag", *filters)["items"]
         self.assertEqual(item["seek"], 1)
+        self.assertEqual(item.get("matching_ranges"), [3, 1, 2, 0])
         (item,) = self.invoke("find", "--same-range", "--search", "wide")["items"]
         self.assertEqual(item["seek"], 2)
+        self.assertEqual(item.get("matching_ranges"), [1, 2, 0])
+        (item,) = self.invoke("find", "--same-range", "--search", "façade")["items"]
+        self.assertEqual(item.get("matching_ranges"), [3])
         (item,) = self.invoke("find", "--same-range")["items"]
         self.assertEqual((item["id"], item["seek"]), (clip, 1))
+        self.assertEqual(item.get("matching_ranges"), [3, 1, 2, 0])
 
         for extra in (
             ("--tag", "night", "--tag", "excluded", "--tag", "wide"),
@@ -170,7 +178,9 @@ class LibraryTests(ReviewFixture):
         ):
             with self.subTest(extra=extra):
                 self.assertEqual(self.invoke("find", "--same-range", *extra)["items"], [])
-        self.assertEqual(self.invoke("find", "--tag", "clip keyword", *filters)["files"], 1)
+        (item,) = self.invoke("find", "--tag", "clip keyword", *filters)["items"]
+        self.assertEqual(item["seek"], 2)
+        self.assertNotIn("matching_ranges", item)
 
     def test_find_same_range_can_use_but_cannot_save_a_collection(self):
         self.invoke("find", "--tag", "night", "--save-as", "Night")

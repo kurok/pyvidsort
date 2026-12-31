@@ -413,6 +413,7 @@ Only for `find`:
 
 | Option | What it does |
 | --- | --- |
+| `--same-range` | [Match within a saved range](library.md#choose-a-later-matching-shot). JSON lists every matching range index in playback order. Cannot be combined with `--save-as`. |
 | `--saved-frame present`, `--saved-frame missing` | [Filter by the local frame cache](library.md#find-clips-with-or-without-a-saved-frame) before `--limit`. Cannot be combined with `--save-as`. |
 | `--references` | Shows the paths of saved reference frames. |
 | `--origins` | Shows where each keyword came from first. |

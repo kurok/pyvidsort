@@ -682,6 +682,12 @@ requires the positive search terms to match one saved range before
 pagination. The CLI and browser use the same playback position.
 This temporary filter needs no new index or change to collections.
 
+[All matching ranges](../decisions/0079-same-range-search.md#all-matching-ranges)
+travel as indexes into the ranges already returned with each clip.
+The browser marks the results without repeating the search in JavaScript.
+The first hit sets the default seek. Choosing a different start uses
+the existing reconnect request and its revision and bounds checks.
+
 The shared library query sets a playback offset from matching range text,
 matched tags and start time. It reads no media for this step. A spelling merge
 uses the existing revision store. Ambiguous reconnects use the content-verified

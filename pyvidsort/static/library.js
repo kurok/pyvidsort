@@ -110,7 +110,9 @@ function matchedRangeHint(item) {
   const hit = item.data.ranges[item.matched_range];
   if (!hit) return "";
   const span = hit.start + "–" + hit.end + " s";
-  return ["Match", span, hit.name, ...hit.keywords].filter(Boolean).join(" · ");
+  const count = item.matching_ranges?.length;
+  const matches = count > 1 ? amount(count, "matching range") : "";
+  return ["Match", span, hit.name, ...hit.keywords, matches].filter(Boolean).join(" · ");
 }
 function list() {
   updateSavedFrameBrowse();
@@ -742,11 +744,17 @@ function reconnectPositions(item) {
   menu.replaceChildren();
   $("reconnectPosition").hidden = true;
   if (!item?.duration || item.data.choice === "unknown") return;
-  menu.add(new Option("Search position · " + item.seek + " s", ""));
+  const matches = new Set(item.matching_ranges);
+  const searchPosition = "Search position · " + item.seek + " s";
+  menu.add(new Option(searchPosition + (matches.has(item.matched_range) ? " · Match" : ""), ""));
   item.data.ranges.forEach((range, index) => {
-    if (range.start === item.seek || range.end > item.duration) return;
+    const match = matches.has(index);
+    if (range.end > item.duration) return;
+    if (range.start === item.seek && (!match || index === item.matched_range)) return;
     const span = range.start + "–" + range.end + " s";
-    const label = visibleText([span, range.name, ...range.keywords].filter(Boolean).join(" · "));
+    const label = visibleText(
+      [match ? "Match" : "", span, range.name, ...range.keywords].filter(Boolean).join(" · "),
+    );
     menu.add(new Option(label.length > 120 ? label.slice(0, 119) + "…" : label, String(index)));
   });
   $("reconnectPosition").hidden = menu.length < 2;
@@ -821,18 +829,20 @@ async function choose(item, reconnecting = false) {
     .filter(Boolean)
     .join(" · ");
   for (const tag of d.keywords) $("tags").append(node("span", tag));
-  for (const s of d.ranges) {
+  const matches = new Set(item.matching_ranges);
+  d.ranges.forEach((s, index) => {
     const b = node(
       "button",
       [s.start + "–" + s.end + " s", s.name, ...s.keywords, s.notes].filter(Boolean).join(" · "),
     );
+    if (matches.has(index)) b.prepend(node("strong", "Match"), " · ");
     b.disabled = !item.editable;
     b.onclick = () => {
       video.currentTime = s.start;
       video.play().catch((e) => playbackNote(e.message));
     };
     $("selects").append(b);
-  }
+  });
   if (!item.editable) return true;
   const seek = reconnecting ? (item.resume_at ?? item.seek) : item.seek;
   try {

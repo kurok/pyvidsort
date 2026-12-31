@@ -493,6 +493,24 @@ a mismatched pair before anyone watches the clips. [ADR 0080](../decisions/0080-
 keeps the check separate from saved labels, creator timings and
 cleanup. No browser or external drive is needed.
 
+[PR #343](https://github.com/kurok/pyvidsort/pull/343) merged at
+[`2ec3a15`](https://github.com/kurok/pyvidsort/commit/2ec3a159739dbc7c6e507f2f4594d74d555b1085)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52948174653).
+[PR #344](https://github.com/kurok/pyvidsort/pull/344) followed at
+[`7b0edda`](https://github.com/kurok/pyvidsort/commit/7b0edda26fb7b708c40c4ca1d36038e5ec2f0f98)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52948186512).
+Both merged trees matched the reviewed changes on their respective bases.
+
+### Find repeated shots within one clip
+
+For [#2](https://github.com/kurok/pyvidsort/issues/2) and
+[#31](https://github.com/kurok/pyvidsort/issues/31), the library and
+`find` can [show every matching range](../guide/library.md#choose-a-later-matching-shot)
+while counting the clip once. A creator can choose a later match before
+reconnecting. [ADR 0079](../decisions/0079-same-range-search.md#all-matching-ranges)
+preserves the first seek and the original clip checks. Independent
+identification and replay of a shot remain unverified.
+
 ### Physical drive follow-up
 
 The four direct recovery tests of [#162](https://github.com/kurok/pyvidsort/issues/162)
