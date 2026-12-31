@@ -686,6 +686,11 @@ uses the returned range indexes to avoid counting unrelated shots.
 The selection step keeps only the top 20 candidates instead of sorting
 the entire vocabulary. It adds no persistent index or extra media reads.
 
+The optional [keyword fragment](../decisions/0012-creator-library.md#find-a-keyword-by-part-of-its-name)
+limits the vocabulary before the top 20 are selected. Both interfaces
+use the same normalized keys. The clip query and saved collections
+remain independent of the count request.
+
 The CLI and browser [saved frame filters](../decisions/0023-offline-reference.md#filter-on-local-frame-availability)
 check local entries for the matching clip IDs before pagination.
 Only an explicit filter needs the full candidate list. Ordinary web

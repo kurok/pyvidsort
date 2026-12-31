@@ -1073,6 +1073,16 @@ class LibraryTests(ReviewFixture):
 
         page.check("#keywordCounts")
         page.evaluate("async () => { await search(); }")
+        fragment = page.get_by_label("Keyword contains")
+        search_number = page.evaluate("seq")
+        fragment.fill('ＳＡＹ "ＨＩ",')
+        self.assertEqual(page.evaluate("seq"), search_number)
+        page.get_by_role("button", name="Find", exact=True).click()
+        page.wait_for_function(
+            "() => document.querySelector('#keywordCountStatus').textContent.includes('1 matching saved keyword')"
+        )
+        self.assertEqual(page.locator("#keywordCountItems button").count(), 1)
+        self.assertEqual(page.evaluate("items.map(i => i.path)"), both)
         page.check("#checkPage")
         draft = 'wide, "harbor, boat"'
         page.fill("#filterTags", draft)

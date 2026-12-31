@@ -45,7 +45,7 @@ SELECT = {
 }
 # The other options with text. An empty one selects no clip, clears a field, or is refused.
 OTHER = {
-    "find": {"save_as"},
+    "find": {"save_as", "keyword_counts_containing"},
     "review": {"save_as", "goal"},
     "decide": {"reason", "remind", "notes", *FIELDS},
     "tag": {"tag", "rename", "name", "notes", *FIELDS},

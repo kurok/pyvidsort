@@ -39,6 +39,17 @@ class KeywordCountsTests(SearchFixture):
         redacted = self.terminal("find", "--keyword-counts", "--redact")
         self.assertNotIn("CAFÉ", redacted)
 
+        fragment = "ＦＥ\u0301"
+        found = self.invoke("find", "--keyword-counts-containing", fragment)
+        self.assertEqual(found["keyword_counts"], counts(1, ("CAFÉ", 2)))
+        self.assertIn(
+            "1 matching saved keyword",
+            self.terminal("find", "--keyword-counts-containing", fragment),
+        )
+        redacted = self.terminal("find", "--keyword-counts-containing", fragment, "--redact")
+        self.assertNotIn("keyword_counts", redacted)
+        self.assertNotIn("CAFÉ", redacted)
+
     def test_same_range_uses_only_the_keywords_of_matching_ranges(self):
         self.invoke("tag", "add", self.clip, "--tag", "clip word")
         for start, word, name in ((1, "near", "cove"), (3, "far", "cove"), (5, "skip", "bay")):
@@ -63,6 +74,19 @@ class KeywordCountsTests(SearchFixture):
             self.find(keyword_counts=True, same_range=True, search="cove"),
         ):
             self.assertEqual(result.get("keyword_counts"), expected)
+        for result in (
+            self.invoke(
+                "find", "--keyword-counts-containing", "skip", "--same-range", "--search", "cove"
+            ),
+            self.find(
+                keyword_counts=True,
+                keyword_counts_containing="skip",
+                same_range=True,
+                search="cove",
+            ),
+        ):
+            self.assertEqual(result["files"], 1)
+            self.assertEqual(result.get("keyword_counts"), counts(0))
 
     def test_count_cap_and_excluded_damage(self):
         words = [(f"word {n:02}", 1) for n in range(25)]
@@ -79,6 +103,20 @@ class KeywordCountsTests(SearchFixture):
         ):
             self.assertEqual(result.get("keyword_counts"), counts(25, *words[:20]))
             self.assertIn("damaged catalog entry", " ".join(result["warnings"]))
+
+        for fragment, expected in (
+            ("ＯＲＤ 24", counts(1, ("word 24", 1))),
+            ("damaged", counts(0)),
+        ):
+            for found, unfiltered in (
+                (self.find(keyword_counts=True, keyword_counts_containing=fragment), self.find()),
+                (
+                    self.invoke("find", "--keyword-counts-containing", fragment, code=1),
+                    self.invoke("find", code=1),
+                ),
+            ):
+                self.assertEqual(found.pop("keyword_counts"), expected)
+                self.assertEqual(found, unfiltered)
 
     def test_web_counts_after_pending_and_saved_frame_filters_and_before_paging(self):
         self.invoke("tag", "add", self.clip, "--tag", "shore")
@@ -125,10 +163,24 @@ class KeywordCountsTests(SearchFixture):
                 self.find(keyword_counts=invalid)
 
         self.assertEqual(
-            self.find(keyword_counts=True, save="Web").get("keyword_counts"), counts(0)
+            self.find(keyword_counts=True, keyword_counts_containing="cove", save="Web").get(
+                "keyword_counts"
+            ),
+            counts(0),
         )
-        cli = self.invoke("find", "--keyword-counts", "--save-as", "CLI")
+        cli = self.invoke("find", "--keyword-counts-containing", "cove", "--save-as", "CLI")
         self.assertEqual(cli.get("keyword_counts"), counts(0))
         for filters in self.saved().values():
             self.assertNotIn("keyword_counts", filters)
+            self.assertNotIn("keyword_counts_containing", filters)
         self.assertNotIn("keyword_counts", self.find(collection="web"))
+
+    def test_keyword_count_fragment_must_be_bounded_nonblank_text(self):
+        for fragment in ("", "  ", "shore\nwaves", "x" * 101, None, 1, []):
+            with self.subTest(fragment=fragment), self.assertRaises(ValueError):
+                self.find(keyword_counts=True, keyword_counts_containing=fragment)
+        for fragment in ("", "  ", "shore\nwaves", "x" * 101):
+            with self.subTest(fragment=fragment):
+                self.refused(
+                    "find", "--keyword-counts-containing", fragment, "--save-as", "Invalid"
+                )

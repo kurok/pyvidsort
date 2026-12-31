@@ -1285,7 +1285,7 @@ function addKeywordFilter(keyword) {
   }
   input.focus();
 }
-function showKeywordCounts(counts) {
+function showKeywordCounts(counts, filtered) {
   const panel = $("keywordCountPanel");
   const status = $("keywordCountStatus");
   const list = $("keywordCountItems");
@@ -1299,7 +1299,7 @@ function showKeywordCounts(counts) {
   } else {
     const shown = counts.items.length;
     status.textContent =
-      amount(counts.total, "saved keyword") +
+      amount(counts.total, filtered ? "matching saved keyword" : "saved keyword") +
       " in results" +
       (shown < counts.total ? " · Showing " + shown : "");
     for (const { keyword, clips } of counts.items) {
@@ -1311,7 +1311,7 @@ function showKeywordCounts(counts) {
     }
   }
 }
-async function search(save, resume, page, done) {
+async function search(save, resume, page, done, fragment = lastQuery?.keyword_counts_containing) {
   closeFrameSheet();
   const id = ++seq, version = opening;
   updateSaveSearch();
@@ -1359,7 +1359,9 @@ async function search(save, resume, page, done) {
         if (input.value !== "") query[key] = input.valueAsNumber;
       }
     }
-    const body = { ...query, save, keyword_counts: $("keywordCounts").checked };
+    const keywordCounts = $("keywordCounts").checked;
+    query.keyword_counts_containing = keywordCounts && fragment?.trim() ? fragment : undefined;
+    const body = { ...query, save, keyword_counts: keywordCounts };
     if (resume) {
       body.resume = { id: resume.id, revision: resume.revision, seek: resume.seek };
       const choice = $("reconnectRange").value;
@@ -1402,7 +1404,7 @@ async function search(save, resume, page, done) {
     $("matchingBytes").textContent =
       (r.files === 1 ? " clip" : " clips") + " · " + formatSize(r.bytes);
     $("matchSummary").title = r.bytes.toLocaleString() + " matching bytes";
-    showKeywordCounts(r.keyword_counts);
+    showKeywordCounts(r.keyword_counts, Boolean(body.keyword_counts_containing));
     $("prev").disabled = offset === 0;
     $("next").disabled = offset + 100 >= r.files;
     selected.clear();
@@ -1448,7 +1450,7 @@ $("save").onclick = () => {
 $("searchForm").onsubmit = (e) => {
   e.preventDefault();
   offset = 0;
-  search();
+  search(undefined, undefined, undefined, undefined, $("keywordCountsContaining").value);
 };
 $("prev").onclick = () => {
   search(undefined, undefined, Math.max(0, offset - 100));

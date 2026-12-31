@@ -452,7 +452,14 @@ def tagset(data):
     return {key(tag) for entry in [data, *data["ranges"]] for tag in entry["keywords"]}
 
 
-def keyword_counts(items):
+def keyword_count_fragment(value):
+    fragment = key(keyword(value))
+    if not fragment:
+        raise Stale("Enter text for Keyword contains.")
+    return fragment
+
+
+def keyword_counts(items, *, containing=None):
     """Summarize current saved keywords on the full filtered list."""
     totals = Counter()
     display = {}
@@ -469,6 +476,8 @@ def keyword_counts(items):
         for entry in entries:
             for word in entry["keywords"]:
                 normalized = key(word)
+                if containing is not None and containing not in normalized:
+                    continue
                 found.add(normalized)
                 # Choose a saved spelling independently of the result order.
                 display[normalized] = min(display.get(normalized, word), word)

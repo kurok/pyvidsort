@@ -373,6 +373,17 @@ while disconnected. After reconnect, replacing a word, removing it
 and undoing the removal kept both matching ranges and left source
 file sizes and modification times unchanged.
 
+When adding a text option, run
+`python -m unittest tests.test_options.OptionTests.test_every_option_with_text_is_known_here`.
+Record whether the option selects or protects recordings. For
+example, `--keyword-counts-containing` affects only the word list.
+
+For [fragment lookup](../guide/library.md#find-a-less-common-keyword),
+choose a word beyond the first 20. Check the vocabulary total and
+clip list separately. Repeat with a different case, a fragment with
+no matches and redacted output. In the browser, selecting a returned
+word should prepare the next search without submitting it.
+
 Run `python -m unittest tests.test_keyword_counts` for the
 [search result vocabulary](../guide/library.md#browse-keywords-in-search-results).
 Compare a limited CLI result with the full search. In the offline

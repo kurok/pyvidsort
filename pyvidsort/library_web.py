@@ -303,6 +303,9 @@ class Library:
         keyword_counts = body.get("keyword_counts", False)
         if type(keyword_counts) is not bool:
             raise ValueError("Keyword counts must be true or false.")
+        fragment = None
+        if "keyword_counts_containing" in body:
+            fragment = library.keyword_count_fragment(body["keyword_counts_containing"])
         keyword_status = body.get("keyword_status", "any")
         if keyword_status not in ("any", "present", "missing"):
             raise ValueError("Unknown saved keyword filter.")
@@ -487,7 +490,11 @@ class Library:
                     raise Stale("The selected range changed. Refresh the library.")
                 item["resume_at"] = saved_range["start"]
             offset = position // 100 * 100
-        extra = {"keyword_counts": library.keyword_counts(items)} if keyword_counts else {}
+        extra = (
+            {"keyword_counts": library.keyword_counts(items, containing=fragment)}
+            if keyword_counts
+            else {}
+        )
         page = items[offset : offset + 100]
         if page and body.get("pending") is True:
             grouped = {item["id"]: [] for item in page}

@@ -420,6 +420,7 @@ Only for `find`:
 | `--references` | Shows the paths of saved reference frames. |
 | `--origins` | Shows where each keyword came from first. |
 | `--keyword-counts` | [Show up to 20 common keywords](library.md#browse-keywords-in-search-results) and their clip counts across all matches, before `--limit`. |
+| `--keyword-counts-containing TEXT` | [Find saved words containing a fragment](library.md#find-a-less-common-keyword) before choosing the top 20. Implies `--keyword-counts` and leaves clip selection unchanged. |
 | `--keyword-status present`, `--keyword-status missing` | [Check for saved keywords](library.md#find-clips-without-keywords) on the clip or its ranges before `--limit`. Cannot be combined with `--save-as`. |
 
 Only for `review`:
