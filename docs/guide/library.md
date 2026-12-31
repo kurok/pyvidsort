@@ -308,6 +308,25 @@ return the filter to **Any** and clear **Pending suggestions**. In the
 terminal, omit `--saved-frame` when using `--save-as`. This filter is
 temporary because the pictures can change independently of your labels.
 
+### Preview on offline selection
+
+If you want to compare several offline clips, turn on **Preview on
+offline selection** below the results. The option appears when the
+page includes an offline clip with a saved picture. Click a clip name
+or choose its tile in [Browse saved frames](#browse-saved-frames-together).
+Its saved picture opens beside any [pinned frame](#compare-two-saved-frames-offline).
+
+The setting starts off each time you open the page. Turning it on
+does not load a picture. Searching, paging and selecting an online clip
+do not trigger this preview. If you click several offline clips quickly,
+the library skips waiting pictures and shows the latest selection.
+Clear the checkbox to return to **View saved frame** for future choices.
+
+The library reads the private picture from the local cache. Viewing it
+can affect which picture is pruned first. It never creates a replacement
+if one is missing. [Reconnect the clip](#reconnect-a-selected-clip)
+to check the actual shot and sound.
+
 ### Browse saved frames together
 
 When several clips have similar names, look for the shot by sight.

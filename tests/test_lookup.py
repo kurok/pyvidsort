@@ -107,16 +107,26 @@ class ObservationTests(unittest.TestCase):
             self.assertEqual((root / "clip.mp4").read_bytes(), b"copy")
 
     def test_scripted_lookup_uses_the_unique_rendered_match(self):
-        page = MagicMock()
-        page.locator.return_value.inner_text.return_value = "Keyword “longer” · about 8 s"
-        page.locator.return_value.count.return_value = 3
-        with patch.object(
-            lookup, "read_saved_match", side_effect=[False, True, False, True]
-        ) as read:
-            lookup.scripted_lookup(page, 3)
-        page.fill.assert_called_once_with("#filterTags", "longer")
-        self.assertEqual([call.args[1] for call in read.call_args_list], [0, 1, 2, 1])
-        self.assertIn(("#confirmLookup",), [call.args for call in page.click.call_args_list])
+        for preview_on_select in (False, True):
+            with self.subTest(preview_on_select=preview_on_select):
+                page = MagicMock()
+                page.locator.return_value.inner_text.return_value = "Keyword “longer” · about 8 s"
+                page.locator.return_value.count.return_value = 3
+                with patch.object(
+                    lookup, "read_saved_match", side_effect=[False, True, False, True]
+                ) as read:
+                    lookup.scripted_lookup(page, 3, preview_on_select=preview_on_select)
+                page.fill.assert_called_once_with("#filterTags", "longer")
+                self.assertEqual([call.args[1] for call in read.call_args_list], [0, 1, 2, 1])
+                self.assertTrue(
+                    all(
+                        call.kwargs["preview_on_select"] is preview_on_select
+                        for call in read.call_args_list
+                    )
+                )
+                self.assertIn(
+                    ("#confirmLookup",), [call.args for call in page.click.call_args_list]
+                )
 
     def test_scripted_lookup_rejects_unverified_matches(self):
         for frames in ([False, False], [True, True], [True, None], [False, True, False]):
@@ -179,6 +189,12 @@ class ObservationTests(unittest.TestCase):
             self.assertEqual(json.loads(output.read_text()), run.return_value)
             self.assertEqual(output.read_text(), stdout.getvalue())
             self.assertEqual(output.stat().st_mode & 0o077, 0)
+
+    def test_preview_on_select_is_opt_in(self):
+        for options in ((), ("--preview-on-select",)):
+            with self.subTest(options=options), self.report_session(*options) as (_, run, _, _):
+                lookup.main()
+                self.assertIs(run.call_args.kwargs["preview_on_select"], bool(options))
 
     def test_browser_selection_preserves_chrome_override_for_chromium(self):
         for options in ((), ("--browser", "chromium"), ("--browser", "firefox")):
@@ -332,7 +348,7 @@ class ObservationTests(unittest.TestCase):
                 yield
                 raise RuntimeError("remount failed")
 
-            def exercise(folder, browser, sources, apfs, scripted, *, image):
+            def exercise(folder, browser, sources, apfs, scripted, *, image, preview_on_select):
                 with lookup.drive(folder, apfs, image=image) as (_, disconnect), disconnect():
                     pass
 

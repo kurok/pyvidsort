@@ -9,7 +9,7 @@ This page shows what is finished, what nobody has verified, and where the tool
 stops. The evidence for each issue, with test runs and measurements, is in the
 [release checks](../results/release-checks.md).
 
-| Measure | GitHub audit on 30 December 2026 |
+| Measure | GitHub audit on 31 December 2026 |
 | --- | --- |
 | Implementation issues | 27 of 30 complete |
 | Acceptance items | 114 of 119 verified |
@@ -87,7 +87,7 @@ not count as creator evidence, see [ADR
 
 ### Creator trials without USB
 
-The [30 December roadmap audit](testing.md#verify-the-github-roadmap) found five
+The [31 December roadmap audit](testing.md#verify-the-github-roadmap) found five
 unchecked criteria in the three closed issues above. These steps work on local
 copies and leave those criteria open for independent observations.
 
@@ -438,6 +438,24 @@ This avoids combining words from different shots in a long clip.
 [ADR 0079](../decisions/0079-same-range-search.md) preserves clip-wide
 exclusions and the existing reconnect checks. A creator still needs
 to identify and replay the intended shot independently.
+
+[PR #339](https://github.com/kurok/pyvidsort/pull/339) merged at
+[`9feb326`](https://github.com/kurok/pyvidsort/commit/9feb3260c3574a506a696f577e81656cd441c67f)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52857547293).
+[PR #340](https://github.com/kurok/pyvidsort/pull/340) followed at
+[`23e0c3e`](https://github.com/kurok/pyvidsort/commit/23e0c3e2a92d0fbf317a88816213b76fa29e9e0d)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52857558657).
+Both merged trees matched the reviewed changes on their respective bases.
+
+### Preview a selected offline shot
+
+For [#2](https://github.com/kurok/pyvidsort/issues/2) and
+[#31](https://github.com/kurok/pyvidsort/issues/31), the library can
+[open a saved frame on selection](../guide/library.md#preview-on-offline-selection).
+The [guided lookup](creator-trial.md#open-the-picture-when-choosing-a-clip)
+also offers this option. [ADR 0023](../decisions/0023-offline-reference.md#preview-on-explicit-selection)
+keeps the two timing protocols distinguishable. The earlier unsuccessful
+lookup stands. A creator still needs to find and replay the intended shot.
 
 ### Physical drive follow-up
 

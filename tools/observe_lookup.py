@@ -167,14 +167,15 @@ def playback(page, uid):
     )
 
 
-def read_saved_match(page, index):
+def read_saved_match(page, index, *, preview_on_select=False):
     page.locator(".clip button").nth(index).click()
-    # Selection resets the canvas and label before a fresh cache read.
-    page.wait_for_function("""() =>
-        document.querySelector('#still').width === 0 &&
-        !document.querySelector('#referenceState').textContent
-    """)
-    page.click("#readStill")
+    if not preview_on_select:
+        # Selection resets the canvas and label before a fresh cache read.
+        page.wait_for_function("""() =>
+            document.querySelector('#still').width === 0 &&
+            !document.querySelector('#referenceState').textContent
+        """)
+        page.click("#readStill")
     page.wait_for_function("""() => {
         const status = document.querySelector('#referenceState').textContent;
         return status && status !== 'Opening the saved frame…';
@@ -198,7 +199,7 @@ def read_saved_match(page, index):
     }""")
 
 
-def scripted_lookup(page, expected_count):
+def scripted_lookup(page, expected_count, *, preview_on_select=False):
     page.click("#beginLookup")
     prompt = page.locator("#lookupBar p").inner_text()
     _, opening_quote, hint = prompt.partition("“")
@@ -207,22 +208,28 @@ def scripted_lookup(page, expected_count):
     page.fill("#filterTags", keyword)
     page.click("#searchForm .primary")
     page.wait_for_function(
-        """word => items.length && items.every(i =>
+        """word => !active && items.length && items.every(i =>
             i.data.ranges.some(range => range.keywords.includes(word)))""",
         arg=keyword,
     )
     require(page.locator(".clip button").count() == expected_count)
-    frames = [read_saved_match(page, i) for i in range(expected_count)]
+    frames = [
+        read_saved_match(page, i, preview_on_select=preview_on_select)
+        for i in range(expected_count)
+    ]
     require(None not in frames)
     matches = [index for index, match in enumerate(frames) if match]
-    require(len(matches) == 1 and read_saved_match(page, matches[0]) is True)
+    require(
+        len(matches) == 1
+        and read_saved_match(page, matches[0], preview_on_select=preview_on_select) is True
+    )
     page.click("#confirmLookup")
     for aid in ("keyword", "filter", "thumbnail"):
         page.check(f'input[value="{aid}"]')
     page.click("#finishLookup")
 
 
-def observe(page, server, disconnect, trials, scripted):
+def observe(page, server, disconnect, trials, scripted, *, preview_on_select=False):
     target = secrets.choice(list(trials))
     cue = trials[target]
     attempts = []
@@ -252,9 +259,19 @@ def observe(page, server, disconnect, trials, scripted):
             "n => items.length === n && items.every(i => !i.online && i.complete)", arg=len(trials)
         )
         program = Path(__file__).with_name("lookup.js").read_text()
-        page.evaluate(program, {k: cue[k] for k in ("picture", "duration", "group")})
+        page.evaluate(
+            program,
+            {
+                **{k: cue[k] for k in ("picture", "duration", "group")},
+                "preview_on_select": preview_on_select,
+            },
+        )
         if scripted:
-            scripted_lookup(page, sum(v["group"] == cue["group"] for v in trials.values()))
+            scripted_lookup(
+                page,
+                sum(v["group"] == cue["group"] for v in trials.values()),
+                preview_on_select=preview_on_select,
+            )
         page.wait_for_function("() => !!window.lookupAnswer", timeout=600000, polling=250)
         answer = page.evaluate("() => window.lookupAnswer")
         require(not attempts and not catalog.online(server.session.root))
@@ -272,7 +289,7 @@ def observe(page, server, disconnect, trials, scripted):
     return result
 
 
-def trial(base, browser, sources, apfs, scripted, *, image=None):
+def trial(base, browser, sources, apfs, scripted, *, image=None, preview_on_select=False):
     with drive(base, apfs, image=image) as (root, disconnect):
         session, trials = prepare(sources, root, base / "catalog")
         before = state(root)
@@ -283,7 +300,9 @@ def trial(base, browser, sources, apfs, scripted, *, image=None):
                 viewport={"width": 1200, "height": 840}, service_workers="block"
             )
             try:
-                report = observe(page, server, disconnect, trials, scripted)
+                report = observe(
+                    page, server, disconnect, trials, scripted, preview_on_select=preview_on_select
+                )
             finally:
                 server.shutdown()
                 thread.join()
@@ -291,6 +310,7 @@ def trial(base, browser, sources, apfs, scripted, *, image=None):
         require(before == state(root) and sources == inputs(list(sources)))
     return {
         "scripted": scripted,
+        "preview_on_select": preview_on_select,
         "disconnect": "APFS image" if apfs else "folder rename",
         **report,
     }
@@ -315,7 +335,15 @@ def run_trial(args, sync_playwright):
         with sync_playwright() as pw:
             browser = launch_browser(pw, args.browser, headless=args.check)
             try:
-                report = trial(base, browser, sources, args.apfs, args.check, image=image)
+                report = trial(
+                    base,
+                    browser,
+                    sources,
+                    args.apfs,
+                    args.check,
+                    image=image,
+                    preview_on_select=args.preview_on_select,
+                )
             finally:
                 browser.close()
     finally:
@@ -340,6 +368,9 @@ def main():
         help="3–8 short, distinct MP4 or LRF test files, at most 96 MiB combined",
     )
     p.add_argument("--check", action="store_true", help="use generated files and scripted answers")
+    p.add_argument(
+        "--preview-on-select", action="store_true", help="open the saved frame on a clip name click"
+    )
     p.add_argument(
         "--apfs", action="store_true", help="unmount and remount only a new disposable macOS image"
     )

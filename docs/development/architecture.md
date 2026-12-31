@@ -664,6 +664,12 @@ Only an explicit filter needs the full candidate list. Ordinary web
 searches still check frame availability on the current page alone.
 The temporary filter never enters the saved search format.
 
+[Preview on selection](../decisions/0023-offline-reference.md#preview-on-explicit-selection)
+runs only after an explicit offline selection. The browser serializes
+individual picture reads and keeps the latest waiting selection.
+A selection change invalidates late replies. The guided trial fixes
+the option at launch and records it with the aggregate results.
+
 The [saved frame grid](../decisions/0078-saved-frame-grid.md) sends
 one `reference-sheet` request per group of up to nine IDs. The library
 checks their catalog versions together without probing source files.
