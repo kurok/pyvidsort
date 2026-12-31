@@ -594,6 +594,17 @@ def debrief(report, feedback):
             f"USB reads {usb}.{memory}",
             file=sys.stderr,
         )
+        cpu_rate = resources.get("cpu_seconds_per_reviewed_gib")
+        catalog_rate = resources.get("catalog_bytes_per_reviewed_gib")
+        rates = []
+        if cpu_rate is not None:
+            rates.append(f"CPU {cpu_rate:,} s")
+        if catalog_rate is not None:
+            rates.append(f"catalog {catalog_rate:,} bytes")
+        if rates:
+            print(
+                f"Per GiB of credited reviewed logical bytes, {', '.join(rates)}.", file=sys.stderr
+            )
         debrief_outcomes(arm)
     print(file=sys.stderr)
     debrief_comparison(report)

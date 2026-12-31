@@ -157,6 +157,11 @@ Use synthetic marks to check which moments belonged to rescued clips.
 Keep counts outside exact groups separate and distinguish zero from
 missing labels.
 
+Check [costs per reviewed GiB](creator-trial.md#compare-costs-per-reviewed-gib)
+in `tests.test_review_trial` and `tests.test_observe_review.DebriefTests`.
+With positive credit a measured zero should stay zero. Without credit
+both rates should be unavailable, even when the pass used CPU time.
+
 Run `python -m unittest tests.test_observe_review.DebriefTests` for the
 [review debrief](creator-trial.md#ask-the-reviewer-about-cost). The
 tests use synthetic reports and terminal input. No browser, model or

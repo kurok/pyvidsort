@@ -953,6 +953,52 @@ minus manual** for each cost. A negative change means lower cost with
 assistance. If either USB measurement is unavailable, the USB difference
 stays null. Unlike costs, `seconds_saved` uses manual minus assisted.
 
+### Compare costs per reviewed GiB
+
+Suppose an assisted review used 12 CPU seconds and identified 512 MiB of
+eligible copies for removal. That works out to **24 CPU seconds per
+reviewed GiB**. With a final catalog of 425,984 bytes the same pass
+reports **851,968 catalog bytes per reviewed GiB**. The trial leaves
+all files in place.
+
+The scorer adds two fields to each pass with `resources`. You can
+also read them in the [debrief](#ask-the-reviewer-about-cost).
+
+| Field | Calculation |
+| --- | --- |
+| `cpu_seconds_per_reviewed_gib` | CPU seconds divided by credited GiB |
+| `catalog_bytes_per_reviewed_gib` | Final catalog bytes divided by credited GiB |
+
+One GiB is 1,073,741,824 bytes. Use `reviewed_logical_bytes` for
+the denominator after converting it to GiB. Only rejected eligible
+exact copies with a preferred survivor marked Keep or Protect count.
+Both rates are `null` without credit. A rate too large to represent
+also returns `null`. The debrief omits unavailable rates. Missing
+fields in older reports mean the rates are unknown.
+
+Read the raw totals and goal status alongside the rates. In a timed
+trial each catalog starts with both sets. Its final size includes
+that shared starting cost. A tiny sample can produce a large ratio
+even when the catalog barely grew. A partial review can earn credit
+without reaching its goal. Neither rate predicts the cost of a larger
+library or the amount of space a cleanup would free.
+
+#### Scripted rate check
+
+On 31 December 2026, `python -m tools.observe_review --check --first manual`
+rehearsed both passes in Chrome with generated clips. Both catalogs
+ended at 36,864 bytes. Recalculating from the credited bytes
+below reproduced each reported rate.
+
+| Scripted pass | Credited bytes | CPU seconds | CPU seconds per reviewed GiB |
+| --- | ---: | ---: | ---: |
+| Manual | 148,860 | 0.0243 | 175.278290 |
+| Assisted | 145,739 | 0.0393 | 289.545377 |
+
+USB counters were unavailable and no source stamps changed. These
+small samples illustrate the effect of the denominator. No creator
+rated the assistance or made a cleanup decision.
+
 ## Interpret the comparison
 
 The [scripted camera comparison](../results/walkthrough.md#matched-playback-in-both-orders)

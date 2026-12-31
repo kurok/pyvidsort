@@ -67,8 +67,23 @@ cannot establish a time saving. Missing labels and unreadable counters
 give no evidence of zero misses or zero reads. Avoid computing a winner
 from these quantities. Only the reviewer can judge the trade-off.
 
-Keep the summary on the terminal. No new fields enter the JSON, no clip
-or label details enter the browser and no answer changes a result.
+Keep the summary on the terminal. Displaying it leaves the scored JSON
+unchanged. No clip or label details enter the browser through this step
+and no answer changes a result.
+
+### Cost per reviewed GiB
+
+Two reviews may identify different amounts of eligible footage. Report
+[CPU and catalog costs per reviewed GiB](../development/creator-trial.md#compare-costs-per-reviewed-gib)
+when a pass supplies resource measurements. Reuse the bytes credited
+by the scorer, including partial progress. A target or a raw sum of
+rejections would give credit for work the reviewer did not establish.
+Leave both rates unknown with zero credit.
+
+Retain raw totals and the existing comparison rules. Final catalog
+size includes the initial catalog and cannot measure incremental
+growth. The rates describe one pass. They cannot establish a time
+saving, change a default or authorize a cleanup.
 
 ## Alternatives and consequences
 

@@ -73,21 +73,36 @@ def check_exact(report, volume, expected, rows):
     }
 
 
+def per_reviewed_gib(measured, credited):
+    """Scale before float conversion so only the final rate can overflow."""
+    if not credited:
+        return None
+    numerator, denominator = measured.as_integer_ratio()
+    try:
+        return round((numerator * 2**30) / (denominator * credited), 6)
+    except OverflowError:
+        return None
+
+
 def resources(data, credited):
     """Keep USB counter gaps distinct from a measured zero or a logical estimate."""
     require(
         isinstance(data, dict) and set(data) == {"cpu_seconds", "catalog_bytes", "usb_read_bytes"}
     )
+    cpu = seconds(data["cpu_seconds"])
+    catalog = count(data["catalog_bytes"])
     reads = data["usb_read_bytes"]
     if reads is not None:
         count(reads)
     return {
-        "cpu_seconds": seconds(data["cpu_seconds"]),
-        "catalog_bytes": count(data["catalog_bytes"]),
+        "cpu_seconds": cpu,
+        "catalog_bytes": catalog,
         "usb_read_bytes": reads,
         "usb_bytes_per_reviewed_byte": (
             round(reads / credited, 6) if credited and reads is not None else None
         ),
+        "cpu_seconds_per_reviewed_gib": per_reviewed_gib(cpu, credited),
+        "catalog_bytes_per_reviewed_gib": per_reviewed_gib(catalog, credited),
     }
 
 

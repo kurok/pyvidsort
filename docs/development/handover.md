@@ -175,6 +175,8 @@ and comparable review difficulty separately.
   projected savings from measured free space. Quarantine alone frees zero bytes.
   Use the [optional debrief](creator-trial.md#ask-the-reviewer-about-cost)
   to check incomplete goals and review outcomes before asking about costs.
+  Compare [costs per reviewed GiB](creator-trial.md#compare-costs-per-reviewed-gib)
+  alongside raw totals. Record how many bytes earned credit in each pass.
 
 ## What is already fixed
 
