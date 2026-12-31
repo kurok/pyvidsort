@@ -65,6 +65,25 @@ function playbackNote(text = "") {
   $("playback").hidden = !text;
   showMessage($("playback"), text);
 }
+let rangePlayback = null;
+$("pauseAtRangeEnd").onchange = () => {
+  if (!$("pauseAtRangeEnd").checked) rangePlayback = null;
+};
+video.addEventListener("seeking", () => {
+  if (rangePlayback && (video.currentTime < rangePlayback.start || video.currentTime > rangePlayback.end))
+    rangePlayback = null;
+});
+video.addEventListener("pause", () => {
+  if (video.paused) rangePlayback = null;
+});
+video.addEventListener("timeupdate", () => {
+  if (!rangePlayback || video.seeking || (video.paused && !video.ended)) return;
+  const { end } = rangePlayback;
+  if (video.currentTime < end) return;
+  rangePlayback = null;
+  video.pause();
+  if (video.currentTime > end) video.currentTime = end;
+});
 // Split at commas. Quotation marks around a keyword keep its comma, as in a CSV file. Curly ones
 // count too, because macOS can insert them. At any other place they are a part of the keyword.
 const splitWords = (id) =>
@@ -78,6 +97,7 @@ const splitWords = (id) =>
 const words = (id) => splitWords(id).map((entry) => entry.word);
 $("pair").onclick = async () => {
   if (selected.size !== 2) return;
+  rangePlayback = null;
   video.pause();
   try {
     const { cards } = await request("pair", { ids: [...selected] });
@@ -299,6 +319,7 @@ function showProposals(item, proposals) {
     for (const moment of moments) {
       const jump = node("button", momentLabel(moment, " · "));
       jump.onclick = () => {
+        rangePlayback = null;
         video.pause();
         video.currentTime = moment.at;
       };
@@ -673,6 +694,7 @@ async function inspectClip(options) {
     const listen = (time, text) => {
       const b = node("button", text + " · " + time.toFixed(3) + " s");
       b.onclick = () => {
+        rangePlayback = null;
         video.currentTime = time;
         video.play().catch(() => playbackNote("Playback failed. Check the original in another player."));
       };
@@ -775,6 +797,7 @@ async function choose(item, reconnecting = false) {
   clearReference();
   const id = ++opening;
   active = item;
+  rangePlayback = null;
   video.pause();
   video.removeAttribute("src");
   video.load();
@@ -786,6 +809,7 @@ async function choose(item, reconnecting = false) {
   $("keywordSources").hidden = !item?.data.keywords.length;
   $("origins").replaceChildren();
   $("selects").replaceChildren();
+  $("rangeEndPreference").hidden = !item?.editable || !item.data.ranges.length;
   $("suggestions").hidden = true;
   $("proposals").replaceChildren();
   $("facts").textContent = "";
@@ -830,21 +854,28 @@ async function choose(item, reconnecting = false) {
     .join(" · ");
   for (const tag of d.keywords) $("tags").append(node("span", tag));
   const matches = new Set(item.matching_ranges);
+  let seek = reconnecting ? (item.resume_at ?? item.seek) : item.seek;
   d.ranges.forEach((s, index) => {
     const b = node(
       "button",
       [s.start + "–" + s.end + " s", s.name, ...s.keywords, s.notes].filter(Boolean).join(" · "),
     );
     if (matches.has(index)) b.prepend(node("strong", "Match"), " · ");
-    b.disabled = !item.editable;
+    b.disabled = true;
     b.onclick = () => {
-      video.currentTime = s.start;
-      video.play().catch((e) => playbackNote(e.message));
+      const boundary = $("pauseAtRangeEnd").checked ? { start: s.start, end: s.end } : null;
+      rangePlayback = boundary;
+      seek = s.start;
+      video.currentTime = seek;
+      video.play().catch((e) => {
+        if (id !== opening || rangePlayback !== boundary) return;
+        rangePlayback = null;
+        if (e.name !== "AbortError") playbackNote(e.message);
+      });
     };
     $("selects").append(b);
   });
   if (!item.editable) return true;
-  const seek = reconnecting ? (item.resume_at ?? item.seek) : item.seek;
   try {
     const r = await request("open", {
       id: item.id,
@@ -856,6 +887,7 @@ async function choose(item, reconnecting = false) {
     if (r.card.duration) {
       $("openPlayer").hidden = false;
       $("openPlayer").onclick = () => {
+        rangePlayback = null;
         video.pause();
         const startAt = video.readyState ? video.currentTime : seek;
         window.inspectPair([{ ...r.card, startAt }], request, () => search(), item.volume);
@@ -867,13 +899,16 @@ async function choose(item, reconnecting = false) {
         $("storeStill").disabled = false;
       }
     };
-    video.onerror = () =>
+    video.onerror = () => {
+      rangePlayback = null;
       playbackNote(
         r.card.duration
           ? "This browser cannot play the original. Choose Inspect clip for a compatible preview."
           : "Unable to play. Check the source. " + durationHelp,
       );
+    };
     video.src = "/media/" + r.media + "/original";
+    for (const button of $("selects").children) button.disabled = false;
     showProposals(item, r.proposals);
     return true;
   } catch (e) {

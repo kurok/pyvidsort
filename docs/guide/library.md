@@ -269,6 +269,25 @@ of **Rename**. There, quotation marks are a part of the keyword, and a new keywo
 a comma is refused. A saved or imported keyword that contains a comma stays as it is.
 You can enter it as the old spelling, without quotation marks around it, to replace it.
 
+### Pause after a saved shot
+
+To check a short shot without playing the rest of a long recording,
+open an online clip with saved ranges. Turn on **Pause at range end**
+and click a range, for example **4–5 s · water**. The library plays
+from 4 seconds and pauses at the end of that range. Press Play to
+continue or click the range again to replay it.
+
+The option starts off each time you load the page. It stays as you
+set it when you switch clips. Turning it on does not start the player
+or interrupt ordinary playback. If you [chose a shot offline](#choose-a-later-matching-shot),
+reconnect first, then click its range button to play just that shot.
+Choosing a different range replaces the stop. Seeking outside the
+range, pausing manually or clearing the option cancels it.
+
+Browser timing can let a little extra sound or video through before
+the pause. Use this to review a shot. It does not trim the recording,
+change the saved boundaries or make a cleanup decision.
+
 ### What a match shows
 
 If your search matches a saved range, the result shows it before you open the

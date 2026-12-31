@@ -238,6 +238,18 @@ found both hits on one generated clip. With the folder hidden there
 were zero media requests. After the folder returned, the first frame
 played at 4.083 seconds. Source stamps were unchanged.
 
+For [Pause at range end](../guide/library.md#pause-after-a-saved-shot),
+run `python -m unittest -k pauses_once tests.test_library` with
+Chrome configured. On a generated clip longer than five seconds,
+reconnect at 4 seconds and check that the player stays paused.
+Enable the option and click a 4–5 second range. Check for a pause
+at 5 seconds and confirm that Play continues beyond that point.
+
+On 31 December 2026, headless Chrome on macOS requested no media
+while the three generated clips were offline. Reconnect opened
+paused. Playing the 4–5 second range stopped at 5 seconds. Pressing
+Play continued beyond 5.5 seconds. Source stamps stayed unchanged.
+
 Run `python -m unittest -k reference_sheet tests.test_reconnect_selection`
 to check the [saved frame grid](../guide/library.md#browse-saved-frames-together).
 The server rejects repeated or malformed IDs and oversized groups.

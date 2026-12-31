@@ -531,6 +531,23 @@ reconnecting. [ADR 0079](../decisions/0079-same-range-search.md#all-matching-ran
 preserves the first seek and the original clip checks. Independent
 identification and replay of a shot remain unverified.
 
+[PR #345](https://github.com/kurok/pyvidsort/pull/345) merged at
+[`52e6bc6`](https://github.com/kurok/pyvidsort/commit/52e6bc6e225fd54bc580ef6753b26277b82309c5)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52956447905).
+[PR #346](https://github.com/kurok/pyvidsort/pull/346) followed at
+[`944edc4`](https://github.com/kurok/pyvidsort/commit/944edc4c00284875d19b6abed534ae145ce256bc)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52956458421).
+Both merged trees matched the reviewed changes on their respective bases.
+
+### Review one saved shot at a time
+
+For [#2](https://github.com/kurok/pyvidsort/issues/2) and
+[#31](https://github.com/kurok/pyvidsort/issues/31), the library can
+[pause after a saved shot](../guide/library.md#pause-after-a-saved-shot)
+when a creator clicks its range button. [ADR 0065](../decisions/0065-offline-range-choice.md#pause-after-playing-a-saved-range)
+keeps reconnect paused and the stop local to the player. A creator
+still needs to identify and replay the intended shot independently.
+
 ### Physical drive follow-up
 
 The four direct recovery tests of [#162](https://github.com/kurok/pyvidsort/issues/162)

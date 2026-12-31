@@ -28,6 +28,21 @@ saved start as `resume_at` on that result. Open paused. Keep `seek` and
 one range. Its earliest match remains the search position when a
 reviewer chooses another start.
 
+## Pause after playing a saved range
+
+A reviewer may want to check a short shot and hear its sound without
+continuing into the next take. Provide an [optional pause at the
+end](../guide/library.md#pause-after-a-saved-shot) for the library's
+saved range buttons. Reconnecting still opens a paused player. Never
+start playback or set a stop just because a search found a range.
+
+Use the current player's media clock. Remove the stop after the
+pause so normal playback can continue. Replace it on a new range
+and discard it on a clip change or a seek outside the range. This
+avoids decoding and storing separate previews. Browser event timing
+can allow some playback past the end. The saved range, export times
+and cleanup decisions stay untouched.
+
 ## Alternatives and consequences
 
 Replacing the search time would make the result label misleading. Trusting
@@ -42,3 +57,8 @@ Run `python -m unittest tests.test_reconnect_selection` and the
 The browser opens the same clip at 4 seconds by default and 1 second by
 choice. The backend tests change the revision, index, boundaries and duration
 and check that stale requests fail without editing the catalog or clip.
+
+The [library browser test](../../tests/test_library.py) checks the
+default, one pause, resuming, replacing the active range and clearing
+a stale stop. Use the [generated playback check](../development/testing.md#local-browser-review)
+to verify a real media clock.
