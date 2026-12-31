@@ -15,6 +15,11 @@ go at the top. Earlier counts describe the project on the date shown.
   Focused browser checks cover continuing after a stop and changing
   the selected range. Playback alone never changes a mark.
 
+- 31 December 2026 · [Range label edits](0082-range-label-edits.md)
+  use [versioned metadata](0012-creator-library.md) and leave the
+  [whole-clip correction](0081-library-keyword-correction.md) separate.
+  Focused checks cover stale edits, label scope and undo.
+
 - 31 December 2026 · [All matching ranges](0079-same-range-search.md#all-matching-ranges)
   keep [offline range choice](0065-offline-range-choice.md) intact.
   Focused CLI and library checks cover playback order, selection of
