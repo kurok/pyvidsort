@@ -35,6 +35,19 @@ Keep direct application reads separate from device activity and budget
 charges. Report catalog and cache sizes at the end of each stage.
 Do not collect new identifiers or change the measured work.
 
+### Display stage costs
+
+Generate the [optional summary](../results/test-history.md#read-the-benchmark-summary)
+after measurement. Print aggregate readings to standard error and
+reserve standard output for JSON. Use the report's existing decisions
+about comparable pairs. Omit unavailable readings. Preserve the
+failure status and any instructions for retrying an exact comparison.
+
+For cache and temporary storage compare the observed peaks within
+each stage when both passes have samples. Final sizes alone can hide
+a temporary spike. Reuse the samples so that asking for a summary
+does not start a sampler. Each category has its own peak time.
+
 ## Alternatives and consequences
 
 A percentage has no useful denominator for a zero first reading.

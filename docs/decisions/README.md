@@ -106,7 +106,7 @@ came with the segment feature.
 | [0074](0074-firefox-creator-trials.md) | Accepted | Offer a managed Firefox session for offline lookup and accuracy labeling |
 | [0075](0075-offline-search-errors.md) | Accepted | Count missing and extra clips, isolate range contributions and compare errors across passes |
 | [0076](0076-guided-manual-tagging.md) | Accepted | Time a standalone manual tagging pass without an inference runtime |
-| [0077](0077-repeat-scan-costs.md) | Accepted | Report signed repeat costs for comparable benchmark stages |
+| [0077](0077-repeat-scan-costs.md) | Accepted | Summarize benchmark stages and compare repeat costs and storage peaks |
 | [0078](0078-saved-frame-grid.md) | Accepted | Browse saved pictures in small groups without opening source clips |
 | [0079](0079-same-range-search.md) | Accepted | Match saved ranges by text, keywords and duration, then seek to the first hit |
 | [0080](0080-review-preflight.md) | Accepted | Check whether two folders can support a storage review before collecting labels |

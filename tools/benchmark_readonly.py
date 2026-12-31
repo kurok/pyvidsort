@@ -205,23 +205,28 @@ def totals(home, data):
     }
 
 
+def stage_readings(stats):
+    """Extract aggregate measurements, including optional per-stage samples."""
+    metrics = stats.get("metrics", stats)  # First JPEG metrics are already at the top level.
+    peaks = stats.get("storage", {}).get("peak_bytes", {})
+    return {
+        "elapsed_seconds": metrics.get("elapsed_seconds"),
+        "cpu_seconds": metrics.get("cpu_seconds"),
+        "measured_read_bytes": metrics.get("measured_read_bytes"),
+        "catalog_bytes": stats.get("catalog_bytes"),
+        "cache_bytes": stats.get("cache_bytes"),
+        "device_read_bytes": stats.get("device_read_bytes"),
+        "sampled_peak_rss_bytes": stats.get("sampled_memory", {}).get("peak_rss_bytes"),
+        "sampled_peak_cache_bytes": peaks.get("cache"),
+        "sampled_peak_temporary_bytes": peaks.get("temporary"),
+    }
+
+
 def repeat_cost_delta(cold, warm):
     """Subtract the measurements the two passes have in common."""
-
-    def readings(stats):
-        return {
-            "elapsed_seconds": stats["metrics"].get("elapsed_seconds"),
-            "cpu_seconds": stats["metrics"].get("cpu_seconds"),
-            "measured_read_bytes": stats["metrics"].get("measured_read_bytes"),
-            "catalog_bytes": stats["catalog_bytes"],
-            "cache_bytes": stats["cache_bytes"],
-            "device_read_bytes": stats.get("device_read_bytes"),
-            "sampled_peak_rss_bytes": stats.get("sampled_memory", {}).get("peak_rss_bytes"),
-        }
-
-    first = readings(cold)
+    first = stage_readings(cold)
     delta = {}
-    for key, repeated in readings(warm).items():
+    for key, repeated in stage_readings(warm).items():
         initial = first[key]
         value = repeated - initial if initial is not None and repeated is not None else None
         delta[key] = round(value, 4) if value is not None and key.endswith("_seconds") else value
@@ -583,6 +588,81 @@ def measure(
     return finish()
 
 
+_SCAN_LABELS = (("inventory", "Inventory"), ("light", "Light"), ("deep", "Deep"))
+_ANALYSIS_LABELS = (("analyze", "Analyze"), ("rank", "Rank"))
+_TIMING_FIELDS = (
+    ("elapsed_seconds", "elapsed", ".4f", "s"),
+    ("cpu_seconds", "CPU", ".4f", "s"),
+    ("measured_read_bytes", "measured reads", ",d", "B"),
+    ("device_read_bytes", "device reads", ",d", "B"),
+)
+_PEAK_FIELDS = (
+    ("sampled_peak_rss_bytes", "sampled RSS peak", ",d", "B"),
+    ("sampled_peak_cache_bytes", "sampled cache peak", ",d", "B"),
+    ("sampled_peak_temporary_bytes", "sampled temp peak", ",d", "B"),
+)
+
+
+def format_readings(readings, fields, *, sign=""):
+    return ", ".join(
+        f"{label} {value:{sign}{fmt}} {unit}"
+        for key, label, fmt, unit in fields
+        if (value := readings.get(key)) is not None
+    )
+
+
+def benchmark_summary(report):
+    """Format only fixed stage labels and aggregate numbers from a finished report."""
+    state = "complete" if report["complete"] else "incomplete"
+    lines = [f"Sampled {report['selected']} of {report['inventory_count']} clips ({state})"]
+    incomplete = report["incomplete_stages"]
+    fields = (
+        *_TIMING_FIELDS,
+        ("catalog_bytes_per_clip", "catalog", ",.2f", "B/clip"),
+        *_PEAK_FIELDS,
+    )
+
+    def append_stage(key, label, stats):
+        readings = {
+            **stage_readings(stats),
+            "catalog_bytes_per_clip": stats.get("catalog_bytes_per_clip"),
+        }
+        state = " (incomplete)" if key in incomplete else ""
+        lines.append(f"{label}{state}  {format_readings(readings, fields)}")
+
+    def append_pairs(stages, labels):
+        for key, label in labels:
+            for suffix, pass_label in (("cold", "first"), ("warm", "repeat")):
+                pass_key = f"{key}_{suffix}"
+                if pass_key in stages:
+                    append_stage(pass_key, f"{label} {pass_label}", stages[pass_key])
+
+    append_pairs(report["scans"], _SCAN_LABELS)
+    if "exact" in report:
+        append_stage("exact", "Exact comparison", report["exact"])
+    append_pairs(report, _ANALYSIS_LABELS)
+    jpeg = report.get("first_jpeg")
+    if jpeg is not None and jpeg.get("elapsed_seconds") is not None:
+        append_stage("first_jpeg", "First JPEG", jpeg)
+    elif "first_jpeg" in incomplete:
+        lines.append("First JPEG (incomplete)")
+
+    delta_fields = (
+        *_TIMING_FIELDS,
+        ("catalog_bytes", "catalog", ",d", "B"),
+        ("cache_bytes", "ending cache", ",d", "B"),
+        *_PEAK_FIELDS,
+    )
+    comparisons = [
+        f"{label}  {format_readings(cost, delta_fields, sign='+')}"
+        for key, label in (*_SCAN_LABELS, *_ANALYSIS_LABELS)
+        if (cost := report["repeat_costs"].get(key)) is not None
+    ]
+    if comparisons:
+        lines.extend(("Repeat minus first", *comparisons))
+    return "\n".join(lines)
+
+
 class PrivateArgumentParser(argparse.ArgumentParser):
     def error(self, message):
         super().error("Invalid measurement input or options. Use --help for usage.")
@@ -592,6 +672,7 @@ def main():
     p = PrivateArgumentParser(prog="python -m tools.benchmark_readonly", description=__doc__)
     p.add_argument("input", type=Path)
     p.add_argument("--limit", type=int, choices=range(1, 21), metavar="1-20", default=16)
+    p.add_argument("--summary", action="store_true", help="print an aggregate summary to stderr")
     stages = p.add_mutually_exclusive_group()
     stages.add_argument("--rank", action="store_true")
     stages.add_argument(
@@ -673,6 +754,8 @@ def main():
         print(json.dumps(report, indent=2))
         if retry := report.get("exact", {}).get("retry"):
             print(retry, file=sys.stderr)
+        if args.summary:
+            print(benchmark_summary(report), file=sys.stderr)
         if not report["complete"]:
             raise SystemExit(1)
     except USBTrialError as exc:

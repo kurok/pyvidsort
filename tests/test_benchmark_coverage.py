@@ -138,6 +138,9 @@ class CoverageTests(unittest.TestCase):
             (home / "catalog.sqlite").write_bytes(bytes(640 if warm else 512))
             data["device_read_bytes"] = 52 if warm else 0
             data["sampled_memory"] = {"peak_rss_bytes": 0 if warm else 100}
+            data["storage"] = {
+                "peak_bytes": {"cache": 0 if warm else 45, "temporary": 60 if warm else 0}
+            }
             return data
 
         with (
@@ -154,6 +157,8 @@ class CoverageTests(unittest.TestCase):
             "cache_bytes": -30,
             "device_read_bytes": 52,
             "sampled_peak_rss_bytes": -100,
+            "sampled_peak_cache_bytes": -45,
+            "sampled_peak_temporary_bytes": 60,
         }
         analysis = {**scans, "measured_read_bytes": -30}
         self.assertEqual(
@@ -177,6 +182,7 @@ class CoverageTests(unittest.TestCase):
             if warm:
                 data["sampled_memory"] = {"peak_rss_bytes": None}
                 data["device_read_bytes"] = 0
+                data["storage"] = {"peak_bytes": {"cache": 0}}
             else:
                 data["sampled_memory"] = {"peak_rss_bytes": 0}
             return data
@@ -191,6 +197,8 @@ class CoverageTests(unittest.TestCase):
             "cache_bytes": 0,
             "device_read_bytes": None,
             "sampled_peak_rss_bytes": None,
+            "sampled_peak_cache_bytes": None,
+            "sampled_peak_temporary_bytes": None,
         }
         self.assertEqual(
             report.get("repeat_costs"), dict.fromkeys(("inventory", "light", "deep"), expected)
@@ -364,12 +372,90 @@ class CoverageTests(unittest.TestCase):
             self.assertEqual(self.reads, [b"preview", b"other"] if extra else [b"preview"])
             self.assertEqual(report is None, not extra)
 
+    def test_summary_is_opt_in_and_preserves_stdout_json(self):
+        base_stage = self.stage
+
+        def stage(home, command, *args, **kwargs):
+            warm = (home / "catalog.sqlite").exists()
+            data = base_stage(home, command, *args, **kwargs)
+            data["metrics"].update(elapsed_seconds=1.25 if warm else 2.5, cpu_seconds=0.5)
+            data["device_read_bytes"] = 0 if warm else 100
+            data["sampled_memory"] = {"peak_rss_bytes": 256}
+            data["storage"] = {
+                "peak_bytes": {"cache": 0 if warm else 64, "temporary": 0 if warm else 128}
+            }
+            return data
+
+        preview = {
+            "elapsed_seconds": 0.125,
+            "cpu_seconds": 0.0625,
+            "measured_read_bytes": 16,
+            "source": self.proxy,
+        }
+        with patch.object(self, "stage", side_effect=stage):
+            status, out, err, _, _ = self.run_main("--rank", preview=preview)
+            summary_status, summary_out, summary, _, _ = self.run_main(
+                "--rank", "--summary", preview=preview
+            )
+
+        self.assertEqual((status, summary_status, err), (0, 0, ""))
+        self.assertEqual(summary_out, out)
+        self.assertIn("Sampled 1 of 1 clips (complete)", summary)
+        for label in ("Inventory", "Light", "Deep", "Analyze", "Rank"):
+            self.assertIn(f"{label} first", summary)
+            self.assertIn(f"{label} repeat", summary)
+        self.assertIn("Exact comparison", summary)
+        self.assertIn("First JPEG  elapsed 0.1250 s", summary)
+        self.assertIn("elapsed 2.5000 s, CPU 0.5000 s, measured reads 0 B", summary)
+        self.assertIn("device reads 100 B, catalog 512.00 B/clip", summary)
+        self.assertIn("sampled RSS peak 256 B", summary)
+        self.assertIn("sampled cache peak 64 B, sampled temp peak 128 B", summary)
+        self.assertIn("Repeat minus first", summary)
+        self.assertIn("elapsed -1.2500 s, CPU +0.0000 s, measured reads +0 B", summary)
+        self.assertIn("sampled cache peak -64 B, sampled temp peak -128 B", summary)
+        for name in (str(self.source), self.master, self.proxy):
+            self.assertNotIn(name, summary)
+
+    def test_summary_uses_repeat_cost_gating_and_omits_unavailable_readings(self):
+        seen = set()
+        base_stage = self.stage
+
+        def stage(home, command, *args, **kwargs):
+            warm = home in seen
+            seen.add(home)
+            data = base_stage(home, command, *args, **kwargs)
+            if "light" in args:
+                data["clips"][0]["metadata"] = None if warm else {"streams": []}
+            if "deep" in args and not warm:
+                data["warnings"] = [f"Private warning for {self.master}"]
+            return data
+
+        with patch.object(self, "stage", side_effect=stage):
+            status, out, summary, _, _ = self.run_main("--scans-only", "--summary")
+        self.assertEqual(status, 1)
+        self.assertEqual(json.loads(out)["incomplete_stages"], ["deep_cold"])
+        self.assertIn("Sampled 1 of 1 clips (incomplete)", summary)
+        observed, comparisons = summary.split("Repeat minus first")
+        self.assertIn("Light repeat", observed)
+        self.assertIn("Deep first (incomplete)", observed)
+        self.assertIn("Inventory", comparisons)
+        for unused in ("Light", "Deep"):
+            self.assertNotIn(unused, comparisons)
+        for unavailable in (
+            "device reads",
+            "sampled",
+            "First JPEG",
+            "Private warning",
+            self.master,
+        ):
+            self.assertNotIn(unavailable, summary)
+
     def test_partial_exact_check_returns_aggregates_and_nonzero_status(self):
         self.incomplete = {"duplicates"}
         with (
             patch.object(benchmark, "execute", side_effect=self.stage),
-            patch.object(benchmark, "first_preview", return_value={"source": "master"}),
-            patch.object(sys, "argv", ["trial", str(self.source)]),
+            patch.object(benchmark, "first_preview", return_value=None),
+            patch.object(sys, "argv", ["trial", str(self.source), "--summary"]),
             redirect_stdout(io.StringIO()) as out,
             redirect_stderr(io.StringIO()) as err,
             self.assertRaises(SystemExit) as stop,
@@ -377,11 +463,13 @@ class CoverageTests(unittest.TestCase):
             benchmark.main()
         self.assertEqual(stop.exception.code, 1)
         self.assertIn("Duplicates are unknown.", err.getvalue())
+        self.assertIn("Exact comparison (incomplete)", err.getvalue())
+        self.assertIn("First JPEG (incomplete)", err.getvalue().splitlines())
         self.assertNotIn(self.master, err.getvalue())
         report = json.loads(out.getvalue())
         self.assertIsNone(report["exact"]["groups"])
         self.assertFalse(report["complete"])
-        self.assertEqual(report["incomplete_stages"], ["exact"])
+        self.assertEqual(report["incomplete_stages"], ["exact", "first_jpeg"])
         self.assertEqual(set(report["repeat_costs"]), {"inventory", "light", "deep", "analyze"})
         self.assertNotIn(self.master, out.getvalue())
 
@@ -402,7 +490,7 @@ class CoverageTests(unittest.TestCase):
         self.assertGreater(len(names), 1)
         return names
 
-    def run_main(self, *flags, missing=()):
+    def run_main(self, *flags, missing=(), preview=None):
         """Run the tool with stub stages and stand-ins for the packages of the audio extra."""
         folder = self.home / "packages"
         folder.mkdir(exist_ok=True)
@@ -413,7 +501,7 @@ class CoverageTests(unittest.TestCase):
             patch.object(sys, "argv", ["trial", str(self.source), *flags]),
             patch.object(benchmark, "execute", side_effect=self.stage) as execute,
             patch.object(benchmark, "roster", wraps=benchmark.roster) as roster,
-            patch.object(benchmark, "first_preview", return_value={"source": "master"}),
+            patch.object(benchmark, "first_preview", return_value=preview or {"source": "master"}),
             redirect_stdout(out),
             redirect_stderr(err),
         ):

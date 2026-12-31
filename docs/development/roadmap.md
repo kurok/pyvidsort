@@ -130,6 +130,15 @@ The [generated test](../results/tagging.md#generated-offline-check)
 verified both outcomes against disconnected catalogs. Independent
 labels and timed manual and assisted passes are still needed.
 
+### Read benchmark results in the terminal
+
+For [#31](https://github.com/kurok/pyvidsort/issues/31),
+[`--summary`](../results/test-history.md#read-the-benchmark-summary)
+shows the measured stages and the changes on repeat. With storage
+sampling enabled, [ADR 0077](../decisions/0077-repeat-scan-costs.md#display-stage-costs)
+also covers peak cache and temporary file comparisons. The creator
+walkthrough still needs a timed review and offline replay.
+
 ### Compare repeat costs on local copies
 
 For [#31](https://github.com/kurok/pyvidsort/issues/31), the

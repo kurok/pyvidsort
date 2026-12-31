@@ -17,6 +17,10 @@ separate backup.
   Add `--show-progress` to the guided trial to see which frames
   you have already viewed and open the next unseen one.
 
+- [Read first and repeat scan costs in the terminal](docs/results/test-history.md#read-the-benchmark-summary).
+  Add `--summary` to the read-only benchmark. With `--sample-storage`
+  the report also compares peak cache and temporary file sizes.
+
 - [Find shots by duration](docs/guide/library.md#find-shots-by-duration)
   in the library and terminal. Apply the same limits to a range export
   before adding extra time for editing.
