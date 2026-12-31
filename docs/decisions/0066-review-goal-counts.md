@@ -24,6 +24,9 @@ and starting a timed review. Apply the byte tolerance only to the overall
 eligible totals. When scoring existing exports, keep each pass and list
 the mismatched counts. Withhold paired time and resource differences.
 
+[ADR 0080](0080-review-preflight.md) uses the same counts to check
+whether a pair of folders can support a proposed goal before labeling.
+
 ## Alternatives and consequences
 
 Matching every file size would rule out many comparable sets of camera

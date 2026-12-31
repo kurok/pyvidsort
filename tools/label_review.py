@@ -1,8 +1,8 @@
-"""Prepare a private, versioned worksheet for two matched creator review sets."""
+"""Check two creator review sets or prepare a private, versioned worksheet."""
 
-import argparse
 import bisect
 import itertools
+import json
 import os
 from contextlib import closing, nullcontext
 from pathlib import Path
@@ -24,6 +24,7 @@ from tools.evaluate_review import (
     score,
     span,
 )
+from tools.evaluate_tags import PrivateArgumentParser
 from tools.trial_report import destination
 
 MODES = observe_review.MODES
@@ -230,13 +231,23 @@ def fitting(left, right, tolerance):
                 yield copies
 
 
-def check_holds(sets, goal, tolerance):
-    """Refuse sets before labeling if no choice of holds can match them."""
+def hold_mismatch(sets, goal, tolerance):
+    """Identify why no choice of holds can match the copy workload."""
     left, right = (holds(sets[mode], goal) for mode in MODES)
     if any(fitting(left, right, tolerance)):
+        return None
+    return "max_byte_difference" if left.keys() & right.keys() else "copy_workload"
+
+
+def check_holds(sets, goal, tolerance):
+    """Refuse sets before labeling if no choice of holds can match them."""
+    mismatch = hold_mismatch(sets, goal, tolerance)
+    if mismatch is None:
         return
     change = (
-        "larger --max-byte-difference" if left.keys() & right.keys() else "smaller --goal-bytes"
+        "larger --max-byte-difference"
+        if mismatch == "max_byte_difference"
+        else "smaller --goal-bytes"
     )
     raise Unfinished(
         f"No labels can match the copies in these sets. Use a {change} or other sets. "
@@ -321,11 +332,15 @@ def recheck(home, roots, sets):
                 library.checked(index, item)
 
 
-def check_match(sets, goal, duration_gap):
+def match_mismatches(sets, goal, duration_gap):
     left, right = (sets[mode] for mode in MODES)
-    require(len(left["clips"]) == len(right["clips"]))
-    require(len(left["exact"]["groups"]) == len(right["exact"]["groups"]))
-    require(all(mode["exact"]["logical_potential_bytes"] >= goal for mode in (left, right)))
+    mismatches = []
+    if len(left["clips"]) != len(right["clips"]):
+        mismatches.append("clip_count")
+    if len(left["exact"]["groups"]) != len(right["exact"]["groups"]):
+        mismatches.append("exact_groups")
+    if any(sets[mode]["exact"]["logical_potential_bytes"] < goal for mode in MODES):
+        mismatches.append("goal_bytes")
 
     # Check the media profile with catalog data alone, before collecting human labels.
     roster_only = {"max_duration_difference_ms": duration_gap}
@@ -336,16 +351,13 @@ def check_match(sets, goal, duration_gap):
                 for path, clip in sets[mode]["clips"].items()
             }
         }
-    mismatches = []
-    matched_media(
+    largest = matched_media(
         roster_only, sets, (None, None), {mode: {} for mode in MODES}, mismatches, versioned=True
     )
-    require(not mismatches)
+    return mismatches, largest
 
 
-def trial(
-    base, browser, roots, goal, max_byte_difference, max_duration_difference_ms, *, scripted=False
-):
+def scan(base, roots, goal, max_byte_difference, max_duration_difference_ms):
     require(count(goal) > 0)
     count(max_byte_difference)
     count(max_duration_difference_ms)
@@ -353,7 +365,46 @@ def trial(
     before = {mode: roster(roots[mode]) for mode in MODES}
     home = base / "preflight"
     sets = observe_review.scan_sets(home, roots, MODES)
-    check_match(sets, goal, max_duration_difference_ms)
+    return home, before, sets
+
+
+def preflight(base, roots, goal, max_byte_difference, max_duration_difference_ms):
+    home, before, sets = scan(base, roots, goal, max_byte_difference, max_duration_difference_ms)
+    mismatches, largest = match_mismatches(sets, goal, max_duration_difference_ms)
+    if "goal_bytes" not in mismatches:
+        mismatch = hold_mismatch(sets, goal, max_byte_difference)
+        if mismatch is not None:
+            mismatches.append(mismatch)
+    report = {
+        "schema": 1,
+        "command": "label-review-preflight",
+        "suitable": not mismatches,
+        "mismatches": mismatches,
+        "goal_bytes": goal,
+        "max_byte_difference": max_byte_difference,
+        "max_duration_difference_ms": max_duration_difference_ms,
+        "shared_groups": sets["shared_groups"],
+        "largest_duration_difference_ms": largest,
+    }
+    for mode in MODES:
+        exact = sets[mode]["exact"]
+        report[mode] = {
+            "clips": len(sets[mode]["clips"]),
+            "exact_groups": len(exact["groups"]),
+            "exact_copies": sum(len(group["copies"]) for group in exact["groups"]),
+            "logical_potential_bytes": exact["logical_potential_bytes"],
+        }
+    recheck(home, roots, sets)
+    require(all(roster(roots[mode]) == before[mode] for mode in MODES))
+    return report
+
+
+def trial(
+    base, browser, roots, goal, max_byte_difference, max_duration_difference_ms, *, scripted=False
+):
+    home, before, sets = scan(base, roots, goal, max_byte_difference, max_duration_difference_ms)
+    mismatches, _ = match_mismatches(sets, goal, max_duration_difference_ms)
+    require(not mismatches)
     check_holds(sets, goal, max_byte_difference)
     labels = {
         "schema": 2,
@@ -392,8 +443,14 @@ def trial(
     return labels
 
 
+def source_folders(args):
+    sources = [args.manual.resolve(strict=True), args.assisted.resolve(strict=True)]
+    require(all(source.is_dir() for source in sources))
+    return sources
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser = PrivateArgumentParser(description=__doc__, allow_abbrev=False)
     for mode in MODES:
         parser.add_argument(mode, type=Path, nargs="?")
     parser.add_argument("--goal-bytes", type=int)
@@ -401,6 +458,7 @@ def main():
     parser.add_argument("--max-duration-difference-ms", type=int)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--check", action="store_true", help="rehearse with generated media")
+    parser.add_argument("--preflight", action="store_true", help="check two sets without a browser")
     args = parser.parse_args()
     options = (
         args.manual,
@@ -410,16 +468,37 @@ def main():
         args.max_duration_difference_ms,
         args.output,
     )
+    if args.preflight:
+        if args.check or args.output is not None:
+            parser.usage_error("Use --preflight without --check or --output.")
+        if any(option is None for option in (args.manual, args.assisted, args.goal_bytes)):
+            parser.usage_error("Choose two folders and the byte goal.")
     if args.check and any(option is not None for option in options):
-        parser.error("Use --check by itself.")
+        parser.usage_error("Use --check by itself.")
     if not args.check:
-        required = (args.manual, args.assisted, args.goal_bytes, args.output)
-        if any(option is None for option in required):
-            parser.error("Choose two folders, the byte goal and a private output.")
+        if not args.preflight and any(
+            option is None for option in (args.manual, args.assisted, args.goal_bytes, args.output)
+        ):
+            parser.usage_error("Choose two folders, the byte goal and a private output.")
         byte_gap = args.max_byte_difference or 0
         duration_gap = args.max_duration_difference_ms or 0
         if args.goal_bytes <= 0 or min(byte_gap, duration_gap) < 0:
-            parser.error("Use a positive goal and nonnegative tolerances.")
+            parser.usage_error("Use a positive goal and nonnegative tolerances.")
+    if args.preflight:
+        try:
+            sources = source_folders(args)
+            roots = dict(zip(MODES, sources))
+            with trial_directory(*sources) as directory:
+                report = preflight(Path(directory), roots, args.goal_bytes, byte_gap, duration_gap)
+            rendered = json.dumps(report, indent=2, allow_nan=False)
+        except (Exception, SystemExit):  # noqa: BLE001 - keep source details private
+            raise SystemExit(
+                "No complete preflight report. Check both folders and the temporary directory."
+            ) from None
+        print(rendered)
+        if not report["suitable"]:
+            raise SystemExit(1)
+        return
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
@@ -430,8 +509,7 @@ def main():
             sources = [Path(__file__).resolve().parent]
             output = nullcontext()
         else:
-            sources = [args.manual.resolve(strict=True), args.assisted.resolve(strict=True)]
-            require(all(source.is_dir() for source in sources))
+            sources = source_folders(args)
             roots = dict(zip(MODES, sources))
             output = destination(args.output, roots)
         with output as publish, trial_directory(*sources) as directory:

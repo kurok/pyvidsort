@@ -194,6 +194,55 @@ A separate [automated check](../results/test-history.md#timed-offline-lookup)
 found and replayed all six ranges. Keep these scripted results out of
 creator timings and usability assessments.
 
+## Check the folders before labeling
+
+Before asking an organizer to watch the clips, check whether two
+folders can support a comparison at your chosen storage goal. Use
+two separate local folders with 2–20 clips each. Include exact copies
+within each set and different recordings across sets. Pick the goal
+and tolerances in advance. Both tolerances default to zero.
+
+```sh
+python -m tools.label_review --preflight "$manual_folder" "$assisted_folder" \
+  --goal-bytes 18000000 --max-byte-difference 180000 \
+  --max-duration-difference-ms 100
+```
+
+This command needs the scan tools but no browser, Playwright or USB
+drive. It builds a temporary catalog, compares potential copies byte
+for byte and checks the source versions again. It writes no worksheet.
+Leave off `--output` and `--check`.
+
+- Exit 0 with `suitable: true` means the technical checks passed and
+  at least one combination of holds can match the two workloads.
+  [Label both sets](#label-both-sets-in-the-browser) with the same
+  goal and tolerances. The labeler repeats its checks.
+- Exit 1 with `suitable: false` means the check completed and found a
+  mismatch. Read the `mismatches` list before choosing other clips.
+- If there is no JSON, the check could not finish. Check the arguments,
+  folder separation, input limits and source stability before retrying.
+
+| Mismatch | What to check |
+| --- | --- |
+| `shared_recordings` | A byte-identical recording occurs in both sets. Replace it in one set. |
+| `clip_count`, `exact_groups` | Match the number of clips and groups of exact copies. |
+| `formats` | Compare stream profiles inside and outside exact groups. Duration differences require matching profiles. |
+| `duration` | The largest gap between corresponding clip durations exceeds the limit. |
+| `goal_bytes` | At least one set lacks enough duplicate bytes to meet the goal. |
+| `copy_workload` | The sets cannot match the required copy and group counts at this goal. |
+| `max_byte_difference` | The possible matching workloads differ too much in total eligible bytes. |
+
+The `manual` and `assisted` sections count clips, exact groups and
+extra copies. `logical_potential_bytes` is the combined size of extra
+copies before human holds. No space is freed. `shared_groups` counts
+recordings found in both sets. `largest_duration_difference_ms` is
+`null` when the format profiles cannot be paired.
+
+A passing check cannot tell whether two edits show the same scene or
+whether the sets are equally difficult to review. Keep real holds in
+place even if they prevent a match. The organizer and reviewer still
+make their own decisions.
+
 ## Label both sets in the browser
 
 Use this route to prepare the [timed player](#use-the-timed-player)
