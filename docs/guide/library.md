@@ -135,6 +135,29 @@ To play or edit a clip, you need its drive online at the original path, a comple
 scan, and a session for that drive. pyvidsort refuses a file that changed since the
 scan.
 
+### Find clips without keywords
+
+To finish tagging before disconnecting a drive, choose **More filters**
+→ **Saved keywords** → **Without keywords** and click **Find**.
+Combine this with **Favorites** to start with your best takes.
+After adding a keyword, repeat the search to check what remains.
+Use **With keywords** to see which clips you can already find by tag.
+
+```sh
+pyvidsort find --volume SHOOT --favorite --keyword-status missing
+pyvidsort find --include-offline --keyword-status present
+```
+
+A keyword on the clip or any of its saved ranges counts. A note,
+range name or pending model suggestion alone leaves the clip under
+**Without keywords**. Neither filter includes a clip whose catalog
+entry or saved labels are damaged. Return to **Any** to see the
+unfiltered list and check warnings.
+
+These filters work offline and apply before the page size or `--limit`.
+You can narrow a saved collection, but you must clear **Saved keywords**
+before saving a new search. Omit `--keyword-status` with `--save-as`.
+
 ### Find a shot within one saved range
 
 Suppose a clip shows the sun at 1–2 seconds and the sea at 4–6 seconds.

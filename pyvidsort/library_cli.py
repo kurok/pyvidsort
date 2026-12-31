@@ -120,6 +120,11 @@ def add_commands(commands, common):
                 help="only clips with a saved range matching the search text and requested keywords",
             )
             p.add_argument(
+                "--keyword-status",
+                choices=("present", "missing"),
+                help="only clips with or without saved clip or range keywords",
+            )
+            p.add_argument(
                 "--saved-frame",
                 choices=("present", "missing"),
                 help="filter by whether a saved frame is in the local preview cache",
@@ -377,7 +382,12 @@ def execute(catalog, home, args):
             availability = getattr(args, "saved_frame", None)
             if availability and args.save_as is not None:
                 raise ValueError("Saved-frame availability is a temporary filter.")
+            keyword_status = getattr(args, "keyword_status", None)
+            if keyword_status and args.save_as is not None:
+                raise ValueError("Saved keyword status is a temporary filter.")
             filters = query(args, db)
+            if keyword_status:
+                filters["keyword_status"] = keyword_status
             if getattr(args, "same_range", False):
                 if args.save_as is not None:
                     raise ValueError("Same-range search is a temporary filter.")

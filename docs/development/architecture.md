@@ -658,6 +658,11 @@ copies the open canvas and its clip label in the browser. The pin
 requires no server request, catalog field or additional JPEG. Only
 the current selection participates in reconnect.
 
+The [saved keyword filter](../decisions/0012-creator-library.md#saved-keyword-availability)
+checks the current clip and its ranges using the catalog data already
+loaded for search. It excludes unknown records from both groups. It
+does not read pending suggestions to decide whether a clip is tagged.
+
 The CLI and browser [saved frame filters](../decisions/0023-offline-reference.md#filter-on-local-frame-availability)
 check local entries for the matching clip IDs before pagination.
 Only an explicit filter needs the full candidate list. Ordinary web

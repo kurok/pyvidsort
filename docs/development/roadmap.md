@@ -160,6 +160,16 @@ identifies one clip, a group or the entire set. [ADR 0063](../decisions/0063-cre
 keeps the answers private. The trial still needs independent labels
 and a reviewer.
 
+### Find gaps in offline tagging
+
+For [#30](https://github.com/kurok/pyvidsort/issues/30) and
+[#31](https://github.com/kurok/pyvidsort/issues/31), the library
+and `find` can [locate clips without saved keywords](../guide/library.md#find-clips-without-keywords).
+A range keyword makes the clip searchable. Pending suggestions do
+not count. [ADR 0012](../decisions/0012-creator-library.md#saved-keyword-availability)
+keeps unknown labels out of the totals. The filter shows where to
+continue tagging. Accuracy still requires independent labels.
+
 ### Local measurements for the remaining criteria
 
 [PR #315](https://github.com/kurok/pyvidsort/pull/315) merged at

@@ -25,6 +25,10 @@ separate backup.
   with `find --same-range` or **More filters** in the library. Jump to
   the earliest matching range, even after reconnecting the drive.
 
+- [Find clips without keywords](docs/guide/library.md#find-clips-without-keywords)
+  in the library or with `find --keyword-status missing`. A keyword
+  saved on a range counts even when the clip has no whole-clip tags.
+
 - [Check how well the reference keywords distinguish clips](docs/results/tagging.md#check-which-keywords-can-narrow-a-search)
   by adding `--coverage` to the `--verify-labels` command.
 

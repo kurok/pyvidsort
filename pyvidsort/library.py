@@ -451,6 +451,13 @@ def tagset(data):
 
 def selection_query(item, query):
     d = item["data"]
+    keyword_status = query.get("keyword_status")
+    if keyword_status:
+        if damage(item):
+            return False
+        has_keywords = bool(d["keywords"] or any(saved["keywords"] for saved in d["ranges"]))
+        if has_keywords != (keyword_status == "present"):
+            return False
     for field in ("project", "camera", "choice", "client", "subject", "location", "shot_type"):
         if query.get(field) and key(query[field]) != key(d[field]):
             return False
@@ -616,7 +623,16 @@ def can_match(item, versions, query):
 
     Its size, duration and date are unknown.
     """
-    unread = ("min_duration", "max_duration", "min_width", "min_height", "since", "until")
+    # The status filter leaves out damaged entries. They can still warrant a warning.
+    unread = (
+        "min_duration",
+        "max_duration",
+        "min_width",
+        "min_height",
+        "since",
+        "until",
+        "keyword_status",
+    )
     query = {k: v for k, v in query.items() if k not in unread}
     tags, without = ({key(t) for t in query.get(k) or ()} for k in ("tag", "exclude_tag"))
     for data in versions:
