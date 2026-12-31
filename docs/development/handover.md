@@ -113,6 +113,10 @@ A reviewer who notices a mistake later can [correct a saved word](../guide/libra
 on one clip. In a timed comparison, let the reviewer make corrections
 during the pass. Keep the original exported result once timing ends.
 
+Check [the effect of range keywords](../results/tagging.md#how-range-keywords-change-search-results)
+within each pass. A new exact search can offset another that lost
+precision. Record both counts before comparing the methods.
+
 For a mistake on just one shot, [edit that range’s labels](../guide/library.md#edit-the-labels-on-one-shot)
 in a disposable library. Repeat the search for both the old and new
 keywords. Keep the original trial results and reference labels intact.

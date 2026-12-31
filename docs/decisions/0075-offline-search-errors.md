@@ -37,6 +37,22 @@ does not affect which method owns an error. Keep this field out of
 standalone, scripted and inference-only results. Older reports without
 it cannot reveal the overlap from the per-pass totals alone.
 
+### Measure the effect of range keywords
+
+A creator can fix a name or keyword on a [single shot](0082-range-label-edits.md).
+To measure the effect on retrieval for [#30](https://github.com/kurok/pyvidsort/issues/30),
+compare each reference word’s whole-clip result with the result
+that also includes ranges in the same export. Count only newly
+returned clips, separating expected matches from extras. Also
+count reference searches that become exact and those that cease
+to be exact. A net difference alone would hide offsetting changes.
+
+Keep [these four totals](../results/tagging.md#how-range-keywords-change-search-results)
+separate for each scored pass. Clip identity and normalized words
+stay inside the scorer. The comparison changes neither whole-clip
+scores nor the guided trial’s existing offline checks. It requires
+no model, extra catalog scan or second copy of the media.
+
 ## Alternatives and consequences
 
 A change in result count alone would hide one clip replacing another.

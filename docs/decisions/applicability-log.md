@@ -9,6 +9,11 @@ go at the top. Earlier counts describe the project on the date shown.
   Focused checks cover fractional endpoints, invalid bounds and the
   effect of handles on exported times.
 
+- 31 December 2026 · [Range contributions to search](0075-offline-search-errors.md#measure-the-effect-of-range-keywords)
+  reuse the [tag trial](0030-tag-trials.md) exports. Checks cover
+  repeated keywords, recovered and unexpected clips, offsetting
+  gains and losses, and private aggregate output.
+
 - 31 December 2026 · [Filtered range exports](0013-batches-and-exchange.md#export-matching-ranges)
   reuse [same-range matches](0079-same-range-search.md#all-matching-ranges)
   and checked clip revisions. Focused tests cover text and tags,

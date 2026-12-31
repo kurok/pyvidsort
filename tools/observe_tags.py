@@ -452,7 +452,15 @@ def print_summary(result):
             f" · {metrics['cpu_seconds']:.4f} s CPU · Work {metrics['work_bytes']:,} bytes"
             f" · Sampled peak RSS {memory}"
         )
-        lines.extend((tags, f"  {format_tag_rates(metrics)}", searches, cost))
+        lines.extend((tags, f"  {format_tag_rates(metrics)}", searches))
+        ranges = metrics.get("range_retrieval")
+        if ranges is not None:
+            lines.append(
+                f"  Saved ranges vs. whole-clip only · {ranges['recovered_matches']} matches recovered,"
+                f" {ranges['extra_matches']} extra · {ranges['gained_exact']} exact searches gained,"
+                f" {ranges['lost_exact']} lost"
+            )
+        lines.append(cost)
     if paired:
         comparison = result["retrieval_comparison"]
         manual, assisted = result["manual"], result["assisted"]

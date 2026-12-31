@@ -179,6 +179,12 @@ The fixture uses two generated clips with the same filename in different
 folders, a simulated model and two temporary catalogs. It compares the
 exports with actual offline searches after renaming the temporary folder.
 
+For [the range contribution](../results/tagging.md#how-range-keywords-change-search-results),
+check the same two catalogs. In the manual pass only saved ranges
+supply the two expected matches for `boat`. The assisted pass adds
+an unexpected match for `coast` on one range. Expect one exact
+search gained in the first pass and one lost in the second.
+
 For [paired error counts](../results/tagging.md#compare-search-errors-across-passes),
 run `python -m unittest tests.test_tag_workflow.TagTrialTests`.
 Check that equal totals can hide different errors, repeated range

@@ -956,6 +956,13 @@ Paired reports also [compare individual errors](../decisions/0075-offline-search
 by keyword and clip within the scorer. Only aggregate counts reach
 the report. A failed query can contain several errors.
 
+The [range keyword comparison](../decisions/0075-offline-search-errors.md#measure-the-effect-of-range-keywords)
+compares two sets inside each pass. For each reference word the
+scorer counts the additional expected and unexpected clips found
+through ranges and checks whether the complete result became exact
+or lost that property. It reuses the validated exports. Only counts
+enter the report and summary.
+
 The scorer [pools correct, wrong and missed pairs](../decisions/0030-tag-trials.md#measure-whole-clip-accuracy)
 separately for manual tags, original suggestions and the final reviewed
 export. Precision, recall and F1 use those counts after validation.

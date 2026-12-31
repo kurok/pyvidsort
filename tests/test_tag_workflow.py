@@ -223,6 +223,7 @@ class InferenceCostTests(unittest.TestCase):
                 "missed",
                 "retrieval_errors",
                 "retrieval_error_comparison",
+                "range_retrieval",
                 "analyzed_clips",
             ):
                 self.assertNotIn(name, data)
@@ -413,6 +414,14 @@ class TagTrialTests(unittest.TestCase):
             report["retrieval_comparison"],
             {"both": 1, "manual_only": 1, "assisted_only": 1, "neither": 1},
         )
+        self.assertEqual(
+            report["manual"].get("range_retrieval"),
+            {"recovered_matches": 1, "extra_matches": 0, "gained_exact": 1, "lost_exact": 0},
+        )
+        self.assertEqual(
+            report["assisted"].get("range_retrieval"),
+            {"recovered_matches": 0, "extra_matches": 0, "gained_exact": 0, "lost_exact": 0},
+        )
         self.assertNotIn("river", json.dumps(report))
         self.assertNotIn("retrieval_comparison", manual_baseline(self.truth, self.export, 5))
 
@@ -588,9 +597,48 @@ class TagTrialTests(unittest.TestCase):
         for private in (*entries, "canyon", "river", "summit", "unlisted"):
             self.assertNotIn(private, serialized)
 
+    def test_range_impact_counts_compensating_exact_changes_and_partial_matches(self):
+        entries = {
+            "private/a.mp4": (["café", "coast", "partial", "mixed"], ["coast"]),
+            "private/b.mp4": (["partial", "mixed"], []),
+            "private/c.mp4": ([], []),
+        }
+        truth = {
+            "clips": {path: {"path": path, "tags": gold} for path, (gold, _) in entries.items()}
+        }
+        export = {
+            **self.export,
+            "rows": [
+                {**self.row, "id": f"{i:032x}", "path": path, "keywords": observed}
+                for i, (path, (_, observed)) in enumerate(entries.items())
+            ],
+        }
+        export["rows"][0]["ranges"] = [
+            {"keywords": ["CAFE\u0301", "COAST", "PARTIAL", "mixed", "unlisted"]},
+            {"keywords": ["café", "ＰＡＲＴＩＡＬ"]},
+        ]
+        export["rows"][1]["ranges"] = [{"keywords": ["coast"]}, {"keywords": ["ＣＯＡＳＴ"]}]
+        export["rows"][2]["ranges"] = [{"keywords": ["mixed", "unlisted"]}]
+
+        report = manual_baseline(truth, export, 5)["manual"]
+
+        self.assertEqual(report["exact_retrievals"], 1)
+        self.assertEqual(report["whole_clip_exact_retrievals"], 1)
+        self.assertEqual(
+            report.get("range_retrieval"),
+            {"recovered_matches": 3, "extra_matches": 2, "gained_exact": 1, "lost_exact": 1},
+        )
+        serialized = json.dumps(report, ensure_ascii=False)
+        for private in (*entries, "café", "coast", "partial", "unlisted"):
+            self.assertNotIn(private, serialized)
+
     def test_optional_ranges_and_repeated_normalized_keywords(self):
         before = manual_baseline(self.truth, self.export, 5)["manual"]
         self.assertEqual(before["exact_retrievals"], 0)
+        self.assertEqual(
+            before.get("range_retrieval"),
+            {"recovered_matches": 0, "extra_matches": 0, "gained_exact": 0, "lost_exact": 0},
+        )
         self.assertEqual(
             before.get("retrieval_errors"),
             {
@@ -609,6 +657,12 @@ class TagTrialTests(unittest.TestCase):
                 **before,
                 "exact_retrievals": 1,
                 "retrieval_errors": dict.fromkeys(before["retrieval_errors"], 0),
+                "range_retrieval": {
+                    "recovered_matches": 1,
+                    "extra_matches": 0,
+                    "gained_exact": 1,
+                    "lost_exact": 0,
+                },
             },
         )
         self.assertEqual(after["whole_clip_exact_retrievals"], 0)
@@ -858,6 +912,14 @@ class TagWorkflowTests(unittest.TestCase):
             self.assertEqual(trial["assisted"]["correct"], 3)
             self.assertEqual(trial["assisted"]["wrong"], 0)
             self.assertEqual(trial["assisted"]["whole_clip_exact_retrievals"], 2)
+            self.assertEqual(
+                trial["manual"].get("range_retrieval"),
+                {"recovered_matches": 2, "extra_matches": 0, "gained_exact": 1, "lost_exact": 0},
+            )
+            self.assertEqual(
+                trial["assisted"].get("range_retrieval"),
+                {"recovered_matches": 0, "extra_matches": 1, "gained_exact": 0, "lost_exact": 1},
+            )
             no_errors = {
                 "missing_only": 0,
                 "extra_only": 0,

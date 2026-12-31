@@ -372,6 +372,52 @@ The export scorer predicts results within the labeled set.
 The guided comparison also runs the searches offline. Scripted checks
 and inference-only reports omit these scores.
 
+### How range keywords change search results
+
+A creator looking for **boat** expects two clips. Neither has a
+whole-clip keyword, but a saved shot on each clip has that tag.
+Searching the ranges recovers both clips and makes one search exact.
+If a third clip also has **boat** on a range, both expected clips
+still return, but the search now has an extra result.
+
+Read `range_retrieval` inside each available pass (`manual` or
+`assisted`). It compares whole-clip keywords with whole-clip and
+range keywords together, using that pass’s export.
+
+| Field | What changes when the search includes ranges |
+| --- | --- |
+| `recovered_matches` | Expected keyword and clip pairs that only a range supplied |
+| `extra_matches` | Unexpected keyword and clip pairs added by ranges |
+| `gained_exact` | Searches that now return exactly the expected clips |
+| `lost_exact` | Previously exact searches that now include an unwanted clip |
+
+A range on a clip already found by the same keyword adds nothing.
+Repeated spellings count once after normalization. Only keywords
+in the reference answers are queried. For a cross-check, add
+`gained_exact` to `whole_clip_exact_retrievals` and subtract
+`lost_exact`. The result should equal `exact_retrievals`.
+
+Use [the terminal summary](#read-the-tagging-summary) for a quick
+reading. Keep the original [whole-clip scores](#compare-tagging-accuracy)
+for tag quality. These counts measure whether a keyword leads to a
+clip. They cannot tell you whether the saved shot has the right
+boundaries. Older reports without this breakdown leave its counts
+unknown.
+
+#### Generated offline check
+
+On 31 December 2026 the [two-catalog test](../../tests/test_tag_workflow.py)
+used two generated clips and a simulated model. The folder was
+hidden before running the actual offline searches.
+
+| Pass | Exact searches using whole clips | Exact searches including ranges | What the ranges added |
+| --- | ---: | ---: | --- |
+| Manual fixture | 1 of 2 | 2 of 2 | Two expected `boat` matches |
+| Assisted fixture | 2 of 2 | 1 of 2 | One unexpected `coast` match |
+
+The test deliberately places those labels to exercise both outcomes.
+It measures neither a creator’s performance nor a model’s accuracy.
+
 ### Compare search errors across passes
 
 Two searches can miss the same number of clips and still miss different shots.
