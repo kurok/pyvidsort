@@ -60,7 +60,7 @@ class StoragePage(refusals.Commands, unittest.TestCase):
         body = {"action": "storage", "goal": "20GiB", "evidence": evidence}
         return self.post("/api/library", body)
 
-    def open(self):
+    def open(self, *, evidence="all", unit="GiB"):
         """Build a queue on the page of a new session, without a window."""
         pw = sync_playwright().start()
         self.addCleanup(pw.stop)
@@ -72,11 +72,56 @@ class StoragePage(refusals.Commands, unittest.TestCase):
         self.problems = []
         page.on("pageerror", lambda error: self.problems.append(str(error)))
         page.goto(self.server.origin + "/storage#" + self.server.token)
-        page.get_by_label("Evidence").select_option("all")
+        page.get_by_label("Evidence").select_option(evidence)
+        page.get_by_label("Unit").select_option(unit)
         page.get_by_role("button", name="Build queue").click()
         page.locator(".storageResults").wait_for()
         self.assertEqual(self.problems, [])
         return page
+
+    @browser_only
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires ffmpeg")
+    def test_goal_threshold_jumps_across_pages_and_resets_after_a_choice(self):
+        self.render("00.mp4", 1)
+        # Pad each playable exact copy to 84 KiB, so 1 MiB is reached at row 13.
+        data = (self.root / "00.mp4").read_bytes()
+        padding = (84 << 10) - len(data)
+        data += padding.to_bytes(4, "big") + b"free" + bytes(padding - 8)
+        for n in range(15):
+            (self.root / f"{n:02}.mp4").write_bytes(data)
+        self.terminal("scan", self.root, "--volume", "Test", "--profile", "light")
+        before = snapshot(self.root)
+
+        page = self.open(evidence="exact", unit="MiB")
+        summary = page.get_by_text("The first 13 exact copies total", exact=False)
+        self.assertIn("68 KiB above the goal", summary.inner_text())
+        marker = page.get_by_role("heading", name="Exact copy · Storage goal threshold")
+        jump = page.get_by_role("button", name="Jump to goal threshold")
+        self.assertEqual(marker.count(), 0)
+        jump.focus()
+        page.keyboard.press("Enter")
+        marker.wait_for()
+        self.assertTrue(marker.evaluate("node => document.activeElement === node"))
+        self.assertIn("Showing 13–14 of 14", page.locator(".storagePager").inner_text())
+        self.assertEqual(page.locator(".pairReview[open]").count(), 0)
+        row = page.locator(".storageRow").filter(has=marker)
+        self.assertEqual(row.get_by_text("Undecided", exact=True).count(), 2)
+
+        row.get_by_role("button", name="Compare clips").click()
+        pair = page.locator(".pairReview")
+        pair.get_by_role("button", name="Keep B").click()
+        pair.get_by_text("B is saved as Keep", exact=False).wait_for()
+        pair.get_by_role("button", name="Close", exact=True).click()
+        jump.wait_for(state="hidden")
+        self.assertFalse(summary.is_visible())
+        self.assertEqual(marker.count(), 0)
+
+        page.get_by_role("button", name="Rebuild queue").click()
+        jump.wait_for()
+        self.assertIn("Showing 1–12 of 13", page.locator(".storagePager").inner_text())
+        self.assertEqual(marker.count(), 0)
+        self.assertEqual(self.problems, [])
+        self.assertEqual(snapshot(self.root), before)
 
     @unittest.skipUnless(
         shutil.which("ffmpeg") and shutil.which("ffprobe") and importlib.util.find_spec("numpy"),

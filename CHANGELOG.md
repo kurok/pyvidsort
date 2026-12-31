@@ -13,6 +13,10 @@ separate backup.
 
 ### Added
 
+- [See how many exact copies could cover a storage goal](docs/guide/library.md#how-many-copies-could-cover-the-goal).
+  The terminal and browser show the total through that row. In
+  Storage review you can jump straight to it without selecting files.
+
 - [Find saved shots without keywords](docs/guide/library.md#find-shots-without-keywords)
   even on clips that already have tags. Filter offline in the library
   or terminal and export just the ranges that need labeling.

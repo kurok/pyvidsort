@@ -211,6 +211,20 @@ The [accuracy memory tests](../results/accuracy.md#sample-memory-during-accuracy
 in `tests.test_accuracy` and `tests.test_accuracy_comparison` use simulated
 readings. For real samples, install psutil and enable `--sample-memory`.
 
+For [storage goal coverage](../guide/library.md#how-many-copies-could-cover-the-goal),
+check `tests.test_priority` and `tests.test_storage_page`. Compare
+a target met exactly, a target passed partway through a queue
+and a shortfall after limiting the list. In Chrome, jump to a row
+on a later page and verify that the queue still contains every
+candidate.
+
+On 31 December 2026 the [Chrome test](../../tests/test_storage_page.py)
+used 15 identical generated files of 84 KiB each. The queue retained
+one reference and listed 14 candidates. For a 1 MiB goal, the jump
+landed on row 13, with 68 KiB above the goal. Marking that candidate
+Keep hid the estimate. Rebuilding returned 13 candidates and the
+source snapshot was unchanged.
+
 ## Optional parts
 
 ### Local browser review

@@ -51,6 +51,22 @@ Return the reason, interval indices and counts with weak pairs.
 [Batch resume](0013-batches-and-exchange.md) checks the report version
 independently of the sampler.
 
+## Locate the first row that covers the goal
+
+For [#2](https://github.com/kurok/pyvidsort/issues/2) and
+[#31](https://github.com/kurok/pyvidsort/issues/31), a creator needs
+to budget review time before inspecting a long queue. Record the
+[first rank that covers a positive goal](../guide/library.md#how-many-copies-could-cover-the-goal)
+while adding up verified bytes after the row limit. Retain the subtotal
+and excess at that rank separately from the final queue total.
+Leave coverage unknown when the goal is absent or out of reach.
+
+Use the same result in CLI text, JSON and the browser. CSV already
+has a running gap. Keep every returned row and its original order.
+The browser jump only navigates. This avoids an extra scan and
+preserves the [cleanup approval boundary](0016-frozen-plans.md).
+The subtotal cannot establish a reviewer’s decisions or disk savings.
+
 ## Alternatives and consequences
 
 Ranking solely by file size risks discarding unique audio and preferred

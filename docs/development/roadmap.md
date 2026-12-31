@@ -686,6 +686,16 @@ while the drive is offline. The same filter works in range exports.
 keeps these matches separate from clip-wide status. Tag coverage
 alone cannot establish whether a creator found the right shot.
 
+### Locate the storage goal in a review queue
+
+For [#2](https://github.com/kurok/pyvidsort/issues/2) and
+[#31](https://github.com/kurok/pyvidsort/issues/31), see
+[how many exact copies could cover the goal](../guide/library.md#how-many-copies-could-cover-the-goal)
+and jump to that row in Storage review. [ADR 0017](../decisions/0017-storage-review.md#locate-the-first-row-that-covers-the-goal)
+limits the subtotal to verified bytes in the displayed queue.
+A timed review is still needed to measure how long it takes to
+decide which copies to give up.
+
 ### Physical drive follow-up
 
 The four direct recovery tests of [#162](https://github.com/kurok/pyvidsort/issues/162)

@@ -63,6 +63,38 @@ class PriorityTests(unittest.TestCase):
         self.assertEqual(self.invoke(*self.q, "--max-bytes", "0", code=1)["verified_bytes"], 0)
         self.assertEqual(snapshot(self.root), before)
 
+    def test_goal_coverage_is_the_shortest_displayed_verified_prefix(self):
+        self.inventory()
+        cases = (
+            (None, (), None),
+            ("0B", (), None),
+            ("100B", (), {"rows": 1, "verified_bytes": 100, "excess_bytes": 0}),
+            ("101B", (), {"rows": 2, "verified_bytes": 132, "excess_bytes": 31}),
+            ("133B", (), None),
+            ("101B", ("--limit", "1"), None),
+        )
+        for goal, limit, expected in cases:
+            with self.subTest(goal=goal, limit=limit):
+                target = ("--goal", goal) if goal is not None else ()
+                data = self.invoke(*self.q[:-2], "--evidence", "exact", *target, *limit)
+                self.assertEqual(data.get("goal_coverage", "missing"), expected)
+
+    def test_goal_coverage_is_exported_and_shown_as_logical_potential(self):
+        self.inventory()
+        path = self.base / "queue.json"
+        data = self.invoke(*self.q, "--output", path)
+        expected = {"rows": 2, "verified_bytes": 132, "excess_bytes": 31}
+        self.assertEqual(data["goal_coverage"], expected)
+        self.assertEqual(json.loads(path.read_text())["goal_coverage"], expected)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            rc = main([*self.q, "--work-dir", str(self.home)])
+        self.assertEqual(rc, 0, out.getvalue())
+        self.assertIn(
+            "The first 2 exact copies total 132 B of potential savings, 31 B above the goal.",
+            out.getvalue(),
+        )
+
     def test_export_equivalence_and_shortfall(self):
         self.inventory()
         dst = self.base / "queue.csv"
