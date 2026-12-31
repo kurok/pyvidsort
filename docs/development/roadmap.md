@@ -712,6 +712,23 @@ limits the subtotal to verified bytes in the displayed queue.
 A timed review is still needed to measure how long it takes to
 decide which copies to give up.
 
+[PR #359](https://github.com/kurok/pyvidsort/pull/359) merged at
+[`f0c5d59`](https://github.com/kurok/pyvidsort/commit/f0c5d59098d16908daebb7f7e85aae1a4b602401)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/53019594452).
+[PR #360](https://github.com/kurok/pyvidsort/pull/360) followed at
+[`0dab721`](https://github.com/kurok/pyvidsort/commit/0dab721e7426c7c2a6a70743cfeb9054dc26e1d6)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/53019601781).
+Both merges matched the reviewed files on their respective bases.
+
+### Find a less common keyword
+
+For [#30](https://github.com/kurok/pyvidsort/issues/30) and
+[#31](https://github.com/kurok/pyvidsort/issues/31), [look up a saved
+word by a fragment](../guide/library.md#find-a-less-common-keyword)
+offline. [ADR 0012](../decisions/0012-creator-library.md#find-a-keyword-by-part-of-its-name)
+keeps the clip selection separate from the list of words. Independent
+labels and timed retrieval still require a creator.
+
 ### Physical drive follow-up
 
 The four direct recovery tests of [#162](https://github.com/kurok/pyvidsort/issues/162)

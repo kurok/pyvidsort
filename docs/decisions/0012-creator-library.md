@@ -71,6 +71,19 @@ Temporary counting space grows with the vocabulary. Leave counting
 off by default and out of saved collections. Browsing a word can
 prepare a filter. Only the user submits the next search.
 
+## Find a keyword by part of its name
+
+A rare term can disappear from a list ranked by frequency.
+Apply a literal substring check to normalized keyword text before
+selecting the 20 most frequent words. Use the library’s existing
+Unicode normalization and case folding. A browser-only filter
+over the returned buttons would miss every word below the cutoff.
+
+Keep this option in the count request. Clip filters, range matches,
+ordering, pagination and saved collections retain their meanings.
+The distinct total describes the matching vocabulary. Redaction
+continues to omit the whole summary. See the [offline example](../guide/library.md#find-a-less-common-keyword).
+
 ## Alternatives and consequences
 
 File-adjacent metadata would require permission to modify removable

@@ -1433,7 +1433,10 @@ def display(args, data, status):
 
         display_priority(data)
     elif args.command in (*library_cli.COMMANDS, *exchange.COMMANDS):
-        library_cli.display(data)
+        library_cli.display(
+            data,
+            keyword_counts_filtered=getattr(args, "keyword_counts_containing", None) is not None,
+        )
     elif args.command == "plan":
         print(
             f"Dry run · {wording.count(data['files'], 'pending recording')} · {data['removed_seconds']:.3f}s of cuts"

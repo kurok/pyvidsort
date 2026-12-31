@@ -150,6 +150,11 @@ For an informal search exercise, [browse the saved vocabulary](../guide/library.
 without connecting the drive. Keep this separate from blind labeling.
 The counts reveal which words a reviewer already saved.
 
+For the separate offline exercise, choose a tag below the first 20
+and [look it up by a fragment](../guide/library.md#find-a-less-common-keyword).
+Record whether the reviewer chose the intended tag and clip.
+Keep suggested fragments out of the blind comparison.
+
 Before review, the organizer can [check which reference terms narrow
 a search](../results/tagging.md#check-which-keywords-can-narrow-a-search).
 Record whether the set tests individual clips, groups or both. Keep

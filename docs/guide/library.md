@@ -165,6 +165,29 @@ pyvidsort find --offline-only --same-range --tag water --keyword-counts --json
   words. Each entry in `keyword_counts.items` has `keyword` and `clips`.
   The words can reveal private details. `--redact` omits this summary.
 
+### Find a less common keyword
+
+Suppose you remember typing “falls” but cannot see the tag in
+the first 20 words. Turn on **Show keyword counts**, enter `falls`
+in **Keyword contains** and click **Find**. A saved word such as
+`Waterfalls` can now appear even if only one clip uses it. Click
+the word to add it to the keyword field, then click **Find** again
+to narrow the clips.
+
+```sh
+pyvidsort find --include-offline --keyword-counts-containing falls --limit 10
+```
+
+The fragment narrows the list of words. Your clip filters still
+control which recordings appear. The library compares literal text
+without regard to case. In a same-range search only the matching
+shots contribute words. Clear the fragment and run **Find** again
+to return to the most common keywords.
+
+In JSON, `keyword_counts.total` counts distinct matching words before
+the 20-word limit. A zero means no saved keyword matched the fragment.
+Saved searches omit the fragment and `--redact` hides the summary.
+
 ### Find clips without keywords
 
 To finish tagging before disconnecting a drive, choose **More filters**

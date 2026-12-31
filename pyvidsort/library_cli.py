@@ -140,6 +140,11 @@ def add_commands(commands, common):
                 help="show up to 20 saved keywords with counts across all matching clips",
             )
             p.add_argument(
+                "--keyword-counts-containing",
+                metavar="TEXT",
+                help="show counts only for saved keywords containing this text",
+            )
+            p.add_argument(
                 "--same-range",
                 action="store_true",
                 help="only clips with a saved range matching the text, keywords and shot length",
@@ -406,6 +411,9 @@ def execute(catalog, home, args):
         if args.command == "collection":
             return searches.execute(db, args, place)
         if args.command in ("find", "review"):
+            fragment = getattr(args, "keyword_counts_containing", None)
+            if fragment is not None:
+                fragment = lib.keyword_count_fragment(fragment)
             availability = getattr(args, "saved_frame", None)
             if availability and args.save_as is not None:
                 raise ValueError("Saved-frame availability is a temporary filter.")
@@ -441,8 +449,10 @@ def execute(catalog, home, args):
 
                 result = filter_saved(home, result, availability)
             report = {"files": len(result)}
-            if getattr(args, "keyword_counts", False) and not getattr(args, "redact", False):
-                report["keyword_counts"] = lib.keyword_counts(result)
+            if not getattr(args, "redact", False) and (
+                fragment is not None or getattr(args, "keyword_counts", False)
+            ):
+                report["keyword_counts"] = lib.keyword_counts(result, containing=fragment)
             if args.save_as is not None:
                 report["collection"] = searches.save(db, args.save_as, filters, args.replace, place)
             page = result[: args.limit or None]
@@ -663,7 +673,7 @@ def display_choices(data):
         print("After you save it, you can undo it:", undo)
 
 
-def display(data):
+def display(data, *, keyword_counts_filtered=False):
     if data.get("action") in ("list", "rename", "delete"):
         return searches.display(data)
     if "accepted_loss" in data:
@@ -680,7 +690,8 @@ def display(data):
     print(count(data.get("files", 0), "match", "matches"))
     if "keyword_counts" in data:
         keywords = data["keyword_counts"]
-        total = count(keywords["total"], "saved keyword")
+        label = "matching saved keyword" if keyword_counts_filtered else "saved keyword"
+        total = count(keywords["total"], label)
         shown = len(keywords["items"])
         print(total + (f" · Showing {shown}" if shown < keywords["total"] else ""))
         for entry in keywords["items"]:

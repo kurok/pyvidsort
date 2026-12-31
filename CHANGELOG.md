@@ -13,6 +13,10 @@ separate backup.
 
 ### Added
 
+- [Look up a keyword by part of its name](docs/guide/library.md#find-a-less-common-keyword)
+  in the browser or with `find --keyword-counts-containing`. Even an
+  offline tag used on a single clip can appear in the list.
+
 - [See how many exact copies could cover a storage goal](docs/guide/library.md#how-many-copies-could-cover-the-goal).
   The terminal and browser show the total through that row. In
   Storage review you can jump straight to it without selecting files.
