@@ -248,6 +248,42 @@ work directory at the end of each pass. Compare peak resident memory
 only when both passes have samples. An unavailable reading differs
 from a measured zero. Keep the JSON for the full trial details.
 
+### Compare tagging accuracy
+
+Use the same independent labels for every comparison. A paired trial
+reports three sets of whole-clip tags.
+
+| JSON field | What it measures |
+| --- | --- |
+| `manual` | The reviewer’s tags without assistance |
+| `model_proposals` | The model’s original suggestions before review |
+| `assisted` | The final tags after edits, dismissals and additions |
+
+A manual baseline reports only `manual`. In each set, read `precision`,
+`recall` and `f1` next to `correct`, `wrong` and `missed`. JSON uses
+fractions from 0 to 1. [`--summary`](#read-the-tagging-summary) shows
+percentages. Scripted browser checks omit these accuracy results.
+
+For example, suppose the model suggested four tags across the clips.
+Three matched the reference, one was wrong and two expected tags
+were missing.
+
+| Measure | How to read it | Example |
+| --- | --- | --- |
+| Precision | What share of the supplied tags was correct? | 3 of 4, or 75% |
+| Recall | What share of the expected tags did we find? | 3 of 5, or 60% |
+| F1 | Twice the correct count divided by twice the correct count plus wrong and missed counts | 6 of 9, about 67% |
+
+Each distinct clip and normalized keyword pair counts once. Totals
+are pooled across clips, so a clip with more terms contributes more
+pairs. If there are no predictions, precision is `null` and both recall
+and F1 are zero. If every prediction is wrong, precision is zero.
+
+A keyword on a saved range can still find the right clip in an
+[offline search](#compare-the-same-searches). These scores count only
+whole-clip terms. Check both views before drawing conclusions about
+whether the tags helped a creator.
+
 ### Compare the same searches
 
 In a paired report from `tools.evaluate_tags` or a completed human

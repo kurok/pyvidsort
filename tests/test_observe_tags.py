@@ -322,6 +322,9 @@ class ReferenceTests(unittest.TestCase):
                     "correct": 1,
                     "wrong": 0,
                     "missed": 1,
+                    "precision": 1.0,
+                    "recall": 0.5,
+                    "f1": 2 / 3,
                     "queries": 2,
                     "exact_retrievals": 1,
                     "whole_clip_exact_retrievals": 1,
@@ -353,6 +356,7 @@ class ReferenceTests(unittest.TestCase):
                     self.assertEqual(
                         err.getvalue(),
                         "Manual whole-clip tags · 1 correct, 0 wrong, 1 missed\n"
+                        "  Precision 100.0% · Recall 50.0% · F1 66.7%\n"
                         "  Offline searches · 1/2 exact · Missing matches 1 · Extra matches 0\n"
                         "  Cost · 4.0000 s elapsed · 1.0000 s CPU · Work 2 bytes"
                         f" · Sampled peak RSS {peak}\n",
@@ -570,7 +574,11 @@ class ReferenceTests(unittest.TestCase):
                 first="manual",
                 sample_memory=True,
             )
-            score = {"manual": {"exact_retrievals": 1}, "assisted": {"exact_retrievals": 1}}
+            score = {
+                "manual": {"exact_retrievals": 1},
+                "assisted": {"exact_retrievals": 1},
+                "model_proposals": {"precision": 1, "recall": 1, "f1": 1},
+            }
             with (
                 self.subTest(check=check),
                 patch.object(trial, "observe_memory", observe),
@@ -617,6 +625,7 @@ class ReferenceTests(unittest.TestCase):
                     self.assertEqual(result["checked_passes"], 2)
                     self.assertTrue(result["offline_search_verified"])
                     self.assertNotIn("seconds_saved", result)
+                    self.assertNotIn("model_proposals", result)
                     self.assertEqual(set(result["manual"]), {"sampled_memory"})
                     self.assertEqual(set(result["assisted"]), {"sampled_memory"})
                 else:
@@ -854,9 +863,12 @@ class ReferenceTests(unittest.TestCase):
             "first": "assisted",
             "model": "gemma4-fast",
             "manual": {
-                "correct": 2,
-                "wrong": 1,
-                "missed": 3,
+                "correct": 0,
+                "wrong": 0,
+                "missed": 5,
+                "precision": None,
+                "recall": 0,
+                "f1": 0,
                 "queries": 5,
                 "offline_exact_retrievals": 2,
                 "retrieval_errors": {"missing_matches": 3, "extra_matches": 1},
@@ -869,6 +881,9 @@ class ReferenceTests(unittest.TestCase):
                 "correct": 4,
                 "wrong": 2,
                 "missed": 1,
+                "precision": 2 / 3,
+                "recall": 0.8,
+                "f1": 8 / 11,
                 "queries": 5,
                 "offline_exact_retrievals": 3,
                 "retrieval_errors": {"missing_matches": 1, "extra_matches": 2},
@@ -880,8 +895,16 @@ class ReferenceTests(unittest.TestCase):
             "accepted": 3,
             "edited": 2,
             "dismissed": 1,
-            "missed_proposals": 1,
+            "missed_proposals": 2,
             "incorrect_proposals": 3,
+            "model_proposals": {
+                "correct": 3,
+                "wrong": 3,
+                "missed": 2,
+                "precision": 0.5,
+                "recall": 0.6,
+                "f1": 6 / 11,
+            },
             "inference_elapsed_seconds": 2,
             "gpu_usage": None,
             "retrieval_comparison": {"both": 1, "manual_only": 1, "assisted_only": 2, "neither": 1},
@@ -918,20 +941,26 @@ class ReferenceTests(unittest.TestCase):
                 self.assertEqual(json.loads(destination.read_text()), aggregate)
                 destination.unlink()
                 summary = err.getvalue()
-                self.assertIn("Manual whole-clip tags · 2 correct, 1 wrong, 3 missed", summary)
+                self.assertIn("Manual whole-clip tags · 0 correct, 0 wrong, 5 missed", summary)
+                self.assertIn("Precision unavailable · Recall 0.0% · F1 0.0%", summary)
                 self.assertIn(
                     "Offline searches · 2/5 exact · Missing matches 3 · Extra matches 1", summary
                 )
                 self.assertIn("Work 0 bytes", summary)
                 self.assertIn("Assisted whole-clip tags · 4 correct, 2 wrong, 1 missed", summary)
+                self.assertIn("Precision 66.7% · Recall 80.0% · F1 72.7%", summary)
                 self.assertIn(
                     "Offline searches · 3/5 exact · Missing matches 1 · Extra matches 2", summary
                 )
                 self.assertIn(f"Sampled peak RSS {sampled}", summary)
                 self.assertIn(
-                    "Proposals · 3 accepted, 2 edited, 1 dismissed, 1 missed, 3 incorrect", summary
+                    "Proposals · 3 accepted, 2 edited, 1 dismissed, 2 missed, 3 incorrect", summary
                 )
                 self.assertIn("Inference · 2.0000 s · GPU usage unavailable", summary)
+                self.assertIn(
+                    "Model proposals before review · Precision 50.0% · Recall 60.0% · F1 54.5%",
+                    summary,
+                )
                 self.assertIn("Exact offline searches · 2 gained, 1 lost", summary)
                 self.assertIn(
                     "Assisted minus manual · +2.0000 s elapsed · -1.0000 s CPU · Work +512 bytes",

@@ -299,6 +299,19 @@ def checked_proposals(review, run, identities, assisted):
     return rows
 
 
+def whole_clip_scores(correct, wrong, missed):
+    predicted = correct + wrong
+    expected = correct + missed  # The validated reference always has at least one term.
+    return {
+        "correct": correct,
+        "wrong": wrong,
+        "missed": missed,
+        "precision": correct / predicted if predicted else None,
+        "recall": correct / expected,
+        "f1": 2 * correct / (predicted + expected),
+    }
+
+
 def score_pass(gold, whole, searchable, seconds, reference_hash_matches, *, collect_errors=False):
     """Return aggregate scores and private query keys and error pairs."""
 
@@ -342,9 +355,9 @@ def score_pass(gold, whole, searchable, seconds, reference_hash_matches, *, coll
     summary = {
         "elapsed_seconds": measured(seconds),
         "reference_hash_matches": reference_hash_matches,
-        "correct": correct,
-        "wrong": sum(map(len, whole.values())) - correct,
-        "missed": sum(map(len, gold.values())) - correct,
+        **whole_clip_scores(
+            correct, sum(map(len, whole.values())) - correct, sum(map(len, gold.values())) - correct
+        ),
         "queries": len(expected),
         "exact_retrievals": len(hits),
         "whole_clip_exact_retrievals": sum(
@@ -494,6 +507,7 @@ def score(truth, manual, assisted, review, run, manual_s, assisted_s):
         **usage,
         "manual": before,
         "assisted": after,
+        "model_proposals": whole_clip_scores(len(correct), len(incorrect), len(missing)),
         "retrieval_comparison": {
             "both": len(manual_hits & assisted_hits),
             "manual_only": len(manual_hits - assisted_hits),
