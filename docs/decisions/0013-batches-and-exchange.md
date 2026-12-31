@@ -48,6 +48,10 @@ rule](0079-same-range-search.md) to each saved range. Handles apply
 after selection. Search can use a private note without copying it
 to the output.
 
+[Duration limits](0079-same-range-search.md#filter-by-shot-duration)
+also apply when the creator supplies no text or keywords. A short
+shot cannot qualify because the editor asked for extra handle time.
+
 In the library, give matching shots a separate export action.
 Send the indexes shown by the submitted search with the selected
 clip IDs and revisions. Check that every selected clip has a nonempty

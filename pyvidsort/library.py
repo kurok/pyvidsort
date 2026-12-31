@@ -12,6 +12,7 @@ import sqlite3
 import unicodedata
 from collections import Counter
 from contextlib import closing, contextmanager, nullcontext
+from fractions import Fraction
 from pathlib import Path
 from typing import NamedTuple
 
@@ -527,16 +528,39 @@ def range_words(saved):
     return key(" ".join([saved["name"], saved["notes"], *saved["keywords"]]))
 
 
+def range_length_filters(fields):
+    """Read optional saved-shot length bounds in seconds."""
+    bounds = {}
+    for name in ("min_range_seconds", "max_range_seconds"):
+        if name in fields:
+            value = fields[name]
+            if type(value) not in (float, int) or not 0 <= value < math.inf:
+                raise Stale("Enter finite, nonnegative saved-shot lengths in seconds.")
+            bounds[name] = value
+    if bounds.get("min_range_seconds", 0) > bounds.get("max_range_seconds", math.inf):
+        raise Stale("Minimum saved-shot length must be at most the maximum.")
+    return bounds
+
+
 def same_range_matches(ranges, query):
     """Yield (start, index) for each qualifying range in saved order."""
     tags = {key(tag) for tag in query.get("tag", [])}
     search = key(query.get("search") or "")
+    lower = query.get("min_range_seconds")
+    upper = query.get("max_range_seconds")
+    lower = Fraction(str(lower)) if lower is not None else None
+    upper = Fraction(str(upper)) if upper is not None else None
     for index, saved in enumerate(ranges):
         if search and search not in range_words(saved):
             continue
         if tags:
             found = set(map(key, saved["keywords"]))
             if not (tags & found if query.get("any_tag") else tags <= found):
+                continue
+        if lower is not None or upper is not None:
+            # Compare the saved decimal timecodes exactly, e.g. 4.3 - 4.1 is 0.2 seconds.
+            length = Fraction(str(saved["end"])) - Fraction(str(saved["start"]))
+            if (lower is not None and length < lower) or (upper is not None and length > upper):
                 continue
         yield saved["start"], index
 

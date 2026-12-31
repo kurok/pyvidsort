@@ -13,6 +13,10 @@ separate backup.
 
 ### Added
 
+- [Find shots by duration](docs/guide/library.md#find-shots-by-duration)
+  in the library and terminal. Apply the same limits to a range export
+  before adding extra time for editing.
+
 - [Export only matching shots](docs/guide/library.md#export-just-the-matching-shots)
   from a library search. The terminal can filter `export selects` by
   range keywords and text for CSV and JSON.

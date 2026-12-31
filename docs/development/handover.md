@@ -78,6 +78,10 @@ For a separate library walkthrough, [choose a later matching shot](../guide/libr
 in a clip with repeated tags. Record the intended range and the first
 frame on reconnect. Keep scripted results separate from creator timings.
 
+For a shot with a known length, [filter the saved ranges by duration](../guide/library.md#find-shots-by-duration).
+Include a shorter shot with the same tag. Record which shot opens
+after reconnect. Keep this exercise separate from timed observations.
+
 For an editor handoff after the lookup, [export the matching ranges](../guide/library.md#export-just-the-matching-shots).
 Check that unrelated shots stay out of the CSV. Keep the export private.
 A successful download does not verify the creator's choice of shot.

@@ -215,6 +215,32 @@ pyvidsort find --include-offline --same-range --tag sun --tag sea
 - This filter works with saved collections and saved frames. Clear it
   before saving a search. It applies only to the current query.
 
+### Find shots by duration
+
+You need three seconds of water for an edit. A ten-minute clip may
+contain a one-second splash and a four-second wave, both tagged `water`.
+
+1. Open **More filters** and check **Match within one saved range**.
+2. Enter `water` under keywords. Set **Min saved-shot length (s)**
+   to `3` and click **Find**. Only the wave gets a **Match** label.
+3. Use **Max saved-shot length (s)** to exclude longer takes. Either
+   limit can stand alone. Use **Min clip seconds** and **Max clip
+   seconds** to limit the length of the entire recording.
+
+The search works offline. The following command finds shots between
+three and five seconds long, including both limits.
+
+```sh
+pyvidsort find --include-offline --same-range --tag water --min-range-seconds 3 --max-range-seconds 5
+```
+
+You can use fractions of a second. Leave the keyword and text fields
+empty to search by range length alone. Each qualifying shot must
+satisfy every active range filter. [Export matching ranges](#export-just-the-matching-shots)
+uses those same matches. You can still choose another saved start
+when reconnecting without changing which shots qualify for export.
+Length filters are temporary and cannot be saved in a collection.
+
 ### Choose a later matching shot
 
 If you tagged two waves at 1–2 and 4–5 seconds with `water`,

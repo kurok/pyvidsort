@@ -274,6 +274,17 @@ also contain `dawn` in its name, notes or keywords. A keyword saved
 only on the whole clip cannot qualify a range. A collection can
 narrow the clips before these filters run.
 
+To [filter by shot length](library.md#find-shots-by-duration), use
+either or both limits. For example, the following command keeps shots
+at least three seconds long and adds up to a second at each end.
+
+```sh
+pyvidsort export selects --volume SHOOT --min-range-seconds 3 --handles 1 --output long-shots.csv
+```
+
+A two-second shot stays out even if its handles would bring it to
+four seconds. Limits apply to the saved shot before handles.
+
 Rows stay in saved order. The output includes clip and range keywords
 but omits private notes, even when they matched the search. Review
 paths and labels before sharing. With no matching ranges, the command

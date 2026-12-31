@@ -316,6 +316,9 @@ class Library:
         same_range = body.get("same_range", False)
         if type(same_range) is not bool:
             raise ValueError("Same-range search must be true or false.")
+        range_lengths = library.range_length_filters(body)
+        if range_lengths and not same_range:
+            raise Stale("Turn on Match within one saved range to filter by saved-shot length.")
         if same_range and body.get("save"):
             raise ValueError("Same-range search is a temporary filter.")
         resume = body.get("resume")
@@ -356,6 +359,7 @@ class Library:
             q["keyword_status"] = keyword_status
         if same_range:
             q["same_range"] = True
+            q.update(range_lengths)
         if body.get("tags"):
             q["tag"] = library.keywords(body["tags"])
             q["any_tag"] = body.get("any") is True
