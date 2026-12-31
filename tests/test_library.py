@@ -1113,6 +1113,85 @@ class LibraryTests(ReviewFixture):
         page.locator("#confirm").wait_for()
 
     @skipUnless(sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required")
+    def test_browser_pauses_once_at_the_selected_range_end(self):
+        for start, end in ((1, 2), (3, 5)):
+            self.invoke("tag", "add", self.ids[0], "--in", start, "--out", end)
+        self.launch(library_only=True)
+        pw = sync_playwright().start()
+        self.addCleanup(pw.stop)
+        browser = pw.chromium.launch(headless=True, executable_path=os.environ["CHROME_PATH"])
+        self.addCleanup(browser.close)
+        page = browser.new_page()
+        page.set_default_timeout(5000)
+        page.goto(self.server.origin + "/#" + self.server.token)
+        page.wait_for_function("() => video.error")
+        # The clips have no decodable video. Supply a clock and use the actual Library controls.
+        page.evaluate(
+            """() => {
+                let paused = true;
+                Object.defineProperties(video, {
+                    src: {value: video.src, writable: true},
+                    readyState: {value: 2},
+                    currentTime: {value: 1, writable: true},
+                    paused: {get: () => paused}
+                });
+                video.load = () => {};
+                video.play = async () => { paused = false; };
+                video.pause = () => {
+                    if (paused) return;
+                    paused = true;
+                    video.dispatchEvent(new Event('pause'));
+                };
+            }"""
+        )
+
+        def time_update(at, event="timeupdate"):
+            return page.evaluate(
+                """([at, event]) => {
+                    video.currentTime = at;
+                    video.dispatchEvent(new Event(event));
+                    return [video.paused, video.currentTime];
+                }""",
+                [at, event],
+            )
+
+        option = page.get_by_role("checkbox", name="Pause at range end")
+        first = page.get_by_role("button", name="1–2 s", exact=True)
+        second = page.get_by_role("button", name="3–5 s", exact=True)
+        self.assertTrue(option.is_visible())
+        self.assertFalse(option.is_checked())
+        self.assertTrue(page.evaluate("() => video.paused"))
+        first.click()
+        self.assertEqual(time_update(2.1), [False, 2.1])
+        option.check()
+        self.assertEqual(time_update(2.2), [False, 2.2])
+
+        first.click()
+        self.assertEqual(page.evaluate("() => video.currentTime"), 1)
+        self.assertEqual(time_update(1.9), [False, 1.9])
+        self.assertEqual(time_update(2.1), [True, 2])
+        page.evaluate("() => video.play()")
+        self.assertEqual(time_update(2.2), [False, 2.2])
+
+        first.click()
+        second.click()
+        self.assertEqual(page.evaluate("() => video.currentTime"), 3)
+        self.assertEqual(time_update(4), [False, 4])
+        self.assertEqual(time_update(5.1), [True, 5])
+        for cancel in (lambda: time_update(0.5, "seeking"), option.uncheck):
+            option.check()
+            first.click()
+            cancel()
+            self.assertEqual(time_update(2.1), [False, 2.1])
+
+        option.check()
+        first.click()
+        page.locator(".clip button", has_text=self.clips[1]["path"]).click()
+        self.assertTrue(page.evaluate("() => video.paused"))
+        page.evaluate("() => video.play()")
+        self.assertEqual(time_update(2.1), [False, 2.1])
+
+    @skipUnless(sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required")
     def test_browser_names_a_clip_with_a_damaged_entry(self):
         self.launch(library_only=True)
         pw = sync_playwright().start()

@@ -693,6 +693,12 @@ The browser marks the results without repeating the search in JavaScript.
 The first hit sets the default seek. Choosing a different start uses
 the existing reconnect request and its revision and bounds checks.
 
+The [optional pause](../decisions/0065-offline-range-choice.md#pause-after-playing-a-saved-range)
+belongs to the library player. Only a range button sets a stop.
+The browser clears it after use or when the selected clip changes.
+It uses the existing video element and needs no preview file,
+server timer or change to the reconnect request.
+
 The shared library query sets a playback offset from matching range text,
 matched tags and start time. It reads no media for this step. A spelling merge
 uses the existing revision store. Ambiguous reconnects use the content-verified

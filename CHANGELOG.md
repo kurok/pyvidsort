@@ -13,6 +13,9 @@ separate backup.
 
 ### Added
 
+- [Pause at the end of a saved range](docs/guide/library.md#pause-after-a-saved-shot)
+  in the library. Replay a short shot or press Play to continue.
+
 - [Find every matching shot in a clip](docs/guide/library.md#choose-a-later-matching-shot)
   with **Match within one saved range**. Pick a later match for replay
   after reconnecting. `find --same-range --json` lists the same hits.

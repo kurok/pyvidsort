@@ -78,6 +78,10 @@ For a separate library walkthrough, [choose a later matching shot](../guide/libr
 in a clip with repeated tags. Record the intended range and the first
 frame on reconnect. Keep scripted results separate from creator timings.
 
+After the lookup, you can [play just the saved shot](../guide/library.md#pause-after-a-saved-shot)
+to inspect the chosen sound and picture. Keep replays separate from
+the time to first frame. Reconnecting still leaves the player paused.
+
 In the [previous guided attempt](creator-trial.md#creator-lookup-result) the
 creator chose another clip. Six scripted successes do not establish creator
 success.

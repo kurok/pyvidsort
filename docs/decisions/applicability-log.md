@@ -4,6 +4,11 @@ This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
 go at the top. Earlier counts describe the project on the date shown.
 
+- 31 December 2026 · [Pause at range end](0065-offline-range-choice.md#pause-after-playing-a-saved-range)
+  keeps the checked reconnect and [local player](0008-web-review.md).
+  Focused browser checks cover continuing after a stop and changing
+  the selected range. Playback alone never changes a mark.
+
 - 31 December 2026 · [All matching ranges](0079-same-range-search.md#all-matching-ranges)
   keep [offline range choice](0065-offline-range-choice.md) intact.
   Focused CLI and library checks cover playback order, selection of
