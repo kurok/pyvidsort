@@ -72,6 +72,7 @@ async ({ picture, duration, group, preview_on_select, show_progress }) => {
   if (reconnect) reconnect.style.display = "none";
   // The guided task verifies the search result at its assigned position.
   $("reconnectPosition").style.display = "none";
+  $("matchingShotView").hidden = $("matchingShotView").inert = true;
   const aside = document.querySelector("main aside");
   aside.style.maxHeight = "none";
   aside.querySelector("footer").hidden = true;
