@@ -270,6 +270,50 @@ class TrialTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 self.result()
 
+    def test_cost_per_reviewed_gib_uses_credit_from_incomplete_review(self):
+        self.truth["goal_bytes"] = 2**30
+        for mode in ("manual", "assisted"):
+            self.truth[mode]["expected_exact"][0]["bytes"] = 3 * 2**29
+            self.notes[mode]["end"] = "stopped"
+            self.notes[mode]["resources"] = {
+                "cpu_seconds": 0.5 if mode == "manual" else 0,
+                "catalog_bytes": 1024 if mode == "manual" else 0,
+                "usb_read_bytes": None,
+            }
+        result = self.result()
+        self.assertIsNone(result["manual"]["seconds_to_goal"])
+        self.assertIsNone(result["resource_change"])
+        self.assertEqual(result["manual"]["resources"]["cpu_seconds_per_reviewed_gib"], 0.333333)
+        self.assertEqual(
+            result["manual"]["resources"]["catalog_bytes_per_reviewed_gib"], 682.666667
+        )
+        self.assertEqual(result["assisted"]["resources"]["cpu_seconds_per_reviewed_gib"], 0)
+        self.assertEqual(result["assisted"]["resources"]["catalog_bytes_per_reviewed_gib"], 0)
+
+    def test_cost_per_reviewed_gib_is_null_without_credit(self):
+        self.manual[0]["choice"] = "later"
+        self.notes["manual"]["resources"] = {
+            "cpu_seconds": 1,
+            "catalog_bytes": 0,
+            "usb_read_bytes": None,
+        }
+        result = self.result()["manual"]
+        self.assertEqual(result["reviewed_logical_bytes"], 0)
+        self.assertIsNone(result["resources"]["cpu_seconds_per_reviewed_gib"])
+        self.assertIsNone(result["resources"]["catalog_bytes_per_reviewed_gib"])
+
+    def test_cost_per_reviewed_gib_keeps_unrepresentable_rates_out_of_json(self):
+        self.notes["manual"]["resources"] = {
+            "cpu_seconds": 1e308,
+            "catalog_bytes": 10**310,
+            "usb_read_bytes": None,
+        }
+        result = json.loads(json.dumps(self.result(), allow_nan=False))["manual"]["resources"]
+        self.assertEqual(result["cpu_seconds"], 1e308)
+        self.assertEqual(result["catalog_bytes"], 10**310)
+        self.assertIsNone(result["cpu_seconds_per_reviewed_gib"])
+        self.assertIsNone(result["catalog_bytes_per_reviewed_gib"])
+
     def test_comparison_requires_matched_duplicate_opportunities(self):
         self.truth["assisted"]["expected_exact"][0]["bytes"] = 2_000_000_000
         result = self.result()

@@ -633,6 +633,23 @@ A reviewer can then open the next unseen frame in the current results.
 keeps viewing history in the tab. The earlier wrong selection remains
 part of the record. A fresh creator observation is still needed.
 
+[PR #353](https://github.com/kurok/pyvidsort/pull/353) merged at
+[`7f643a4`](https://github.com/kurok/pyvidsort/commit/7f643a443f5cddd4443b8d8171ae307cdb644a38)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/53007606491).
+[PR #354](https://github.com/kurok/pyvidsort/pull/354) followed at
+[`8405ba7`](https://github.com/kurok/pyvidsort/commit/8405ba7048a8c0356025ecb264654a49e584744e)
+after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/53007616036).
+Both merged trees matched the reviewed changes on their respective bases.
+
+### Compare costs per reviewed GiB
+
+For [#2](https://github.com/kurok/pyvidsort/issues/2), the
+[review report and debrief](creator-trial.md#compare-costs-per-reviewed-gib)
+show CPU seconds and final catalog bytes per GiB of eligible reviewed
+copies. [ADR 0063](../decisions/0063-creator-trial-evidence.md#cost-per-reviewed-gib)
+keeps the figures separate from goal completion and actual free space.
+The creator still needs to judge whether assistance was worth the cost.
+
 ### Physical drive follow-up
 
 The four direct recovery tests of [#162](https://github.com/kurok/pyvidsort/issues/162)

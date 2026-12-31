@@ -165,6 +165,23 @@ class DebriefTests(unittest.TestCase):
         self.assertIn("2 uncredited rejections, including 1 protected clip", output)
         self.assertIn("Paired comparison unavailable", output)
 
+    def test_debrief_reports_cost_per_credited_gib_for_partial_review(self):
+        _, output = self.run_observer("", ["--debrief"])
+        self.assertIn(
+            "Per GiB of credited reviewed logical bytes, CPU 6,710,886.4 s, "
+            "catalog 10,737,418,240.0 bytes.",
+            output,
+        )
+
+    def test_debrief_omits_unavailable_cost_per_credited_gib(self):
+        for key in ("cpu_seconds_per_reviewed_gib", "catalog_bytes_per_reviewed_gib"):
+            self.report["manual"]["resources"].pop(key, None)
+            self.report["assisted"]["resources"][key] = None
+        _, output = self.run_observer("", ["--debrief"])
+        self.assertNotIn("Per GiB", output)
+        self.assertIn("CPU 1 s, catalog 4,000 bytes", output)
+        self.assertIn("CPU 5 s, catalog 8,000 bytes", output)
+
     def test_debrief_explains_early_stop_even_when_the_byte_target_was_met(self):
         self.report = self.make_report(assisted_end="stopped", assisted_goal=True)
         _, output = self.run_observer("", ["--debrief"])

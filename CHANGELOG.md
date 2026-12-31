@@ -13,6 +13,10 @@ separate backup.
 
 ### Added
 
+- [Compare review costs per GiB](docs/development/creator-trial.md#compare-costs-per-reviewed-gib).
+  The scorer and optional debrief show CPU seconds and catalog bytes
+  relative to the size of eligible copies you reviewed for removal.
+
 - [Track saved frames during an offline lookup](docs/development/creator-trial.md#keep-track-of-the-frames-you-viewed).
   Add `--show-progress` to the guided trial to see which frames
   you have already viewed and open the next unseen one.

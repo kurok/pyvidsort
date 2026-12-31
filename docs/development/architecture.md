@@ -931,6 +931,9 @@ After both passes and source checks, the [optional terminal debrief](creator-tri
 reads the scored totals. It can explain an incomplete goal without
 reopening a catalog or sending labels to the player. [ADR 0063](../decisions/0063-creator-trial-evidence.md#review-outcomes-before-feedback)
 keeps display and feedback separate from the measurements.
+The [resource calculation](../decisions/0063-creator-trial-evidence.md#cost-per-reviewed-gib)
+uses the same eligible copies as the goal check. The scorer derives
+both rates once per pass and the terminal reads those fields.
 
 [`tools/trial_report.py`](../../tools/trial_report.py) handles exclusive
 publication of the organizer worksheet and the optional aggregate reports
