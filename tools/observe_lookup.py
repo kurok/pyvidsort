@@ -142,6 +142,46 @@ def outcome(trials, target, answer, at, first_frame_seconds=None):
     }
 
 
+def summary(report):
+    """Describe the result using only completed aggregate observations."""
+    first_frame = report.get("replay_first_frame_seconds")
+    if not report["selected"]:
+        heading = "No clip selected"
+    elif not report["correct_clip"]:
+        heading = "Different clip selected"
+    elif report["replayed_in_range"]:
+        heading = "Matching shot replayed"
+    elif first_frame is not None:
+        heading = "Matching clip selected, replay outside target range"
+    else:
+        heading = "Matching clip selected, no frame observed"
+
+    title = "Offline lookup result"
+    if report.get("scripted"):
+        title += " (automated rehearsal)"
+    helped = report["helped"]
+    aids = ", ".join(
+        label
+        for key, label in (
+            ("keyword", "Keyword"),
+            ("filter", "Filters"),
+            ("thumbnail", "Saved frame"),
+            ("notes", "Notes"),
+            ("other", "Other"),
+        )
+        if helped.get(key) is True
+    )
+    lines = [title, heading]
+    for label, duration in (
+        ("Offline lookup time", report.get("offline_seconds")),
+        ("Reconnect to first observed frame", first_frame),
+    ):
+        value = "unavailable" if duration is None else f"{duration:g} seconds"
+        lines.append(f"{label} · {value}")
+    lines.append(f"Selected aids · {aids or 'none'}")
+    return "\n".join(lines)
+
+
 def playback(page, uid):
     # Reopen the recorded choice after remount. Fields may contain an unsubmitted filter.
     return page.locator("video").evaluate(
@@ -382,6 +422,7 @@ def main():
     )
     add_browser_option(p)
     p.add_argument("--report", type=Path, help="also save the aggregate JSON in a new private file")
+    p.add_argument("--summary", action="store_true", help="also show the lookup result on stderr")
     p.add_argument(
         "files",
         type=Path,
@@ -417,6 +458,8 @@ def main():
             "No result. Check media, browser, drive and report folder privately."
         ) from None
     print(json.dumps(report, indent=2, allow_nan=False))
+    if args.summary:
+        print(summary(report), file=sys.stderr)
 
 
 if __name__ == "__main__":

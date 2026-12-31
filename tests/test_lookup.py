@@ -42,6 +42,42 @@ class ObservationTests(unittest.TestCase):
                 self.assertNotIn("elapsed", result)
                 self.assertIs(type(result["selected"]), bool)
 
+    def test_summary_distinguishes_lookup_outcomes(self):
+        for choice, at, delay, heading in (
+            (None, None, None, "No clip selected"),
+            ("0", 6, 0.2, "Different clip selected"),
+            ("1", None, None, "Matching clip selected, no frame observed"),
+            ("1", 8, 0, "Matching clip selected, replay outside target range"),
+            ("1", 5, 0, "Matching shot replayed"),
+        ):
+            with self.subTest(choice=choice, at=at, delay=delay):
+                report = lookup.outcome(
+                    self.clips, "1", {**self.answer, "selected": choice}, at, delay
+                )
+                self.assertEqual(lookup.summary(report).splitlines()[1], heading)
+
+    def test_summary_uses_only_aggregate_fields_and_known_aids(self):
+        report = {
+            "scripted": True,
+            "selected": True,
+            "correct_clip": True,
+            "replayed_in_range": True,
+            "replay_first_frame_seconds": 0,
+            "helped": {"thumbnail": True, "notes": False, "keyword": True, "private aid": True},
+            "answer": {"selected": "/private/clip.mp4", "cue": "private cue"},
+            "session_url": "http://localhost/#private-token",
+        }
+        self.assertEqual(
+            lookup.summary(report).splitlines(),
+            [
+                "Offline lookup result (automated rehearsal)",
+                "Matching shot replayed",
+                "Offline lookup time · unavailable",
+                "Reconnect to first observed frame · 0 seconds",
+                "Selected aids · Keyword, Saved frame",
+            ],
+        )
+
     def test_invalid_replay_timing_cannot_enter_observations(self):
         for bad in (True, "0.4", -0.01, float("nan"), float("inf")):
             with self.subTest(delay=bad), self.assertRaises(ValueError):
@@ -190,6 +226,34 @@ class ObservationTests(unittest.TestCase):
             self.assertEqual(output.read_text(), stdout.getvalue())
             self.assertEqual(output.stat().st_mode & 0o077, 0)
 
+    def test_summary_is_opt_in_and_does_not_change_json(self):
+        for options in ((), ("--summary",)):
+            with (
+                self.subTest(options=options),
+                self.report_session(*options) as (output, run, stdout, stderr),
+            ):
+                run.return_value = {
+                    "scripted": False,
+                    **lookup.outcome(self.clips, "1", {**self.answer, "selected": None}, None),
+                }
+                lookup.main()
+                expected_json = json.dumps(run.return_value, indent=2, allow_nan=False) + "\n"
+                self.assertEqual(stdout.getvalue(), expected_json)
+                self.assertEqual(output.read_text(), expected_json)
+                if options:
+                    self.assertEqual(
+                        stderr.getvalue().splitlines(),
+                        [
+                            "Offline lookup result",
+                            "No clip selected",
+                            "Offline lookup time · 1.5 seconds",
+                            "Reconnect to first observed frame · unavailable",
+                            "Selected aids · Filters, Saved frame",
+                        ],
+                    )
+                else:
+                    self.assertEqual(stderr.getvalue(), "")
+
     def test_preview_on_select_is_opt_in(self):
         for options in ((), ("--preview-on-select",)):
             with self.subTest(options=options), self.report_session(*options) as (_, run, _, _):
@@ -279,7 +343,7 @@ class ObservationTests(unittest.TestCase):
                     self.assertFalse(output.exists())
 
     def test_late_collision_keeps_both_the_other_file_and_stdout(self):
-        with self.report_session() as (output, run, stdout, _):
+        with self.report_session("--summary") as (output, run, stdout, stderr):
 
             def collision(*args, **kwargs):
                 output.write_text("keep")
@@ -290,6 +354,7 @@ class ObservationTests(unittest.TestCase):
                 lookup.main()
             self.assertEqual(output.read_text(), "keep")
             self.assertEqual(json.loads(stdout.getvalue()), run.return_value)
+            self.assertEqual(stderr.getvalue(), "")
 
     def test_redirected_clip_folder_cannot_receive_the_report(self):
         with self.report_session() as (output, run, stdout, _):
@@ -318,12 +383,13 @@ class ObservationTests(unittest.TestCase):
             self.assertEqual(json.loads(stdout.getvalue()), run.return_value)
 
     def test_no_report_for_cancelled_trial(self):
-        with self.report_session() as (output, run, stdout, _):
+        with self.report_session("--summary") as (output, run, stdout, stderr):
             run.side_effect = RuntimeError("private-name")
             with self.assertRaisesRegex(SystemExit, "No result"):
                 lookup.main()
             self.assertFalse(output.exists())
             self.assertEqual(stdout.getvalue(), "")
+            self.assertEqual(stderr.getvalue(), "")
 
     def test_preserves_attached_image_even_when_mountpoint_is_offline(self):
         for failure in ("attach", "remount"):

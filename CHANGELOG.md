@@ -13,6 +13,10 @@ separate backup.
 
 ### Added
 
+- [Read an offline lookup result after the window closes](docs/development/creator-trial.md#read-the-result-after-closing-the-window)
+  with `tools.observe_lookup --summary`. See which aids helped and
+  whether the selected clip replayed inside the intended shot.
+
 - [Look up a keyword by part of its name](docs/guide/library.md#find-a-less-common-keyword)
   in the browser or with `find --keyword-counts-containing`. Even an
   offline tag used on a single clip can appear in the list.

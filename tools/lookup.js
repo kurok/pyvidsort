@@ -286,23 +286,22 @@ async ({ picture, duration, group, preview_on_select, show_progress }) => {
     const done = make("button", "Close trial", "endLookup");
     done.type = "button";
     done.className = "primary";
-    const text = !selected
-      ? "No clip selected"
-      : !correct_clip
-        ? "Different clip selected"
-        : replayed_in_range
-          ? "Matching shot replayed"
-          : "Clip found, replay unverified";
+    const hasFrame = Number.isFinite(replay_first_frame_seconds);
+    let text;
+    if (!selected) text = "No clip selected";
+    else if (!correct_clip) text = "Different clip selected";
+    else if (replayed_in_range) text = "Matching shot replayed";
+    else if (hasFrame) text = "Matching clip selected, replay outside target range";
+    else text = "Matching clip selected, no frame observed";
     const heading = make("h2", text, introHeading.id);
     heading.tabIndex = -1;
     const group = make("div");
+    const time = (value) => Number.isFinite(value) ? value + " seconds" : "unavailable";
     group.append(
       heading,
-      make("p", "Lookup time • " + offline_seconds + " seconds"),
+      make("p", "Offline lookup time · " + time(offline_seconds)),
+      make("p", "Reconnect to first observed frame · " + time(replay_first_frame_seconds)),
     );
-    if (Number.isFinite(replay_first_frame_seconds)) {
-      group.append(make("p", "Reconnect to first observed frame • " + replay_first_frame_seconds + " seconds"));
-    }
     if (replayed_in_range) group.append(player);
     group.append(make("p", "Click Close trial to record the result and close the window."), done);
     main.hidden = true;

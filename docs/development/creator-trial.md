@@ -120,6 +120,27 @@ moving its temporary folder. Neither mode unmounts the source drive.
 The terminal prints aggregate JSON. Use
 [`--report`](#save-a-private-trial-report) to keep a private copy.
 
+### Read the result after closing the window
+
+Add `--summary` to see the result in the terminal after you click
+**Close trial**. To keep a private record too, choose a new filename.
+
+```sh
+python -m tools.observe_lookup --summary --report "$trial/lookup-result.json" clip1.LRF clip2.LRF clip3.LRF
+```
+
+Read the outcome first. A match requires both the right recording
+and a replay inside the target range. If the right clip opened,
+check whether playback showed a frame outside the range or the
+replay check saw no frame. Choosing another clip and ending without
+a choice are separate outcomes.
+
+The summary lists the aids the reviewer reported. Compare the
+[lookup and replay times](#read-the-lookup-timings) separately.
+A missing replay time is different from a measured zero. The
+summary goes to standard error, so redirecting standard output
+still gives you JSON. Closing the browser early cancels the trial.
+
 ### Open the picture when choosing a clip
 
 If the separate **View saved frame** step is confusing, the organizer
