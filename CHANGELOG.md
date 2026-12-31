@@ -29,6 +29,9 @@ separate backup.
   Pin one picture in the library while you search for a similar take.
   Clip rows show which recordings have a saved frame.
 
+- The timed review [counts labeled moments in rescued clips](docs/development/creator-trial.md#check-what-a-rescued-clip-contains)
+  and shows how much of each moment the reviewer marked.
+
 - The [review debrief](docs/development/creator-trial.md#ask-the-reviewer-about-cost)
   explains incomplete storage goals and shows rescues, reviewer ratings
   and coverage of important moments alongside time and resource costs.

@@ -110,6 +110,9 @@ The baseline alone leaves the criterion above unverified.
   rescues. A rescue is a rejected clip that the reviewer finally keeps.
   [Separate partial marks from complete misses](creator-trial.md#check-coverage-of-important-moments)
   before interpreting the unique-moment count.
+  [Check the moments on rescued clips](creator-trial.md#check-what-a-rescued-clip-contains).
+  Record clip rescues separately from the number of labeled moments
+  they contain.
 - [ ] Ask whether the reviewed storage benefit justified USB reads, CPU and
   catalog size. Record surprises and the resulting default decision. Separate
   projected savings from measured free space. Quarantine alone frees zero bytes.

@@ -134,6 +134,44 @@ class TrialTests(unittest.TestCase):
             self.assertIsNone(result[mode]["moment_coverage"])
             self.assertIsNone(result[mode]["unique_moment_coverage"])
             self.assertEqual(result[mode]["moments_without_full_mark"], 0)
+            self.assertIsNone(result[mode].get("moments_in_rescued_clips", "missing"))
+            self.assertIsNone(result[mode].get("unique_moments_in_rescued_clips", "missing"))
+            self.assertIsNone(result[mode].get("rescued_moment_coverage", "missing"))
+            self.assertIsNone(result[mode].get("rescued_unique_moment_coverage", "missing"))
+
+    def test_rescued_moment_coverage_is_scoped_to_rescued_clips(self):
+        for mode in ("manual", "assisted"):
+            clips = self.truth[mode]["clips"]
+            clips["a"]["good_seconds"] = [[1, 3], [4, 6]]
+            clips["b"]["good_seconds"] = [[1, 3]]
+            clips["c"]["good_seconds"] += [[4, 6], [7, 9]]
+            clips["d"] = {"path": "extra.mp4", "protected": False}
+            self.truth[mode]["expected_exact"][0]["members"].append("d")
+        for rows, suffix in ((self.manual, "a"), (self.assisted, "b")):
+            rows.append({**rows[1], "id": suffix * 32, "path": "extra.mp4"})
+        self.notes["assisted"]["rescued"].append("a")
+        self.assisted[0]["evidence"] = [[1, 3]]
+        self.assisted[2]["evidence"] = [[1, 2], [2, 3], [4, 5]]
+        result = self.result()
+        assisted = result["assisted"]
+        self.assertEqual(assisted["rescued"], 2)
+        self.assertEqual(assisted["moments_in_rejected_clips"], 1)
+        self.assertEqual(assisted.get("moments_in_rescued_clips"), 5)
+        self.assertEqual(assisted["unique_moments_in_rescued_clips"], 3)
+        self.assertEqual(
+            assisted["rescued_moment_coverage"],
+            {"single_mark": 1, "combined_marks": 1, "partial": 1, "no_overlap": 2},
+        )
+        self.assertEqual(
+            assisted["rescued_unique_moment_coverage"],
+            {"single_mark": 0, "combined_marks": 1, "partial": 1, "no_overlap": 1},
+        )
+        manual = result["manual"]
+        self.assertEqual(manual["moments_in_rescued_clips"], 0)
+        self.assertEqual(manual["unique_moments_in_rescued_clips"], 0)
+        empty = {"single_mark": 0, "combined_marks": 0, "partial": 0, "no_overlap": 0}
+        self.assertEqual(manual["rescued_moment_coverage"], empty)
+        self.assertEqual(manual["rescued_unique_moment_coverage"], empty)
 
     def test_equal_total_can_hide_unmatched_unique_moment_workloads(self):
         clips = self.truth["assisted"]["clips"]
@@ -152,6 +190,9 @@ class TrialTests(unittest.TestCase):
         self.assertIsNone(result["assisted"]["unique_moments_in_rejected_clips"])
         self.assertIn("unique_moment_coverage", result["assisted"])
         self.assertIsNone(result["assisted"]["unique_moment_coverage"])
+        self.assertEqual(result["assisted"].get("moments_in_rescued_clips"), 0)
+        self.assertIsNone(result["assisted"]["unique_moments_in_rescued_clips"])
+        self.assertIsNone(result["assisted"]["rescued_unique_moment_coverage"])
 
     def test_incomplete_arm_never_claims_goal_even_with_enough_credited_bytes(self):
         for mode in ("manual", "assisted"):

@@ -101,7 +101,7 @@ came with the segment feature.
 | [0069](0069-guided-accuracy-labels.md) | Accepted | Review clips in a local player and save independent accuracy labels separately from scoring |
 | [0070](0070-paired-source-accuracy.md) | Accepted | Compare automatic previews and originals against the same independent labels |
 | [0071](0071-tag-review-outcomes.md) | Accepted | Count missed and incorrect tags before and after review on the same clips |
-| [0072](0072-review-moment-coverage.md) | Accepted | Distinguish one complete mark, combined coverage, partial marks and missed moments |
+| [0072](0072-review-moment-coverage.md) | Accepted | Show mark coverage for labeled moments, including those in rescued clips |
 | [0073](0073-accuracy-stage-memory.md) | Accepted | Sample resident memory separately for each scoring stage and compare observed peaks |
 | [0074](0074-firefox-creator-trials.md) | Accepted | Offer a managed Firefox session for offline lookup and accuracy labeling |
 | [0075](0075-offline-search-errors.md) | Accepted | Count missing and extra clips and compare offline search errors across passes |

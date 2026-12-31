@@ -680,6 +680,33 @@ mark. Check `moments_in_rejected_clips` separately to see how many
 moments were on rejected clips. The breakdown cannot establish whether
 the reviewer saw the footage or meant to keep it.
 
+### Check what a rescued clip contains
+
+A rescue means a reviewer chose **Reject** and finished with **Keep**
+or **Protected** on that clip. A rescued clip can contain several
+moments the organizer labeled, even if the reviewer marked none of them.
+
+For example, suppose a reviewer rescues one clip outside every exact
+copy group. The organizer labeled two moments on it. One mark covers
+the first moment and no mark touches the second. The report counts one
+rescue and two labeled moments in rescued clips. Both coverage tables
+show one `single_mark` and one `no_overlap` for this example.
+
+| Scope | Count | Coverage by marks |
+| --- | --- | --- |
+| All labeled moments on rescued clips | `moments_in_rescued_clips` | `rescued_moment_coverage` |
+| Only those outside exact groups | `unique_moments_in_rescued_clips` | `rescued_unique_moment_coverage` |
+
+The second row is part of the first. Never add the two rows. Each uses
+the [same four coverage categories](#check-coverage-of-important-moments).
+When the organizer labeled no moments in a scope, both fields are
+`null`. Zero means there were labels in that scope but none on rescued
+clips. Older reports may lack these fields.
+
+Use the [debrief](#ask-the-reviewer-about-cost) to ask what prompted
+a change of mind. The counts alone cannot show whether a reviewer
+noticed an unmarked moment. They add no credit toward the storage goal.
+
 ### Ask the reviewer about cost
 
 For a human comparison, add `--debrief` when you start the timed player.

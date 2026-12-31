@@ -193,8 +193,15 @@ class DebriefTests(unittest.TestCase):
     def test_debrief_reports_rescues_ratings_and_moment_coverage(self):
         _, output = self.run_observer("", ["--debrief"])
         self.assertIn("1 clip rescued", output)
+        self.assertIn("changed from Reject to Keep or Protected", output)
         self.assertIn("No suggestions rated", output)
         self.assertIn("1 of 3 rated suggestions marked wrong", output)
+        self.assertIn("0 labeled moments in rescued clips", output)
+        self.assertIn("2 labeled moments in rescued clips", output)
+        self.assertIn("2 labeled moments in rescued clips outside exact copy groups", output)
+        self.assertIn("0 fully covered by one mark", output)
+        self.assertIn("0 fully covered by combined marks", output)
+        self.assertIn("1 partially covered and 1 with no overlap", output)
         self.assertIn("Of 3 labeled moments outside exact copy groups", output)
         self.assertIn("1 had partial mark coverage and 2 had no overlap with marks", output)
         self.assertIn("Rejected clips account for 1 of those with no overlap", output)
@@ -203,6 +210,8 @@ class DebriefTests(unittest.TestCase):
         self.report = self.make_report(moments=False)
         _, output = self.run_observer("", ["--debrief"])
         self.assertIn("No moments labeled outside exact copy groups", output)
+        self.assertIn("Moment coverage in rescued clips is unknown", output)
+        self.assertNotIn("0 labeled moments in rescued clips", output)
         self.assertNotIn("had no overlap", output)
 
     def test_debrief_gives_paired_directions_and_distinguishes_unavailable_usb(self):

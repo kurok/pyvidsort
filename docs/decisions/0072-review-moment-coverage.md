@@ -25,6 +25,22 @@ A set without labels has no breakdown. Do not expose clip names, IDs
 or timestamps. Leave preflight, reviewed bytes, goal timing, rejection
 counts and cleanup permissions unchanged.
 
+### Moments in rescued clips
+
+A change from Reject to a final Keep or Protected applies to a whole
+clip. To [interpret a rescue](../development/creator-trial.md#check-what-a-rescued-clip-contains),
+count labeled intervals on that clip and reuse their existing mark
+classifications. Count all such intervals and the subset outside exact
+groups separately. The validated rescue list already identifies the
+clips. No new history or timestamps need to leave the scorer.
+
+A scope without any labels yields unknown counts and coverage. With
+labels in that scope, a pass with no relevant rescue yields zeros.
+This avoids treating an unlabeled trial as evidence of no rescues.
+Retain the original clip count, coverage scores and storage credit.
+The [debrief checks](../../tests/test_observe_review.py) distinguish
+missing labels from zero and keep the judgments with the reviewer.
+
 ## Alternatives and consequences
 
 Changing the original score would make historical trials harder to

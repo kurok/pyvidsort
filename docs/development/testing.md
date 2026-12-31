@@ -137,6 +137,12 @@ Run `python -m unittest tests.test_review_trial` for the
 [moment coverage checks](creator-trial.md#check-coverage-of-important-moments).
 These use synthetic labels and decision exports.
 
+For [rescued clips](creator-trial.md#check-what-a-rescued-clip-contains),
+run `python -m unittest -k moment tests.test_review_trial tests.test_observe_review.DebriefTests`.
+Use synthetic marks to check which moments belonged to rescued clips.
+Keep counts outside exact groups separate and distinguish zero from
+missing labels.
+
 Run `python -m unittest tests.test_observe_review.DebriefTests` for the
 [review debrief](creator-trial.md#ask-the-reviewer-about-cost). The
 tests use synthetic reports and terminal input. No browser, model or

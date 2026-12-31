@@ -232,8 +232,9 @@ def evaluate(labels, log, rows, goal, exact):
     elapsed = seconds(log["elapsed_seconds"])
     require(elapsed > 0)
     rescued = log["rescued"]
-    require(isinstance(rescued, list) and len(set(rescued)) == len(rescued))
-    require(set(rescued) <= kept)
+    require(isinstance(rescued, list))
+    rescued_ids = set(rescued)
+    require(len(rescued_ids) == len(rescued) and rescued_ids <= kept)
     reviewed, wrong = count(log["suggestions"]), count(log["wrong"])
     require(wrong <= reviewed)
     lookup = log.get("lookup")
@@ -263,9 +264,12 @@ def evaluate(labels, log, rows, goal, exact):
     reached = end == "claimed" and confirmed >= goal and rejected <= credited
     coverage = dict.fromkeys(COVERAGE, 0)
     unique_coverage = dict.fromkeys(COVERAGE, 0)
+    rescued_coverage = dict.fromkeys(COVERAGE, 0)
+    rescued_unique_coverage = dict.fromkeys(COVERAGE, 0)
     rejected_moments = rejected_unique_moments = 0
     for uid, intervals in moments.items():
         unique = uid not in grouped
+        was_rescued = uid in rescued_ids
         if uid in rejected:
             rejected_moments += len(intervals)
             if unique:
@@ -274,6 +278,10 @@ def evaluate(labels, log, rows, goal, exact):
             coverage[category] += 1
             if unique:
                 unique_coverage[category] += 1
+            if was_rescued:
+                rescued_coverage[category] += 1
+                if unique:
+                    rescued_unique_coverage[category] += 1
     if "resources" in log:
         workload["resources"] = resources(log["resources"], confirmed)
     return {
@@ -292,7 +300,13 @@ def evaluate(labels, log, rows, goal, exact):
         "unique_moments_without_full_mark": (
             unique_moments - unique_coverage["single_mark"] if unique_moments else None
         ),
-        "rescued": len(rescued),
+        "rescued": len(rescued_ids),
+        "moments_in_rescued_clips": sum(rescued_coverage.values()) if labeled_moments else None,
+        "unique_moments_in_rescued_clips": (
+            sum(rescued_unique_coverage.values()) if unique_moments else None
+        ),
+        "rescued_moment_coverage": rescued_coverage if labeled_moments else None,
+        "rescued_unique_moment_coverage": rescued_unique_coverage if unique_moments else None,
         "suggestions_reviewed": reviewed,
         "wrong_suggestions": wrong,
         "retrieval": retrieval,

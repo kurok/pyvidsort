@@ -288,6 +288,14 @@ exact groups. [ADR 0072](../decisions/0072-review-moment-coverage.md)
 preserves the earlier requirement for a single covering mark. Independent
 review times and outcomes are still missing.
 
+### Check the moments in rescued clips
+
+For [#2](https://github.com/kurok/pyvidsort/issues/2), the timed review
+[shows labeled moments on rescued clips](creator-trial.md#check-what-a-rescued-clip-contains)
+and how the reviewer marked them. [ADR 0072](../decisions/0072-review-moment-coverage.md#moments-in-rescued-clips)
+keeps clip decisions separate from coverage of each moment.
+Independent reviews and judgments about storage costs are still needed.
+
 ### Measure memory during accuracy scoring
 
 For [#31](https://github.com/kurok/pyvidsort/issues/31), [sample resident

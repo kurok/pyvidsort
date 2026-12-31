@@ -463,6 +463,32 @@ def debrief_outcomes(arm):
         else "No suggestions rated"
     )
     print(f"{quantity(arm['rescued'], 'clip')} rescued. {ratings}.", file=sys.stderr)
+    for scope, total_key, coverage_key in (
+        ("", "moments_in_rescued_clips", "rescued_moment_coverage"),
+        (
+            " outside exact copy groups",
+            "unique_moments_in_rescued_clips",
+            "rescued_unique_moment_coverage",
+        ),
+    ):
+        total = arm[total_key]
+        rescued_coverage = arm[coverage_key]
+        if total is None:
+            print(
+                f"Moment coverage in rescued clips{scope} is unknown. "
+                f"No moments were labeled{scope}.",
+                file=sys.stderr,
+            )
+        else:
+            print(f"{quantity(total, 'labeled moment')} in rescued clips{scope}.", file=sys.stderr)
+            if total:
+                print(
+                    f"  {rescued_coverage['single_mark']:,} fully covered by one mark, "
+                    f"{rescued_coverage['combined_marks']:,} fully covered by combined marks, "
+                    f"{rescued_coverage['partial']:,} partially covered and "
+                    f"{rescued_coverage['no_overlap']:,} with no overlap.",
+                    file=sys.stderr,
+                )
     coverage = arm["unique_moment_coverage"]
     if coverage is None:
         print("No moments labeled outside exact copy groups.", file=sys.stderr)
@@ -530,6 +556,10 @@ def debrief_comparison(report):
 def debrief(report, feedback):
     print(f"\nReview debrief ({report['limit_seconds']} s limit per pass)", file=sys.stderr)
     print("Reviewed bytes are potential savings. No space was freed.", file=sys.stderr)
+    print(
+        "Rescues count whole clips changed from Reject to Keep or Protected by the end of review.",
+        file=sys.stderr,
+    )
     preparation = report["preflight_totals"]
     preflight_usb = report["preflight_usb"]
     reads = None if preflight_usb is None else preflight_usb["usb_read_bytes"]
