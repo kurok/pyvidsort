@@ -300,6 +300,11 @@ class Library:
         sort = body.get("sort", "path")
         if not isinstance(sort, str) or sort not in SORTS:
             raise ValueError("Unknown library sort.")
+        keyword_status = body.get("keyword_status", "any")
+        if keyword_status not in ("any", "present", "missing"):
+            raise ValueError("Unknown saved keyword filter.")
+        if keyword_status != "any" and body.get("save"):
+            raise ValueError("Saved keyword status is a temporary filter.")
         availability = body.get("saved_frame", "any")
         if availability not in ("any", "present", "missing"):
             raise ValueError("Unknown saved-frame filter.")
@@ -344,6 +349,8 @@ class Library:
             q = searches.collection(db, body["collection"])
             if resume and q.get("offline_only"):
                 raise Stale("This is an offline-only collection. Clear it to reconnect the clip.")
+        if keyword_status != "any":
+            q["keyword_status"] = keyword_status
         if same_range:
             q["same_range"] = True
         if body.get("tags"):
@@ -417,8 +424,8 @@ class Library:
             if body.get("save"):
                 raise ValueError("Pending suggestions are a temporary review filter.")
             items = waiting
-        if body.get("pending") is True or availability != "any":
-            # Reviewing suggestions or changing the cache can shorten the result list.
+        if body.get("pending") is True or availability != "any" or keyword_status != "any":
+            # Reviewing suggestions, changing the cache or editing keywords can shorten the list.
             offset = min(offset, max(0, (len(items) - 1) // 100 * 100))
         items.sort(key=lambda item: (item["path"], item["volume"]))
         value, reverse = SORTS[sort]

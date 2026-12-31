@@ -36,6 +36,21 @@ preview to exact records and revisions for five minutes. Use random
 playback tokens, check the source on each read and never accept a browser
 path. Do not register cleanup actions in this session.
 
+## Saved keyword availability
+
+When preparing an offline library, a creator needs to find clips
+that cannot yet be retrieved by keyword. Use the same scope as
+keyword search. A saved keyword on the clip or any of its ranges
+is enough. A note, filename, range name or unapproved suggestion
+cannot establish availability. Treat unreadable catalog entries
+and damaged labels as unknown and exclude them from both groups.
+
+Apply the temporary [filter](../guide/library.md#find-clips-without-keywords)
+before counting, paging and reconnecting. A separate tag counter
+would have to track every edit, import and undo. Inspecting the saved
+labels already in the result avoids that extra state. Do not change
+collection storage or infer whether the words are correct.
+
 ## Alternatives and consequences
 
 File-adjacent metadata would require permission to modify removable
@@ -58,3 +73,5 @@ The [benchmark](../../tools/benchmark_library.py) queries two simulated
 offline drives without opening a recording. An interrupted rescan also
 exercises offline tags and ranges, refusal of an outstanding cleanup
 preview and recovery of browser playback after a complete rescan.
+[Keyword status tests](../../tests/test_keyword_status.py) cover both
+interfaces, including missing, range-only and unreadable labels.

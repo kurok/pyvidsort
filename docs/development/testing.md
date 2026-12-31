@@ -251,6 +251,18 @@ With ten entries and a delayed reply, navigate between groups and reopen
 the grid. Only one group request may run at once. Check that the final
 group displays the requested picture.
 
+Run `python -m unittest tests.test_keyword_status` for the
+[saved keyword filter](../guide/library.md#find-clips-without-keywords).
+In the browser, use three disposable clips with one whole-clip tag,
+one range-only tag and one untagged clip. Hide the folder and confirm
+two results with keywords and one without. Check that **Save search**
+is disabled until the filter returns to **Any**.
+
+On 31 December 2026, headless Chrome on macOS returned the expected
+two clips with keywords and one without in a combined check. The
+browser requested no video while the generated clips were offline.
+The search control restored **Save search** when set back to **Any**.
+
 To check the [saved frame filter](../guide/library.md#find-clips-with-or-without-a-saved-frame)
 with Chrome configured, run these focused checks.
 

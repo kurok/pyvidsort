@@ -97,6 +97,11 @@ success.
   [Compare the same keyword and clip](../results/tagging.md#compare-search-errors-across-passes)
   across passes even when the total number of misses is unchanged.
 
+For an existing library, [find clips without keywords](../guide/library.md#find-clips-without-keywords)
+to see how much tagging remains. A tag on one saved range is enough
+to leave that list. The count cannot establish accuracy or retrieval
+success against independent labels.
+
 Before review, the organizer can [check which reference terms narrow
 a search](../results/tagging.md#check-which-keywords-can-narrow-a-search).
 Record whether the set tests individual clips, groups or both. Keep

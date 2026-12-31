@@ -417,6 +417,7 @@ Only for `find`:
 | `--saved-frame present`, `--saved-frame missing` | [Filter by the local frame cache](library.md#find-clips-with-or-without-a-saved-frame) before `--limit`. Cannot be combined with `--save-as`. |
 | `--references` | Shows the paths of saved reference frames. |
 | `--origins` | Shows where each keyword came from first. |
+| `--keyword-status present`, `--keyword-status missing` | [Check for saved keywords](library.md#find-clips-without-keywords) on the clip or its ranges before `--limit`. Cannot be combined with `--save-as`. |
 
 Only for `review`:
 
