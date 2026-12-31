@@ -14,6 +14,11 @@ go at the top. Earlier counts describe the project on the date shown.
   distinguish a measured zero from missing credit and cover older
   reports without rates.
 
+- 31 December 2026 · [Missed visual pairs](0070-paired-source-accuracy.md#account-for-missed-visual-pairs)
+  retain the [private report](0067-private-trial-reports.md) boundary.
+  Checks cover weak and insufficient evidence, empty denominators,
+  overlapping candidates and separate results for each source.
+
 - 31 December 2026 · [Guided lookup progress](0023-offline-reference.md#progress-in-a-guided-lookup)
   keeps [trial reports](0067-private-trial-reports.md) free of viewing
   history. Browser checks exercise filtered results, repeated previews

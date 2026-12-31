@@ -73,6 +73,9 @@ how many clips the reviewer skipped.
 Use [the paired check](../results/accuracy.md#compare-previews-with-originals)
 to see which detections change when previews are available. Record actual
 LRF use and fallback counts alongside the costs.
+For each pass, [break down the missed visual pairs](../results/accuracy.md#account-for-missed-visual-pairs).
+Report extra false alarms alongside any additional correct matches
+from the weak list. Keep the primary precision and recall visible.
 Use [per-stage sampling](../results/accuracy.md#sample-memory-during-accuracy-checks)
 to compare observed memory peaks. Report any unavailable readings.
 

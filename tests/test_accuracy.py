@@ -67,6 +67,64 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(dark["false_positive_rate"], 1)
         self.assertIsNone(r["signals"]["possible blur"]["precision"])
 
+    def test_visual_misses_partition_mixed_evidence(self):
+        for path, picture in {"e": "Y", "f": "Y", "g": "Z", "h": "Z"}.items():
+            self.labels[path] = group(path, picture)
+            self.quality["clips"].append({"path": path, "windows": [{"penalties": {}}]})
+        self.visual.update(
+            coverage=dict.fromkeys(self.labels),
+            pairs=[{"paths": ["c", "a"]}],
+            insufficient=["d", "e"],
+        )
+        result = self.score()
+        self.assertEqual(result["visual"]["misses"], 5)
+        self.assertEqual(
+            result.get("visual_misses"), {"weak_only": 1, "insufficient": 3, "unreported": 1}
+        )
+
+    def test_visual_with_weak_counts_review_pairs_and_added_false_positives(self):
+        self.visual["weak_pairs"].extend([{"paths": ["d", "b"]}, {"paths": ["b", "a"]}])
+        result = self.score()
+        self.assertEqual(
+            result.get("visual_with_weak"),
+            {
+                "evaluated": 5,
+                "positives": 2,
+                "hits": 2,
+                "false_positives": 2,
+                "misses": 0,
+                "precision": 0.5,
+                "recall": 1.0,
+                "false_positive_rate": 2 / 3,
+                "review_pairs": 4,
+                "extra_false_positives": 1,
+            },
+        )
+
+    def test_visual_with_weak_preserves_empty_denominators(self):
+        self.labels = {"a": self.labels["a"], "b": self.labels["b"]}
+        self.quality["clips"] = self.quality["clips"][:2]
+        self.visual.update(coverage=dict.fromkeys(self.labels), pairs=[], weak_pairs=[])
+        result = self.score()
+        self.assertEqual(
+            result.get("visual_misses"), {"weak_only": 0, "insufficient": 0, "unreported": 0}
+        )
+        self.assertEqual(
+            result["visual_with_weak"],
+            {
+                "evaluated": 0,
+                "positives": 0,
+                "hits": 0,
+                "false_positives": 0,
+                "misses": 0,
+                "precision": None,
+                "recall": None,
+                "false_positive_rate": None,
+                "review_pairs": 0,
+                "extra_false_positives": 0,
+            },
+        )
+
     def test_absent_motion_does_not_count_as_correct(self):
         self.labels["a"]["flags"]["possible shake"] = False
         shake = self.score()["signals"]["possible shake"]
@@ -95,6 +153,7 @@ class ScoreTests(unittest.TestCase):
             (self.visual, "truncated", 1),
             (self.visual, "coverage", {"a": {}}),
             (self.visual, "pairs", [{"paths": ["a", "a"]}]),
+            (self.visual, "weak_pairs", [{"paths": ["a", "c"]}]),
             (self.quality, "clips", []),
             (self.exact["groups"][0], "verification", "size"),
         ]:
@@ -246,6 +305,44 @@ class EditWorksheetTests(unittest.TestCase):
             trial.main()
         self.assertEqual(out.getvalue(), "")
         self.assertFalse(report.exists())
+
+    def test_paired_report_scores_visual_misses_and_weak_review_per_arm(self):
+        def stage(args):
+            data = self.stage(args)
+            if args.command == "quality" or (args.command == "duplicates" and args.similar):
+                data["mode"] = "original" if args.originals else "auto"
+                data["metrics"] = {"cpu_seconds": 1, "elapsed_seconds": 1}
+            if args.command == "duplicates" and args.similar and args.originals:
+                a, b, c = self.paths
+                data.update(pairs=[{"paths": [a, b]}], weak_pairs=[], insufficient=[c])
+            elif args.command == "duplicates" and args.similar:
+                data["weak_pairs"].append(data["pairs"].pop())
+            return data
+
+        with (
+            patch.object(trial, "run", side_effect=stage),
+            patch("sys.argv", ["accuracy", str(self.root), str(self.path), "--compare-sources"]),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+        ):
+            trial.main()
+        payload = out.getvalue()
+        result = json.loads(payload)
+        for arm, weak, insufficient, review_pairs in (
+            ("automatic", 1, 0, 3),
+            ("originals", 0, 2, 1),
+        ):
+            with self.subTest(arm=arm):
+                self.assertEqual(
+                    result[arm].get("visual_misses"),
+                    {"weak_only": weak, "insufficient": insufficient, "unreported": 0},
+                )
+                self.assertEqual(result[arm]["visual_with_weak"]["review_pairs"], review_pairs)
+        self.assertEqual(
+            result["comparison"]["visual"]["matches"],
+            {"both": 1, "automatic_only": 1, "originals_only": 0, "neither": 1},
+        )
+        for private in (*self.paths, "private-picture-label"):
+            self.assertNotIn(private, payload)
 
     def test_sample_memory_is_scoped_to_each_scoring_stage(self):
         for paired in (False, True):
@@ -933,6 +1030,12 @@ class WorksheetTests(unittest.TestCase):
             with self.subTest(method=method):
                 self.assertEqual(paired[method]["sources"]["visual"].get("lrf", 0), lrfs)
                 self.assertEqual(paired[method]["visual"]["hits"], 5)
+                self.assertEqual(
+                    paired[method]["visual_misses"],
+                    {"weak_only": 0, "insufficient": 0, "unreported": 0},
+                )
+                self.assertEqual(paired[method]["visual_with_weak"]["hits"], 5)
+                self.assertEqual(paired[method]["visual_with_weak"]["recall"], 1.0)
                 self.assertEqual(paired[method]["signals"]["underexposure"]["hits"], 1)
         self.assertIn("comparison", paired)
         for private in (str(self.base), "private-label", ".mp4", "private[0]"):

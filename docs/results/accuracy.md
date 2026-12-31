@@ -672,6 +672,47 @@ Check the connected volume, free space, decoder support and per-stage
 limits. If a recording changed, prepare a fresh worksheet and recheck the
 labels. Never edit version tokens to make a mismatch disappear.
 
+### Account for missed visual pairs
+
+Start with `visual.misses`. For each labeled picture match absent
+from the primary results, `visual_misses` counts one of three outcomes.
+
+| Field | What the evaluator observed |
+| --- | --- |
+| `weak_only` | The detector listed the pair as a weak resemblance. |
+| `insufficient` | At least one clip had insufficient visual samples. |
+| `unreported` | Neither list contained the pair and neither clip was marked insufficient. |
+
+The three counts sum to `visual.misses`. Count a pair once even if
+both clips lacked samples. The top-level `insufficient` in a single
+pass counts **clips**, so its value can differ. An unreported pair
+may have been filtered out before comparison. The report cannot tell
+you the cause from the absence of a match.
+
+To see the trade-off in checking both lists, compare `visual` with
+`visual_with_weak`. Both exclude labeled byte copies and use the same
+reference pairs. The second score counts the union of primary and weak
+candidates. `review_pairs` gives the total number of candidates in that
+union and `extra_false_positives` counts only the additional false alarms.
+
+For example, in the [four-clip scoring test](../../tests/test_accuracy.py)
+the primary list contains one correct match and one false alarm. The
+weak list contributes one of each. Checking all four pairs raises
+recall from 50% to 100% and leaves precision at 50%. Whether the extra
+reviews are worthwhile depends on the footage and the reviewer.
+
+With `--compare-sources` read these fields under `automatic` and
+`originals` separately. The paired comparison still uses primary
+matches. Older reports without the breakdown leave it unknown.
+Weak candidates do not establish byte equality or authorize cleanup.
+
+On 31 December 2026 the [five-clip generated check](../../tests/test_accuracy.py)
+found the one exact pair and all five expected visual pairs. Automatic
+selection used one LRF and the originals pass used none. All three
+miss counts were zero in both passes and source stamps stayed unchanged.
+This checks reporting on controlled inputs. It gives no estimate for
+a creator’s library.
+
 ## Compare previews with originals
 
 Choose a small labeled sample that includes recordings with LRF companions.

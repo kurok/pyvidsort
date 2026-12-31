@@ -33,6 +33,23 @@ separate. No result changes a label, a default or a cleanup decision.
 [0073](0073-accuracy-stage-memory.md) adds optional sampled peaks for
 each stage and differences for the two analysis stages.
 
+## Account for missed visual pairs
+
+A primary miss can still be visible to someone reviewing weak
+candidates. [Report this distinction](../results/accuracy.md#account-for-missed-visual-pairs)
+for each scored pass. Partition missed positive pairs into weak
+candidates, pairs involving insufficient samples and the remainder.
+Reject candidates on insufficient clips. After removing labeled
+byte copies, reject any pair present in both candidate lists.
+Absence from both lists alone cannot tell us which detector rule
+excluded a pair.
+
+Score the union against the same reference pairs so a reviewer can
+weigh additional hits against additional false alarms. Preserve the
+primary comparison across sources, the separate weak score and the
+exclusion of labeled byte copies. The scorer consumes existing evidence
+and changes no detection threshold or cleanup decision.
+
 ## Alternatives and consequences
 
 Subtracting totals would conceal a lost match canceled by a new hit.

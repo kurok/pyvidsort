@@ -324,6 +324,15 @@ outstanding.
 after [all three checks passed](https://github.com/kurok/pyvidsort/actions/runs/52782613047).
 The merged tree matched the reviewed revision.
 
+### Account for missed visual pairs
+
+For [#31](https://github.com/kurok/pyvidsort/issues/31), the accuracy
+report [separates weak matches, insufficient samples and other misses](../results/accuracy.md#account-for-missed-visual-pairs).
+It also shows how many pairs and false alarms a reviewer would see
+with both lists. [ADR 0070](../decisions/0070-paired-source-accuracy.md#account-for-missed-visual-pairs)
+preserves primary scores for comparisons. Measuring detection quality
+on real footage still requires an independent worksheet.
+
 ### Compare preview and original detection
 
 For [#31](https://github.com/kurok/pyvidsort/issues/31), [compare both
