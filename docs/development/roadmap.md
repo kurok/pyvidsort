@@ -151,6 +151,15 @@ tags, original proposals and the reviewed tags on the same clips.
 keeps these scores separate from offline retrieval. The comparison
 still needs independent labels and a timed reviewer.
 
+### Check what a tagging trial can distinguish
+
+For [#30](https://github.com/kurok/pyvidsort/issues/30), the organizer
+can [inspect reference keyword coverage](../results/tagging.md#check-which-keywords-can-narrow-a-search)
+before starting a timed session. The counts show whether a word
+identifies one clip, a group or the entire set. [ADR 0063](../decisions/0063-creator-trial-evidence.md#check-keyword-coverage)
+keeps the answers private. The trial still needs independent labels
+and a reviewer.
+
 ### Local measurements for the remaining criteria
 
 [PR #315](https://github.com/kurok/pyvidsort/pull/315) merged at

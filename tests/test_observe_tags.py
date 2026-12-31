@@ -125,6 +125,107 @@ class ReferenceTests(unittest.TestCase):
             {path: path.read_bytes() for path in self.base.rglob("*") if path.is_file()}, before
         )
 
+    def test_coverage_counts_normalized_terms_and_indistinguishable_clips(self):
+        for index in (3, 4):
+            path = self.base / f"private-{index}.LRF"
+            path.write_bytes(bytes([index + 1]))
+            self.files.append(path)
+        copies = self.base / "coverage-copies"
+        trial.copy_clips(trial.inputs(self.files), copies)
+        fingerprints = trial.fingerprints(copies)
+        for case, terms, expected in (
+            (
+                "all_labeled",
+                [
+                    ["Café", "CAFE\u0301", "Forest", "River", "Rocks"],
+                    ["forest", "river"],
+                    ["RIVER", "Trail"],
+                    ["FOREST", "RIVER"],
+                    ["River"],
+                ],
+                {
+                    "labeled_clips": 5,
+                    "empty_clips": 0,
+                    "distinct_terms": 5,
+                    "clip_term_pairs": 11,
+                    "singleton_terms": 3,
+                    "shared_terms": 1,
+                    "ubiquitous_terms": 1,
+                    "clips_with_unique_term": 2,
+                    "clips_with_duplicate_term_sets": 2,
+                },
+            ),
+            (
+                "with_empty",
+                [["Coast", "River"], ["RIVER", "COAST"], ["Bay", "river"], [], []],
+                {
+                    "labeled_clips": 3,
+                    "empty_clips": 2,
+                    "distinct_terms": 3,
+                    "clip_term_pairs": 6,
+                    "singleton_terms": 1,
+                    "shared_terms": 2,
+                    "ubiquitous_terms": 0,
+                    "clips_with_unique_term": 1,
+                    "clips_with_duplicate_term_sets": 4,
+                },
+            ),
+        ):
+            export = {
+                "rows": [
+                    {"path": name, "keywords": words} for name, words in zip(fingerprints, terms)
+                ]
+            }
+            worksheet = self.base / f"private-{case}.json"
+            trial.save_reference(worksheet, trial.make_reference(export, fingerprints))
+            with (
+                self.subTest(case=case),
+                patch(
+                    "sys.argv",
+                    [
+                        "observe_tags",
+                        "--verify-labels",
+                        str(worksheet),
+                        "--coverage",
+                        *map(str, self.files),
+                    ],
+                ),
+                patch.object(trial, "_run_trial", side_effect=AssertionError),
+                patch.object(trial, "read_report", wraps=trial.read_report) as read_report,
+                patch.object(trial.media, "open_checked", wraps=trial.media.open_checked) as opened,
+                redirect_stdout(io.StringIO()) as out,
+                redirect_stderr(io.StringIO()) as err,
+            ):
+                trial.main()
+                self.assertEqual(
+                    json.loads(out.getvalue()),
+                    {"verified_clips": 5, "source_changes": 0, "coverage": expected},
+                )
+                self.assertEqual(err.getvalue(), "")
+                self.assertEqual(opened.call_count, len(self.files))
+                read_report.assert_called_once_with(worksheet)
+
+    def test_coverage_requires_verify_labels(self):
+        for options in (
+            ["--label", "private-key", "private.mp4"],
+            ["--compare", "private-key", "--model", "gemma4", "--first", "manual", "private.mp4"],
+            ["--manual-only", "private-key", "private.mp4"],
+            ["--check", "--model", "gemma4", "--first", "manual"],
+        ):
+            with (
+                self.subTest(options=options),
+                patch("sys.argv", ["observe_tags", "--coverage", *options]),
+                patch.object(trial, "_run_trial", side_effect=AssertionError),
+                redirect_stdout(io.StringIO()) as out,
+                redirect_stderr(io.StringIO()) as err,
+                self.assertRaises(SystemExit) as failure,
+            ):
+                trial.main()
+            self.assertEqual(failure.exception.code, 2)
+            self.assertIn("--coverage requires --verify-labels.", err.getvalue())
+            self.assertNotIn("private", err.getvalue())
+            self.assertEqual(out.getvalue(), "")
+
     def test_verify_labels_rejects_invalid_worksheets_and_clips_privately(self):
         worksheet = self.base / "private-key.json"
         trial.save_reference(worksheet, self.truth)
@@ -156,7 +257,7 @@ class ReferenceTests(unittest.TestCase):
             self.assertEqual(err.getvalue(), "")
             self.assertNotIn("private-", str(failure.exception))
 
-    def test_verify_labels_rechecks_source_stamps_after_hashing(self):
+    def test_verify_labels_rechecks_source_stamps_before_printing_coverage(self):
         worksheet = self.base / "private-key.json"
         trial.save_reference(worksheet, self.truth)
 
@@ -167,7 +268,13 @@ class ReferenceTests(unittest.TestCase):
         with (
             patch(
                 "sys.argv",
-                ["observe_tags", "--verify-labels", str(worksheet), *map(str, self.files)],
+                [
+                    "observe_tags",
+                    "--verify-labels",
+                    str(worksheet),
+                    "--coverage",
+                    *map(str, self.files),
+                ],
             ),
             patch.object(trial, "read_report", side_effect=edit_after_hashing),
             redirect_stdout(io.StringIO()) as out,

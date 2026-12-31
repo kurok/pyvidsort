@@ -379,6 +379,17 @@ Run `python -m unittest tests.test_tag_workflow.TagTrialTests` to check
 [review outcomes](../results/tagging.md#check-which-tag-errors-remain)
 with in-memory exports, including corrections at equal error totals.
 
+Run `python -m unittest -k verify_labels -k coverage tests.test_observe_tags.ReferenceTests`
+to check [reference coverage](../results/tagging.md#check-which-keywords-can-narrow-a-search).
+Check normalization, empty clips, identical sets, unchanged default
+output and refusal of invalid inputs. This needs no model or browser.
+
+On 31 December 2026, a check of four generated LRF clips with
+synthetic labels counted nine clip and keyword pairs. Two terms each
+identified one clip, one matched three clips and one matched all four.
+Two clips had identical keyword sets. The command reported zero
+source changes. This describes the worksheet only.
+
 For the [guided manual baseline](../results/tagging.md#time-manual-tagging-without-a-model),
 check that the supplied worksheet matches the ordered copies and that
 offline queries agree with the manual export. The report must contain no

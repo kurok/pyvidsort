@@ -97,6 +97,43 @@ clip versions and the worksheet. At least one clip must have a keyword.
 This verifies the inputs only. The timed comparison checks them again.
 Only an independent reviewer can tell whether the terms are useful.
 
+### Check which keywords can narrow a search
+
+A keyword shared by every clip can give a perfect search result even
+though it does nothing to narrow the list. Before inviting a reviewer,
+add `--coverage` to [the label check](#verify-the-labels-before-review)
+to see what the proposed reference set can test.
+
+```sh
+python -m tools.observe_tags --verify-labels "$trial/answers.json" --coverage \
+  clip1.LRF clip2.LRF clip3.LRF
+```
+
+The optional `coverage` object contains counts only. The tool uses
+the terms it already validated, without reading the clips again.
+It treats equivalent spellings on one clip as one keyword.
+
+| Fields | What they count |
+| --- | --- |
+| `labeled_clips`, `empty_clips` | Clips with at least one keyword and clips with none |
+| `distinct_terms`, `clip_term_pairs` | Different keywords and their total appearances across clips |
+| `singleton_terms` | Keywords that identify a single clip |
+| `shared_terms` | Keywords that match several clips but leave some out |
+| `ubiquitous_terms` | Keywords that match every clip in the set |
+| `clips_with_unique_term` | Clips identifiable by at least one single-clip keyword |
+| `clips_with_duplicate_term_sets` | Clips whose complete keyword set matches another clip's, including repeated empty sets |
+
+For example, give three clips the labels `coast, boat`, `coast, boat`
+and `coast, pier`. Only `pier` picks out one clip. Two clips have the
+same keyword set. A search for `coast` returns all three. Such a set
+can test retrieval of a group, but the first two clips cannot be
+distinguished by these keywords alone.
+
+Keep the vocabulary faithful to the footage. A shared term or an
+empty clip can be useful. The check neither rejects these cases nor
+predicts what a reviewer or model will find. Actual offline searches
+run during the [guided trial](#guided-browser-trial).
+
 ### Time manual tagging without a model
 
 Use this mode to measure manual tagging and offline search before setting

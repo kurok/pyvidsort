@@ -21,6 +21,9 @@ separate backup.
   with `find --same-range` or **More filters** in the library. Jump to
   the earliest matching range, even after reconnecting the drive.
 
+- [Check how well the reference keywords distinguish clips](docs/results/tagging.md#check-which-keywords-can-narrow-a-search)
+  by adding `--coverage` to the `--verify-labels` command.
+
 - [Compare whole-clip tagging accuracy](docs/results/tagging.md#compare-tagging-accuracy)
   for manual tags, original suggestions and the reviewed result.
   Reports and the optional summary show precision, recall and F1.

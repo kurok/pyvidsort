@@ -92,7 +92,7 @@ came with the segment feature.
 | [0060](0060-unreadable-clips.md) | Accepted | Protect a clip that no scan could read until a light or deep scan reads it |
 | [0061](0061-retire-a-volume.md) | Accepted | Let a person retire a volume whose drive is gone, and keep its protections for the same files |
 | [0062](0062-generated-image-layouts.md) | Accepted | Generate and verify disposable macOS disk image layouts without physical media |
-| [0063](0063-creator-trial-evidence.md) | Accepted | Check tag inputs, keep lookup reports and show review outcomes before optional feedback |
+| [0063](0063-creator-trial-evidence.md) | Accepted | Check tag inputs and keyword coverage, keep lookup reports and show review outcomes before feedback |
 | [0064](0064-measuring-trial-passes.md) | Accepted | Measure live process-tree memory per trial stage and compare the same exact searches across tagging passes |
 | [0065](0065-offline-range-choice.md) | Accepted | Verify a saved range chosen offline and preserve the original search match |
 | [0066](0066-review-goal-counts.md) | Accepted | Match the number of copies and exact groups that can each satisfy the storage goal |
