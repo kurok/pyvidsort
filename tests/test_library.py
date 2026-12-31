@@ -829,6 +829,114 @@ class LibraryTests(ReviewFixture):
 
     @skipUnless(sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required")
     @skipUnless(shutil.which("ffmpeg"), "FFmpeg required")
+    def test_browser_focuses_matching_shots_and_sets_offline_reconnect_start(self):
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=160x90:rate=24:duration=7",
+                "-threads",
+                "1",
+                "-c:v",
+                "libx264",
+                "-movflags",
+                "+faststart",
+                self.target,
+            ],
+            check=True,
+        )
+        self.inventory()
+        clip = next(
+            item["id"] for item in self.invoke("find")["items"] if item["path"] == "edit.mp4"
+        )
+        for start, end, name, tag in (
+            (4, 5, "Late shot", "wide"),
+            (1, 2, "Early shot", "wide"),
+            (3, 4, "Nonmatch", "close"),
+        ):
+            self.invoke(
+                "tag", "add", clip, "--in", start, "--out", end, "--name", name, "--tag", tag
+            )
+        disconnected = self.root.rename(self.home.parent / "disconnected")
+        self.launch(library_only=True)
+        pw = sync_playwright().start()
+        self.addCleanup(pw.stop)
+        browser = pw.chromium.launch(headless=True, executable_path=os.environ["CHROME_PATH"])
+        self.addCleanup(browser.close)
+        page = browser.new_page()
+        page.set_default_timeout(5000)
+        requests = []
+
+        def record(request):
+            if request.url.endswith("/api/library") or "/media/" in request.url:
+                requests.append(request.url)
+
+        page.on("request", record)
+        page.goto(self.server.origin + "/#" + self.server.token)
+        page.wait_for_function("() => items.length === 2 && !$('reconnect').hidden")
+        page.get_by_text("More filters", exact=True).click()
+        same_range = page.get_by_label("Match within one saved range")
+        same_range.check()
+        page.fill("#filterTags", "wide")
+        self.assertTrue(page.evaluate("() => search()"))
+
+        focus = page.get_by_label("Show matching shots only")
+        shots = page.locator("#selects button")
+        menu = page.get_by_label("Start after reconnect")
+        early_label = "Match · 1–2 s · Early shot · wide"
+        late_label = "Match · 4–5 s · Late shot · wide"
+        self.assertFalse(focus.is_checked())
+        self.assertEqual(
+            shots.all_text_contents(), [late_label, early_label, "3–4 s · Nonmatch · close"]
+        )
+        self.assertTrue(shots.first.is_disabled())
+
+        focus.check()
+        self.assertEqual(shots.all_text_contents(), [early_label, late_label])
+        self.assertEqual(shots.first.get_attribute("aria-pressed"), "true")
+        self.assertEqual(menu.input_value(), "")
+        before = requests.copy()
+        shots.last.click()
+        self.assertEqual(menu.input_value(), "0")
+        self.assertEqual(shots.last.get_attribute("aria-pressed"), "true")
+        self.assertEqual(shots.first.get_attribute("aria-pressed"), "false")
+        self.assertTrue(page.evaluate("() => video.paused && !video.hasAttribute('src')"))
+        self.assertEqual(requests, before)
+        focus.uncheck()
+        self.assertTrue(shots.first.is_disabled())
+        focus.check()
+        self.assertEqual(shots.last.get_attribute("aria-pressed"), "true")
+
+        disconnected.rename(self.root)
+        page.get_by_role("button", name="Reconnect selected clip").click()
+        page.wait_for_function(
+            "() => video.readyState >= 1 && Math.abs(video.currentTime - 4) < 0.05"
+        )
+        self.assertTrue(focus.is_checked())
+        self.assertEqual(shots.all_text_contents(), [early_label, late_label])
+        self.assertIsNone(shots.first.get_attribute("aria-pressed"))
+        page.get_by_label("Pause at range end").check()
+        shots.first.click()
+        page.wait_for_function("() => video.paused && Math.abs(video.currentTime - 2) < 0.05")
+
+        same_range.uncheck()
+        self.assertTrue(page.evaluate("() => search()"))
+        self.assertFalse(focus.is_visible())
+        self.assertEqual(
+            shots.all_text_contents(),
+            ["4–5 s · Late shot · wide", "1–2 s · Early shot · wide", "3–4 s · Nonmatch · close"],
+        )
+        same_range.check()
+        self.assertTrue(page.evaluate("() => search()"))
+        self.assertFalse(focus.is_checked())
+
+    @skipUnless(sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required")
+    @skipUnless(shutil.which("ffmpeg"), "FFmpeg required")
     def test_browser_filters_saved_ranges_by_keyword_status(self):
         subprocess.run(
             [

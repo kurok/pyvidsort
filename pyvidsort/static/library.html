@@ -261,6 +261,14 @@
         <label id="rangeEndPreference" hidden>
           <input type="checkbox" id="pauseAtRangeEnd" autocomplete="off" /> Pause at range end
         </label>
+        <div id="matchingShotView" hidden>
+          <label>
+            <input type="checkbox" id="matchingShotsOnly" autocomplete="off"
+                   aria-controls="selects" aria-describedby="matchingShotStatus" />
+            Show matching shots only
+          </label>
+          <p id="matchingShotStatus" role="status"></p>
+        </div>
         <div id="selects"></div>
         <button type="button" id="editRangeLabels" hidden disabled>Edit range labels</button>
         <details id="technical" hidden>

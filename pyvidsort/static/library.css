@@ -331,6 +331,17 @@ kbd {
   text-align: left;
   overflow-wrap: anywhere;
 }
+#matchingShotView {
+  margin-top: 12px;
+}
+#matchingShotStatus {
+  margin: 4px 0 0;
+  color: var(--hint);
+}
+#selects button[aria-pressed="true"] {
+  border-color: var(--green);
+  background: #19342f;
+}
 #editor {
   border-top: 1px solid var(--edge);
   padding-top: 18px;

@@ -1027,11 +1027,56 @@ $("keywordSources").ontoggle = async () => {
     if (id === opening) target.replaceChildren(showMessage(node("li"), error.message));
   }
 };
+let shotButtons = [];
 function updateReconnect() {
   const disabled = !!selected.size || reconnectingAt === opening;
   $("reconnect").disabled = disabled;
   $("reconnectRange").disabled = disabled;
+  updateOfflineShotButtons();
 }
+function shotReconnectValue(item, index) {
+  if (!item.duration || $("reconnect").hidden || $("reconnectPosition").hidden) return null;
+  const range = item.data.ranges[index];
+  if (range.end > item.duration) return null;
+  return index === item.matched_range && range.start === item.seek ? "" : String(index);
+}
+function updateOfflineShotButtons() {
+  if (!active || active.editable) return;
+  const focused = !$("matchingShotView").hidden && $("matchingShotsOnly").checked;
+  const menu = $("reconnectRange");
+  const matches = focused ? new Set(active.matching_ranges) : null;
+  const choices = new Set(Array.from(menu.options, (option) => option.value));
+  shotButtons.forEach((button, index) => {
+    const value = matches?.has(index) ? shotReconnectValue(active, index) : null;
+    const eligible = choices.has(value);
+    button.disabled = !eligible || menu.disabled || $("reconnect").disabled;
+    if (!eligible) button.removeAttribute("aria-pressed");
+    else button.setAttribute("aria-pressed", value === menu.value);
+  });
+}
+function showShotButtons() {
+  const matches = active?.matching_ranges;
+  const view = $("matchingShotView");
+  const available = lastQuery?.same_range && matches?.length && !view.inert;
+  view.hidden = !available;
+  const toggle = $("matchingShotsOnly");
+  if (!available) toggle.checked = false;
+  $("selects").replaceChildren(...(toggle.checked ? matches.map((index) => shotButtons[index]) : shotButtons));
+  let status = available ? amount(matches.length, "matching shot") : "";
+  if (toggle.checked && !active.online) {
+    const searchPositionOnly =
+      matches.length === 1 &&
+      $("reconnectRange").length === 1 &&
+      active.data.ranges[matches[0]].end <= active.duration;
+    if (!$("reconnectPosition").hidden) status += ". Select a shot to set Start after reconnect.";
+    else if (searchPositionOnly) status += ". Reconnect opens at the matching shot.";
+    else status += ". Reconnect start is unavailable for this clip.";
+  }
+  $("matchingShotStatus").textContent = status;
+  updateOfflineShotButtons();
+}
+$("matchingShotsOnly").onchange = showShotButtons;
+$("reconnectRange").onchange = updateOfflineShotButtons;
 function reconnectPositions(item) {
   const menu = $("reconnectRange");
   menu.replaceChildren();
@@ -1068,6 +1113,7 @@ async function choose(item, reconnecting = false) {
   clearReference();
   const id = ++opening;
   active = item;
+  shotButtons = [];
   labelClipOpen = false;
   rangePlayback = null;
   video.pause();
@@ -1104,7 +1150,10 @@ async function choose(item, reconnecting = false) {
       : canReconnect
         ? "Connect " + item.volume + ", then use Reconnect selected clip to return to this shot."
         : "Connect " + item.volume + " and start its library session to play or edit this clip.";
-  if (!item) return true;
+  if (!item) {
+    showShotButtons();
+    return true;
+  }
   const d = item.data;
   $("facts").textContent = [
     item.duration ? item.duration.toFixed(2) + " s" : "",
@@ -1126,7 +1175,7 @@ async function choose(item, reconnecting = false) {
     .join(" · ");
   const matches = new Set(item.matching_ranges);
   let seek = reconnecting ? (item.resume_at ?? item.seek) : item.seek;
-  d.ranges.forEach((s, index) => {
+  shotButtons = d.ranges.map((s, index) => {
     const b = node(
       "button",
       [s.start + "–" + s.end + " s", s.name, ...s.keywords, s.notes].filter(Boolean).join(" · "),
@@ -1134,6 +1183,15 @@ async function choose(item, reconnecting = false) {
     if (matches.has(index)) b.prepend(node("strong", "Match"), " · ");
     b.disabled = true;
     b.onclick = () => {
+      if (id !== opening || b.disabled) return;
+      if (!item.editable) {
+        const value = shotReconnectValue(item, index);
+        if (value !== null && !$("reconnect").disabled && !$("reconnectRange").disabled) {
+          $("reconnectRange").value = value;
+          updateOfflineShotButtons();
+        }
+        return;
+      }
       const boundary = $("pauseAtRangeEnd").checked ? { start: s.start, end: s.end } : null;
       rangePlayback = boundary;
       seek = s.start;
@@ -1144,8 +1202,9 @@ async function choose(item, reconnecting = false) {
         if (e.name !== "AbortError") playbackNote(e.message);
       });
     };
-    $("selects").append(b);
+    return b;
   });
+  showShotButtons();
   if (!item.editable) return true;
   try {
     const r = await request("open", {
@@ -1179,7 +1238,7 @@ async function choose(item, reconnecting = false) {
       );
     };
     video.src = "/media/" + r.media + "/original";
-    for (const button of $("selects").children) button.disabled = false;
+    for (const button of shotButtons) button.disabled = false;
     showProposals(item, r.proposals);
     labelClipOpen = true;
     updateKeywordCorrection();

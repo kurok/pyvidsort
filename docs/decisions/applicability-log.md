@@ -14,6 +14,11 @@ go at the top. Earlier counts describe the project on the date shown.
   selection order. Checks cover mixed labels, the first matching
   start, invalid filters and the ranges included in the output.
 
+- 31 December 2026 · [Matching shot buttons](0065-offline-range-choice.md#show-only-matching-shots)
+  use the [returned range indexes](0079-same-range-search.md#all-matching-ranges).
+  The browser check covers playback order, offline selection and
+  the return to an online clip.
+
 - 31 December 2026 · [Costs per reviewed GiB](0063-creator-trial-evidence.md#cost-per-reviewed-gib)
   use the [timed review](0037-timed-review.md) credit rules. Checks
   distinguish a measured zero from missing credit and cover older

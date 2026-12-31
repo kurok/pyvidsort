@@ -241,6 +241,14 @@ Both merged trees match their tested revisions.
 These checks add no independent creator observations. The milestone counts
 are unchanged.
 
+### Show only matching shots
+
+For [#31](https://github.com/kurok/pyvidsort/issues/31), a creator
+can [isolate matching shots in playback order](../guide/library.md#show-only-matching-shots)
+and choose a start directly from the offline list. [ADR 0065](../decisions/0065-offline-range-choice.md#show-only-matching-shots)
+keeps reconnect and playback separate. A creator still needs to
+find the intended shot and verify it after reconnecting.
+
 ### Offline range selection
 
 For [#31](https://github.com/kurok/pyvidsort/issues/31), the

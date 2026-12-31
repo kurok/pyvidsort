@@ -21,6 +21,10 @@ separate backup.
   even on clips that already have tags. Filter offline in the library
   or terminal and export just the ranges that need labeling.
 
+- [Show only the matching shots in a clip](docs/guide/library.md#show-only-matching-shots).
+  Browse them in playback order and choose a start while the drive
+  is away. Reconnect when you are ready to check the picture.
+
 - [Compare review costs per GiB](docs/development/creator-trial.md#compare-costs-per-reviewed-gib).
   The scorer and optional debrief show CPU seconds and catalog bytes
   relative to the size of eligible copies you reviewed for removal.
