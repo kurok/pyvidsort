@@ -1,44 +1,38 @@
-# Resume after PRs #357 and #358
+# Resume with PRs #359 and #360
 
-Checkpoint on 31 December 2026, 18:28 UTC. For later updates start with
-[handover #293](https://github.com/kurok/pyvidsort/issues/293) and the
-[open pull requests](https://github.com/kurok/pyvidsort/pulls).
-This branch saves work in progress. **Do not merge this branch into main.**
+[Issue #293](https://github.com/kurok/pyvidsort/issues/293) tracks the handover.
+This is an archive. **Do not merge the handoff branch.** Use the individual PRs.
 
-## Before continuing
+On 31 December 2026 [#357](https://github.com/kurok/pyvidsort/pull/357) merged at
+[`c627505`](https://github.com/kurok/pyvidsort/commit/c627505a4dbe20c81132a25f31e204c725ec6ed5)
+and [#358](https://github.com/kurok/pyvidsort/pull/358) followed at
+[`9adc9c3`](https://github.com/kurok/pyvidsort/commit/9adc9c30da42aa77960511ccbd0948c0b7f89b22).
+All three hosted checks passed for each PR. Both parent commits and trees
+matched the expected sequence.
 
-At capture, main was [248f220](https://github.com/kurok/pyvidsort/commit/248f220b4982d8296f1cddf0be52265b35d27150).
-Both packaging checks passed. Python 3.14 and browser/audio jobs were running.
-Read the live reviews and checks again before each merge. Stop on a changed
-head, an unresolved concern or a failed check. Do not bypass protections.
+## Next review
 
-1. [#357](https://github.com/kurok/pyvidsort/pull/357) filters and exports
-   individual shots by keyword status. Reviewed head `b57c4e39965aecb29691e8fa9848c116c14a7fb0`.
-   [Hosted checks](https://github.com/kurok/pyvidsort/actions/runs/53015426559).
-   Expected tree on the above base is `dd41cc5273fedd28035b3e35637900a081d46177`.
-2. [#358](https://github.com/kurok/pyvidsort/pull/358) reports missed visual pairs
-   and weak-candidate false alarms. Reviewed head `fc7e27897de5be9ed2af9017373f43e6be85f495`.
-   [Hosted checks](https://github.com/kurok/pyvidsort/actions/runs/53015432624).
-   After both merges the expected tree is `61ca403bbf4029ca6584f4cf5eb8658dfc177e42`.
+Both follow-ups start from `9adc9c3`. They are separate, open PRs at this
+checkpoint. Check for later activity, new reviews and the latest CI before
+acting. Only #357 and #358 had merge authorization for this round.
 
-## Recover the two follow-ups
+1. [#359](https://github.com/kurok/pyvidsort/pull/359) shows the storage goal
+   threshold and lets a reviewer jump to the corresponding row.
+   [Checks](https://github.com/kurok/pyvidsort/actions/runs/53019594452) ·
+   [Roadmap](https://github.com/kurok/pyvidsort/blob/36fccd0c6f2a65e7327309f409f1bc1884169bd7/docs/development/roadmap.md#locate-the-storage-goal-in-a-review-queue) ·
+   [ADR 0017](docs/decisions/0017-storage-review.md#locate-the-first-row-that-covers-the-goal).
+2. [#360](https://github.com/kurok/pyvidsort/pull/360) shows matching shots
+   in playback order and lets a creator choose a start while offline.
+   [Checks](https://github.com/kurok/pyvidsort/actions/runs/53019601781) ·
+   [Roadmap](https://github.com/kurok/pyvidsort/blob/584718f442df1a21723e7612fe02c8b13fbb5533/docs/development/roadmap.md#show-only-matching-shots) ·
+   [ADR 0065](docs/decisions/0065-offline-range-choice.md#show-only-matching-shots).
 
-First check for existing PRs and branches. Reuse them if published.
-If missing, fetch this branch and start each change separately from the
-verified combined main. Cherry-pick **only** its individual commit.
-Review any base change before resolving conflicts. Open a separate PR for
-each feature. Add the real merge links to the roadmap and #293.
-Leave the follow-up PRs for review.
-
-| Branch | Saved change | Reference |
-| --- | --- | --- |
-| `feat/storage-goal-coverage` | [681e8e0](https://github.com/kurok/pyvidsort/commit/681e8e01dea72ce7eb816b02b45306d9945a6b2c) | [Storage goal](docs/guide/library.md#how-many-copies-could-cover-the-goal) · [ADR 0017](docs/decisions/0017-storage-review.md#locate-the-first-row-that-covers-the-goal) |
-| `feat/matching-shot-view` | [0447bd0](https://github.com/kurok/pyvidsort/commit/0447bd09418a51d15d2d7a8430f89b3da5fef784) | [Matching shots](docs/guide/library.md#show-only-matching-shots) · [ADR 0065](docs/decisions/0065-offline-range-choice.md#show-only-matching-shots) |
-
-The combined follow-up tree before this note is
-`eaed47a14a225f8d22c247e316a115d69ba1c2ce`. Both patches and their combination
-passed independent review. Each includes its guide, roadmap, handover,
-testing notes, architecture, decision record and changelog changes.
+Reviewed revisions are `36fccd0c6f2a65e7327309f409f1bc1884169bd7` and
+`584718f442df1a21723e7612fe02c8b13fbb5533`. Their clean combination produced
+`5b4d41904d0b6976ec3f1cacc0f557859bfc071a`, differing from the saved
+combined feature tree only by eight roadmap lines recording the merges.
+The [earlier checkpoint](https://github.com/kurok/pyvidsort/blob/4a40c92a09c145aabff530177e4571208374bcf3/HANDOFF.md) includes individual
+recovery commits in case either branch is lost.
 
 ## Verification and limits
 
