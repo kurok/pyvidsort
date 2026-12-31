@@ -275,6 +275,17 @@ With ten entries and a delayed reply, navigate between groups and reopen
 the grid. Only one group request may run at once. Check that the final
 group displays the requested picture.
 
+To check [range label edits](../guide/library.md#edit-the-labels-on-one-shot),
+give two shots the same keyword on a disposable clip. Edit only
+one shot, then undo. Check both timestamps, the other shot, the
+clip’s keywords and protection before and after. Try an old preview
+after changing the labels in a second session. It must fail.
+
+On 31 December 2026 a three-clip Chrome check on macOS changed
+the name, keywords and private note of the 3–5 second shot. The
+filtered CSV included the new keyword and omitted the note. Undo
+restored all saved clip and range data. Source stamps stayed unchanged.
+
 To check [keyword correction](../guide/library.md#correct-a-saved-keyword),
 use `python -m unittest -k correct tests.test_group_suggestions`
 and the library and guided tagging browser checks. Replace a word,

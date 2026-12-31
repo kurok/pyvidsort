@@ -723,6 +723,8 @@ class Library:
             or not all(type(v) is int for v in ids.values())
         ):
             raise ValueError("Choose 1–100 clips")
+        if "range_labels" in body:
+            return self.preview_range_labels(index, db, body)
         if "correct" in body:
             return self.preview_correction(index, db, body)
         fields = body.get("fields", {})
@@ -794,6 +796,23 @@ class Library:
         result = self.freeze(index, db, [(item, library.correct(item, old, new))])
         self.correction = (item["id"], old, new)
         return result
+
+    def preview_range_labels(self, index, db, body):
+        ids, labels = body["ids"], body["range_labels"]
+        if (
+            set(body) != {"action", "ids", "range_labels"}
+            or len(ids) != 1
+            or not isinstance(labels, dict)
+            or set(labels) != {"index", "name", "keywords", "notes"}
+        ):
+            raise ValueError("Edit the labels of one saved range separately from other edits.")
+        item = self.selection(index, db, ids)[0]
+        if ids[item["id"]] != item["revision"]:
+            raise Stale("Metadata changed. Refresh the library.")
+        data = library.edit_range_labels(
+            item, labels["index"], labels["name"], labels["keywords"], labels["notes"]
+        )
+        return self.freeze(index, db, [(item, data)])
 
     def freeze(self, index, db, changes):
         result = library.save(index, self.home, db, changes, "browser", apply=False)

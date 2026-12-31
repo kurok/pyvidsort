@@ -189,6 +189,15 @@ keeps the correction and the reviewed suggestion together through
 preview, save and browser undo. A timed comparison against independent
 labels is still needed.
 
+### Correct one shot without retagging the clip
+
+For [#30](https://github.com/kurok/pyvidsort/issues/30) and
+[#31](https://github.com/kurok/pyvidsort/issues/31), creators can
+[edit one range’s labels](../guide/library.md#edit-the-labels-on-one-shot)
+in the library. [ADR 0082](../decisions/0082-range-label-edits.md)
+keeps the original times, protection and other shots intact.
+A corrected search result alone cannot establish tagging accuracy.
+
 ### Local measurements for the remaining criteria
 
 [PR #315](https://github.com/kurok/pyvidsort/pull/315) merged at

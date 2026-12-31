@@ -158,7 +158,8 @@ label:has([type="checkbox"]) {
 }
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
   border: 1px solid #39414d;
   color: var(--ink);
@@ -173,7 +174,8 @@ input:not([type="checkbox"]),
   width: 100%;
 }
 label > input:not([type="checkbox"]),
-label > select {
+label > select,
+label > textarea {
   display: block;
   margin-top: 5px;
   width: 100%;
@@ -206,6 +208,7 @@ button.primary {
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
+textarea:focus-visible,
 summary:focus-visible {
   outline: 2px solid var(--green);
   outline-offset: 2px;

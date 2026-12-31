@@ -648,6 +648,12 @@ single-use ticket. The metadata transaction also updates reviewed
 suggestions that supplied the word. The last browser undo restores
 both parts together.
 
+[Range label edits](../decisions/0082-range-label-edits.md) address
+one saved index on one clip revision. The server takes the timestamps,
+origin and hold from the catalog. Only the name, keywords and notes
+come from the form. The ordinary library transaction and undo history
+record the change independently of whole-clip suggestion decisions.
+
 [Offline visual recall](../decisions/0023-offline-reference.md) uses
 `references.py`, which saves an explicitly requested JPEG in the `previews`
 directory. A new frame must fit the cap, but only `cache prune` evicts saved

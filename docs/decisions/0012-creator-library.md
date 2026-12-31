@@ -36,6 +36,10 @@ preview to exact records and revisions for five minutes. Use random
 playback tokens, check the source on each read and never accept a browser
 path. Do not register cleanup actions in this session.
 
+[ADR 0082](0082-range-label-edits.md) applies these checks to the
+labels of an existing range. A change to its labels cannot release
+a hold or move either end of the range.
+
 ## Saved keyword availability
 
 When preparing an offline library, a creator needs to find clips

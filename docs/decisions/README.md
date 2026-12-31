@@ -111,3 +111,4 @@ came with the segment feature.
 | [0079](0079-same-range-search.md) | Accepted | List every matching range in playback order and seek to the first hit |
 | [0080](0080-review-preflight.md) | Accepted | Check whether two folders can support a storage review before collecting labels |
 | [0081](0081-library-keyword-correction.md) | Accepted | Correct a whole-clip keyword in the library and undo the suggestion decision with it |
+| [0082](0082-range-label-edits.md) | Accepted | Edit one saved shot’s labels without changing its timing or protection |

@@ -373,6 +373,163 @@ class LibraryTests(ReviewFixture):
         self.assertFalse(send({"action": "find"})["items"][0]["editable"])
         send({"action": "open", "id": uid}, 409)
 
+    def saved_ranges_for_label_edit(self):
+        with library.connect(self.home) as db:
+            item = library.records(self.db, db, ids=[self.ids[0]])[0]
+            first = library.edit(item, {"choice": "keep", "reason": "reviewed"}, ["boat"])
+            first = library.edit(
+                {**item, "data": first}, {"notes": "First note"}, ["wide"], 1, 2, "First"
+            )
+            data = library.edit(
+                {**item, "data": first},
+                {"notes": "Original note"},
+                [],
+                1,
+                3,
+                "Second",
+                origin="imported",
+            )
+            data["ranges"][1]["keywords"] = ["harbor, boat", '"wide"', "\ufeffbay, shore"]
+            return library.save(self.db, self.home, db, [(item, data)], "fixture")["items"][0]
+
+    def test_browser_range_labels_api_is_scoped_and_revision_checked(self):
+        before = self.saved_ranges_for_label_edit()
+        server = Library(self.session)
+        uid, revision, data = before["id"], before["revision"], before["data"]
+        labels = {
+            "index": 1,
+            "name": "New name",
+            "keywords": [*data["ranges"][1]["keywords"], "shore"],
+            "notes": "",
+        }
+        body = {"action": "preview", "ids": {uid: revision}, "range_labels": labels}
+        for invalid in (
+            {**body, "ids": {uid: revision, self.ids[1]: 0}},
+            {**body, "fields": {}},
+            {**body, "range_labels": None},
+            {**body, "range_labels": {**labels, "start": 1}},
+            {**body, "range_labels": {**labels, "keywords": "wide"}},
+            {**body, "range_labels": {**labels, "notes": None}},
+            *({**body, "range_labels": {**labels, "index": i}} for i in (True, -1, 2, 1.0)),
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                server.request(invalid)
+        with self.assertRaisesRegex(Stale, "without commas"):
+            server.request({**body, "range_labels": {**labels, "keywords": ["wide， boat"]}})
+        plan = server.request(body)
+        expected = {
+            **data,
+            "ranges": [
+                data["ranges"][0],
+                {**data["ranges"][1], **{k: labels[k] for k in ("name", "keywords", "notes")}},
+            ],
+        }
+        self.assertEqual(plan["items"][0]["data"], expected)
+        self.assertEqual(self.invoke("find")["items"][0]["data"], data)
+
+        apply = {"action": "apply", "ticket": plan["ticket"]}
+        result = server.request(apply)
+        with self.assertRaises(Stale):
+            server.request(apply)
+        with self.assertRaisesRegex(Stale, "Metadata changed"):
+            server.request(body)
+        self.assertEqual(self.invoke("find", "--tag", "shore")["items"][0]["data"], expected)
+        server.request({"action": "undo", "batch": result["batch"]})
+        undone = self.invoke("find")["items"][0]
+        self.assertEqual(undone["data"], data)
+        plan = server.request({**body, "ids": {uid: undone["revision"]}})
+        self.invoke("tag", "add", uid, "--tag", "new whole clip keyword")
+        with self.assertRaisesRegex(Stale, "Metadata changed"):
+            server.request({"action": "apply", "ticket": plan["ticket"]})
+        self.assertEqual(self.invoke("find")["items"][0]["data"]["ranges"], data["ranges"])
+
+    @skipUnless(sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required")
+    def test_browser_edits_labels_of_one_saved_range(self):
+        before = self.saved_ranges_for_label_edit()["data"]
+        self.launch(library_only=True)
+        pw = sync_playwright().start()
+        self.addCleanup(pw.stop)
+        browser = pw.chromium.launch(headless=True, executable_path=os.environ["CHROME_PATH"])
+        self.addCleanup(browser.close)
+        page = browser.new_page()
+        page.set_default_timeout(5000)
+        page.goto(self.server.origin + "/#" + self.server.token)
+        button = page.get_by_role("button", name="Edit range labels")
+        editor = page.get_by_role("dialog", name="Edit range labels")
+        confirm = page.locator("#confirm")
+        self.assertEqual(len(page.locator("#selects button").all()), 2)
+
+        page.check("#checkPage")
+        self.assertTrue(button.is_disabled())
+        page.click("#clearChecked")
+        button.click()
+        editor.get_by_role("button", name="Cancel").click()
+        self.assertFalse(editor.is_visible())
+
+        def preview():
+            button.click()
+            target = editor.get_by_label("Saved range")
+            self.assertEqual(
+                target.locator("option").all_text_contents(),
+                [
+                    "Range 1 · 1–2 s · First",
+                    "Range 2 · 1–3 s · Second",
+                ],
+            )
+            target.select_option("1")
+            self.assertEqual(editor.get_by_label("Range name").input_value(), "Second")
+            keywords = editor.get_by_label("Keywords, one per line")
+            original_words = 'harbor, boat\n"wide"\n\ufeffbay, shore'
+            self.assertEqual(keywords.input_value(), original_words)
+            keywords.fill(original_words + "\n  \n")
+            self.assertEqual(editor.get_by_label("Range notes").input_value(), "Original note")
+            editor.get_by_label("Range name").fill("New name")
+            editor.get_by_label("Range notes").fill("none")
+            editor.get_by_role("button", name="Preview range labels").click()
+            confirm.wait_for()
+
+        preview()
+        summary = page.locator("#summary").inner_text()
+        for content in (
+            "Range 2",
+            "Saved labels",
+            "Proposed labels",
+            'Name · "New name"',
+            'Notes · "none"',
+        ):
+            self.assertIn(content, summary)
+        confirm.get_by_role("button", name="Cancel").click()
+        self.assertEqual(self.invoke("find")["items"][0]["data"], before)
+
+        preview()
+        # Modal dialogs block normal interaction, but a selection change can already be queued.
+        page.evaluate("() => { $('checkPage').checked = true; $('checkPage').onchange(); }")
+        page.evaluate("() => $('clearChecked').onclick()")
+        page.click("#apply")
+        page.locator("#status").filter(has_text="selection changed").wait_for()
+        self.assertEqual(self.invoke("find")["items"][0]["data"], before)
+
+        preview()
+        page.click("#apply")
+        page.locator("#status").filter(has_text="Saved changes to 1 clip").wait_for()
+        after = self.invoke("find")["items"][0]["data"]
+        self.assertEqual(
+            after,
+            {
+                **before,
+                "ranges": [
+                    before["ranges"][0],
+                    {**before["ranges"][1], "name": "New name", "notes": "none"},
+                ],
+            },
+        )
+        page.click("#undo")
+        page.locator("#status").filter(has_text="Last change undone").wait_for()
+        self.assertEqual(self.invoke("find")["items"][0]["data"], before)
+        self.root.rename(self.home.parent / "offline")
+        page.evaluate("() => search()")
+        self.assertTrue(button.is_disabled())
+
     @skipUnless(sync_playwright and os.environ.get("CHROME_PATH"), "Chrome and Playwright required")
     def test_browser_refuses_a_typed_comma_and_keeps_the_text(self):
         evidence = {

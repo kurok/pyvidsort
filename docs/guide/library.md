@@ -288,6 +288,34 @@ of **Rename**. There, quotation marks are a part of the keyword, and a new keywo
 a comma is refused. A saved or imported keyword that contains a comma stays as it is.
 You can enter it as the old spelling, without quotation marks around it, to replace it.
 
+### Edit the labels on one shot
+
+Suppose a clip has two ranges tagged `water` and only the second
+shows a waterfall. Give that shot its own keyword so you can find
+it later, even with the drive disconnected.
+
+1. Connect the drive, open the clip and clear any checked rows.
+   Save any other edits you want to keep first.
+2. Choose **Edit range labels**. Select the shot by its start and end
+   times. Check the existing labels before typing.
+3. Change the name, keywords or notes. Enter one keyword per line.
+   To keep `water` and add `waterfall`, leave the first line in place
+   and type `waterfall` on the next line.
+4. Choose **Preview range labels**. Check the clip path, times and
+   label changes.
+   Choose **Save changes** or **Cancel**. **Undo last edit** reverses
+   the most recent save in this session.
+
+A new keyword cannot contain a comma. An imported keyword with a
+comma can stay on its own line. Changing the selected range reloads
+its saved labels, so finish editing one shot at a time.
+
+Clearing the labels leaves the shot in place. Its timing and cleanup
+protection stay the same. Other shots, whole-clip keywords and model
+suggestions stay as they were. A search can lose a result if you
+remove the word that matched it. Run a [same-range search](#find-a-shot-within-one-saved-range)
+for the new keyword to check your work.
+
 ### Pause after a saved shot
 
 To check a short shot without playing the rest of a long recording,

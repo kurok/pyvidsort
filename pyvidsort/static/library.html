@@ -242,6 +242,7 @@
           <input type="checkbox" id="pauseAtRangeEnd" autocomplete="off" /> Pause at range end
         </label>
         <div id="selects"></div>
+        <button type="button" id="editRangeLabels" hidden disabled>Edit range labels</button>
         <details id="technical" hidden>
           <summary>Technical evidence</summary>
           <div class="line">
@@ -371,6 +372,23 @@
         <button id="dismissArchive">Cancel</button><span class="spacer"></span
         ><button class="primary" id="doCopy" disabled>Copy and verify</button>
       </div>
+    </dialog>
+    <dialog id="rangeLabelDialog" aria-labelledby="rangeLabelHeading">
+      <h2 id="rangeLabelHeading">Edit range labels</h2>
+      <form id="rangeLabelForm">
+        <label>Saved range<select id="rangeLabelTarget" autofocus></select></label>
+        <label>Range name<input id="rangeLabelName" maxlength="250" /></label>
+        <label>Keywords, one per line
+          <textarea id="rangeLabelKeywords" rows="4" aria-describedby="rangeLabelKeywordHelp"></textarea>
+        </label>
+        <small id="rangeLabelKeywordHelp">Existing keywords with commas can be kept. Enter new keywords without commas.</small>
+        <label>Range notes<input id="rangeLabelNotes" maxlength="2000" /></label>
+        <p id="rangeLabelError" role="alert" hidden></p>
+        <div class="line">
+          <button type="button" id="cancelRangeLabels">Cancel</button><span class="spacer"></span>
+          <button class="primary" id="previewRangeLabels">Preview range labels</button>
+        </div>
+      </form>
     </dialog>
     <dialog id="confirm">
       <h2>Review changes</h2>

@@ -107,8 +107,10 @@ $("pair").onclick = async () => {
   }
 };
 function updateSelection() {
+  if (selected.size) ++rangeLabelSelection;
   groupReview();
   updateKeywordCorrection();
+  updateRangeLabelButton();
   updateReconnect();
   $("pair").disabled = selected.size !== 2;
   $("editHeading").textContent = selected.size
@@ -463,10 +465,10 @@ function askKeyword({
     showMessage(error, refusal);
   });
 }
-let keywordClipOpen = false, correctionPending = false, correction;
+let labelClipOpen = false, correctionPending = false, correction;
 function updateKeywordCorrection() {
   for (const button of $("tags").querySelectorAll("button"))
-    button.disabled = !keywordClipOpen || !!selected.size;
+    button.disabled = !labelClipOpen || !!selected.size;
 }
 function showKeywords(item) {
   const tags = $("tags");
@@ -496,7 +498,7 @@ function correctionCurrent(item) {
 }
 const staleCorrection = "The open clip or selection changed. Nothing was corrected. Try again.";
 async function correctKeyword(item, word) {
-  if (!correctionCurrent(item) || !keywordClipOpen || correctionPending) return;
+  if (!correctionCurrent(item) || !labelClipOpen || correctionPending) return;
   correctionPending = true;
   try {
     const answer = await askKeyword({
@@ -544,6 +546,119 @@ async function correctKeyword(item, word) {
     correctionPending = false;
   }
 }
+const rangeLabelDialog = $("rangeLabelDialog");
+const rangeLabelTarget = $("rangeLabelTarget");
+const rangeLabelName = $("rangeLabelName");
+const rangeLabelKeywords = $("rangeLabelKeywords");
+const rangeLabelNotes = $("rangeLabelNotes");
+const previewRangeLabels = $("previewRangeLabels");
+let rangeLabelSelection = 0, rangeLabelDraft, rangeLabelPreview;
+const staleRangeLabels = "The open clip or selection changed. Reopen Edit range labels.";
+
+function updateRangeLabelButton() {
+  const button = $("editRangeLabels");
+  button.hidden = !active?.data.ranges.length;
+  button.disabled = !active?.editable || !labelClipOpen || !!selected.size;
+}
+
+function rangeLabelCurrent(draft) {
+  return (
+    labelClipOpen &&
+    correctionCurrent(draft.item) &&
+    opening === draft.opening &&
+    seq === draft.search &&
+    rangeLabelSelection === draft.selection
+  );
+}
+
+function rangeLabelTitle(range, index) {
+  return ["Range " + (index + 1), range.start + "–" + range.end + " s", range.name]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function rangeLabelError(text = "") {
+  const error = $("rangeLabelError");
+  error.hidden = !text;
+  showMessage(error, text);
+}
+
+rangeLabelTarget.onchange = () => {
+  const range = rangeLabelDraft.item.data.ranges[Number(rangeLabelTarget.value)];
+  rangeLabelName.value = range.name;
+  rangeLabelKeywords.value = range.keywords.join("\n");
+  rangeLabelNotes.value = range.notes;
+  rangeLabelError();
+};
+$("editRangeLabels").onclick = () => {
+  if ($("editRangeLabels").disabled || previewRangeLabels.disabled) return;
+  rangeLabelDraft = { item: active, opening, search: seq, selection: rangeLabelSelection };
+  rangeLabelTarget.replaceChildren(
+    ...active.data.ranges.map((range, index) =>
+      new Option(visibleText(rangeLabelTitle(range, index)), String(index)),
+    ),
+  );
+  rangeLabelTarget.onchange();
+  rangeLabelDialog.showModal();
+};
+$("cancelRangeLabels").onclick = () => rangeLabelDialog.close();
+
+function rangeLabelSummary(heading, range) {
+  const quote = (value) => JSON.stringify(visibleText(value));
+  return node(
+    "div",
+    [
+      heading,
+      "Name · " + (range.name ? quote(range.name) : "none"),
+      "Keywords · " + (range.keywords.map(quote).join(", ") || "none"),
+      "Notes · " + (range.notes ? quote(range.notes) : "none"),
+    ].join(LINE_END),
+  );
+}
+
+$("rangeLabelForm").onsubmit = async (event) => {
+  event.preventDefault();
+  if (previewRangeLabels.disabled) return;
+  const draft = rangeLabelDraft;
+  if (!rangeLabelCurrent(draft)) return rangeLabelError(staleRangeLabels);
+  const index = Number(rangeLabelTarget.value);
+  const current = draft.item.data.ranges[index];
+  const edit = {
+    index,
+    name: rangeLabelName.value,
+    // Keep each nonblank line for server validation. trim() would remove a saved U+FEFF.
+    keywords: rangeLabelKeywords.value.split("\n").filter((word) => /\P{White_Space}/u.test(word)),
+    notes: rangeLabelNotes.value,
+  };
+  const inputs = [rangeLabelTarget, rangeLabelName, rangeLabelKeywords, rangeLabelNotes, previewRangeLabels];
+  for (const input of inputs) input.disabled = true;
+  rangeLabelError();
+  try {
+    const plan = await request("preview", {
+      ids: { [draft.item.id]: draft.item.revision },
+      range_labels: edit,
+    });
+    if (!rangeLabelDialog.open || rangeLabelDraft !== draft) return;
+    if (!rangeLabelCurrent(draft)) return rangeLabelError(staleRangeLabels);
+    if (!plan.changed) return rangeLabelError("These range labels already match the saved labels.");
+    ticket = plan.ticket;
+    rangeLabelPreview = { ticket, draft };
+    $("summary").replaceChildren(
+      node("div", draft.item.path + LINE_END + rangeLabelTitle(current, index)),
+      rangeLabelSummary("Saved labels", current),
+      rangeLabelSummary("Proposed labels", plan.items[0].data.ranges[index]),
+      node("p", "This edit applies to the name, keywords and notes of this one saved range."),
+      node("p", "Saving refreshes the library and clears unsaved editor changes."),
+    );
+    rangeLabelDialog.close();
+    $("confirm").showModal();
+  } catch (e) {
+    if (rangeLabelDialog.open && rangeLabelDraft === draft)
+      rangeLabelError(rangeLabelCurrent(draft) ? e.message : staleRangeLabels);
+  } finally {
+    for (const input of inputs) input.disabled = false;
+  }
+};
 // A search also calls choose(). Only an explicit result click requests a preview.
 function selectResult(item) {
   choose(item);
@@ -953,7 +1068,7 @@ async function choose(item, reconnecting = false) {
   clearReference();
   const id = ++opening;
   active = item;
-  keywordClipOpen = false;
+  labelClipOpen = false;
   rangePlayback = null;
   video.pause();
   video.removeAttribute("src");
@@ -1066,8 +1181,9 @@ async function choose(item, reconnecting = false) {
     video.src = "/media/" + r.media + "/original";
     for (const button of $("selects").children) button.disabled = false;
     showProposals(item, r.proposals);
-    keywordClipOpen = true;
+    labelClipOpen = true;
     updateKeywordCorrection();
+    updateRangeLabelButton();
     return true;
   } catch (e) {
     if (id === opening) playbackNote(e.message);
@@ -1355,8 +1471,11 @@ $("cancel").onclick = () => $("confirm").close();
 $("apply").onclick = async () => {
   $("confirm").close();
   const target = correction && correction.ticket === ticket ? correction.item : undefined;
+  const rangeDraft = rangeLabelPreview?.ticket === ticket ? rangeLabelPreview.draft : undefined;
   correction = undefined;
+  rangeLabelPreview = undefined;
   if (target && !correctionCurrent(target)) return notice(staleCorrection);
+  if (rangeDraft && !rangeLabelCurrent(rangeDraft)) return notice(staleRangeLabels);
   try {
     const data = await request("apply", { ticket });
     // Without a batch nothing was saved, and the undo of the edit before still works.

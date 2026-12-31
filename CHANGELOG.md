@@ -36,6 +36,10 @@ separate backup.
   with `find --same-range` or **More filters** in the library. Jump to
   the earliest matching range, even after reconnecting the drive.
 
+- [Edit the labels on a single saved range](docs/guide/library.md#edit-the-labels-on-one-shot).
+  Preview a new name, keywords and notes without moving either endpoint.
+  Undo the edit from the same library session.
+
 - [Replace or remove one saved keyword](docs/guide/library.md#correct-a-saved-keyword)
   in the library. Preview the change and undo it together with the
   associated suggestion decision.

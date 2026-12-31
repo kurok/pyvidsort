@@ -1027,6 +1027,20 @@ def edit(
     return d
 
 
+def edit_range_labels(item, index, name, words, notes):
+    """Replace the labels of one saved range in place."""
+    ranges = item["data"]["ranges"]
+    if type(index) is not int or not 0 <= index < len(ranges):
+        raise ValueError("Choose an existing saved range.")
+    d = copy.deepcopy(item["data"])
+    d["ranges"][index].update(name=name, keywords=words, notes=notes)
+    validate(d, item["duration"])
+    for word in d["ranges"][index]["keywords"]:
+        if word not in ranges[index]["keywords"]:
+            typed(word)
+    return d
+
+
 def correct(item, old, new=None):
     """Replace or remove one whole-clip keyword. Leave every other label in place."""
     d = copy.deepcopy(item["data"])
