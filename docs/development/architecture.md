@@ -671,6 +671,11 @@ It returns local pictures by ID and leaves unavailable entries empty.
 While a request is in flight, the browser keeps only the latest group
 requested. It discards late results when the group changes or closes.
 
+The [single-range option](../decisions/0079-same-range-search.md)
+requires the positive search terms to match one saved range before
+pagination. The CLI and browser use the same playback position.
+This temporary filter needs no new index or change to collections.
+
 The shared library query sets a playback offset from matching range text,
 matched tags and start time. It reads no media for this step. A spelling merge
 uses the existing revision store. Ambiguous reconnects use the content-verified

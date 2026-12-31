@@ -115,6 +115,11 @@ def add_commands(commands, common):
         p.add_argument("--limit", type=int, default=0, help="maximum results, default 0 for all")
         if name == "find":
             p.add_argument(
+                "--same-range",
+                action="store_true",
+                help="only clips with a saved range matching the search text and requested keywords",
+            )
+            p.add_argument(
                 "--saved-frame",
                 choices=("present", "missing"),
                 help="filter by whether a saved frame is in the local preview cache",
@@ -373,6 +378,10 @@ def execute(catalog, home, args):
             if availability and args.save_as is not None:
                 raise ValueError("Saved-frame availability is a temporary filter.")
             filters = query(args, db)
+            if getattr(args, "same_range", False):
+                if args.save_as is not None:
+                    raise ValueError("Same-range search is a temporary filter.")
+                filters["same_range"] = True
             if args.command == "review":
                 from . import priority
 

@@ -108,3 +108,4 @@ came with the segment feature.
 | [0076](0076-guided-manual-tagging.md) | Accepted | Time a standalone manual tagging pass without an inference runtime |
 | [0077](0077-repeat-scan-costs.md) | Accepted | Report signed repeat costs for comparable benchmark stages |
 | [0078](0078-saved-frame-grid.md) | Accepted | Browse saved pictures in small groups without opening source clips |
+| [0079](0079-same-range-search.md) | Accepted | Match positive search terms within one saved range and seek to its start |

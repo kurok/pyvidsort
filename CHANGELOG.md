@@ -13,6 +13,10 @@ separate backup.
 
 ### Added
 
+- [Match text and keywords in one saved range](docs/guide/library.md#find-a-shot-within-one-saved-range)
+  with `find --same-range` or **More filters** in the library. Jump to
+  the earliest matching range, even after reconnecting the drive.
+
 - [Browse saved frames together](docs/guide/library.md#browse-saved-frames-together)
   in the web library. Pick a take from up to nine pictures at a time
   while the drive is offline.

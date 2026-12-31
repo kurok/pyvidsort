@@ -149,6 +149,44 @@ class ReconnectSelectionTests(ReviewFixture):
         self.assertEqual(by_name["seek"], 1.25)
         self.assertNotIn("matched_range", by_name)
 
+    def test_same_range_uses_offline_labels_and_verifies_the_match_on_reconnect(self):
+        self.save_ranges()
+        target = self.find(search=self.target.name)["items"][0]
+        previews = self.home / "previews"
+        previews.mkdir()
+        (previews / references.filename(target["id"])).touch()
+        with library.connect(self.home) as db, db:
+            db.executescript(suggestions.SCHEMA)
+            db.execute(
+                "INSERT INTO suggestions(id,clip,label,category,evidence) VALUES(?,?,?,?,?)",
+                ("pending-1", target["id"], "alternate", "scene", "{}"),
+            )
+        filters = {"same_range": True, "search": "alternate", "saved_frame": "present"}
+        with patch("pyvidsort.media.open_checked", side_effect=AssertionError):
+            resume = self.offline_selection(self.target.name, **filters)
+        self.assertEqual(resume["seek"], 3.25)
+        result = self.reconnect(resume, **filters, pending=True)
+        (item,) = result["items"]
+        self.assertEqual(
+            (result["pending_clips"], item["matched_range"], item["seek"]), (1, 1, 3.25)
+        )
+        self.assertEqual(result["saved_frames"], [target["id"]])
+        with self.assertRaisesRegex(Stale, "missing from this search"):
+            self.reconnect(resume, **{**filters, "search": self.target.name})
+        with self.assertRaisesRegex(Stale, "matching range changed"):
+            self.reconnect(resume, **{**filters, "search": ""})
+        (any_range,) = self.find(same_range=True)["items"]
+        self.assertEqual((any_range["matched_range"], any_range["seek"]), (0, 1.25))
+        self.assertEqual(self.find(same_range=False)["files"], 2)
+
+    def test_same_range_requires_a_boolean_and_cannot_save_a_collection(self):
+        for value in (None, "", "false", 0, 1, [], {}):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.find(same_range=value)
+        with self.assertRaises(ValueError):
+            self.find(same_range=True, save="Ranges")
+        self.assertEqual(self.find()["collections"], [])
+
     def test_reconnect_rejects_stale_revision_or_changed_matching_seek(self):
         self.save_ranges()
         resume = self.offline_selection(self.target.name, search="alternate")

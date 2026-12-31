@@ -24,6 +24,10 @@ clip and verify that the range fits its duration. Only then return the
 saved start as `resume_at` on that result. Open paused. Keep `seek` and
 `matched_range` unchanged. The guided lookup still checks its assigned shot.
 
+[ADR 0079](0079-same-range-search.md) adds an optional search within
+one range. Its earliest match remains the search position when a
+reviewer chooses another start.
+
 ## Alternatives and consequences
 
 Replacing the search time would make the result label misleading. Trusting

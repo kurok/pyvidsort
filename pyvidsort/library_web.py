@@ -305,6 +305,11 @@ class Library:
             raise ValueError("Unknown saved-frame filter.")
         if availability != "any" and body.get("save"):
             raise ValueError("Saved-frame availability is a temporary filter.")
+        same_range = body.get("same_range", False)
+        if type(same_range) is not bool:
+            raise ValueError("Same-range search must be true or false.")
+        if same_range and body.get("save"):
+            raise ValueError("Same-range search is a temporary filter.")
         resume = body.get("resume")
         selected_range = None
         if "resume" in body:
@@ -339,6 +344,8 @@ class Library:
             q = searches.collection(db, body["collection"])
             if resume and q.get("offline_only"):
                 raise Stale("This is an offline-only collection. Clear it to reconnect the clip.")
+        if same_range:
+            q["same_range"] = True
         if body.get("tags"):
             q["tag"] = library.keywords(body["tags"])
             q["any_tag"] = body.get("any") is True
