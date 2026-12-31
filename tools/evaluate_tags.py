@@ -333,10 +333,27 @@ def score_pass(gold, whole, searchable, seconds, reference_hash_matches, *, coll
         "missing_matches": 0,
         "extra_matches": 0,
     }
+    range_retrieval = {
+        "recovered_matches": 0,
+        "extra_matches": 0,
+        "gained_exact": 0,
+        "lost_exact": 0,
+    }
     error_pairs = {"missing_matches": set(), "extra_matches": set()}
+    whole_clip_exact = 0
     for term, paths in expected.items():
         matches = search.get(term, set())
-        if matches == paths:
+        whole_matches = observed.get(term, set())
+        added = matches - whole_matches
+        recovered = len(added & paths)
+        range_retrieval["recovered_matches"] += recovered
+        range_retrieval["extra_matches"] += len(added) - recovered
+        exact = matches == paths
+        whole_exact = whole_matches == paths
+        whole_clip_exact += whole_exact
+        range_retrieval["gained_exact"] += exact and not whole_exact
+        range_retrieval["lost_exact"] += whole_exact and not exact
+        if exact:
             hits.add(term)
             continue
         missing = paths - matches
@@ -360,10 +377,9 @@ def score_pass(gold, whole, searchable, seconds, reference_hash_matches, *, coll
         ),
         "queries": len(expected),
         "exact_retrievals": len(hits),
-        "whole_clip_exact_retrievals": sum(
-            observed.get(term) == paths for term, paths in expected.items()
-        ),
+        "whole_clip_exact_retrievals": whole_clip_exact,
         "retrieval_errors": retrieval_errors,
+        "range_retrieval": range_retrieval,
     }
     return summary, hits, error_pairs
 

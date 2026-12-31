@@ -442,6 +442,12 @@ class ReferenceTests(unittest.TestCase):
                         "missing_matches": 1,
                         "extra_matches": 0,
                     },
+                    "range_retrieval": {
+                        "recovered_matches": 0,
+                        "extra_matches": 0,
+                        "gained_exact": 0,
+                        "lost_exact": 0,
+                    },
                     "offline_exact_retrievals": 1,
                     "cpu_seconds": 1,
                     "work_bytes": 2,
@@ -465,6 +471,8 @@ class ReferenceTests(unittest.TestCase):
                         "Manual whole-clip tags · 1 correct, 0 wrong, 1 missed\n"
                         "  Precision 100.0% · Recall 50.0% · F1 66.7%\n"
                         "  Offline searches · 1/2 exact · Missing matches 1 · Extra matches 0\n"
+                        "  Saved ranges vs. whole-clip only · 0 matches recovered, 0 extra"
+                        " · 0 exact searches gained, 0 lost\n"
                         "  Cost · 4.0000 s elapsed · 1.0000 s CPU · Work 2 bytes"
                         f" · Sampled peak RSS {peak}\n",
                     )
@@ -994,6 +1002,12 @@ class ReferenceTests(unittest.TestCase):
                 "queries": 5,
                 "offline_exact_retrievals": 3,
                 "retrieval_errors": {"missing_matches": 1, "extra_matches": 2},
+                "range_retrieval": {
+                    "recovered_matches": 3,
+                    "extra_matches": 1,
+                    "gained_exact": 2,
+                    "lost_exact": 1,
+                },
                 "elapsed_seconds": 6,
                 "cpu_seconds": 1,
                 "work_bytes": 512,
@@ -1058,6 +1072,19 @@ class ReferenceTests(unittest.TestCase):
                 self.assertIn("Precision 66.7% · Recall 80.0% · F1 72.7%", summary)
                 self.assertIn(
                     "Offline searches · 3/5 exact · Missing matches 1 · Extra matches 2", summary
+                )
+                range_lines = [line for line in summary.splitlines() if "Saved ranges vs." in line]
+                self.assertEqual(
+                    range_lines,
+                    [
+                        (
+                            "  Saved ranges vs. whole-clip only · 3 matches recovered, 1 extra"
+                            " · 2 exact searches gained, 1 lost"
+                        )
+                    ],
+                )
+                self.assertGreater(
+                    summary.index(range_lines[0]), summary.index("Assisted whole-clip")
                 )
                 self.assertIn(f"Sampled peak RSS {sampled}", summary)
                 self.assertIn(

@@ -17,6 +17,10 @@ separate backup.
   in the library and terminal. Apply the same limits to a range export
   before adding extra time for editing.
 
+- [See how range keywords affect offline searches](docs/results/tagging.md#how-range-keywords-change-search-results).
+  Tagging reports show which counts improved and how many unexpected
+  matches came from saved ranges.
+
 - [Export only matching shots](docs/guide/library.md#export-just-the-matching-shots)
   from a library search. The terminal can filter `export selects` by
   range keywords and text for CSV and JSON.

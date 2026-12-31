@@ -120,6 +120,16 @@ but loses another, even with identical totals. [ADR 0075](../decisions/0075-offl
 keeps the keywords and clip identities private. The independent
 comparison remains outstanding.
 
+### Measure what range keywords add to offline search
+
+For [#30](https://github.com/kurok/pyvidsort/issues/30), each tagging
+pass can [separate matches supplied by saved ranges](../results/tagging.md#how-range-keywords-change-search-results)
+from those already found by whole-clip labels. [ADR 0075](../decisions/0075-offline-search-errors.md#measure-the-effect-of-range-keywords)
+tracks exact searches gained and lost even when the total is unchanged.
+The [generated test](../results/tagging.md#generated-offline-check)
+verified both outcomes against disconnected catalogs. Independent
+labels and timed manual and assisted passes are still needed.
+
 ### Compare repeat costs on local copies
 
 For [#31](https://github.com/kurok/pyvidsort/issues/31), the
