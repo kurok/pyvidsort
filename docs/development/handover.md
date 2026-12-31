@@ -134,6 +134,10 @@ to see how much tagging remains. A tag on one saved range is enough
 to leave that list. The count cannot establish accuracy or retrieval
 success against independent labels.
 
+To review partially labeled clips, [find shots without keywords](../guide/library.md#find-shots-without-keywords).
+A clip with tags of its own can still have untagged ranges. Keep any
+follow-up corrections separate from the original trial exports.
+
 For an informal search exercise, [browse the saved vocabulary](../guide/library.md#browse-keywords-in-search-results)
 without connecting the drive. Keep this separate from blind labeling.
 The counts reveal which words a reviewer already saved.

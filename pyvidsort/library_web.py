@@ -319,6 +319,14 @@ class Library:
         range_lengths = library.range_length_filters(body)
         if range_lengths and not same_range:
             raise Stale("Turn on Match within one saved range to filter by saved-shot length.")
+        range_keyword_status = body.get("range_keyword_status")
+        if "range_keyword_status" in body:
+            if range_keyword_status not in library.RANGE_KEYWORD_STATUSES:
+                raise ValueError("Unknown saved range keyword filter.")
+            if not same_range:
+                raise ValueError(
+                    "Turn on Match within one saved range to filter by range keywords."
+                )
         if same_range and body.get("save"):
             raise ValueError("Same-range search is a temporary filter.")
         resume = body.get("resume")
@@ -360,6 +368,8 @@ class Library:
         if same_range:
             q["same_range"] = True
             q.update(range_lengths)
+            if range_keyword_status:
+                q["range_keyword_status"] = range_keyword_status
         if body.get("tags"):
             q["tag"] = library.keywords(body["tags"])
             q["any_tag"] = body.get("any") is True
@@ -431,7 +441,12 @@ class Library:
             if body.get("save"):
                 raise ValueError("Pending suggestions are a temporary review filter.")
             items = waiting
-        if body.get("pending") is True or availability != "any" or keyword_status != "any":
+        if (
+            body.get("pending") is True
+            or availability != "any"
+            or keyword_status != "any"
+            or range_keyword_status
+        ):
             # Reviewing suggestions, changing the cache or editing keywords can shorten the list.
             offset = min(offset, max(0, (len(items) - 1) // 100 * 100))
         items.sort(key=lambda item: (item["path"], item["volume"]))

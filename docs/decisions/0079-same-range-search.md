@@ -56,6 +56,20 @@ seconds meets an exact 0.2-second request. [Duration tests](../../tests/test_ran
 cover fractional boundaries, reconnect and filtered exports.
 No saved collection format or catalog column changes.
 
+## Check keywords on each shot
+
+A clip-wide keyword can hide unfinished work on individual shots.
+Offer [range keyword status](../guide/library.md#find-shots-without-keywords)
+within a same-range query and a [filtered export](0013-batches-and-exchange.md#export-matching-ranges).
+Use only the keywords saved on the candidate range. Names, notes,
+model proposals and labels elsewhere do not supply a keyword.
+
+Apply the predicate before ordering, pagination and export handles.
+Intersect it with all other range predicates. A positive tag and
+missing keywords therefore yield no matches. Leave collection storage,
+whole-clip status and exclusions unchanged. [Focused checks](../../tests/test_range_keywords.py)
+cover clips with a mixture of tagged and untagged ranges.
+
 ## Alternatives and consequences
 
 Searching every saved range as a separate result could count one clip's
