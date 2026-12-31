@@ -242,6 +242,9 @@ pyvidsort review --volume SHOOT --goal 20GiB --list
 Verified copies come first, then possible versions, then clips with technical
 concerns. Only verified copies reduce the gap to your goal. The size of the other
 clips is footage to look at, not space you will gain.
+When the displayed copies cover the goal, the report shows
+[how many to review first](library.md#how-many-copies-could-cover-the-goal)
+and their combined logical size.
 
 Add `--evidence exact` to skip the visual checks. The
 [library guide](library.md#rank-a-storage-review) explains the other options and

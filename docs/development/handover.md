@@ -187,6 +187,11 @@ and comparable review difficulty separately.
   Compare [costs per reviewed GiB](creator-trial.md#compare-costs-per-reviewed-gib)
   alongside raw totals. Record how many bytes earned credit in each pass.
 
+Outside the timed trial, compare the [storage queue estimate](../guide/library.md#how-many-copies-could-cover-the-goal)
+with the copies a reviewer would actually give up. Keep the queue
+away from participants before the manual pass. Reaching the target
+in the queue alone supplies no time to a reviewed goal.
+
 ## What is already fixed
 
 These six defects could have spoiled a trial. Each one has a regression test.

@@ -428,7 +428,7 @@ Only for `review`:
 | --- | --- | --- |
 | `--interactive` | off | Asks for a decision for each clip. |
 | `--resume` | off | Shows only clips without a decision. |
-| `--list`, `--goal SIZE` | off | Lists clips for a storage goal, such as `20GiB`. Needs `--volume`. The options below turn this list on too. |
+| `--list`, `--goal SIZE` | off | Lists clips for a storage goal, such as `20GiB`, and [counts the leading copies that could cover it](library.md#how-many-copies-could-cover-the-goal). Needs `--volume`. The options below turn this list on too. |
 | `--evidence` | `auto` | `auto`, `exact`, `visual` or `all`. |
 | `--prefer GLOB`, `--camera-original GLOB` | none | Patterns for files to keep first. `--camera-original` counts before `--prefer`. Repeatable. |
 | `--valuable-audio GLOB` | none | Never suggests removing these clips. Repeatable. |

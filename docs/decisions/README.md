@@ -47,7 +47,7 @@ came with the segment feature.
 | [0014](0014-verified-archives.md) | Accepted | Reviewed full-file archives, destination checks, resumable verification and handoff |
 | [0015](0015-copy-only-keywords.md) | Accepted | Embedded clip keywords, derivative-only output and packet-level verification |
 | [0016](0016-frozen-plans.md) | Accepted | Frozen terminal plans, expiring local batch approval and verified recovery |
-| [0017](0017-storage-review.md) | Accepted | Sample coverage, weak visual matches and a storage-goal queue |
+| [0017](0017-storage-review.md) | Accepted | Sample coverage, weak visual matches and the first queue row that covers a storage goal |
 | [0018](0018-local-proposals.md) | Accepted for an opt-in experiment | Opt-in local vision proposals and explicit human review |
 | [0019](0019-pair-overlap.md) | Accepted | Ordered overlaps, boundary samples and brief soundtrack comparisons |
 | [0020](0020-browser-inspection.md) | Accepted | Full recordings, independent playheads, byte checks and clip holds |

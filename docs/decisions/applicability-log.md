@@ -4,6 +4,11 @@ This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
 go at the top. Earlier counts describe the project on the date shown.
 
+- 31 December 2026 · [Storage goal coverage](0017-storage-review.md#locate-the-first-row-that-covers-the-goal)
+  keeps [cleanup planning](0016-frozen-plans.md) separate. Checks
+  cover equality, excess, limited queues, missing goals and navigation
+  to a later page.
+
 - 31 December 2026 · [Keywords on each shot](0079-same-range-search.md#check-keywords-on-each-shot)
   use the [filtered export](0013-batches-and-exchange.md#export-matching-ranges)
   selection order. Checks cover mixed labels, the first matching
