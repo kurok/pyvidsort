@@ -142,6 +142,38 @@ reports without the field used the separate button. To rehearse with
 generated clips, run `python -m tools.observe_lookup --check --preview-on-select`.
 A scripted result cannot answer the creator question.
 
+### Keep track of the frames you viewed
+
+When similar clips are hard to tell apart, start the guided lookup
+with `--show-progress`. You can combine it with `--preview-on-select`.
+
+```sh
+python -m tools.observe_lookup --show-progress --report "$trial/lookup-progress.json" clip1.LRF clip2.LRF clip3.LRF
+```
+
+1. Click **Start lookup**. Choose **Next unseen frame** to open a
+   saved picture from the current results. This button opens the
+   picture even if you usually click **View saved frame** yourself.
+2. Compare it with **Frame to find**. If it is the wrong shot, use
+   **Next unseen frame** again. A mark beside a clip means its
+   picture appeared on screen. It says nothing about whether the
+   shot matches.
+3. When the pictures match, click **Choose this clip**. You can
+   revisit a marked clip by clicking its name and opening its picture
+   again. If none matches, use **Can't find it**.
+
+The count covers the current results. For example, **1 of 4 saved
+frames viewed** becomes **1 of 1** if you filter down to the clip
+you just checked. Clear the filters to see earlier marks again.
+A failed preview adds
+no mark. Seeing the same picture twice counts once. When all matching
+clips have been viewed, you can still change the filters or revisit
+a clip. The timer keeps running until you choose or give up.
+
+The marks live only in the trial tab. The report records the setting
+in `show_progress`. It contains no viewing history. Older trials
+ran without this aid. Use the same settings when comparing times.
+
 ### Read the lookup timings
 
 - `offline_seconds` measures the search from **Start lookup** to the

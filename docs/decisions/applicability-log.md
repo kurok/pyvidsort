@@ -4,6 +4,11 @@ This log lists changes that left the [decision records](README.md) intact. Each
 entry names the records that apply and the checks that were made. New entries
 go at the top. Earlier counts describe the project on the date shown.
 
+- 31 December 2026 · [Guided lookup progress](0023-offline-reference.md#progress-in-a-guided-lookup)
+  keeps [trial reports](0067-private-trial-reports.md) free of viewing
+  history. Browser checks exercise filtered results, repeated previews
+  and explicit confirmation on generated clips.
+
 - 31 December 2026 · [Shot duration limits](0079-same-range-search.md#filter-by-shot-duration)
   use [the existing export order](0013-batches-and-exchange.md#export-matching-ranges).
   Focused checks cover fractional endpoints, invalid bounds and the

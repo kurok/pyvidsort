@@ -1,5 +1,5 @@
 // This task appears only in the disposable Playwright browser. The library never loads it.
-async ({ picture, duration, group, preview_on_select }) => {
+async ({ picture, duration, group, preview_on_select, show_progress }) => {
   const make = (tag, text, id) => {
     const element = document.createElement(tag);
     if (text) element.textContent = text;
@@ -102,11 +102,37 @@ async ({ picture, duration, group, preview_on_select }) => {
   const actions = make("div");
   actions.append(instruction, finish);
   comparison.after(actions);
+  const progress = make("div");
+  const tally = make("span");
+  tally.setAttribute("role", "status");
+  const advance = make("button", "Next unseen frame");
+  advance.type = "button";
+  advance.disabled = true;
+  progress.style.display = "flex";
+  progress.style.flexWrap = "wrap";
+  progress.style.alignItems = "center";
+  progress.style.gap = "8px";
+  progress.append(tally, advance);
+  if (show_progress) $("referenceControls").after(progress);
   const main = document.querySelector("main");
   start.disabled = false;
   let started;
   let previewed;
   let lookupSearch = 0;
+  const viewed = new Set();
+  const visibleUnseen = () =>
+    items.filter((item) => item.online === false && item.frame && !viewed.has(item.id));
+  function updateProgress() {
+    if (!show_progress || started == null) return;
+    const seen = items.filter((item) => viewed.has(item.id)).length;
+    const unseen = visibleUnseen().length;
+    const text = seen + " of " + (seen + unseen) + " saved frames viewed";
+    if (tally.textContent !== text) tally.textContent = text;
+    advance.disabled = $("clips").inert || loadingPreview || !unseen;
+    $("clips").querySelectorAll(".clip").forEach((row) => {
+      row.querySelector(".lookupViewed").hidden = !viewed.has(row.dataset.clipId);
+    });
+  }
   const canChoose = () =>
     started != null && previewed === opening && active?.complete && !active.online;
   const chooseClip = choose;
@@ -133,6 +159,11 @@ async ({ picture, duration, group, preview_on_select }) => {
     $("clips").querySelectorAll(".clip button").forEach((button, index) => {
       const item = items[index];
       button.setAttribute("aria-pressed", String(item === active));
+      if (show_progress) {
+        const marker = make("small", "Saved frame viewed");
+        marker.className = "lookupViewed";
+        button.firstChild.after(marker);
+      }
       button.onclick = () => {
         choose(item, true);
         if (preview_on_select && item === active && item.frame) {
@@ -143,6 +174,7 @@ async ({ picture, duration, group, preview_on_select }) => {
         }
       };
     });
+    updateProgress();
   };
   search = async (save, resume) => {
     if (started == null) return searchClips(save, resume);
@@ -152,12 +184,27 @@ async ({ picture, duration, group, preview_on_select }) => {
     try {
       return await searchClips(save);
     } finally {
-      if (current === lookupSearch) $("clips").inert = false;
+      if (current === lookupSearch) {
+        $("clips").inert = false;
+        updateProgress();
+      }
     }
   };
-  function requestPreview() {
-    if (active?.frame && started != null) queueSavedPreview(active, compareSavedFrame);
+  async function requestPreview() {
+    if (!active?.frame || started == null) return;
+    const pending = queueSavedPreview(active, compareSavedFrame);
+    updateProgress();
+    await pending;
+    updateProgress();
   }
+  advance.onclick = () => {
+    if (advance.disabled || started == null) return;
+    const item = visibleUnseen()[0];
+    if (!item) return;
+    choose(item, true);
+    $("clips").querySelector('.clip button[aria-pressed="true"]')?.focus();
+    requestPreview();
+  };
   async function compareSavedFrame() {
     if (!active?.frame || started == null) return;
     const version = opening;
@@ -172,6 +219,10 @@ async ({ picture, duration, group, preview_on_select }) => {
     if (!saved.hidden) {
       previewed = version;
       savedFrame.hidden = false;
+      if (show_progress) {
+        viewed.add(active.id);
+        updateProgress();
+      }
       instruction.textContent = "If both pictures show the same shot, choose this clip.";
       finish.disabled = !canChoose();
       actions.scrollIntoView({ block: "nearest" });
@@ -189,6 +240,7 @@ async ({ picture, duration, group, preview_on_select }) => {
     if (started == null || (choice && !canChoose())) return;
     const elapsed = (performance.now() - started) / 1000;
     started = null;
+    progress.remove();
     const selected = choice ? active.id : null;
     const form = make("form");
     const options = [

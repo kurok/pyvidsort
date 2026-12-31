@@ -95,6 +95,29 @@ of a match. A scripted run must still verify the unique rendered match
 twice and check the actual replay position. The
 [browser tests](../../tests/test_observe_lookup.py) use generated inputs.
 
+### Progress in a guided lookup
+
+During a [guided lookup](../development/creator-trial.md#keep-track-of-the-frames-you-viewed)
+for [#2](https://github.com/kurok/pyvidsort/issues/2) and
+[#31](https://github.com/kurok/pyvidsort/issues/31), a reviewer may
+lose track of similar recordings. Offer an optional progress count
+and a way to open an unseen picture from the filtered results. Use
+only the clips already listed and the saved preview path. Keep the
+target image out of navigation and progress calculations.
+
+Remember a clip only after its current preview succeeds. Count it
+once across repeated views. A filter changes the visible count,
+without clearing earlier marks. A previous mark never substitutes
+for a fresh preview before confirmation. Do not prefetch pictures,
+start playback, stop the timer or select an answer on the reviewer’s
+behalf.
+
+Keep the setting off by default and record it in the aggregate result
+so organizers can identify different protocols. Discard the viewed
+set with the tab. No extra catalog fields or activity log are needed.
+Use the [generated browser checks](../../tests/test_observe_lookup.py)
+to verify navigation, filtering and the existing replay requirement.
+
 ### Replay timing after reconnect
 
 For [#31](https://github.com/kurok/pyvidsort/issues/31), start a separate
